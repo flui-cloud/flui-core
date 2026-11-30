@@ -27,6 +27,7 @@ import {
   ConnectAppIdentityDto,
   IdentityInstallDto,
   IdentityUserDto,
+  InvitationResultDto,
   InviteIdentityUserDto,
 } from '../dto/app-identity.dto';
 import { AppIdentityLinkEntity } from '../entities/app-identity-link.entity';
@@ -77,18 +78,32 @@ export class AppIdentityController {
   @ApiOperation({
     summary: 'Invite a person to an identity install',
     description:
-      'The identity server mails the invitation through the email sender it is configured with.',
+      'The invitation leaves through the install’s mail, which Flui points at its own transactional sender. ' +
+      '`mail` says whether it will be sent: not_configured means the person is created but receives nothing until the install’s mail is set up.',
   })
-  @ApiResponse({
-    status: 201,
-    schema: { properties: { id: { type: 'string' } } },
-  })
+  @ApiResponse({ status: 201, type: InvitationResultDto })
   invite(
     @Param('installId', ParseUUIDPipe) installId: string,
     @Body() dto: InviteIdentityUserDto,
     @Req() req: Request,
-  ): Promise<{ id: string }> {
+  ): Promise<InvitationResultDto> {
     return this.identity.invite(userOf(req), installId, dto);
+  }
+
+  @Post('identity/installs/:installId/users/:userId/resend-invite')
+  @RequirePermission(IAM_PERMISSION.APP_WRITE)
+  @ApiOperation({
+    summary: 'Send a pending invitation again',
+    description:
+      'For a person invited while the install’s mail was not set up, or whose invitation was lost. The code is mailed, never returned.',
+  })
+  @ApiResponse({ status: 201, type: InvitationResultDto })
+  resendInvite(
+    @Param('installId', ParseUUIDPipe) installId: string,
+    @Param('userId') userId: string,
+    @Req() req: Request,
+  ): Promise<InvitationResultDto> {
+    return this.identity.resendInvite(userOf(req), installId, userId);
   }
 
   @Post('identity/installs/:installId/export')

@@ -25,6 +25,11 @@ import {
   AppIdentityLinkEntity,
 } from '../entities/app-identity-link.entity';
 import { IdentityUser, InvitedUser } from '../zitadel/identity-pool';
+import {
+  AppIdentityEmailService,
+  AppIdentityMailState,
+} from './app-identity-email.service';
+import { AppIdentityEmailReason } from '../../mail/entities/app-identity-email-provider.entity';
 
 export const DEFAULT_ENV_NAMES: AppIdentityEnvNames = {
   issuer: 'OIDC_ISSUER',
@@ -38,6 +43,14 @@ export interface IdentityInstall {
   name: string;
   issuer: string | null;
   managed: boolean;
+  mail: AppIdentityMailState;
+}
+
+/** Whether the identity install's own mail will carry the invitation. */
+export interface InvitationResult {
+  id: string;
+  mail: 'will_send' | 'not_configured';
+  reason?: AppIdentityEmailReason;
 }
 
 export interface ConnectIdentity {
@@ -64,6 +77,7 @@ export class AppIdentityService {
     @InjectRepository(ApplicationEntity)
     private readonly appRows: Repository<ApplicationEntity>,
     private readonly resolver: IdentityPoolResolver,
+    private readonly mail: AppIdentityEmailService,
   ) {}
 
   /** The identity installs the caller may read; `managed` is false for one that predates the management key. */
@@ -86,6 +100,7 @@ export class AppIdentityService {
         name: server.name ?? server.slug,
         issuer: endpoint?.fqdn ? `https://${endpoint.fqdn}` : null,
         managed: !!server.env?.some((e) => e.name === IDENTITY_KEY_VAR),
+        mail: await this.mail.mailState(server.metadata.catalogInstallId),
       });
     }
     return rows;
@@ -103,9 +118,23 @@ export class AppIdentityService {
     user: AuthenticatedUser,
     installId: string,
     invited: InvitedUser,
-  ): Promise<{ id: string }> {
+  ): Promise<InvitationResult> {
     const { pool } = await this.poolFor(user, installId, 'app:write');
-    return pool.inviteUser(invited);
+    const mail = await this.mail.readyToSend(installId);
+    const { id } = await pool.inviteUser(invited);
+    return invitation(id, mail);
+  }
+
+  /** Mails a pending invitation again, through the install's mail as it is now. */
+  async resendInvite(
+    user: AuthenticatedUser,
+    installId: string,
+    userId: string,
+  ): Promise<InvitationResult> {
+    const { pool } = await this.poolFor(user, installId, 'app:write');
+    const mail = await this.mail.readyToSend(installId);
+    await pool.resendInvite(userId);
+    return invitation(userId, mail);
   }
 
   /** Password hashes and OTP secrets: as sensitive as the install itself, so it asks write on it. */
@@ -251,4 +280,13 @@ export class AppIdentityService {
     );
     return this.resolver.resolve(installId);
   }
+}
+
+function invitation(id: string, mail: AppIdentityMailState): InvitationResult {
+  if (mail.state === 'active') return { id, mail: 'will_send' };
+  return {
+    id,
+    mail: 'not_configured',
+    ...(mail.reason ? { reason: mail.reason } : {}),
+  };
 }

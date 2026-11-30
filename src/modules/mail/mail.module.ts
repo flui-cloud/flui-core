@@ -110,6 +110,7 @@ import { IdentityProviderEmailClient } from './services/identity-provider-email.
     MailTestService,
     InviteMailService,
     IdentityEmailSetupService,
+    IdentityEmailService,
   ],
 })
 export class MailModule {}

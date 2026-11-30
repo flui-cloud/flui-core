@@ -56,6 +56,7 @@ describe('MigrationMeasures1790000000029', () => {
       'ClusterNats1790000000050',
       'AppPorts1790000000051',
       'DbImports1790000000052',
+      'AppIdentityEmail1790000000053',
     ]);
   });
 });

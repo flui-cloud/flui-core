@@ -27,9 +27,11 @@ export default class IdentityInstalls extends Command {
     }
     this.log('');
     for (const i of installs) {
-      const note = i.managed
-        ? ''
-        : chalk.yellow('  reinstall to manage from Flui');
+      const note = !i.managed
+        ? chalk.yellow('  reinstall to manage from Flui')
+        : i.mail && i.mail.state !== 'active'
+          ? chalk.yellow('  invitations are not mailed yet')
+          : '';
       this.log(
         `   ${i.name.padEnd(28)} ${chalk.dim(i.identityInstallId)}  ${i.issuer ?? chalk.dim('no address yet')}${note}`,
       );

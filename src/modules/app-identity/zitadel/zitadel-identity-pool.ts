@@ -7,6 +7,10 @@ import {
   NewIdentityClient,
 } from './identity-pool';
 import { zitadelSystemToken } from './zitadel-system-token';
+import {
+  IdentityEmailProvider,
+  toIdentityEmailProvider,
+} from '../../mail/utils/identity-email-provider.util';
 
 type Fetch = typeof fetch;
 
@@ -30,7 +34,22 @@ interface ZitadelUser {
   userId: string;
   username: string;
   state?: string;
-  human?: { email?: { email?: string } };
+  human?: {
+    email?: { email?: string; isVerified?: boolean };
+    passwordChanged?: string | null;
+  };
+}
+
+/**
+ * A person created with an invite code is ACTIVE from the start; until they
+ * accept it they have neither a password nor a verified address.
+ */
+function stateOf(u: ZitadelUser): IdentityUserState {
+  const state = STATES[u.state ?? ''] ?? 'active';
+  if (state !== 'active' || !u.human) return state;
+  const pending =
+    !u.human.passwordChanged && u.human.email?.isVerified !== true;
+  return pending ? 'invited' : 'active';
 }
 
 /** The one implementation of the identity pool: a Zitadel instance reached as its system API user. */
@@ -169,7 +188,7 @@ export class ZitadelIdentityPool implements IdentityPool {
       id: u.userId,
       username: u.username,
       email: u.human?.email?.email ?? null,
-      state: STATES[u.state ?? ''] ?? 'active',
+      state: stateOf(u),
     }));
   }
 
@@ -192,6 +211,61 @@ export class ZitadelIdentityPool implements IdentityPool {
       },
     );
     return { id: created.userId };
+  }
+
+  async resendInvite(id: string): Promise<void> {
+    await this.call(
+      'POST',
+      `/v2/users/${encodeURIComponent(id)}/invite_code/resend`,
+      {},
+    );
+  }
+
+  async listEmailProviders(): Promise<IdentityEmailProvider[]> {
+    const { result } = await this.call<{ result?: Record<string, unknown>[] }>(
+      'POST',
+      '/admin/v1/email/_search',
+      {},
+    );
+    return (result ?? []).map(toIdentityEmailProvider);
+  }
+
+  async addHttpEmailProvider(
+    endpoint: string,
+    description: string,
+  ): Promise<{ id: string; signingKey: string }> {
+    const added = await this.call<{ id: string; signingKey: string }>(
+      'POST',
+      '/admin/v1/email/http',
+      { endpoint, description },
+    );
+    return { id: added.id, signingKey: added.signingKey };
+  }
+
+  async updateHttpEmailProvider(
+    id: string,
+    endpoint: string,
+    description: string,
+    rotateKey: boolean,
+  ): Promise<{ signingKey: string | null }> {
+    const updated = await this.call<{ signingKey?: string }>(
+      'PUT',
+      `/admin/v1/email/http/${encodeURIComponent(id)}`,
+      {
+        endpoint,
+        description,
+        ...(rotateKey ? { expirationSigningKey: '0s' } : {}),
+      },
+    );
+    return { signingKey: updated.signingKey || null };
+  }
+
+  async activateEmailProvider(id: string): Promise<void> {
+    await this.call(
+      'POST',
+      `/admin/v1/email/${encodeURIComponent(id)}/_activate`,
+      {},
+    );
   }
 
   async exportUsers(): Promise<unknown> {

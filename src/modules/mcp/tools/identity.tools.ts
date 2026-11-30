@@ -15,7 +15,7 @@ export const IDENTITY_TOOLS: ToolDef[] = [
     name: 'identity_installs_list',
     routes: ['GET /identity/installs'],
     description:
-      'List the identity installs you can read — the Zitadel installs from the catalog that sign in the users of your own apps. Each has the identityInstallId the other identity tools take, its issuer address, and managed=false when it predates the key Flui manages it with (reinstall it to manage it from Flui).',
+      'List the identity installs you can read — the Zitadel installs from the catalog that sign in the users of your own apps. Each has the identityInstallId the other identity tools take, its issuer address, managed=false when it predates the key Flui manages it with (reinstall it to manage it from Flui), and mail: { state, reason } — whether its invitations and sign-in mail go through Flui (state active) and why not otherwise.',
     scope: MCP_SCOPE.APP_READ,
     inputSchema: {},
     run: (_args, ctx) => ctx.api.get('/identity/installs'),
@@ -34,7 +34,7 @@ export const IDENTITY_TOOLS: ToolDef[] = [
     name: 'identity_user_invite',
     routes: ['POST /identity/installs/:installId/users'],
     description:
-      'Invite a person to an identity install. The identity server mails the invitation through the email sender it is configured with; the person sets their own password. Ask the person for the email address — never guess one.',
+      "Invite a person to an identity install; the person sets their own password from the invitation. The answer says whether the invitation is actually mailed: mail=will_send when the install's mail goes through Flui, mail=not_configured (with a reason) when it does not — the person is created but receives nothing, so tell the user and do not claim an email was sent. Once mail works, identity_user_invite_resend sends it again. Ask the person for the email address — never guess one.",
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       installId: z.string(),
@@ -48,6 +48,18 @@ export const IDENTITY_TOOLS: ToolDef[] = [
         givenName: args.givenName,
         familyName: args.familyName,
       }),
+  }),
+  defineTool({
+    name: 'identity_user_invite_resend',
+    routes: ['POST /identity/installs/:installId/users/:userId/resend-invite'],
+    description:
+      "Mail a pending invitation again, for a person invited while the install's mail was not set up or whose invitation was lost. Take the userId from identity_users_list (state invited). The answer carries mail=will_send or mail=not_configured like identity_user_invite; the code itself is never returned.",
+    scope: MCP_SCOPE.APP_WRITE,
+    inputSchema: { installId: z.string(), userId: z.string() },
+    run: (args, ctx) =>
+      ctx.api.post(
+        `/identity/installs/${enc(args.installId)}/users/${enc(args.userId)}/resend-invite`,
+      ),
   }),
   defineTool({
     name: 'identity_user_block',

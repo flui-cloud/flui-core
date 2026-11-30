@@ -13,7 +13,8 @@ describe('DbImports1790000000052', () => {
     expect(sql.every((q) => q.includes('IF NOT EXISTS'))).toBe(true);
   });
 
-  it('runs last', () => {
-    expect(migrations[migrations.length - 1]).toBe(DbImports1790000000052);
+  it('runs right after the application ports migration', () => {
+    const at = migrations.indexOf(DbImports1790000000052);
+    expect(migrations[at - 1].name).toBe('AppPorts1790000000051');
   });
 });

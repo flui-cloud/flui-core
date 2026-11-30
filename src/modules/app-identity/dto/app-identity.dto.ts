@@ -13,6 +13,10 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import {
+  APP_IDENTITY_EMAIL_REASONS,
+  IdentityInstallMailDto,
+} from '../../mail/dto/identity-email.dto';
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]{0,63}$/;
 const PATH = /^\/[^\s?#]{0,255}$/;
@@ -139,4 +143,27 @@ export class IdentityInstallDto {
   })
   @Sensitivity(Sensitivity.PUBLIC)
   managed: boolean;
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    type: IdentityInstallMailDto,
+    description:
+      'Whether the install’s invitations and sign-in mail go through Flui (state active), and why not otherwise.',
+  })
+  mail: IdentityInstallMailDto;
+}
+
+export class InvitationResultDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ description: 'The person’s id at the identity install.' })
+  id: string;
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    enum: ['will_send', 'not_configured'],
+    description:
+      'will_send: the install’s mail goes through Flui, so the invitation leaves now. not_configured: it does not, and nobody will receive the invitation until it does; see reason.',
+  })
+  mail: 'will_send' | 'not_configured';
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({ enum: APP_IDENTITY_EMAIL_REASONS })
+  reason?: string;
 }

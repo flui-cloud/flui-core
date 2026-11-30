@@ -2,22 +2,20 @@ import { Injectable } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
 import { firstValueFrom } from 'rxjs';
 import { resolveProviderBaseUrl } from '../../oidc/services/oidc-provider-admin.service';
+import {
+  IdentityEmailProviderAdmin,
+  toIdentityEmailProvider,
+} from '../utils/identity-email-provider.util';
+import type { IdentityEmailProvider } from '../utils/identity-email-provider.util';
+
+export type {
+  IdentityEmailProvider,
+  IdentityEmailProviderState,
+} from '../utils/identity-email-provider.util';
 
 export interface IdentityProviderConnection {
   pat: string;
   host: string;
-}
-
-export type IdentityEmailProviderState =
-  | 'EMAIL_PROVIDER_ACTIVE'
-  | 'EMAIL_PROVIDER_INACTIVE'
-  | 'EMAIL_PROVIDER_STATE_UNSPECIFIED';
-
-export interface IdentityEmailProvider {
-  id: string;
-  description: string;
-  state: IdentityEmailProviderState;
-  http: { endpoint: string; signingKey: string | null } | null;
 }
 
 /** Flui's own service account at the identity provider, and the Host it answers to. */
@@ -28,22 +26,6 @@ export function identityProviderConnection(
   const issuer = (env.OIDC_ISSUER ?? env.ZITADEL_ISSUER ?? '').trim();
   if (!pat || !issuer) return null;
   return { pat, host: issuer.replace(/^https?:\/\//, '').replace(/\/$/, '') };
-}
-
-function toProvider(raw: Record<string, unknown>): IdentityEmailProvider {
-  const http = raw.http as
-    | { endpoint?: string; signingKey?: string }
-    | undefined;
-  return {
-    id: typeof raw.id === 'string' ? raw.id : '',
-    description: typeof raw.description === 'string' ? raw.description : '',
-    state:
-      (raw.state as IdentityEmailProviderState) ??
-      'EMAIL_PROVIDER_STATE_UNSPECIFIED',
-    http: http
-      ? { endpoint: http.endpoint ?? '', signingKey: http.signingKey || null }
-      : null,
-  };
 }
 
 @Injectable()
@@ -73,7 +55,7 @@ export class IdentityProviderEmailClient {
       ),
     );
     const result = (resp.data?.result ?? []) as Record<string, unknown>[];
-    return result.map(toProvider);
+    return result.map(toIdentityEmailProvider);
   }
 
   async addHttp(
@@ -121,4 +103,19 @@ export class IdentityProviderEmailClient {
       ),
     );
   }
+}
+
+/** The system identity provider, behind the same calls an identity install answers. */
+export function systemEmailAdmin(
+  client: IdentityProviderEmailClient,
+  conn: IdentityProviderConnection,
+): IdentityEmailProviderAdmin {
+  return {
+    listEmailProviders: () => client.list(conn),
+    addHttpEmailProvider: (endpoint, description) =>
+      client.addHttp(conn, endpoint, description),
+    updateHttpEmailProvider: (id, endpoint, description, rotateKey) =>
+      client.updateHttp(conn, id, endpoint, description, rotateKey),
+    activateEmailProvider: (id) => client.activate(conn, id),
+  };
 }

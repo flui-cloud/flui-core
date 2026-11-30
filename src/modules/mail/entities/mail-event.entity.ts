@@ -123,8 +123,8 @@ export class MailEventEntity {
   @Column({ type: 'boolean', nullable: true })
   permanent: boolean | null;
 
-  /** Which Flui flow sent it, e.g. `identity` for sign-in mail. Null for everything else. */
-  @Column({ type: 'varchar', length: 32, nullable: true })
+  /** Which Flui flow sent it, e.g. `identity` for sign-in mail, `identity:<installId>` for an identity install's. Null for everything else. */
+  @Column({ type: 'varchar', length: 64, nullable: true })
   category: string | null;
 
   @CreateDateColumn({ type: 'timestamptz' })

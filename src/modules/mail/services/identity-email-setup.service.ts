@@ -18,14 +18,16 @@ import {
   IdentityProviderConnection,
   IdentityProviderEmailClient,
   identityProviderConnection,
+  systemEmailAdmin,
 } from './identity-provider-email.client';
+import { convergeEmailProvider } from '../utils/identity-email-provider.util';
 import { MailProviderResolver } from './mail-provider.resolver';
 import { MailReadinessService } from './mail-readiness.service';
 import { IdentityEmailDedupeService } from './identity-email-dedupe.service';
 import { describeError } from '../utils/mail-error.util';
 
 export const IDENTITY_EMAIL_PATH = '/api/v1/identity/email';
-export const IDENTITY_EMAIL_DESCRIPTION = 'Flui mail';
+export { IDENTITY_EMAIL_DESCRIPTION } from '../utils/identity-email-provider.util';
 const LOCK_NAME = 'mail-identity-email-provider';
 
 export type IdentityEmailState =
@@ -127,7 +129,7 @@ export class IdentityEmailSetupService implements OnApplicationBootstrap {
       .then((r) => r.connection.provider as string)
       .catch(() => null);
     return {
-      state: stateOf(row),
+      state: identityEmailState(row),
       reason: row?.reason ?? null,
       mailProvider,
       providerId: row?.providerId ?? null,
@@ -215,7 +217,8 @@ export class IdentityEmailSetupService implements OnApplicationBootstrap {
     }
   }
 
-  private async senderReady(email: string): Promise<boolean> {
+  /** Whether the transactional sender's domain is verified and can send now. */
+  async senderReady(email: string): Promise<boolean> {
     try {
       const domain = email.split('@')[1];
       return (await this.readiness.current(domain, 'transactional')).ready;
@@ -229,46 +232,17 @@ export class IdentityEmailSetupService implements OnApplicationBootstrap {
     endpoint: string,
   ): Promise<void> {
     const row = await this.row();
-    const all = await this.client.list(conn);
-    const found =
-      all.find((p) => p.id === row?.providerId && p.http) ??
-      all.find((p) => p.http && p.description === IDENTITY_EMAIL_DESCRIPTION) ??
-      null;
-
-    let providerId: string;
-    let signingKey: string | null;
-    let active = false;
-
-    if (!found) {
-      const added = await this.client.addHttp(
-        conn,
-        endpoint,
-        IDENTITY_EMAIL_DESCRIPTION,
-      );
-      providerId = added.id;
-      signingKey = added.signingKey;
-      this.logger.log(`[mail] identity email provider ${providerId} created`);
-    } else {
-      providerId = found.id;
-      active = found.state === 'EMAIL_PROVIDER_ACTIVE';
-      signingKey = found.http?.signingKey ?? (await this.signingKey());
-      const moved = found.http?.endpoint !== endpoint;
-      if (moved || !signingKey) {
-        const updated = await this.client.updateHttp(
-          conn,
-          providerId,
-          endpoint,
-          IDENTITY_EMAIL_DESCRIPTION,
-          !signingKey,
-        );
-        signingKey = updated.signingKey ?? signingKey;
-      }
+    const { providerId, signingKey } = await convergeEmailProvider(
+      systemEmailAdmin(this.client, conn),
+      endpoint,
+      {
+        providerId: row?.providerId ?? null,
+        signingKey: await this.signingKey(),
+      },
+    );
+    if (providerId !== row?.providerId) {
+      this.logger.log(`[mail] identity email provider ${providerId} in use`);
     }
-    if (!signingKey) {
-      throw new Error('the identity provider returned no signing key');
-    }
-    if (!active) await this.client.activate(conn, providerId);
-
     await this.patch({
       providerId,
       endpoint,
@@ -299,7 +273,9 @@ function iso(value: Date | null | undefined): string | null {
   return value ? new Date(value).toISOString() : null;
 }
 
-function stateOf(row: IdentityEmailProviderEntity | null): IdentityEmailState {
+export function identityEmailState(
+  row: { reason: string | null; active: boolean } | null,
+): IdentityEmailState {
   if (!row) return 'not_configured';
   if (row.reason === 'sync_failed') return 'error';
   if (row.active) return row.reason ? 'attention' : 'active';

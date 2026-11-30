@@ -281,6 +281,7 @@ describe('the tools whose request the chat can show', () => {
     'gateway_route_sync',
     'identity_user_block',
     'identity_user_invite',
+    'identity_user_invite_resend',
     'migrate_app',
     'platform_install_values_plan',
     'platform_update_plan',

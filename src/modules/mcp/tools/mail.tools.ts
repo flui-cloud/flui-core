@@ -75,12 +75,17 @@ export const MAIL_TOOLS: ToolDef[] = [
 
   defineTool({
     name: 'mail_identity',
-    routes: ['GET /mail/identity'],
+    routes: ['GET /mail/identity', 'GET /mail/identity/installs/:installId'],
     description:
-      'Whether sign-in mail (email verification, password reset, sign-in codes) goes through Flui. The identity provider posts each message to Flui, which sends it through the transactional provider. `state` is active, attention (pointed at Flui but something is missing, see `reason`), not_configured (the identity provider is left as it is) or error (the last sync failed, see `lastSyncError`). `lastDeliveryAt` and `lastError` describe the last message. Check this first when someone says a verification or reset code never arrived. Re-syncing is a write and is not available here; use `flui mail identity sync`.',
+      "Whether sign-in mail (invitations, email verification, password reset, sign-in codes) goes through Flui. Without installId, the identity provider that runs Flui; with installId (from identity_installs_list), that identity install, which sends under its own name and lower ceilings. The identity server posts each message to Flui, which sends it through the transactional provider. `state` is active, attention (pointed at Flui but something is missing, see `reason`), not_configured (the identity server is left as it is; for an install `reason` unmanaged means it predates Flui's key, disabled that the feature is off) or error (the last sync failed, see `lastSyncError`). `lastDeliveryAt` and `lastError` describe the last message. Check this first when someone says an invitation, verification or reset code never arrived. Re-syncing is a write and is not available here; use `flui mail identity sync [--install <id>]`.",
     scope: MCP_SCOPE.MAIL_READ,
-    inputSchema: {},
-    run: (_args, ctx) => ctx.api.get('/mail/identity'),
+    inputSchema: { installId: z.string().optional() },
+    run: (args, ctx) =>
+      ctx.api.get(
+        args.installId
+          ? `/mail/identity/installs/${encodeURIComponent(args.installId)}`
+          : '/mail/identity',
+      ),
   }),
 
   defineTool({

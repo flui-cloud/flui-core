@@ -106,6 +106,7 @@ import { CatalogInstallIdentity1790000000049 } from './1790000000049-CatalogInst
 import { ClusterNats1790000000050 } from './1790000000050-ClusterNats';
 import { AppPorts1790000000051 } from './1790000000051-AppPorts';
 import { DbImports1790000000052 } from './1790000000052-DbImports';
+import { AppIdentityEmail1790000000053 } from './1790000000053-AppIdentityEmail';
 import { BackfillArtifactApplicationId1787500000000 } from './1787500000000-BackfillArtifactApplicationId';
 import { WireGuardHubKeySealed1790000000000 } from './1790000000000-WireGuardHubKeySealed';
 import { RecoverNodeAccessOperation1790000000001 } from './1790000000001-RecoverNodeAccessOperation';
@@ -225,4 +226,5 @@ export const migrations = [
   ClusterNats1790000000050,
   AppPorts1790000000051,
   DbImports1790000000052,
+  AppIdentityEmail1790000000053,
 ];

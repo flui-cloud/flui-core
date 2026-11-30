@@ -80,6 +80,7 @@ import { MailConnectionEntity } from '../modules/mail/entities/mail-connection.e
 import { IdentityEmailProviderEntity } from '../modules/mail/entities/identity-email-provider.entity';
 import { IdentityEmailDeliveryEntity } from '../modules/mail/entities/identity-email-delivery.entity';
 import { IdentityEmailSendEntity } from '../modules/mail/entities/identity-email-send.entity';
+import { AppIdentityEmailProviderEntity } from '../modules/mail/entities/app-identity-email-provider.entity';
 import { AppIdentityLinkEntity } from '../modules/app-identity/entities/app-identity-link.entity';
 import { ClusterNatsEntity } from '../modules/messaging/entities/cluster-nats.entity';
 import { NatsAccountEntity } from '../modules/messaging/entities/nats-account.entity';
@@ -179,6 +180,7 @@ export const entities = [
   IdentityEmailProviderEntity,
   IdentityEmailDeliveryEntity,
   IdentityEmailSendEntity,
+  AppIdentityEmailProviderEntity,
   AppIdentityLinkEntity,
   ClusterNatsEntity,
   DbImportEntity,

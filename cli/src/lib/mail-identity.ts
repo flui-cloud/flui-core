@@ -1,4 +1,5 @@
 export interface MailIdentityStatus {
+  installId?: string;
   state: 'active' | 'attention' | 'not_configured' | 'error';
   reason: string | null;
   mailProvider: string | null;
@@ -24,7 +25,21 @@ const REASONS: Record<string, string> = {
   sender_not_ready:
     'The transactional provider is not ready to send yet. See `flui mail readiness`.',
   sync_failed: 'The last sync with the identity provider failed.',
+  unmanaged:
+    'This identity install predates the key Flui manages it with. Reinstall it to send its mail through Flui.',
+  disabled:
+    'Sign-in mail for identity installs is turned off on this installation (MAIL_IDENTITY_APP_INSTALLS=false).',
 };
+
+/** What a person told "invited" needs to know about whether an email is on its way. */
+export function invitationMailLine(result: {
+  mail: 'will_send' | 'not_configured';
+  reason?: string;
+}): string {
+  if (result.mail === 'will_send') return 'The invitation is on its way.';
+  const why = describeReason(result.reason ?? null);
+  return `No email was sent: this install's mail does not go through Flui yet.${why ? ` ${why}` : ''}`;
+}
 
 const STATES: Record<MailIdentityStatus['state'], string> = {
   active: 'Sign-in emails are sent through',

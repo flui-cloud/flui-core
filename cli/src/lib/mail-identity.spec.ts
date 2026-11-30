@@ -1,4 +1,8 @@
-import { MailIdentityStatus, mailIdentityLines } from './mail-identity';
+import {
+  MailIdentityStatus,
+  invitationMailLine,
+  mailIdentityLines,
+} from './mail-identity';
 
 const base: MailIdentityStatus = {
   state: 'active',
@@ -44,5 +48,22 @@ describe('flui mail identity output', () => {
       lastErrorAt: '2026-10-13T10:06:00.000Z',
     });
     expect(lines.join('\n')).toContain('Last error: provider down');
+  });
+});
+
+describe('what an invitation says about its email', () => {
+  it('says it is on its way when the install’s mail goes through Flui', () => {
+    expect(invitationMailLine({ mail: 'will_send' })).toBe(
+      'The invitation is on its way.',
+    );
+  });
+
+  it('says no email was sent, and why, when it does not', () => {
+    const line = invitationMailLine({
+      mail: 'not_configured',
+      reason: 'unmanaged',
+    });
+    expect(line).toContain('No email was sent');
+    expect(line).toContain('Reinstall it');
   });
 });

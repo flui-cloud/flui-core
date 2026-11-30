@@ -1,3 +1,5 @@
+import type { IdentityEmailProviderAdmin } from '../../mail/utils/identity-email-provider.util';
+
 export type IdentityUserState = 'active' | 'invited' | 'blocked' | 'locked';
 
 export interface IdentityUser {
@@ -29,7 +31,7 @@ export interface InvitedUser {
  * Everything Flui does with the identity server of a customer, and nothing
  * more: anything else is done in that server's own console.
  */
-export interface IdentityPool {
+export interface IdentityPool extends IdentityEmailProviderAdmin {
   readonly issuer: string;
   ensureProject(name: string): Promise<string>;
   createClient(
@@ -39,6 +41,8 @@ export interface IdentityPool {
   deleteClient(projectId: string, appId: string): Promise<void>;
   listUsers(): Promise<IdentityUser[]>;
   inviteUser(user: InvitedUser): Promise<{ id: string }>;
+  /** Mails the pending invitation again; the code never comes back to Flui. */
+  resendInvite(id: string): Promise<void>;
   blockUser(id: string): Promise<void>;
   unblockUser(id: string): Promise<void>;
   /** Everything needed to rebuild the users elsewhere, password hashes and OTP secrets included; never passkeys. */

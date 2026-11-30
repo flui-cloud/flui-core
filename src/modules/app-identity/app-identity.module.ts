@@ -3,10 +3,11 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ApplicationsModule } from '../applications/applications.module';
 import { DnsModule } from '../dns/dns.module';
 import { EncryptionModule } from '../shared/encryption/encryption.module';
+import { IdentityPoolModule } from './identity-pool.module';
+import { AppIdentityEmailModule } from './app-identity-email.module';
 import { AppIdentityLinkEntity } from './entities/app-identity-link.entity';
 import { ApplicationEntity } from '../applications/entities/application.entity';
 import { AppIdentityService } from './services/app-identity.service';
-import { IdentityPoolResolver } from './services/identity-pool.resolver';
 import { AppIdentityController } from './controllers/app-identity.controller';
 
 @Module({
@@ -15,9 +16,11 @@ import { AppIdentityController } from './controllers/app-identity.controller';
     ApplicationsModule,
     DnsModule,
     EncryptionModule,
+    IdentityPoolModule,
+    AppIdentityEmailModule,
   ],
   controllers: [AppIdentityController],
-  providers: [AppIdentityService, IdentityPoolResolver],
-  exports: [AppIdentityService, IdentityPoolResolver],
+  providers: [AppIdentityService],
+  exports: [AppIdentityService, IdentityPoolModule],
 })
 export class AppIdentityModule {}

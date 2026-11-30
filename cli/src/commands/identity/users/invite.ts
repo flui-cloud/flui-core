@@ -1,10 +1,11 @@
 import { Args, Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { IdentityClient } from '../../../lib/identity-client';
+import { invitationMailLine } from '../../../lib/mail-identity';
 
 export default class IdentityUsersInvite extends Command {
   static readonly description =
-    'Invite a person to an identity install; the identity server mails the invitation';
+    'Invite a person to an identity install, and say whether the invitation email is sent';
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> <install-id> --email alice@example.com --given-name Alice --family-name Doe',
   ];
@@ -22,13 +23,19 @@ export default class IdentityUsersInvite extends Command {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(IdentityUsersInvite);
-    const { id } = await IdentityClient.fromConfig().invite(args.install, {
+    const result = await IdentityClient.fromConfig().invite(args.install, {
       email: flags.email,
       givenName: flags['given-name'],
       familyName: flags['family-name'],
     });
     this.log(
-      `${chalk.green('✔')} Invited ${flags.email} ${chalk.dim('(' + id + ')')}`,
+      `${chalk.green('✔')} Invited ${flags.email} ${chalk.dim('(' + result.id + ')')}`,
+    );
+    const line = invitationMailLine(result);
+    this.log(
+      result.mail === 'will_send'
+        ? `  ${chalk.dim(line)}`
+        : `  ${chalk.yellow(line)}`,
     );
   }
 }

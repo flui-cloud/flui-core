@@ -72,3 +72,39 @@ export class IdentityEmailStatusDto {
   @ApiProperty({ nullable: true })
   lastError: string | null;
 }
+
+export const APP_IDENTITY_EMAIL_REASONS = [
+  'identity_provider_unreachable',
+  'endpoint_unknown',
+  'no_transactional_connection',
+  'no_sender',
+  'sender_not_ready',
+  'sync_failed',
+  'unmanaged',
+  'disabled',
+];
+
+export class AppIdentityEmailStatusDto extends IdentityEmailStatusDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ description: 'The identity install this is about.' })
+  installId: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    nullable: true,
+    enum: APP_IDENTITY_EMAIL_REASONS,
+    description:
+      'unmanaged: the install predates the key Flui manages it with. disabled: sign-in mail for identity installs is turned off on this installation.',
+  })
+  reason: string | null;
+}
+
+export class IdentityInstallMailDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ enum: ['active', 'attention', 'not_configured', 'error'] })
+  state: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ nullable: true, enum: APP_IDENTITY_EMAIL_REASONS })
+  reason: string | null;
+}

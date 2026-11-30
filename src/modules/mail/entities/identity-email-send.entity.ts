@@ -8,6 +8,7 @@ import { Column, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
 @Entity('identity_email_sends')
 @Index('idx_identity_email_sends_recipient', ['recipientHash', 'sentAt'])
 @Index('idx_identity_email_sends_sent', ['sentAt'])
+@Index('idx_identity_email_sends_install', ['installId', 'sentAt'])
 export class IdentityEmailSendEntity {
   @PrimaryGeneratedColumn('increment', { type: 'bigint' })
   id: string;
@@ -17,4 +18,8 @@ export class IdentityEmailSendEntity {
 
   @Column({ type: 'timestamptz', default: () => 'now()' })
   sentAt: Date;
+
+  /** The identity install that sent it; null for the system identity provider. */
+  @Column({ type: 'uuid', nullable: true })
+  installId: string | null;
 }

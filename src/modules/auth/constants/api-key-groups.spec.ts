@@ -156,6 +156,7 @@ describe('permission groups — the taxonomy', () => {
         'identity_installs_list',
         'identity_user_block',
         'identity_user_invite',
+        'identity_user_invite_resend',
         'identity_users_list',
         'integration_status',
         'log_sources',

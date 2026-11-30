@@ -14,6 +14,13 @@ export interface IdentityInstall {
   name: string;
   issuer: string | null;
   managed: boolean;
+  mail?: { state: string; reason: string | null };
+}
+
+export interface InvitationResult {
+  id: string;
+  mail: 'will_send' | 'not_configured';
+  reason?: string;
 }
 
 export interface IdentityEnvNames {
@@ -58,10 +65,16 @@ export class IdentityClient {
   invite(
     installId: string,
     person: { email: string; givenName: string; familyName: string },
-  ): Promise<{ id: string }> {
+  ): Promise<InvitationResult> {
     return this.api.post(
       `/identity/installs/${encodeURIComponent(installId)}/users`,
       person,
+    );
+  }
+
+  resendInvite(installId: string, userId: string): Promise<InvitationResult> {
+    return this.api.post(
+      `/identity/installs/${encodeURIComponent(installId)}/users/${encodeURIComponent(userId)}/resend-invite`,
     );
   }
 

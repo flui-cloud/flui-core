@@ -1,5 +1,7 @@
+import { FindOperator } from 'typeorm';
 import {
   IdentityEmailLimitService,
+  appIdentityEmailLimits,
   identityEmailLimits,
   identityRecipientHash,
 } from './identity-email-limit.service';
@@ -8,8 +10,12 @@ const NOW = new Date('2026-11-21T12:00:00.000Z');
 
 function build(counts: { recipient: number; hour: number }) {
   const sends = {
-    count: jest.fn(async ({ where }: { where: { recipientHash?: string } }) =>
-      where.recipientHash ? counts.recipient : counts.hour,
+    count: jest.fn(
+      async ({
+        where,
+      }: {
+        where: { recipientHash?: string; installId?: unknown };
+      }) => (where.recipientHash ? counts.recipient : counts.hour),
     ),
     insert: jest.fn(),
     delete: jest.fn(),
@@ -61,5 +67,44 @@ describe('ceilings on sign-in mail', () => {
     await service.purge(NOW);
     const [{ sentAt }] = sends.delete.mock.calls[0];
     expect(sentAt.value).toEqual(new Date('2026-11-20T12:00:00.000Z'));
+  });
+
+  it('gives identity installs lower ceilings of their own', () => {
+    expect(appIdentityEmailLimits({})).toEqual({
+      perRecipientPerDay: 10,
+      perHour: 30,
+    });
+    expect(
+      appIdentityEmailLimits({ IDENTITY_EMAIL_APP_PER_HOUR: '5' }).perHour,
+    ).toBe(5);
+  });
+
+  it('counts the system apart from every install, so an install’s burst never stops a system reset', async () => {
+    const { service, sends } = build({ recipient: 0, hour: 0 });
+    await service.reached('h', NOW, { perRecipientPerDay: 20, perHour: 100 });
+    for (const [{ where }] of sends.count.mock.calls) {
+      expect(where.installId).toBeInstanceOf(FindOperator);
+      expect((where.installId as FindOperator<unknown>).type).toBe('isNull');
+    }
+    sends.count.mockClear();
+    await service.reached(
+      'h',
+      NOW,
+      { perRecipientPerDay: 10, perHour: 30 },
+      'inst-1',
+    );
+    for (const [{ where }] of sends.count.mock.calls) {
+      expect(where.installId).toBe('inst-1');
+    }
+  });
+
+  it('records which install a send came from', async () => {
+    const { service, sends } = build({ recipient: 0, hour: 0 });
+    await service.record('h', NOW, 'inst-1');
+    await service.record('h', NOW);
+    expect(sends.insert.mock.calls).toEqual([
+      [{ recipientHash: 'h', sentAt: NOW, installId: 'inst-1' }],
+      [{ recipientHash: 'h', sentAt: NOW, installId: null }],
+    ]);
   });
 });

@@ -102,7 +102,7 @@ export interface KnowledgeSources {
 
 export const KNOWLEDGE_SOURCES: KnowledgeSources = {
   docsRepo: 'dawit-io/flui-docs',
-  docsRef: '005ab025eeee8285d4b6ea38009f47d28e6a5f6c',
+  docsRef: 'bc81fb75017c929e5f79231c4c24ea8da7e96505',
   specRepo: 'flui-cloud/flui-spec',
   specRef: 'v0.13.0',
 };

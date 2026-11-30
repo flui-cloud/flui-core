@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThan, MoreThan, Repository } from 'typeorm';
+import { IsNull, LessThan, MoreThan, Repository } from 'typeorm';
 import { createHmac } from 'node:crypto';
 import { IdentityEmailSendEntity } from '../entities/identity-email-send.entity';
 
@@ -30,6 +30,22 @@ export function identityEmailLimits(
   };
 }
 
+/**
+ * An identity install's own ceilings, lower than the system's: a tenant's
+ * sign-up form must not become a way to mail strangers from Flui's domain.
+ */
+export function appIdentityEmailLimits(
+  env: NodeJS.ProcessEnv = process.env,
+): IdentityEmailLimits {
+  return {
+    perRecipientPerDay: whole(
+      env.IDENTITY_EMAIL_APP_MAX_PER_RECIPIENT_PER_DAY,
+      10,
+    ),
+    perHour: whole(env.IDENTITY_EMAIL_APP_PER_HOUR, 30),
+  };
+}
+
 /** Keyed, so the table never holds an address nor anything that leads back to one. */
 export function identityRecipientHash(email: string, key: string): string {
   return createHmac('sha256', key)
@@ -49,29 +65,40 @@ export class IdentityEmailLimitService {
     private readonly sends: Repository<IdentityEmailSendEntity>,
   ) {}
 
+  /** `installId` null is the system identity provider; each install is counted apart from it and from the others. */
   async reached(
     recipientHash: string,
     now: Date = new Date(),
     limits: IdentityEmailLimits = identityEmailLimits(),
+    installId: string | null = null,
   ): Promise<IdentityEmailLimit | null> {
+    const sender = installId ?? IsNull();
     const today = await this.sends.count({
       where: {
         recipientHash,
+        installId: sender,
         sentAt: MoreThan(new Date(now.getTime() - DAY_MS)),
       },
     });
     if (today >= limits.perRecipientPerDay) return 'recipient';
     if (limits.perHour > 0) {
       const lastHour = await this.sends.count({
-        where: { sentAt: MoreThan(new Date(now.getTime() - HOUR_MS)) },
+        where: {
+          installId: sender,
+          sentAt: MoreThan(new Date(now.getTime() - HOUR_MS)),
+        },
       });
       if (lastHour >= limits.perHour) return 'hourly';
     }
     return null;
   }
 
-  async record(recipientHash: string, now: Date = new Date()): Promise<void> {
-    await this.sends.insert({ recipientHash, sentAt: now });
+  async record(
+    recipientHash: string,
+    now: Date = new Date(),
+    installId: string | null = null,
+  ): Promise<void> {
+    await this.sends.insert({ recipientHash, sentAt: now, installId });
   }
 
   async purge(now: Date = new Date()): Promise<void> {

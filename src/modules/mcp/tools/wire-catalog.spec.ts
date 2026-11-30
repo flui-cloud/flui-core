@@ -168,6 +168,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
     familyName: 'Doe',
   },
   identity_user_block: { installId: 'i1', userId: 'u1', blocked: true },
+  identity_user_invite_resend: { installId: 'i1', userId: 'u1' },
   app_identity_get: { id: 'a1' },
   app_identity_connect: {
     id: 'a1',
@@ -568,6 +569,10 @@ describe('strada B — the whole tool catalogue goes over the wire', () => {
     ['identity_users_list', 'GET /identity/installs/i1/users'],
     ['identity_user_invite', 'POST /identity/installs/i1/users'],
     ['identity_user_block', 'POST /identity/installs/i1/users/u1/block'],
+    [
+      'identity_user_invite_resend',
+      'POST /identity/installs/i1/users/u1/resend-invite',
+    ],
     ['app_identity_get', 'GET /applications/a1/identity'],
     ['app_identity_connect', 'PUT /applications/a1/identity'],
     ['app_identity_disconnect', 'DELETE /applications/a1/identity'],

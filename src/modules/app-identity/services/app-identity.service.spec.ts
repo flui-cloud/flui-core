@@ -7,7 +7,13 @@ import { IdentityPool } from '../zitadel/identity-pool';
 
 const USER = { userId: 'u1', email: 'u1@example.com' } as never;
 
-function build(options: { serverKey?: string | null; denied?: boolean } = {}) {
+function build(
+  options: {
+    serverKey?: string | null;
+    denied?: boolean;
+    mail?: { state: string; reason: string | null };
+  } = {},
+) {
   const pool = {
     issuer: '',
     ensureProject: jest.fn(async () => 'p1'),
@@ -22,7 +28,17 @@ function build(options: { serverKey?: string | null; denied?: boolean } = {}) {
     blockUser: jest.fn(async () => undefined),
     unblockUser: jest.fn(async () => undefined),
     exportUsers: jest.fn(async () => ({ orgs: [] })),
+    resendInvite: jest.fn(async () => undefined),
+    listEmailProviders: jest.fn(async () => []),
+    addHttpEmailProvider: jest.fn(async () => ({ id: 'e1', signingKey: 'k' })),
+    updateHttpEmailProvider: jest.fn(async () => ({ signingKey: null })),
+    activateEmailProvider: jest.fn(async () => undefined),
   } satisfies IdentityPool;
+  const mailState = options.mail ?? { state: 'active', reason: null };
+  const mail = {
+    mailState: jest.fn(async () => mailState),
+    readyToSend: jest.fn(async () => mailState),
+  };
   const made: Array<{ issuer: string; key: string }> = [];
   const server = {
     id: 'srv',
@@ -120,8 +136,9 @@ function build(options: { serverKey?: string | null; denied?: boolean } = {}) {
       },
     } as never,
     resolver,
+    mail as never,
   );
-  return { service, pool, made, applications, deploy, links, access };
+  return { service, pool, made, applications, deploy, links, access, mail };
 }
 
 describe('sign-in for the users of a customer’s apps', () => {
@@ -137,6 +154,7 @@ describe('sign-in for the users of a customer’s apps', () => {
         name: 'Company login',
         issuer: 'https://id.example.com',
         managed: true,
+        mail: { state: 'active', reason: null },
       },
       {
         identityInstallId: 'inst-2',
@@ -144,8 +162,65 @@ describe('sign-in for the users of a customer’s apps', () => {
         name: 'Old',
         issuer: 'https://shop.example.com',
         managed: false,
+        mail: { state: 'active', reason: null },
       },
     ]);
+  });
+
+  it('says an invitation will be mailed when the install’s mail goes through Flui', async () => {
+    const { service, pool, mail } = build();
+    await expect(
+      service.invite(USER, 'inst-1', {
+        email: 'alice@example.com',
+        givenName: 'Alice',
+        familyName: 'Doe',
+      }),
+    ).resolves.toEqual({ id: 'new-user', mail: 'will_send' });
+    expect(mail.readyToSend).toHaveBeenCalledWith('inst-1');
+    expect(pool.inviteUser).toHaveBeenCalled();
+  });
+
+  it('still invites, but says nothing will be mailed and why, when the install’s mail is not set up', async () => {
+    const { service, pool } = build({
+      mail: { state: 'not_configured', reason: 'sender_not_ready' },
+    });
+    await expect(
+      service.invite(USER, 'inst-1', {
+        email: 'alice@example.com',
+        givenName: 'Alice',
+        familyName: 'Doe',
+      }),
+    ).resolves.toEqual({
+      id: 'new-user',
+      mail: 'not_configured',
+      reason: 'sender_not_ready',
+    });
+    expect(pool.inviteUser).toHaveBeenCalled();
+  });
+
+  it('does not promise a mail from an install pointed at Flui but missing its sender', async () => {
+    const { service } = build({
+      mail: { state: 'attention', reason: 'no_sender' },
+    });
+    await expect(service.resendInvite(USER, 'inst-1', 'u-9')).resolves.toEqual({
+      id: 'u-9',
+      mail: 'not_configured',
+      reason: 'no_sender',
+    });
+  });
+
+  it('resends an invitation only for someone who may change the install, and never returns the code', async () => {
+    const { service, pool, access } = build();
+    await expect(service.resendInvite(USER, 'inst-1', 'u-9')).resolves.toEqual({
+      id: 'u-9',
+      mail: 'will_send',
+    });
+    expect(pool.resendInvite).toHaveBeenCalledWith('u-9');
+    expect(access.assertCan).toHaveBeenCalledWith(
+      USER,
+      'app:write',
+      expect.anything(),
+    );
   });
 
   it('manages an identity install with the key only that install holds, at its own address', async () => {

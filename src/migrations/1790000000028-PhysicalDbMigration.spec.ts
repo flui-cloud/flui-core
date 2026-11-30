@@ -69,6 +69,7 @@ describe('PhysicalDbMigration1790000000028', () => {
       'ClusterNats1790000000050',
       'AppPorts1790000000051',
       'DbImports1790000000052',
+      'AppIdentityEmail1790000000053',
     ]);
     expect(migrations[at - 1].name).toMatch(/179000000002[67]$/);
   });
