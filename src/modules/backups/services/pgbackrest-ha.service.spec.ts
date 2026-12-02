@@ -2,7 +2,6 @@ jest.mock('@kubernetes/client-node', () => ({
   dumpYaml: (o: unknown) => JSON.stringify(o),
 }));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { BadRequestException } from '@nestjs/common';
 import { PgBackrestHaService, describeFailure } from './pgbackrest-ha.service';

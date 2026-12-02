@@ -1,6 +1,5 @@
 // Pulled in transitively and ships ESM jest will not parse; unused on this path.
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { BackupPolicyScheduler } from './backup-policy.scheduler';
 

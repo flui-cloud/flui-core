@@ -1,5 +1,4 @@
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { haJoinOutcome } from '../services/ha-server-join.service';
 import { ClusterQueueProcessor } from './cluster-queue.processor';

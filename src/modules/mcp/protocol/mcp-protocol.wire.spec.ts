@@ -180,6 +180,7 @@ describe('MCP endpoint on the wire', () => {
     const req = request(app.getHttpServer())
       .post('/mcp')
       .set('Accept', 'application/json, text/event-stream')
+      .set('MCP-Protocol-Version', '2026-07-28')
       .set('Mcp-Method', body.method);
     const name = body.params?.name;
     if (typeof name === 'string') req.set('Mcp-Name', name);
@@ -273,6 +274,7 @@ describe('MCP endpoint on the wire', () => {
     const res = await request(app.getHttpServer())
       .post('/mcp')
       .set('Accept', 'application/json')
+      .set('MCP-Protocol-Version', '2026-07-28')
       .send({
         jsonrpc: '2.0',
         id: 4,
@@ -290,6 +292,7 @@ describe('MCP endpoint on the wire', () => {
     const res = await request(app.getHttpServer())
       .post('/mcp')
       .set('Accept', 'application/json')
+      .set('MCP-Protocol-Version', '2026-07-28')
       .set('Mcp-Method', 'tools/call')
       .set('Mcp-Name', 'aa_first')
       .send({
@@ -459,6 +462,7 @@ describe('MCP endpoint on the wire', () => {
       const res = await request(app.getHttpServer())
         .post('/mcp')
         .set('Accept', 'application/json, text/event-stream')
+        .set('MCP-Protocol-Version', '2026-07-28')
         .set('Mcp-Method', 'tools/call')
         .set('Mcp-Name', 'ask_person')
         .send({
@@ -478,6 +482,7 @@ describe('MCP endpoint on the wire', () => {
       const res = await request(app.getHttpServer())
         .post('/mcp')
         .set('Accept', 'application/json, text/event-stream')
+        .set('MCP-Protocol-Version', '2026-07-28')
         .set('Mcp-Method', 'tools/call')
         .set('Mcp-Name', 'ask_person')
         .send({

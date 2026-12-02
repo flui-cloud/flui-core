@@ -1,5 +1,4 @@
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { ClusterQueueProcessor } from './cluster-queue.processor';
 import { ReconciliationStatus } from '../../shared/enums/reconciliation-status.enum';

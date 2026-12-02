@@ -5,10 +5,6 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({
-  __esModule: true,
-  default: class {},
-}));
 
 import { ConflictException } from '@nestjs/common';
 import { ClusterValidationService } from './cluster-validation.service';

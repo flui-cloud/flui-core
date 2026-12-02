@@ -1,7 +1,6 @@
 // The service pulls in the provider graph, which reaches ESM-only packages
 // Jest cannot load. Stub them: none is exercised here.
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { ServersService } from './servers.service';
 

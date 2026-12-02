@@ -1,6 +1,5 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { BillingEstimatorService } from './billing-estimator.service';
 import { BackupDestinationsService } from './backup-destinations.service';

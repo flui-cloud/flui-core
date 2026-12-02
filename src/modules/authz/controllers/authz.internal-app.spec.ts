@@ -1,6 +1,5 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { ForbiddenException } from '@nestjs/common';
 import { AuthzController } from './authz.controller';

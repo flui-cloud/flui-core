@@ -50,6 +50,7 @@ async function listTools(): Promise<string[]> {
         headers: {
           'content-type': 'application/json',
           accept: 'application/json',
+          'MCP-Protocol-Version': '2026-07-28',
           'Mcp-Method': 'tools/list',
         },
         body: JSON.stringify({

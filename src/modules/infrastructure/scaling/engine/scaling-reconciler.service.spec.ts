@@ -3,7 +3,6 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 // And the actuator reaches the service that buys, which reaches the VNet maths
 // and an ESM-only CIDR package. Nothing here calls through either.
-jest.mock('ip-cidr', () => ({}));
 
 import { Repository } from 'typeorm';
 import {

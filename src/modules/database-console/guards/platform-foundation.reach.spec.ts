@@ -2,7 +2,6 @@ jest.mock('@kubernetes/client-node', () => ({
   PortForward: class {},
   CoreV1Api: class {},
 }));
-jest.mock('ip-cidr', () => ({}));
 jest.mock('@octokit/rest', () => ({ Octokit: jest.fn() }));
 jest.mock('@octokit/auth-app', () => ({ createAppAuth: jest.fn() }));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));

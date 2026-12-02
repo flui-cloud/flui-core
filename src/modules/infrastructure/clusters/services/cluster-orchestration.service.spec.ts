@@ -1,7 +1,6 @@
 // Pulled in transitively and ship ESM that jest won't parse; unused on these paths.
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { ClusterOrchestrationService } from './cluster-orchestration.service';
 

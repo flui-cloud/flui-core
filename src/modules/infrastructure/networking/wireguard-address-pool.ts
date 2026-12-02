@@ -12,9 +12,15 @@ export const CLUSTER_RESERVED_CIDRS = ['10.42.0.0/16', '10.43.0.0/16'];
 
 export const DEFAULT_MANAGEMENT_POOL = '10.250.0.0/16';
 
-const IPV4_CIDR_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
+const OCTET = String.raw`(0|[1-9]\d{0,2})`;
 
-const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const IPV4_CIDR_RE = new RegExp(
+  String.raw`^${OCTET}\.${OCTET}\.${OCTET}\.${OCTET}\/(\d{1,2})$`,
+);
+
+const IPV4_RE = new RegExp(
+  String.raw`^${OCTET}\.${OCTET}\.${OCTET}\.${OCTET}$`,
+);
 
 /**
  * An IPv6 range, which for every question this module answers is not a wrong
@@ -47,7 +53,7 @@ export function parseCidr(cidr: string): Ipv4Cidr {
     throw new BadRequestException(`Not an IPv4 CIDR: "${cidr}"`);
   }
   const addr = toInt(octets);
-  return { base: addr & maskOf(prefix), prefix };
+  return { base: networkOf(addr, prefix), prefix };
 }
 
 export function parseIp(ip: string): number {
@@ -97,8 +103,8 @@ export function nextFreeBlock(
   const used = new Set(
     ipv4CidrsOnly(taken)
       .map((t) => parseCidr(t))
-      .filter((t) => (t.base & maskOf(net.prefix)) === net.base)
-      .map((t) => t.base & maskOf(prefix)),
+      .filter((t) => networkOf(t.base, net.prefix) === net.base)
+      .map((t) => networkOf(t.base, prefix)),
   );
   // A /0 is the whole address space: one candidate, and a step of zero would
   // walk the loop below forever.
@@ -122,7 +128,7 @@ export function nextFreeBlock(
  */
 export function cidrContains(cidr: string, ip: string): boolean {
   const range = parseCidr(cidr);
-  return (parseIp(ip) & maskOf(range.prefix)) === range.base;
+  return networkOf(parseIp(ip), range.prefix) === range.base;
 }
 
 /**
@@ -169,7 +175,7 @@ export class WireGuardAddressPool {
   }
 
   contains(ip: string): boolean {
-    return (parseIp(ip) & maskOf(this.cidr.prefix)) === this.cidr.base;
+    return networkOf(parseIp(ip), this.cidr.prefix) === this.cidr.base;
   }
 
   /**
@@ -183,7 +189,7 @@ export class WireGuardAddressPool {
     const used = new Set<number>();
     for (const ip of taken) {
       const value = parseIp(ip);
-      if ((value & maskOf(this.cidr.prefix)) === this.cidr.base) {
+      if (networkOf(value, this.cidr.prefix) === this.cidr.base) {
         used.add(value);
       }
     }
@@ -204,6 +210,10 @@ export class WireGuardAddressPool {
 
 function maskOf(prefix: number): number {
   return prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
+}
+
+function networkOf(address: number, prefix: number): number {
+  return (address & maskOf(prefix)) >>> 0;
 }
 
 function toInt(octets: number[]): number {

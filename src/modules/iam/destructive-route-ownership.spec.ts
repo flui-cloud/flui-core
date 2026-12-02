@@ -1,7 +1,6 @@
 // These controllers' import graphs reach ESM-only packages ts-jest cannot
 // transform; the suite constructs each one with stubs and calls one method.
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
 jest.mock('@octokit/rest', () => ({ Octokit: class {} }));

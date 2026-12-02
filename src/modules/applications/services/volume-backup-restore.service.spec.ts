@@ -1,6 +1,5 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { VolumeBackupRestoreService } from './volume-backup-restore.service';

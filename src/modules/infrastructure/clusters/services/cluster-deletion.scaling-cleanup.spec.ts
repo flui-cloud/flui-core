@@ -1,6 +1,5 @@
 // The service reaches the VNet maths through its neighbours, and that pulls in
 // an ESM-only CIDR package ts-jest cannot transform. Nothing here calls it.
-jest.mock('ip-cidr', () => ({}));
 jest.mock('@kubernetes/client-node', () => ({}));
 
 import { Repository } from 'typeorm';

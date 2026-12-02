@@ -1,5 +1,4 @@
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { OrphanedClaimsService } from './orphaned-claims.service';
 

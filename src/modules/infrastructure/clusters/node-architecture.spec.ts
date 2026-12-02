@@ -1,10 +1,6 @@
 jest.mock('@kubernetes/client-node', () => ({ CoreV1Api: class {} }));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({
-  __esModule: true,
-  default: class {},
-}));
 
 import { ClustersService } from './clusters.service';
 import { ClustersController } from './clusters.controller';

@@ -1,6 +1,5 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { mayShareHost, normalizeRoutePath } from './route-host-sharing.util';
 import { AppEndpointService } from '../services/app-endpoint.service';

@@ -1,6 +1,5 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { PostgresDumpService } from './logical-dump.service';
 import { DumpFamily, dumpScript, loadScript } from './logical-dump.util';

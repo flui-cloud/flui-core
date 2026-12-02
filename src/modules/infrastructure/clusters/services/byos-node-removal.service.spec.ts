@@ -1,9 +1,3 @@
-// ByosNodeRemovalService → byos-vnet → vnets.service → subnet-calculator →
-// ip-cidr is ESM-only; stub the calculator (unused here) so the graph loads.
-jest.mock('../../vnets/utils/subnet-calculator', () => ({
-  SubnetCalculator: { validateSubnetInRange: () => true },
-}));
-
 import { ByosNodeRemovalService } from './byos-node-removal.service';
 import { NodeType } from '../entities/cluster-node.entity';
 import { OperationStatus } from '../../servers/entities/infrastructure-operations.entity';

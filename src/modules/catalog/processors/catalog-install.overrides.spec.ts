@@ -1,7 +1,6 @@
 // The processor's import graph reaches ESM-only packages ts-jest cannot
 // transform; the suite calls one pure method and constructs nothing.
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
 jest.mock('@octokit/rest', () => ({ Octokit: class {} }));

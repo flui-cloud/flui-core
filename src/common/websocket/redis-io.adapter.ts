@@ -11,7 +11,7 @@ const CLOSE_TIMEOUT_MS = 2_000;
  * browsers connected to the other copies too, through Redis.
  */
 export class RedisIoAdapter extends IoAdapter {
-  private readonly logger = new Logger(RedisIoAdapter.name);
+  private readonly redisLogger = new Logger(RedisIoAdapter.name);
   private adapter?: ReturnType<
     typeof import('@socket.io/redis-adapter').createAdapter
   >;
@@ -25,7 +25,7 @@ export class RedisIoAdapter extends IoAdapter {
     const { createAdapter } = await import('@socket.io/redis-adapter');
     const pub = new Redis({ ...options, lazyConnect: true });
     const sub = pub.duplicate();
-    keepPublishFailuresLocal(pub, this.logger);
+    keepPublishFailuresLocal(pub, this.redisLogger);
     this.clients = [pub, sub];
     try {
       await Promise.all([pub.connect(), sub.connect()]);
@@ -34,7 +34,9 @@ export class RedisIoAdapter extends IoAdapter {
       throw err;
     }
     this.adapter = createAdapter(pub, sub, { key: 'flui:socket.io' });
-    this.logger.log('Websocket events are shared between copies of the API');
+    this.redisLogger.log(
+      'Websocket events are shared between copies of the API',
+    );
   }
 
   createIOServer(port: number, options?: ServerOptions): unknown {
@@ -50,11 +52,11 @@ export class RedisIoAdapter extends IoAdapter {
    * reach the queues.
    */
   async dispose(): Promise<void> {
-    await Promise.all(this.clients.map((c) => this.closeClient(c)));
+    await Promise.all(this.clients.map((c) => this.closeRedisClient(c)));
   }
 
   /** A client that never connected would hold `quit()` forever in its offline queue. */
-  private async closeClient(client: Redis): Promise<void> {
+  private async closeRedisClient(client: Redis): Promise<void> {
     if (client.status === 'ready') {
       let timer: NodeJS.Timeout | undefined;
       await Promise.race([

@@ -1,5 +1,4 @@
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { ClusterDnsZoneService } from './cluster-dns-zone.service';
 import { ReconciliationStatus } from '../../infrastructure/shared/enums/reconciliation-status.enum';

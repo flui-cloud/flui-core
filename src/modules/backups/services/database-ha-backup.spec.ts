@@ -1,6 +1,5 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { BadRequestException } from '@nestjs/common';
 import { PostgresDumpService } from './logical-dump.service';

@@ -1,10 +1,3 @@
-// byos-vnet.service → vnets.service → subnet-calculator → ip-cidr is ESM-only
-// and jest can't transform it; we use a mock VNetsService anyway, so stub the
-// calculator module to keep the import graph loadable.
-jest.mock('../../vnets/utils/subnet-calculator', () => ({
-  SubnetCalculator: { validateSubnetInRange: () => true },
-}));
-
 import { NotFoundException } from '@nestjs/common';
 import { ByosVNetService } from './byos-vnet.service';
 import { NodeType } from '../entities/cluster-node.entity';

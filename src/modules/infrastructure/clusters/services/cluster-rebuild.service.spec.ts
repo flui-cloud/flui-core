@@ -1,7 +1,6 @@
 // The Kubernetes client ships ESM and this project's jest transforms only
 // `jose`; every call it would make is stubbed here.
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { ClusterRebuildService } from './cluster-rebuild.service';
 import { ControlRestoreSourceService } from './control-restore-source.service';

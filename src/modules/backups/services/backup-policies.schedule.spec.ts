@@ -1,6 +1,5 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { BackupPoliciesService } from './backup-policies.service';
 import { BackupEngineClass } from '../enums/backup-engine-class.enum';

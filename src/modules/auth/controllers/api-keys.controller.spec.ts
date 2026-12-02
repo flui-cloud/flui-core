@@ -8,10 +8,6 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({
-  __esModule: true,
-  default: class {},
-}));
 
 import { INestApplication } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';

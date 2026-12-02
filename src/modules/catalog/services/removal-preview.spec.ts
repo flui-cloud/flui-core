@@ -1,7 +1,6 @@
 // The service's import graph reaches ESM-only packages ts-jest cannot
 // transform; this suite constructs it with stubs and calls one method.
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 jest.mock('@octokit/rest', () => ({ Octokit: class {} }));
 jest.mock('@octokit/auth-app', () => ({ createAppAuth: jest.fn() }));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));

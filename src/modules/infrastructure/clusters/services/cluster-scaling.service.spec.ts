@@ -16,12 +16,6 @@ jest.mock('../../shared/services/kubernetes.service', () => ({
   KubernetesService: class {},
 }));
 
-// cluster-scaling → byos-node-removal → byos-vnet → vnets.service →
-// subnet-calculator → ip-cidr is ESM-only; stub the calculator (unused here).
-jest.mock('../../vnets/utils/subnet-calculator', () => ({
-  SubnetCalculator: { validateSubnetInRange: () => true },
-}));
-
 import { ClusterScalingService } from './cluster-scaling.service';
 import { ClusterStatus } from '../entities/cluster.entity';
 import { NodeType } from '../entities/cluster-node.entity';

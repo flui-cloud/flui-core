@@ -1,7 +1,6 @@
 // Same reason as the sibling spec: the processor's import graph reaches
 // ESM-only packages ts-jest cannot transform. Nothing is constructed here.
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
 jest.mock('@octokit/rest', () => ({ Octokit: class {} }));

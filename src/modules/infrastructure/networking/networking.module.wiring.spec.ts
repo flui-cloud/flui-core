@@ -5,7 +5,6 @@ jest.mock('@kubernetes/client-node', () => ({
   PatchStrategy: { MergePatch: 'application/merge-patch+json' },
 }));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { Module } from '@nestjs/common';
 import { DataSource } from 'typeorm';

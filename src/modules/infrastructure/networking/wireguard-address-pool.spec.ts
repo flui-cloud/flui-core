@@ -34,6 +34,15 @@ describe('address arithmetic', () => {
     expect(() => parseIp('10.250.1')).toThrow(BadRequestException);
     expect(() => parseIp('10.250.1.999')).toThrow(BadRequestException);
   });
+
+  it('refuses an octet with a leading zero, which resolvers read as octal', () => {
+    expect(() => parseIp('010.250.1.1')).toThrow(BadRequestException);
+    expect(() => parseIp('10.250.01.1')).toThrow(BadRequestException);
+    expect(() => cidrContains('10.250.0.0/16', '10.250.00.1')).toThrow(
+      BadRequestException,
+    );
+    expect(formatIp(parseIp('10.0.0.0'))).toBe('10.0.0.0');
+  });
 });
 
 describe('WireGuardAddressPool', () => {
@@ -151,6 +160,21 @@ describe('nextFreeBlock', () => {
     expect(() => nextFreeBlock('10.250.0.0/24', [], 16)).toThrow(
       /does not fit/,
     );
+  });
+});
+
+describe('above 128.0.0.0', () => {
+  it('hands out blocks of a network whose addresses have the high bit set', () => {
+    expect(nextFreeBlock('192.168.0.0/16', ['192.168.0.0/24'], 24)).toBe(
+      '192.168.1.0/24',
+    );
+  });
+
+  it('allocates and recognises addresses of such a pool', () => {
+    const pool = new WireGuardAddressPool('172.31.0.0/24');
+    expect(pool.allocate(['172.31.0.1'])).toBe('172.31.0.2');
+    expect(pool.contains('172.31.0.9')).toBe(true);
+    expect(cidrContains('192.168.0.0/16', '192.168.4.4')).toBe(true);
   });
 });
 

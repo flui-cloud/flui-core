@@ -10,7 +10,7 @@ import { DtoClass } from '../sensitivity.registry';
  * already on the route is the only place the response type is recorded.
  */
 const SWAGGER_API_RESPONSE = 'swagger/apiResponse';
-const SWAGGER_MODEL_PROPERTIES = 'swagger/apiModelProperties';
+export const SWAGGER_MODEL_PROPERTIES = 'swagger/apiModelProperties';
 const SWAGGER_MODEL_PROPERTIES_ARRAY = 'swagger/apiModelPropertiesArray';
 
 interface SwaggerResponseEntry {

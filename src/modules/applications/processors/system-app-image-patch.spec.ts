@@ -1,7 +1,6 @@
 // Pulled in transitively and ship ESM that jest won't parse; unused on this path.
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 jest.mock('@octokit/rest', () => ({}));
 jest.mock('@octokit/auth-app', () => ({}));
 

@@ -1,6 +1,6 @@
-import { DECORATORS } from '@nestjs/swagger/dist/constants';
 import { SensitivityRegistry } from '../../mask/sensitivity.registry';
 import { Sensitivity } from '../../mask/constants/sensitivity';
+import { SWAGGER_MODEL_PROPERTIES } from '../../mask/utils/swagger-metadata.util';
 import {
   ConnectSignInProviderDto,
   SignInProviderStatusDto,
@@ -15,7 +15,7 @@ describe('the sign-in provider DTOs under mask mode', () => {
       registry.sensitivityOf(ConnectSignInProviderDto, 'clientSecret'),
     ).toBe(Sensitivity.CREDENTIAL);
     const swagger = Reflect.getMetadata(
-      DECORATORS.API_MODEL_PROPERTIES,
+      SWAGGER_MODEL_PROPERTIES,
       ConnectSignInProviderDto.prototype,
       'clientSecret',
     ) as { writeOnly?: boolean };

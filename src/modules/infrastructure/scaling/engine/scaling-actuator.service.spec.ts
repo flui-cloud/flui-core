@@ -2,7 +2,6 @@ import { ClusterBoundsRegistry } from '../../clusters/services/cluster-bounds.re
 // The service that buys reaches the VNet maths and an ESM-only CIDR package,
 // and the engine's assessment type reaches the pending-pod reader. Nothing here
 // calls through either.
-jest.mock('ip-cidr', () => ({}));
 jest.mock('@kubernetes/client-node', () => ({}));
 
 import { Repository } from 'typeorm';
