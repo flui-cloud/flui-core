@@ -75,7 +75,10 @@ function harness(rows: IamRoleBindingEntity[]) {
   };
   const config = {
     get: (k: string) =>
-      k === 'MAIL_FROM' ? 'flui@customer.example' : undefined,
+      ({
+        MAIL_FROM: 'flui@customer.example',
+        FRONTEND_URL: 'https://app.customer.example',
+      })[k],
   };
   const svc = new GrantNoticeService(
     bindings as never,
@@ -160,6 +163,27 @@ describe('GrantNoticeService', () => {
     expect(send).not.toHaveBeenCalled();
     await svc.granted(grant({}));
     expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks for an answer with a link to the request, in the same card as the alerts', async () => {
+    const { svc, send, emitAlert } = harness([]);
+    await svc.requested({
+      id: 'r1',
+      requesterEmail: 'op@support.example',
+      scopeLabel: 'application shop-api',
+      reason: 'Checkout fails since this morning',
+      durationMinutes: 45,
+      createdAt: new Date('2026-12-02T13:16:00Z'),
+    } as never);
+    const message = send.mock.calls[0][0];
+    expect(message.subject).toBe(
+      '[customer.example] Access request: op@support.example asks for application shop-api',
+    );
+    expect(message.html).toContain(
+      'href="https://app.customer.example/management/access/temporary?request=r1"',
+    );
+    expect(message.reference).toBe('access-request:r1');
+    expect(emitAlert.mock.calls[0][1].summary).toContain('for 45 min');
   });
 
   it('says who, what and until when', () => {

@@ -248,6 +248,9 @@ describe('the access tools', () => {
         access_grant_list: MCP_SCOPE.IAM_READ,
         access_grant_add: MCP_SCOPE.IAM_WRITE,
         access_grant_remove: MCP_SCOPE.IAM_WRITE,
+        access_request_list: MCP_SCOPE.IAM_READ,
+        access_request_create: MCP_SCOPE.IAM_WRITE,
+        access_request_decide: MCP_SCOPE.IAM_WRITE,
         audit_event_list: MCP_SCOPE.IAM_READ,
         identity_console_status: MCP_SCOPE.IAM_READ,
       });

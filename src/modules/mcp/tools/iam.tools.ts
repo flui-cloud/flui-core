@@ -207,7 +207,7 @@ export const IAM_TOOLS: ToolDef[] = [
       role: z
         .enum(ASSIGNABLE_ROLE_KEYS as [string, ...string[]])
         .describe(
-          'The rung, cumulative from viewer up: viewer reads, operator runs, maintainer changes, owner administers. Off the ladder, `platform_operator` runs the clusters, nodes, updates and backups and reaches no application data — for an outside operator, usually with `expiresAt`.',
+          "The rung, cumulative from viewer up: viewer reads, operator runs, maintainer changes, owner administers. Off the ladder, `platform_operator` runs the clusters, nodes, updates and backups and reaches no application data — for an outside operator, usually with `expiresAt`; `installation_keys` adds the installation's keys (provider accounts, DNS zones and certificates, mail, object storage) to a role that already reaches those screens, global scope only, conferred only by an owner.",
         ),
       scopeType: z
         .enum(['global', 'section', 'cluster', 'selector'])
@@ -260,6 +260,87 @@ export const IAM_TOOLS: ToolDef[] = [
     },
     scope: MCP_SCOPE.IAM_WRITE,
     run: (args, ctx) => ctx.api.delete(`/iam/grants/${enc(args.grantId)}`),
+    forModel: writtenView,
+  }),
+  defineTool({
+    name: 'access_request_list',
+    routes: ['GET /iam/access-requests'],
+    description:
+      'Requests to reach the data of an application, a project or a cluster: every one if the credential may answer them, its own otherwise. Each says who asked, for what, for how long, why, and what became of it. Changes nothing.',
+    inputSchema: {},
+    scope: MCP_SCOPE.IAM_READ,
+    run: (_args, ctx) => ctx.api.get('/iam/access-requests'),
+  }),
+  defineTool({
+    name: 'access_request_create',
+    routes: ['POST /iam/access-requests'],
+    description:
+      'Ask to reach the data of one application, one project or one cluster for a while, with a reason the owner reads. Nothing opens until somebody approves it; an approval gives read access to that data and ends on its own. Ask for the narrowest thing that does the job, and for no longer than needed.',
+    inputSchema: {
+      kind: z
+        .enum(['application', 'project', 'cluster'])
+        .describe('What the request reaches.'),
+      id: z
+        .string()
+        .optional()
+        .describe(
+          'The application (slug or id) or the cluster (name or id); not for a project.',
+        ),
+      slug: z
+        .string()
+        .optional()
+        .describe('The project slug; only for a project.'),
+      reason: z
+        .string()
+        .min(10)
+        .describe('Why, in a sentence: the owner decides on it.'),
+      durationMinutes: z
+        .number()
+        .int()
+        .min(15)
+        .describe(
+          'How long, in minutes; the installation caps it (8 hours by default).',
+        ),
+    },
+    scope: MCP_SCOPE.IAM_WRITE,
+    run: (args, ctx) =>
+      ctx.api.post('/iam/access-requests', {
+        scope: { kind: args.kind, id: args.id, slug: args.slug },
+        reason: args.reason,
+        durationMinutes: args.durationMinutes,
+      }),
+  }),
+  defineTool({
+    name: 'access_request_decide',
+    routes: [
+      'POST /iam/access-requests/:id/approve',
+      'POST /iam/access-requests/:id/reject',
+    ],
+    description:
+      'Approve or turn down a request to reach data. Approving gives that person read access to the data it names until it ends on its own: get the person you act for to agree, by name and scope, before you approve. A request is never approved by the one who made it.',
+    inputSchema: {
+      requestId: z
+        .string()
+        .min(1)
+        .describe('Request id, as listed by `access_request_list`'),
+      decision: z.enum(['approve', 'reject']),
+      durationMinutes: z
+        .number()
+        .int()
+        .min(15)
+        .optional()
+        .describe('Approve for less than asked; never more.'),
+      note: z.string().optional().describe('A word for whoever asked.'),
+    },
+    scope: MCP_SCOPE.IAM_WRITE,
+    run: (args, ctx) =>
+      ctx.api.post(
+        `/iam/access-requests/${enc(args.requestId)}/${args.decision}`,
+        {
+          durationMinutes: args.durationMinutes,
+          note: args.note,
+        },
+      ),
     forModel: writtenView,
   }),
   defineTool({

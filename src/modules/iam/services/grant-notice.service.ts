@@ -4,8 +4,17 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { FindOptionsWhere, IsNull, LessThanOrEqual, Repository } from 'typeorm';
 import { IamRoleBindingEntity } from '../entities/iam-role-binding.entity';
+import { AccessRequestEntity } from '../entities/access-request.entity';
 import { UserEntity } from '../../auth/entities/user.entity';
 import { BUILTIN_ROLES, IamRole } from '../constants/iam-roles';
+import {
+  RenderedAccessMail,
+  lengthOf,
+  renderAccessRequestMail,
+  renderGrantMail,
+} from './access-mail.template';
+import { requestLapsesAt } from '../utils/access-request-limits';
+import { formatUtc } from '../../mail/utils/notice-mail.layout';
 
 const DAY_MS = 86_400_000;
 
@@ -98,7 +107,7 @@ export class GrantNoticeService {
     try {
       const role = BUILTIN_ROLES[grant.role as IamRole]?.name ?? grant.role;
       const who = grant.principalRef;
-      const until = grant.expiresAt?.toISOString() ?? '';
+      const until = grant.expiresAt ? formatUtc(grant.expiresAt) : '';
       const summary = sentenceFor(kind, role, who, until);
 
       const admins = await this.users.find({
@@ -124,7 +133,7 @@ export class GrantNoticeService {
       if (kind === 'expiring' && grant.principalType === 'user') {
         to.add(grant.principalRef);
       }
-      await this.mail(kind, grant, summary, [...to]);
+      await this.mail(kind, grant, role, summary, [...to]);
     } catch (error) {
       this.logger.warn(
         `Access notice (${kind}) for grant ${grant.id} not delivered: ${(error as Error).message}`,
@@ -132,11 +141,87 @@ export class GrantNoticeService {
     }
   }
 
-  private async ring(
+  private ring(
     kind: GrantNoticeKind,
     grant: IamRoleBindingEntity,
     summary: string,
     to: Array<{ id: string }>,
+  ): Promise<void> {
+    return this.alert(to, {
+      id: `access-grant:${grant.id}`,
+      kind: kind === 'expired' ? 'resolved' : 'fired',
+      alertname: 'FluiTemporaryAccess',
+      severity: kind === 'granted' ? 'info' : 'warning',
+      summary,
+    });
+  }
+
+  private mail(
+    kind: GrantNoticeKind,
+    grant: IamRoleBindingEntity,
+    role: string,
+    summary: string,
+    to: string[],
+  ): Promise<void> {
+    return this.send(to, {
+      ...renderGrantMail(kind, grant, {
+        dashboardUrl: this.dashboardUrl(),
+        role,
+        summary,
+        subject: subjectFor(kind, grant.principalRef),
+      }),
+      reference: `access-grant:${grant.id}:${kind}`,
+    });
+  }
+
+  private dashboardUrl(): string | undefined {
+    return (
+      this.config.get<string>('FRONTEND_URL') ??
+      this.config.get<string>('DASHBOARD_URL')
+    );
+  }
+
+  /** Somebody asked to reach data: everyone who runs the installation hears of it. */
+  async requested(request: AccessRequestEntity): Promise<void> {
+    try {
+      const summary = `${request.requesterEmail} asks to reach the data of ${request.scopeLabel} for ${lengthOf(request.durationMinutes)}: ${request.reason}`;
+      const admins = await this.users.find({
+        where: { isAdmin: true },
+        select: { id: true, email: true },
+      });
+      await this.alert(admins, {
+        id: `access-request:${request.id}`,
+        kind: 'fired',
+        alertname: 'FluiAccessRequest',
+        severity: 'warning',
+        summary,
+      });
+      await this.send(
+        admins.map((u) => u.email).filter((e): e is string => !!e),
+        {
+          ...renderAccessRequestMail(request, {
+            dashboardUrl: this.dashboardUrl(),
+            lapsesAt: requestLapsesAt(request.createdAt),
+          }),
+          reference: `access-request:${request.id}`,
+        },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Access request notice for ${request.id} not delivered: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  private async alert(
+    to: Array<{ id: string }>,
+    event: {
+      id: string;
+      kind: 'fired' | 'resolved';
+      alertname: string;
+      severity: 'info' | 'warning';
+      summary: string;
+    },
   ): Promise<void> {
     const { UserEventsGateway } = await import(
       '../../auth/gateway/user-events.gateway'
@@ -145,11 +230,7 @@ export class GrantNoticeService {
     if (!gateway) return;
     for (const user of to) {
       gateway.emitAlert(user.id, {
-        id: `access-grant:${grant.id}`,
-        kind: kind === 'expired' ? 'resolved' : 'fired',
-        alertname: 'FluiTemporaryAccess',
-        severity: kind === 'granted' ? 'info' : 'warning',
-        summary,
+        ...event,
         applicationId: null,
         applicationSlug: null,
         startsAt: new Date().toISOString(),
@@ -157,11 +238,9 @@ export class GrantNoticeService {
     }
   }
 
-  private async mail(
-    kind: GrantNoticeKind,
-    grant: IamRoleBindingEntity,
-    summary: string,
+  private async send(
     to: string[],
+    message: RenderedAccessMail & { reference: string },
   ): Promise<void> {
     const from = this.config.get<string>('MAIL_FROM');
     if (!from || to.length === 0) return;
@@ -176,13 +255,7 @@ export class GrantNoticeService {
         name: this.config.get<string>('MAIL_FROM_NAME') ?? 'Flui',
       },
       to: to.map((email) => ({ email })),
-      subject: subjectFor(kind, grant.principalRef),
-      text: [
-        summary,
-        '',
-        'Temporary access is listed, with everything done under it, in Settings → Access.',
-      ].join('\n'),
-      reference: `access-grant:${grant.id}:${kind}`,
+      ...message,
     });
   }
 }

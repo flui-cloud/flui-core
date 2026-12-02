@@ -174,10 +174,12 @@ describe('mcp:iam:write — switched off unless somebody switched it on', () => 
      * belong on this scope, and would fail the assertion above rather than this
      * one.
      */
-    it('unlocks the conferral, the revocation, and the invitation hand-off', () => {
+    it('unlocks the conferral, the revocation, access requests and the invitation hand-off', () => {
       expect([...onWrite].sort()).toEqual([
         'access_grant_add',
         'access_grant_remove',
+        'access_request_create',
+        'access_request_decide',
         'user_invite_request',
       ]);
     });

@@ -187,6 +187,7 @@ describe('the tools whose request the chat can show', () => {
   const GOVERNED = [
     'access_grant_add',
     'access_grant_remove',
+    'access_request_decide',
     // Changes what Flui asks for, never what exists; an agent still needs a
     // person's word before it decides an application goes without backups.
     'app_backup_skip',
@@ -245,6 +246,8 @@ describe('the tools whose request the chat can show', () => {
    * counting them here rather than reasoning about them from the names.
    */
   const UNGOVERNED = [
+    // Asks; nothing opens until somebody approves it, and approving is in the cycle.
+    'access_request_create',
     'app_autoscale',
     // Adds a backup to a deploy, or stops adding one; the backups already
     // taken and the policies behind them are untouched either way.

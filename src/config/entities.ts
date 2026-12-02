@@ -65,6 +65,7 @@ import { InferenceUsageEventEntity } from '../modules/inference/entities/inferen
 import { AssistantMessageLogEntity } from '../modules/assistant/entities/assistant-message-log.entity';
 import { McpToolCallLogEntity } from '../modules/mcp/entities/mcp-tool-call-log.entity';
 import { IamRoleBindingEntity } from '../modules/iam/entities/iam-role-binding.entity';
+import { AccessRequestEntity } from '../modules/iam/entities/access-request.entity';
 import { IamGroupEntity } from '../modules/iam/entities/iam-group.entity';
 import { ProjectEntity } from '../modules/projects/entities/project.entity';
 import { DbReplicationLinkEntity } from '../modules/db-lifecycle/entities/db-replication-link.entity';
@@ -165,6 +166,7 @@ export const entities = [
   AssistantMessageLogEntity,
   McpToolCallLogEntity,
   IamRoleBindingEntity,
+  AccessRequestEntity,
   IamGroupEntity,
   ProjectEntity,
   DbReplicationLinkEntity,

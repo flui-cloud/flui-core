@@ -13,6 +13,11 @@ import { IamController } from './controllers/iam.controller';
 import { MeController } from './controllers/me.controller';
 import { ApplicationEntity } from '../applications/entities/application.entity';
 import { UserEntity } from '../auth/entities/user.entity';
+import { AccessRequestEntity } from './entities/access-request.entity';
+import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
+import { ProjectEntity } from '../projects/entities/project.entity';
+import { AccessRequestService } from './services/access-request.service';
+import { AccessRequestsController } from './controllers/access-requests.controller';
 
 @Module({
   imports: [
@@ -21,9 +26,12 @@ import { UserEntity } from '../auth/entities/user.entity';
       IamGroupEntity,
       ApplicationEntity,
       UserEntity,
+      AccessRequestEntity,
+      ClusterEntity,
+      ProjectEntity,
     ]),
   ],
-  controllers: [IamController, MeController],
+  controllers: [IamController, MeController, AccessRequestsController],
   providers: [
     IamService,
     AccessPolicyService,
@@ -31,6 +39,7 @@ import { UserEntity } from '../auth/entities/user.entity';
     { provide: POLICY_ENGINE, useClass: PolicyEngineService },
     GrantNoticeService,
     GrantNoticeScheduler,
+    AccessRequestService,
   ],
   exports: [POLICY_ENGINE, IamService, AccessDeltaService],
 })
