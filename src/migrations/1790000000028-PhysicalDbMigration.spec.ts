@@ -73,6 +73,7 @@ describe('PhysicalDbMigration1790000000028', () => {
       'SshCaRotation1790000000054',
       'AccessRequests1790000000055',
       'NodeRebootRound1790000000056',
+      'StatusReportDestination1790000000057',
     ]);
     expect(migrations[at - 1].name).toMatch(/179000000002[67]$/);
   });

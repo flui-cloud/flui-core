@@ -331,6 +331,16 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
   }),
 
   defineTool({
+    name: 'installation_status_report',
+    routes: ['GET /installation/status-report'],
+    description:
+      'Where the whole installation stands, in the public flui.status/v1 format: installed and available version, each cluster with its nodes waiting for a reboot or not installing updates, alerts firing by rule and severity, access requests waiting and temporary grants in force, an SSH CA rotation under way. Carries no application data. Start here for a health summary.',
+    scope: MCP_SCOPE.INFRA_READ,
+    inputSchema: {},
+    run: (_args, ctx) => ctx.api.get('/installation/status-report'),
+  }),
+
+  defineTool({
     name: 'cluster_node_maintenance',
     routes: ['GET /infrastructure/clusters/:clusterId/node-maintenance'],
     description:

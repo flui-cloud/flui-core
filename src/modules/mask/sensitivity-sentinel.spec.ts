@@ -2006,6 +2006,8 @@ const MASK_EXEMPT: string[] = [
   'CreateAccessRequestDto.durationMinutes', // modules/iam/dto/access-request.dto.ts
   'DecideAccessRequestDto.durationMinutes', // modules/iam/dto/access-request.dto.ts
   'DecideAccessRequestDto.note', // modules/iam/dto/access-request.dto.ts
+  'StatusReportDestinationDto.url', // modules/status-report/status-report.dto.ts
+  'StatusReportDestinationDto.token', // modules/status-report/status-report.dto.ts
   'SecurityUpdatesDto.enabled', // modules/node-maintenance/node-maintenance.dto.ts
   'StartCaRotationDto.publicKey', // modules/access/ca-rotation/ca-rotation.dto.ts
   'PromoteCaRotationDto.privateKey', // modules/access/ca-rotation/ca-rotation.dto.ts

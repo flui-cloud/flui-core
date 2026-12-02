@@ -66,6 +66,7 @@ import { AssistantMessageLogEntity } from '../modules/assistant/entities/assista
 import { McpToolCallLogEntity } from '../modules/mcp/entities/mcp-tool-call-log.entity';
 import { IamRoleBindingEntity } from '../modules/iam/entities/iam-role-binding.entity';
 import { AccessRequestEntity } from '../modules/iam/entities/access-request.entity';
+import { StatusReportDestinationEntity } from '../modules/status-report/status-report-destination.entity';
 import { IamGroupEntity } from '../modules/iam/entities/iam-group.entity';
 import { ProjectEntity } from '../modules/projects/entities/project.entity';
 import { DbReplicationLinkEntity } from '../modules/db-lifecycle/entities/db-replication-link.entity';
@@ -167,6 +168,7 @@ export const entities = [
   McpToolCallLogEntity,
   IamRoleBindingEntity,
   AccessRequestEntity,
+  StatusReportDestinationEntity,
   IamGroupEntity,
   ProjectEntity,
   DbReplicationLinkEntity,
