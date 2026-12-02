@@ -17,7 +17,7 @@ import { DataDoor } from '../../iam/decorators/data-door.decorator';
  */
 @ApiTags('applications')
 @ApiBearerAuth()
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/debug')
 @UseGuards(ThrottlerGuard, AppAccessGuard)
 @Throttle({ default: { ttl: 60_000, limit: 10 } })

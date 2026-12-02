@@ -24,8 +24,14 @@ import {
   credentialCeiling,
 } from '../../auth/utils/credential-ceiling.util';
 import { noteAuditPermission, noteDataAccess } from '../../audit/audit-request';
-import { DATA_DOOR_KEY } from '../decorators/data-door.decorator';
+import {
+  DATA_DOOR_CHECKED_ON_KEY,
+  DATA_DOOR_KEY,
+  DataDoorCheckedOn,
+} from '../decorators/data-door.decorator';
 import { IAM_PERMISSION } from '../constants/iam-permissions';
+import { holdsEverywhere } from '../utils/holds-everywhere';
+import { INSTALLATION_KEYS_KEY } from '../decorators/installation-keys.decorator';
 
 export { CREDENTIAL_CEILING_CODE } from '../../auth/utils/credential-ceiling.util';
 
@@ -61,10 +67,15 @@ export class PermissionsGuard implements CanActivate {
       DATA_DOOR_KEY,
       targets,
     );
-    if (!declared && !door) return true;
+    const keys = !!this.reflector.getAllAndOverride<boolean>(
+      INSTALLATION_KEYS_KEY,
+      targets,
+    );
+    if (!declared && !door && !keys) return true;
     const required = [
       ...(declared ? [declared] : []),
       ...(door ? [IAM_PERMISSION.DATA_ACCESS] : []),
+      ...(keys ? [IAM_PERMISSION.INSTALLATION_KEYS] : []),
     ];
 
     const req = context.switchToHttp().getRequest<{
@@ -72,6 +83,7 @@ export class PermissionsGuard implements CanActivate {
       method?: string;
       route?: { path?: string };
       path?: string;
+      params?: Record<string, string | undefined>;
       [SANDBOX_GUEST_REQUEST]?: unknown;
       [SANDBOX_FENCE_ADMITTED]?: string;
     }>();
@@ -118,7 +130,17 @@ export class PermissionsGuard implements CanActivate {
 
     const principal: IamPrincipal = principalFromUser(user);
     for (const permission of required) {
-      if (!(await this.policy.check(principal, permission))) {
+      const held = await this.holds(principal, permission, {
+        door,
+        keys,
+        checkedOn:
+          this.reflector.getAllAndOverride<DataDoorCheckedOn>(
+            DATA_DOOR_CHECKED_ON_KEY,
+            targets,
+          ) ?? 'installation',
+        clusterId: req.params?.clusterId,
+      });
+      if (!held) {
         noteAuditPermission(req, permission);
         throw new ForbiddenException(
           `Missing required permission: ${permission}`,
@@ -126,5 +148,41 @@ export class PermissionsGuard implements CanActivate {
       }
     }
     return true;
+  }
+
+  private holds(
+    principal: IamPrincipal,
+    permission: string,
+    route: {
+      door: boolean;
+      keys: boolean;
+      checkedOn: DataDoorCheckedOn;
+      clusterId: string | undefined;
+    },
+  ): Promise<boolean> {
+    if (permission === IAM_PERMISSION.DATA_ACCESS && route.door) {
+      return this.holdsDataAccess(principal, route.checkedOn, route.clusterId);
+    }
+    if (permission === IAM_PERMISSION.INSTALLATION_KEYS && route.keys) {
+      return holdsEverywhere(this.policy, principal, permission);
+    }
+    return this.policy.check(principal, permission);
+  }
+
+  /** `data:access` where the door decides it; see {@link DataDoorCheckedOn}. */
+  private async holdsDataAccess(
+    principal: IamPrincipal,
+    checkedOn: DataDoorCheckedOn,
+    clusterId: string | undefined,
+  ): Promise<boolean> {
+    if (checkedOn === 'application') {
+      return this.policy.check(principal, IAM_PERMISSION.DATA_ACCESS);
+    }
+    if (clusterId) {
+      return this.policy.check(principal, IAM_PERMISSION.DATA_ACCESS, {
+        clusterId,
+      });
+    }
+    return holdsEverywhere(this.policy, principal, IAM_PERMISSION.DATA_ACCESS);
   }
 }

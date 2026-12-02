@@ -62,11 +62,13 @@ export class AppBuildsController {
     buildId: string,
     req: Request,
     action: string,
+    readsData = false,
   ): Promise<AppBuildEntity> {
     return this.buildAccess.buildForCaller(
       buildId,
       req.user as AuthenticatedUser,
       action,
+      { readsData },
     );
   }
 
@@ -96,7 +98,7 @@ export class AppBuildsController {
   }
 
   @Get(':applicationId/builds')
-  @DataDoor()
+  @DataDoor('application')
   @ApiOperation({ summary: 'List builds for an application' })
   @ApiResponse({ status: 200, type: [AppBuildResponseDto] })
   async listBuilds(
@@ -106,7 +108,7 @@ export class AppBuildsController {
   }
 
   @Get(':applicationId/builds/latest')
-  @DataDoor()
+  @DataDoor('application')
   @ApiOperation({ summary: 'Get the latest build for an application' })
   @ApiResponse({ status: 200, type: AppBuildResponseDto })
   async getLatestBuild(
@@ -136,18 +138,18 @@ export class AppBuildsController {
   }
 
   @Get('builds/:buildId')
-  @DataDoor()
+  @DataDoor('application')
   @ApiOperation({ summary: 'Get a specific build by ID' })
   @ApiResponse({ status: 200, type: AppBuildResponseDto })
   async getBuild(
     @Param('buildId', ParseUUIDPipe) buildId: string,
     @Req() req: Request,
   ): Promise<AppBuildResponseDto> {
-    return this.buildForCaller(buildId, req, IAM_PERMISSION.APP_READ);
+    return this.buildForCaller(buildId, req, IAM_PERMISSION.APP_READ, true);
   }
 
   @Post('builds/:buildId/refresh')
-  @DataDoor()
+  @DataDoor('application')
   @ApiOperation({
     summary:
       'Force a re-poll of the external build provider (GitHub Actions) and return the updated row',
@@ -157,7 +159,7 @@ export class AppBuildsController {
     @Param('buildId', ParseUUIDPipe) buildId: string,
     @Req() req: Request,
   ): Promise<AppBuildResponseDto> {
-    await this.buildForCaller(buildId, req, IAM_PERMISSION.APP_READ);
+    await this.buildForCaller(buildId, req, IAM_PERMISSION.APP_READ, true);
     return this.appBuildService.refreshBuildFromProvider(buildId);
   }
 

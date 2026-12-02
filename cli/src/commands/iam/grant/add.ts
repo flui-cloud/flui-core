@@ -59,13 +59,17 @@ export default class IamGrantAdd extends Command {
         'Role to grant. `owner` is the top of the ladder and conferring it ' +
         'requires iam:manage-users at global scope — i.e. an owner makes an owner. ' +
         '`platform_operator` runs clusters, nodes, updates and backups without reaching ' +
-        'any application data; grant it with --expires.',
+        'any application data; grant it with --expires. `installation_keys` adds the ' +
+        "installation's keys (provider accounts, DNS zones and certificates, mail, object " +
+        'storage) to a role that already reaches those screens; only an owner gives it, ' +
+        'over the whole installation, usually with --expires.',
       options: [
         'viewer',
         'operator',
         'maintainer',
         'owner',
         'platform_operator',
+        'installation_keys',
       ],
       required: true,
     }),

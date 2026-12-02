@@ -8,9 +8,19 @@ jest.mock('libsodium-wrappers', () => ({ ready: Promise.resolve() }));
 import { readdirSync, statSync } from 'fs';
 import { join } from 'path';
 import { Type } from '@nestjs/common';
-import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import {
+  GUARDS_METADATA,
+  METHOD_METADATA,
+  PATH_METADATA,
+} from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common/enums/request-method.enum';
-import { DATA_DOOR_KEY } from './decorators/data-door.decorator';
+import {
+  DATA_DOOR_CHECKED_ON_KEY,
+  DATA_DOOR_KEY,
+} from './decorators/data-door.decorator';
+import { AppAccessGuard } from '../applications/guards/app-access.guard';
+import { INSTALLATION_KEYS_KEY } from './decorators/installation-keys.decorator';
+import { AppOwnershipGuard } from '../database-console/guards/app-ownership.guard';
 import { CacheConsoleController } from '../database-console/controllers/cache-console.controller';
 import { DbBackupController } from '../database-console/controllers/db-backup.controller';
 import { DbConsoleController } from '../database-console/controllers/db-console.controller';
@@ -113,10 +123,7 @@ const DOOR_ROUTES: [Controller, string][] = [
   [ApplicationLogsController, 'getApplicationLogs'],
   [ServerMetricsController, 'getClusterLogs'],
   [ServerMetricsController, 'getClusterErrorLogs'],
-  [ScheduledJobsController, 'runs'],
   [ScheduledJobsController, 'runLogs'],
-  [InfrastructureOperationsController, 'downloadLog'],
-  [InfrastructureOperationsController, 'readLogChunk'],
   [PlatformComponentsController, 'getPodLogs'],
   [CrashDiagnosesController, 'list'],
   [CrashDiagnosesController, 'getOne'],
@@ -145,11 +152,8 @@ const DOOR_ROUTES: [Controller, string][] = [
   [DbMigrationController, 'create'],
   [DbMigrationController, 'cutover'],
   [ClustersController, 'recoverAccess'],
-  [ClustersController, 'rebuildPlan'],
   [ClustersController, 'rebuild'],
-  [ServersController, 'getConsoleOutput'],
   [AdoptionController, 'issueToken'],
-  [ScheduledJobsController, 'list'],
   [GatewayController, 'listRoutes'],
   [GatewayController, 'compiled'],
   ...COPY_OUT_AND_REPOINT_DOORS(),
@@ -157,9 +161,9 @@ const DOOR_ROUTES: [Controller, string][] = [
 
 /**
  * Doors that are not reads: a machine joining the cluster as a worker, a
- * backup choosing what is copied and where to, a domain or issuer pointed
- * elsewhere. Each also asks `cluster:manage`, so that `data:access` carried by
- * a read-only credential never opens them on its own.
+ * backup choosing what is copied and where to. Each also asks
+ * `cluster:manage`, so that `data:access` carried by a read-only credential
+ * never opens them on its own.
  */
 function COPY_OUT_AND_REPOINT_DOORS(): [Controller, string][] {
   return [
@@ -170,33 +174,49 @@ function COPY_OUT_AND_REPOINT_DOORS(): [Controller, string][] {
     [BackupPoliciesController, 'setPlatformConfig'],
     [BackupDestinationsController, 'create'],
     [QuickSetupController, 'start'],
-    [ClusterDnsZoneController, 'assignZone'],
-    [ClusterDnsZoneController, 'updatePrimaryCertConfig'],
-    [ClusterDnsZoneController, 'updateCertConfig'],
-    [ClusterDnsZoneController, 'configureIssuer'],
-    [ClusterDnsZoneController, 'configureDnsSecret'],
-    [ClusterDnsZoneController, 'configureDnsIssuers'],
-    [ClusterDnsZoneController, 'configureIssuerByType'],
-    [ClusterDnsZoneController, 'removeZone'],
-    [ClusterDnsZoneController, 'removeAssignment'],
-    [DnsZoneController, 'createZone'],
-    [DnsZoneController, 'deleteZone'],
-    [ClusterDnsZoneController, 'configureSystemIngress'],
-    [ClusterDnsZoneController, 'syncAuthDomain'],
-    [ClusterDnsZoneController, 'syncApiDomain'],
-    [ClusterDnsZoneController, 'syncWebDomain'],
-    [HetznerObjectStorageConnectionController, 'connect'],
-    [ManagementController, 'configureProvider'],
-    [ManagementController, 'rotateProviderCredentials'],
-    [ManagementController, 'enableProvider'],
-    [MailConnectionsController, 'connect'],
-    [MailConnectionsController, 'activate'],
-    [MailConnectionsController, 'publishFor'],
-    [MailConnectionsController, 'retryWebhook'],
   ];
 }
 
+/**
+ * The installation's keys: a domain or issuer pointed elsewhere, a provider
+ * account, a mail connection, object storage. Not application data, so not
+ * behind `data:access`; behind `installation:keys`, held over the whole
+ * installation, and `cluster:manage`.
+ */
+const INSTALLATION_KEY_ROUTES: [Controller, string][] = [
+  [ClusterDnsZoneController, 'assignZone'],
+  [ClusterDnsZoneController, 'updatePrimaryCertConfig'],
+  [ClusterDnsZoneController, 'updateCertConfig'],
+  [ClusterDnsZoneController, 'configureIssuer'],
+  [ClusterDnsZoneController, 'configureDnsSecret'],
+  [ClusterDnsZoneController, 'configureDnsIssuers'],
+  [ClusterDnsZoneController, 'configureIssuerByType'],
+  [ClusterDnsZoneController, 'removeZone'],
+  [ClusterDnsZoneController, 'removeAssignment'],
+  [DnsZoneController, 'createZone'],
+  [DnsZoneController, 'deleteZone'],
+  [ClusterDnsZoneController, 'configureSystemIngress'],
+  [ClusterDnsZoneController, 'syncAuthDomain'],
+  [ClusterDnsZoneController, 'syncApiDomain'],
+  [ClusterDnsZoneController, 'syncWebDomain'],
+  [HetznerObjectStorageConnectionController, 'connect'],
+  [ManagementController, 'configureProvider'],
+  [ManagementController, 'rotateProviderCredentials'],
+  [ManagementController, 'enableProvider'],
+  [MailConnectionsController, 'connect'],
+  [MailConnectionsController, 'activate'],
+  [MailConnectionsController, 'publishFor'],
+  [MailConnectionsController, 'retryWebhook'],
+];
+
 const NOT_DOORS: [Controller, string][] = [
+  [ScheduledJobsController, 'list'],
+  [ScheduledJobsController, 'runs'],
+  [ClustersController, 'rebuildPlan'],
+  [ClustersController, 'controlRestorePlan'],
+  [ServersController, 'getConsoleOutput'],
+  [InfrastructureOperationsController, 'downloadLog'],
+  [InfrastructureOperationsController, 'readLogChunk'],
   [BackupJobsController, 'create'],
   [BackupPoliciesController, 'pause'],
   [BackupPoliciesController, 'resume'],
@@ -209,6 +229,91 @@ const NOT_DOORS: [Controller, string][] = [
   [ManagementController, 'updateProviderCredentialsExpiry'],
   [HetznerObjectStorageConnectionController, 'status'],
 ];
+
+/** Builds name no application in their path; `BuildAccessService` resolves it from the build. */
+const CHECKED_BY_BUILD_ACCESS: [Controller, string][] = [
+  [AppBuildsController, 'getBuild'],
+  [AppBuildsController, 'refreshBuild'],
+  [StandaloneBuildsController, 'getBuild'],
+];
+
+function checkedOn(controller: Controller, method: string): string {
+  const handler = (controller.prototype as Record<string, unknown>)[
+    method
+  ] as object;
+  return (
+    Reflect.getMetadata(DATA_DOOR_CHECKED_ON_KEY, handler) ??
+    Reflect.getMetadata(DATA_DOOR_CHECKED_ON_KEY, controller) ??
+    'installation'
+  );
+}
+
+function pathOf(target: object): string {
+  const path: unknown = Reflect.getMetadata(PATH_METADATA, target);
+  return Array.isArray(path) ? path.join('/') : String(path ?? '');
+}
+
+/** Whether a guard that knows the application stands in front of this route and can find it. */
+function checkedPerApplication(
+  controller: Controller,
+  method: string,
+): boolean {
+  if (
+    CHECKED_BY_BUILD_ACCESS.some(([c, m]) => c === controller && m === method)
+  ) {
+    return true;
+  }
+  const handler = (controller.prototype as Record<string, unknown>)[
+    method
+  ] as object;
+  const guards: unknown[] = [
+    ...(Reflect.getMetadata(GUARDS_METADATA, controller) ?? []),
+    ...(Reflect.getMetadata(GUARDS_METADATA, handler) ?? []),
+  ];
+  const path = `${pathOf(controller)}/${pathOf(handler)}`;
+  if (guards.includes(AppAccessGuard)) {
+    return /:(applicationId|appId|id)\b/.test(path);
+  }
+  return guards.includes(AppOwnershipGuard) && /:id\b/.test(path);
+}
+
+describe('the installation keys', () => {
+  it.each(
+    INSTALLATION_KEY_ROUTES.map(([c, m]) => [`${c.name}.${m}`, c, m] as const),
+  )(
+    '%s asks installation:keys and cluster:manage, not data:access',
+    (_label, controller, method) => {
+      const handler = (controller.prototype as Record<string, unknown>)[
+        method
+      ] as object;
+      expect(Reflect.getMetadata(INSTALLATION_KEYS_KEY, handler)).toBe(true);
+      expect(Reflect.getMetadata(REQUIRED_PERMISSION_KEY, handler)).toBe(
+        IAM_PERMISSION.CLUSTER_MANAGE,
+      );
+      expect(isDoor(controller, method)).toBe(false);
+    },
+  );
+});
+
+describe('where each data door decides data:access', () => {
+  const doors = [
+    ...WHOLE_CONTROLLERS.flatMap((c) =>
+      routesOf(c).map((m) => [c, m] as [Controller, string]),
+    ),
+    ...DOOR_ROUTES,
+  ];
+
+  it.each(doors.map(([c, m]) => [`${c.name}.${m}`, c, m] as const))(
+    '%s',
+    (_label, controller, method) => {
+      expect(checkedOn(controller, method)).toBe(
+        checkedPerApplication(controller, method)
+          ? 'application'
+          : 'installation',
+      );
+    },
+  );
+});
 
 describe('data doors carry @DataDoor', () => {
   it.each(
@@ -269,6 +374,16 @@ const EXEMPT: Record<string, string> = {
     'How many lines per level over time, with no search and no line: a platform operator reads it without data access.',
   'GET /observability/applications/:id/logs/volume':
     'How many lines per level over time, with no search and no line: a platform operator reads it without data access.',
+  'GET /observability/clusters/:clusterId/host-logs':
+    "The nodes' own sources only (journal, bootstrap, Flui's files on the host); application output never reaches this query.",
+  'GET /infrastructure/clusters/control-restore/plan':
+    'Lists what a restore of the control cluster would bring back, by name, without any content.',
+  'GET /infrastructure/servers/:id/console-output':
+    "The server's boot console: the bootstrap prints no secret value, and it carries no application data.",
+  'GET /infrastructure/operations/:operationId/log':
+    'A node installation log: the bootstrap prints no secret value and the install log service redacts any that slips through.',
+  'GET /infrastructure/operations/:operationId/log/chunk':
+    'A node installation log: the bootstrap prints no secret value and the install log service redacts any that slips through.',
 };
 
 const EXEMPT_DIRS = [

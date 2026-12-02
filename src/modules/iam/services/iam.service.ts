@@ -12,6 +12,7 @@ import { IamRoleBindingEntity } from '../entities/iam-role-binding.entity';
 import { IamGroupEntity } from '../entities/iam-group.entity';
 import {
   BUILTIN_ROLES,
+  IAM_ROLE,
   IamRoleDef,
   mayAdministerRole,
   mayConferRole,
@@ -189,6 +190,11 @@ export class IamService {
     caller: IamPrincipal,
   ): Promise<IamRoleBindingEntity> {
     await this.assertMayConfer(caller, dto.role);
+    if (dto.role === IAM_ROLE.INSTALLATION_KEYS && dto.scopeType !== 'global') {
+      throw new BadRequestException(
+        "installation_keys is held over the whole installation or not at all: the keys it opens belong to no cluster or application. Grant it with scopeType 'global'.",
+      );
+    }
     const expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= Date.now()) {
       throw new BadRequestException(

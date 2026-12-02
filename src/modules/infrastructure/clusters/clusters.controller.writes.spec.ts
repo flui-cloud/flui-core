@@ -38,6 +38,13 @@ describe('ClustersController writes', () => {
         async (_p: unknown, permission: string) =>
           !withheld.includes(permission),
       ),
+      resolveAccess: jest.fn(async () => ({
+        isAdmin: false,
+        globalPermissions: new Set(
+          Object.values(IAM_PERMISSION).filter((p) => !withheld.includes(p)),
+        ),
+        scopedGrants: [],
+      })),
     };
     const args: unknown[] = new Array(ClustersController.length).fill({});
     args[0] = clustersService;

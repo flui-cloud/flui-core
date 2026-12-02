@@ -25,12 +25,17 @@ import {
   credentialCeiling,
 } from '../../auth/utils/credential-ceiling.util';
 import { holdsPlatformAuthority } from './platform-authority.util';
+import { holdsEverywhere } from '../../iam/utils/holds-everywhere';
+import { principalFromUser } from '../../iam/interfaces/iam.types';
 import { Reflector } from '@nestjs/core';
 import { OPEN_ON_SHOWCASE_KEY } from '../../iam/decorators/open-on-showcase.decorator';
+import { DATA_DOOR_KEY } from '../../iam/decorators/data-door.decorator';
 import { isShowcase } from '../../iam/constants/iam-showcase';
 
 /** Set on a request admitted as a reader: the console must not hand it the owner's session. */
 export const CONSOLE_READER = Symbol('consoleReader');
+
+const MISSING_DATA_ACCESS = `Missing required permission: ${IAM_PERMISSION.DATA_ACCESS}`;
 
 /**
  * Authorizes console access. The global JwtAuthGuard only authenticates: without
@@ -143,9 +148,26 @@ export class AppOwnershipGuard implements CanActivate {
 
     if (user?.isAdmin) return true;
 
+    const door = this.reflector.getAllAndOverride<boolean>(DATA_DOOR_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+
     if (isPlatformOwned(app)) {
-      if (await holdsPlatformAuthority(this.policy, user)) return true;
-      throw new NotFoundException(CONSOLE_TARGET_ABSENT);
+      if (!(await holdsPlatformAuthority(this.policy, user))) {
+        throw new NotFoundException(CONSOLE_TARGET_ABSENT);
+      }
+      if (
+        door &&
+        !(await holdsEverywhere(
+          this.policy,
+          principalFromUser(user),
+          IAM_PERMISSION.DATA_ACCESS,
+        ))
+      ) {
+        throw new ForbiddenException(MISSING_DATA_ACCESS);
+      }
+      return true;
     }
 
     if (isUnattributed(app)) {
@@ -169,6 +191,14 @@ export class AppOwnershipGuard implements CanActivate {
       throw new ForbiddenException(
         "You don't have access to this application's console.",
       );
+    }
+    // The permission guard can only ask whether the caller holds `data:access`
+    // anywhere; this is where the application is known.
+    if (
+      door &&
+      !(await this.appAccess.can(user, IAM_PERMISSION.DATA_ACCESS, app))
+    ) {
+      throw new ForbiddenException(MISSING_DATA_ACCESS);
     }
     return true;
   }

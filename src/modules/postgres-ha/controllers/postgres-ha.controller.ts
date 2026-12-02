@@ -54,7 +54,7 @@ export class PostgresHaController {
   @Post()
   @HttpCode(HttpStatus.ACCEPTED)
   @AppAction(IAM_PERMISSION.APP_DEPLOY)
-  @DataDoor()
+  @DataDoor('application')
   @ActionCycle({
     action: 'POST /applications/:id/db/high-availability',
     bind: ['id'],

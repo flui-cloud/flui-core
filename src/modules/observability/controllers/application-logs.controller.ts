@@ -228,7 +228,7 @@ export class ApplicationLogsController {
   }
 
   @Get('applications/:id/logs')
-  @DataDoor()
+  @DataDoor('application')
   @OpenOnShowcase()
   @UseGuards(AppAccessGuard)
   @ApiOperation({

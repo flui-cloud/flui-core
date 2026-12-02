@@ -1,6 +1,5 @@
 import {
   ForbiddenException,
-  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -12,11 +11,6 @@ import { ApplicationAccessService } from '../../applications/services/applicatio
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { ceilingWithholds } from '../../auth/utils/credential-ceiling.util';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
-import {
-  POLICY_ENGINE,
-  PolicyEngine,
-} from '../../iam/interfaces/policy-engine.interface';
-import { principalFromUser } from '../../iam/interfaces/iam.types';
 
 export interface InternalAppAuthzRequest {
   forwardedHost: string | undefined;
@@ -35,8 +29,8 @@ export class InternalAppNotPermittedException extends ForbiddenException {}
 
 /**
  * Resolves the internal app targeted by a ForwardAuth subrequest and decides
- * whether the current user is allowed to reach it: `app:read` on that app and
- * `data:access`, since opening an internal app shows what it holds.
+ * whether the current user is allowed to reach it: `app:read` and `data:access`
+ * on that app, since opening an internal app shows what it holds.
  */
 @Injectable()
 export class InternalAppAuthzService {
@@ -45,7 +39,6 @@ export class InternalAppAuthzService {
   constructor(
     private readonly applicationsRepository: ApplicationsRepository,
     private readonly access: ApplicationAccessService,
-    @Inject(POLICY_ENGINE) private readonly policy: PolicyEngine,
   ) {}
 
   /**
@@ -93,10 +86,7 @@ export class InternalAppAuthzService {
       !ceilingWithholds(user, IAM_PERMISSION.APP_READ) &&
       !ceilingWithholds(user, IAM_PERMISSION.DATA_ACCESS) &&
       (await this.access.can(user, IAM_PERMISSION.APP_READ, app)) &&
-      (await this.policy.check(
-        principalFromUser(user),
-        IAM_PERMISSION.DATA_ACCESS,
-      ));
+      (await this.access.can(user, IAM_PERMISSION.DATA_ACCESS, app));
     if (!permitted) {
       throw new InternalAppNotPermittedException(
         `Not allowed to open internal app "${app.slug}"`,

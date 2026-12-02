@@ -40,7 +40,7 @@ type SessionsRequest = { user: AuthenticatedUser };
  */
 @ApiTags('Database Console')
 @UseGuards(PlatformFoundationGuard, AppAccessGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/db/sessions')
 export class DbSessionsController {
   constructor(private readonly sessions: DbSessionsService) {}

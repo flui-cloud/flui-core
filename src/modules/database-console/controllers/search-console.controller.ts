@@ -36,7 +36,7 @@ const DEFAULT_SIZE = 20;
 
 /** Read-only search console (OpenSearch / ES-wire): browse indices + run query DSL. */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/search')
 export class SearchConsoleController {
   constructor(

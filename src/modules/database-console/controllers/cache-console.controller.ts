@@ -30,7 +30,7 @@ import { DataDoor } from '../../iam/decorators/data-door.decorator';
  * unsafe in a path, so reads/deletes take the key in the body.
  */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/cache')
 export class CacheConsoleController {
   constructor(private readonly cache: CacheQueryService) {}

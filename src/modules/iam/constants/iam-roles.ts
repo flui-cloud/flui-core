@@ -30,6 +30,7 @@ export const IAM_ROLE = {
   MAINTAINER: 'maintainer',
   OWNER: 'owner',
   PLATFORM_OPERATOR: 'platform_operator',
+  INSTALLATION_KEYS: 'installation_keys',
   SANDBOX: 'sandbox',
   SANDBOX_VISITOR: 'sandbox_visitor',
   SHOWCASE_VIEWER: 'showcase_viewer',
@@ -193,6 +194,7 @@ export const BUILTIN_ROLES: Record<IamRole, IamRoleDef> = {
       IAM_PERMISSION.EGRESS_MANAGE,
       IAM_PERMISSION.PLATFORM_UPDATE,
       IAM_PERMISSION.PLATFORM_PREVIEW,
+      IAM_PERMISSION.INSTALLATION_KEYS,
     ],
     assignable: true,
     // Only an owner makes an owner. A `maintainer` holds `iam:assign-role` and
@@ -218,6 +220,21 @@ export const BUILTIN_ROLES: Record<IamRole, IamRoleDef> = {
       IAM_PERMISSION.PLATFORM_UPDATE,
     ],
     assignable: true,
+  },
+  /**
+   * Beside the ladder too, and on purpose holding nothing but the keys: it is
+   * added to a role that already reaches the screens, for as long as a change
+   * to a provider account, a domain or a mail connection takes. Only an owner
+   * gives it, since it can redirect the installation's traffic.
+   */
+  [IAM_ROLE.INSTALLATION_KEYS]: {
+    key: 'installation_keys',
+    name: 'Installation keys',
+    description:
+      "Changes the installation's keys: cloud provider accounts, DNS zones and certificates, mail connections and object storage. Nothing else.",
+    permissions: [IAM_PERMISSION.INSTALLATION_KEYS],
+    assignable: true,
+    conferredBy: IAM_PERMISSION.IAM_MANAGE_USERS,
   },
   /**
    * A public guest on the shared demo instance. Deliberately NOT "operator minus

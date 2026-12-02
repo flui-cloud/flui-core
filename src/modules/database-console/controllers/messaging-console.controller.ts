@@ -37,7 +37,7 @@ const DEFAULT_PEEK_LIMIT = 20;
  * plus produce (publish) and non-destructive peek of stored messages.
  */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/messaging')
 export class MessagingConsoleController {
   constructor(private readonly messaging: MessagingQueryService) {}

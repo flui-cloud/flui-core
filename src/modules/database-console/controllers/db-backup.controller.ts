@@ -30,7 +30,7 @@ import {
  * into the database (destructive — requires ?confirm=true, plus the client's own confirmation).
  */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/db-backup')
 export class DbBackupController {
   constructor(private readonly backup: DbBackupService) {}

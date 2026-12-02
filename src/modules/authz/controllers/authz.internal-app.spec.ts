@@ -17,17 +17,15 @@ describe('forwardAuth in front of an internal app', () => {
 
   const make = (opts: { mayRead: boolean; withheld?: string[] }) => {
     const repo = { findBySlug: jest.fn(async () => app) };
-    const access = { can: jest.fn(async () => opts.mayRead) };
-    const policy = {
-      check: jest.fn(
-        async (_p: unknown, action: string) =>
-          !(opts.withheld ?? []).includes(action),
+    const access = {
+      can: jest.fn(
+        async (_u: unknown, action: string) =>
+          opts.mayRead && !(opts.withheld ?? []).includes(action),
       ),
     };
     const service = Reflect.construct(InternalAppAuthzService, [
       repo,
       access,
-      policy,
     ]) as InternalAppAuthzService;
     const audit = { emit: jest.fn() };
     const controller = new AuthzController(
@@ -36,7 +34,7 @@ describe('forwardAuth in front of an internal app', () => {
       audit as never,
       {} as never,
     );
-    return { controller, audit, access, policy };
+    return { controller, audit, access };
   };
 
   const call = (controller: AuthzController, isAdmin = false) =>

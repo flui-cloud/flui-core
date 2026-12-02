@@ -15,6 +15,7 @@ import {
 } from '../../iam/interfaces/policy-engine.interface';
 import { InfrastructureOperationEntity } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
 import { AppBuildEntity } from '../entities/app-build.entity';
+import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import {
   BuildOwnershipLookups,
   mayActOnBuild,
@@ -55,13 +56,18 @@ export class BuildAccessService {
     buildId: string,
     user: AuthenticatedUser | undefined,
     action: string,
+    { readsData = false }: { readsData?: boolean } = {},
   ): Promise<AppBuildEntity> {
     const build = await this.builds.findOne({ where: { id: buildId } });
     if (!build) {
       throw new NotFoundException(`Build ${buildId} not found`);
     }
-    if (!(await mayActOnBuild(build, user, action, this.lookups()))) {
-      throw new ForbiddenException(`Not allowed to ${action} on build`);
+    for (const asked of readsData
+      ? [action, IAM_PERMISSION.DATA_ACCESS]
+      : [action]) {
+      if (!(await mayActOnBuild(build, user, asked, this.lookups()))) {
+        throw new ForbiddenException(`Not allowed to ${asked} on build`);
+      }
     }
     return build;
   }

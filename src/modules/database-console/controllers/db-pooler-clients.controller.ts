@@ -26,7 +26,7 @@ import { DbSessionsService } from '../services/db-sessions.service';
 /** A pooled connection of a managed PostgreSQL, closed from the pooler's side. */
 @ApiTags('Database Console')
 @UseGuards(PlatformFoundationGuard, AppAccessGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/db/pooler/clients')
 export class DbPoolerClientsController {
   constructor(private readonly sessions: DbSessionsService) {}

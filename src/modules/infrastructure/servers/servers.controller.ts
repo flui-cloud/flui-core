@@ -33,12 +33,12 @@ import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
-import { DataDoor } from '../../iam/decorators/data-door.decorator';
 import {
   POLICY_ENGINE,
   PolicyEngine,
 } from '../../iam/interfaces/policy-engine.interface';
 import { principalFromUser } from '../../iam/interfaces/iam.types';
+import { holdsEverywhere } from '../../iam/utils/holds-everywhere';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { ceilingWithholds } from '../../auth/utils/credential-ceiling.util';
 import { noteDataAccess } from '../../audit/audit-request';
@@ -145,7 +145,6 @@ export class ServersController {
   }
 
   @Get(':id/console-output')
-  @DataDoor()
   // A console buffer can contain far more than a details DTO does (anything
   // the guest printed to its serial line, cloud-init included) — gated the
   // same as delete, not left at the class-level read-only default.
@@ -311,7 +310,8 @@ export class ServersController {
     if (
       !user ||
       ceilingWithholds(user, IAM_PERMISSION.DATA_ACCESS) ||
-      !(await this.policy.check(
+      !(await holdsEverywhere(
+        this.policy,
         principalFromUser(user),
         IAM_PERMISSION.DATA_ACCESS,
       ))

@@ -26,20 +26,29 @@ describe('ServersController.createServer', () => {
     isAdmin: false,
   };
 
-  const build = (withheld: string[] = []) => {
+  /** `scopedOnly`: the withheld permissions are still held on some application. */
+  const build = (withheld: string[] = [], scopedOnly = false) => {
     const createServer = jest.fn(async () => ({
       id: 'op-1',
       status: 'pending',
       createdAt: new Date(0),
     }));
     const check = jest.fn(
-      async (_p: unknown, permission: string) => !withheld.includes(permission),
+      async (_p: unknown, permission: string) =>
+        scopedOnly || !withheld.includes(permission),
     );
+    const resolveAccess = jest.fn(async () => ({
+      isAdmin: false,
+      globalPermissions: new Set(
+        Object.values(IAM_PERMISSION).filter((p) => !withheld.includes(p)),
+      ),
+      scopedGrants: [],
+    }));
     const controller = new ServersController(
       { createServer } as never,
-      { check } as never,
+      { check, resolveAccess } as never,
     );
-    return { controller, createServer, check };
+    return { controller, createServer, check: resolveAccess };
   };
 
   const body = (over: Record<string, unknown> = {}): CreateServerDto =>
@@ -123,6 +132,20 @@ describe('ServersController.createServer', () => {
       } as never),
     ).rejects.toThrow(ForbiddenException);
     expect(check).not.toHaveBeenCalled();
+    expect(createServer).not.toHaveBeenCalled();
+  });
+
+  it('refuses caller SSH keys to data:access held on one application only', async () => {
+    const { controller, createServer } = build(
+      [IAM_PERMISSION.DATA_ACCESS],
+      true,
+    );
+
+    await expect(
+      controller.createServer(body({ ssh_keys: ['mine'] }), {
+        user: operator,
+      } as never),
+    ).rejects.toThrow(/data:access/);
     expect(createServer).not.toHaveBeenCalled();
   });
 

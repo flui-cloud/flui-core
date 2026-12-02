@@ -11,7 +11,7 @@ import { DataDoor } from '../../iam/decorators/data-door.decorator';
  * which the DB runs out of space. Native per-volume metrics are tracked in the shared backlog.
  */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/db-disk')
 export class DbDiskController {
   constructor(private readonly disk: DbDiskService) {}

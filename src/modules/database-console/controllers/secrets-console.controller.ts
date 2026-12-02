@@ -35,7 +35,7 @@ import { DataDoor } from '../../iam/decorators/data-door.decorator';
  * Paths may contain slashes, so they travel in the body, not the URL.
  */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/secrets')
 export class SecretsConsoleController {
   constructor(private readonly secrets: SecretsQueryService) {}

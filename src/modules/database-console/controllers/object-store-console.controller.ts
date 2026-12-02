@@ -56,7 +56,7 @@ function fileNameOf(key: string): string {
  * backend over an ephemeral tunnel — the store stays cluster-internal.
  */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/object-store')
 export class ObjectStoreConsoleController {
   constructor(

@@ -49,7 +49,7 @@ export class VariablesController {
   // authenticated caller could read the configuration of any application by id,
   // which is another tenancy's data even when the sensitive values are masked.
   @Get('applications/:appId')
-  @DataDoor()
+  @DataDoor('application')
   @UseGuards(AppAccessGuard)
   @ApiOperation({
     summary: 'Read application variables',
@@ -78,7 +78,7 @@ export class VariablesController {
   }
 
   @Put('applications/:appId')
-  @DataDoor()
+  @DataDoor('application')
   @UseGuards(AppAccessGuard)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

@@ -38,7 +38,6 @@ export class ScheduledJobsController {
   constructor(private readonly scheduledJobs: ScheduledJobsService) {}
 
   @Get()
-  @DataDoor()
   @ApiOperation({
     summary: 'List scheduled jobs',
     description:
@@ -120,7 +119,6 @@ export class ScheduledJobsController {
   }
 
   @Get(':name/runs')
-  @DataDoor()
   @ApiOperation({
     summary: 'List runs of a scheduled job',
     description:
@@ -137,7 +135,7 @@ export class ScheduledJobsController {
   }
 
   @Get(':name/runs/:jobName/logs')
-  @DataDoor()
+  @DataDoor('application')
   @ApiOperation({ summary: 'Read logs for a single run' })
   @ApiParam({ name: 'id', description: 'Application ID' })
   @ApiParam({ name: 'name', description: 'Schedule name' })

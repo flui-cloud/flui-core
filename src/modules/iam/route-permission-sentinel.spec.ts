@@ -500,8 +500,12 @@ describe('the ground the annotation pass stood on', () => {
 
   const REACH_MANAGEMENT: IamRole[] = [IAM_ROLE.MAINTAINER, IAM_ROLE.OWNER];
 
+  // `installation_keys` is only ever added to another role: it carries the keys
+  // and nothing else, so it takes nothing from anyone.
   it('gives every built-in role app:read, which is why app:read takes nothing', () => {
-    for (const role of Object.keys(BUILTIN_ROLES) as IamRole[]) {
+    for (const role of (Object.keys(BUILTIN_ROLES) as IamRole[]).filter(
+      (r) => r !== IAM_ROLE.INSTALLATION_KEYS,
+    )) {
       expect({ role, holds: holds(role, IAM_PERMISSION.APP_READ) }).toEqual({
         role,
         holds: true,

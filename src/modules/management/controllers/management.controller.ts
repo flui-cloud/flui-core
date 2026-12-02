@@ -43,7 +43,7 @@ import { PricingResponseDto } from '../dto/pricing-response.dto';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
-import { DataDoor } from '../../iam/decorators/data-door.decorator';
+import { InstallationKeys } from '../../iam/decorators/installation-keys.decorator';
 
 @ApiTags('Provider Management')
 @Controller('management')
@@ -134,7 +134,7 @@ export class ManagementController {
   }
 
   @Post('providers/:provider/configure')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({ summary: 'Configure a new provider' })
   @ApiParam({ name: 'provider', enum: CloudProvider })
@@ -171,7 +171,7 @@ export class ManagementController {
   }
 
   @Put('providers/:provider/enable')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({ summary: 'Enable or disable a provider' })
   @ApiParam({ name: 'provider', enum: CloudProvider })
@@ -189,7 +189,7 @@ export class ManagementController {
   }
 
   @Put('providers/:provider/credentials')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({
     summary:

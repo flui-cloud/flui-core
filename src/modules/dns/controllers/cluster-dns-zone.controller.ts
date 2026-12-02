@@ -48,7 +48,7 @@ import {
 } from '../dto/cert-diagnostics-response.dto';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
-import { DataDoor } from '../../iam/decorators/data-door.decorator';
+import { InstallationKeys } from '../../iam/decorators/installation-keys.decorator';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { SECTION } from '../../iam/constants/iam-sections';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
@@ -76,11 +76,12 @@ export class ClusterDnsZoneController {
   }
 
   @Post()
-  @DataDoor()
+  @InstallationKeys()
   // Was open to any authenticated caller while removing the same assignment
   // needed CLUSTER_MANAGE. It decides which zone a cluster publishes under and
   // which address its ACME accounts register with.
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @ApiOperation({
     summary: 'Assign a DNS zone to a cluster',
     description:
@@ -156,8 +157,9 @@ export class ClusterDnsZoneController {
   }
 
   @Put()
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @ApiOperation({
     summary:
       'Update certificate configuration for the primary DNS zone assignment',
@@ -183,8 +185,9 @@ export class ClusterDnsZoneController {
   }
 
   @Put(':assignmentId')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @ApiOperation({
     summary: 'Update certificate configuration for one DNS zone assignment',
     description:
@@ -346,8 +349,9 @@ export class ClusterDnsZoneController {
   }
 
   @Post('configure-issuer')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Create or update cert-manager ClusterIssuers in the cluster',
@@ -369,8 +373,9 @@ export class ClusterDnsZoneController {
   }
 
   @Post('configure-issuer/dns-secret')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary:
@@ -395,8 +400,9 @@ export class ClusterDnsZoneController {
   }
 
   @Post('configure-issuer/dns-issuers')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Apply wildcard ClusterIssuers (dns01 solver)',
@@ -460,8 +466,9 @@ export class ClusterDnsZoneController {
   }
 
   @Post('configure-issuer/:type')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @HttpCode(HttpStatus.NO_CONTENT)
   // Bound to the issuer type as well as to the cluster: conceding "always
   // rewrite the http issuers here" must not also concede the wildcard ones.
@@ -507,6 +514,7 @@ export class ClusterDnsZoneController {
 
   @Delete('issuers')
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Delete cert-manager ClusterIssuers from the cluster',
@@ -529,6 +537,7 @@ export class ClusterDnsZoneController {
 
   @Delete('issuers/:type')
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Delete cert-manager ClusterIssuers by type',
@@ -617,7 +626,7 @@ export class ClusterDnsZoneController {
   }
 
   @Post('configure-system-ingress')
-  @DataDoor()
+  @InstallationKeys()
   @RequireSection(SECTION.INFRASTRUCTURE)
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @HttpCode(HttpStatus.NO_CONTENT)
@@ -705,7 +714,7 @@ export class ClusterDnsZoneController {
   }
 
   @Post('sync-auth-domain')
-  @DataDoor()
+  @InstallationKeys()
   @RequireSection(SECTION.INFRASTRUCTURE)
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({
@@ -735,7 +744,7 @@ export class ClusterDnsZoneController {
   }
 
   @Post('sync-api-domain')
-  @DataDoor()
+  @InstallationKeys()
   @RequireSection(SECTION.INFRASTRUCTURE)
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({
@@ -765,7 +774,7 @@ export class ClusterDnsZoneController {
   }
 
   @Post('sync-web-domain')
-  @DataDoor()
+  @InstallationKeys()
   @RequireSection(SECTION.INFRASTRUCTURE)
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({
@@ -794,8 +803,9 @@ export class ClusterDnsZoneController {
   }
 
   @Delete()
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Remove all DNS zone assignments from a cluster',
@@ -811,8 +821,9 @@ export class ClusterDnsZoneController {
   }
 
   @Delete(':assignmentId')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @RequireSection(SECTION.INFRASTRUCTURE)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Remove a single DNS zone assignment from a cluster',

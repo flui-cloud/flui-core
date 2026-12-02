@@ -120,6 +120,7 @@ import {
   PolicyEngine,
 } from '../../iam/interfaces/policy-engine.interface';
 import { principalFromUser } from '../../iam/interfaces/iam.types';
+import { holdsEverywhere } from '../../iam/utils/holds-everywhere';
 import { ceilingWithholds } from '../../auth/utils/credential-ceiling.util';
 import { noteDataAccess } from '../../audit/audit-request';
 import {
@@ -400,7 +401,6 @@ export class ClustersController {
   }
 
   @Get('control-restore/plan')
-  @DataDoor()
   @RequireSection('infrastructure')
   // Reading: the section already asks what managing clusters asks.
   @RequirePermission(IAM_PERMISSION.CLUSTER_READ)
@@ -470,7 +470,6 @@ export class ClustersController {
   }
 
   @Get(':id/rebuild-plan')
-  @DataDoor()
   @RequireSection('infrastructure')
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({
@@ -1807,7 +1806,8 @@ export class ClustersController {
     if (
       !user ||
       ceilingWithholds(user, IAM_PERMISSION.DATA_ACCESS) ||
-      !(await this.policy.check(
+      !(await holdsEverywhere(
+        this.policy,
         principalFromUser(user),
         IAM_PERMISSION.DATA_ACCESS,
       ))

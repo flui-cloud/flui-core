@@ -82,7 +82,7 @@ export class StandaloneBuildsController {
    * Get a build by ID (works for both standalone and app-linked builds).
    */
   @Get(':buildId')
-  @DataDoor()
+  @DataDoor('application')
   @ApiOperation({ summary: 'Get a build by ID' })
   @ApiResponse({ status: 200, type: AppBuildResponseDto })
   async getBuild(
@@ -93,6 +93,7 @@ export class StandaloneBuildsController {
       buildId,
       req.user as AuthenticatedUser,
       IAM_PERMISSION.APP_READ,
+      { readsData: true },
     );
   }
 

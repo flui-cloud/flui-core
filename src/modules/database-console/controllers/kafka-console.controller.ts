@@ -31,7 +31,7 @@ import { DataDoor } from '../../iam/decorators/data-door.decorator';
  * read-only flag); `assist` turns a prompt into a kafka-shell command.
  */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/kafka')
 export class KafkaConsoleController {
   constructor(

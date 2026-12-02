@@ -35,7 +35,7 @@ import { DataDoor } from '../../iam/decorators/data-door.decorator';
  * Tools passthrough (writes gated by the read-only flag), and an NL copilot.
  */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/fulltext')
 export class FulltextConsoleController {
   constructor(

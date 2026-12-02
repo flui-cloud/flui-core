@@ -37,7 +37,6 @@ import {
   BuildFailedDto,
   ReleaseStatusChangedDto,
 } from '../dto/application-events.dto';
-import { principalFromUser } from '../../iam/interfaces/iam.types';
 import { WS_CORS } from '../../../config/cors-origin.config';
 import { AuditService } from '../../audit/audit.service';
 import { AuditOutcome } from '../../audit/entities/audit-event.entity';
@@ -166,14 +165,19 @@ export class ApplicationEventsGateway implements OnGatewayInit {
     );
   }
 
-  private async mayReadData(client: Socket): Promise<boolean> {
+  private async mayReadData(
+    build: AppBuildEntity | null,
+    client: Socket,
+  ): Promise<boolean> {
     const user = client.data.user as AuthenticatedUser | undefined;
     if (!user) return false;
     if (ceilingWithholds(user, IAM_PERMISSION.DATA_ACCESS)) return false;
-    return this.policy.check(
-      principalFromUser(user),
-      IAM_PERMISSION.DATA_ACCESS,
-    );
+    return mayActOnBuild(build, user, IAM_PERMISSION.DATA_ACCESS, {
+      application: (id) => this.applications.findOne({ where: { id } }),
+      canOnApplication: (u, action, app) => this.access.can(u, action, app),
+      operation: (id) => this.operations.findOne({ where: { id } }),
+      policy: this.policy,
+    });
   }
 
   @SubscribeMessage('unsubscribe:application')
@@ -209,7 +213,7 @@ export class ApplicationEventsGateway implements OnGatewayInit {
 
     if (
       !(await this.mayReadBuild(build, client)) ||
-      !(await this.mayReadData(client))
+      !(await this.mayReadData(build, client))
     ) {
       this.logger.warn(`Client ${client.id} refused build ${buildId}`);
       client.emit('subscription:refused', { buildId, reason: 'not_found' });

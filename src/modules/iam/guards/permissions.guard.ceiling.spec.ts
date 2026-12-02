@@ -1,5 +1,6 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { CREDENTIAL_CEILING_CODE, PermissionsGuard } from './permissions.guard';
+import { REQUIRED_PERMISSION_KEY } from '../decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../constants/iam-permissions';
 import { MCP_SCOPE } from '../../mcp/constants/mcp-scopes';
 import { findPermissionGroup } from '../../auth/constants/api-key-groups';
@@ -32,8 +33,18 @@ const context = (user: Record<string, unknown> | undefined): ExecutionContext =>
 /** The policy engine says yes to everything: only the ceiling can refuse here. */
 const guardFor = (required: string | undefined) =>
   new PermissionsGuard(
-    { getAllAndOverride: () => required } as never,
-    { check: async () => true } as never,
+    {
+      getAllAndOverride: (key: string) =>
+        key === REQUIRED_PERMISSION_KEY ? required : undefined,
+    } as never,
+    {
+      check: async () => true,
+      resolveAccess: async () => ({
+        isAdmin: true,
+        globalPermissions: new Set(),
+        scopedGrants: [],
+      }),
+    } as never,
   );
 
 describe('PermissionsGuard — the credential ceiling', () => {

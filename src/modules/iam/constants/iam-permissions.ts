@@ -113,6 +113,16 @@ export const IAM_PERMISSION = {
    * platform_operator.
    */
   DATA_ACCESS: 'data:access',
+  /**
+   * Change the installation's own keys: cloud provider accounts, DNS zones and
+   * the certificates issued on them, mail connections, object storage. Not
+   * application data, but whoever holds them can redirect traffic or spend on
+   * the installation's accounts. Required on top of what the route asks for, by
+   * marking it `@InstallationKeys()`, and always held over the whole
+   * installation. Held by the owner, and by the `installation_keys` role for
+   * whoever is given it, usually for a while.
+   */
+  INSTALLATION_KEYS: 'installation:keys',
   // Enter a management section without being able to change anything in it.
   // Not a governing permission: it opens the door at the lowest level the
   // section model has, and SectionAccessGuard refuses every unsafe verb behind

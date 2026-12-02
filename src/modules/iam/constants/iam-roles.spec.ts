@@ -147,13 +147,17 @@ describe('the owner role', () => {
    * the showcase and the demonstration — moved down to `maintainer`, because
    * "keeps the installation running" is the sentence that describes them and
    * that is the rung that sentence names. What stays is what cannot be undone:
-   * destroying a cluster, and deciding who else runs the place.
+   * destroying a cluster, and deciding who else runs the place. The
+   * installation's keys stay here too: whoever holds them can redirect its
+   * traffic, so a maintainer gets them only through the `installation_keys`
+   * role, given by an owner.
    */
-  it('keeps the two irreversible acts and unreleased work to itself', () => {
+  it('keeps the two irreversible acts, unreleased work and the keys to itself', () => {
     const onlyOwner = [
       IAM_PERMISSION.CLUSTER_DESTROY,
       IAM_PERMISSION.IAM_MANAGE_USERS,
       IAM_PERMISSION.PLATFORM_PREVIEW,
+      IAM_PERMISSION.INSTALLATION_KEYS,
     ];
     for (const permission of onlyOwner) {
       expect(OWNER.permissions).toContain(permission);
@@ -169,13 +173,14 @@ describe('the owner role', () => {
 });
 
 describe('which roles reach the wire', () => {
-  it('is the four rungs and the platform operator, and not the two the platform assigns', () => {
+  it('is the four rungs, the platform operator and the installation keys, and not the ones the platform assigns', () => {
     expect(ASSIGNABLE_ROLE_KEYS).toEqual([
       IAM_ROLE.VIEWER,
       IAM_ROLE.OPERATOR,
       IAM_ROLE.MAINTAINER,
       IAM_ROLE.OWNER,
       IAM_ROLE.PLATFORM_OPERATOR,
+      IAM_ROLE.INSTALLATION_KEYS,
     ]);
     expect(ASSIGNABLE_ROLE_KEYS).not.toContain(IAM_ROLE.SANDBOX);
     expect(ASSIGNABLE_ROLE_KEYS).not.toContain(IAM_ROLE.SHOWCASE_VIEWER);

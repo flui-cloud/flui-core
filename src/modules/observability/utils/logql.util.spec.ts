@@ -98,4 +98,15 @@ describe('LogQL built from caller input', () => {
       } as never),
     ).rejects.toBeInstanceOf(BadRequestException);
   });
+  it("reads the nodes' own sources and never the pods' for host logs", async () => {
+    const { service, queryLogs } = make();
+    await service.getHostLogs('c1', 's1', { tail: 5, search: 'oom' });
+    const logQL = (queryLogs.mock.calls[0] as unknown[])[0] as string;
+    expect(
+      logQL.startsWith(
+        '{cluster_id="c1",server_id="s1",source_type=~"journald|init|application"}',
+      ),
+    ).toBe(true);
+    expect(logQL).not.toContain('kubernetes');
+  });
 });

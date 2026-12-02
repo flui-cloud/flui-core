@@ -48,7 +48,11 @@ function build(
       .mockResolvedValue({ ok: true, status: '200', error: null }),
   };
   const policy = {
-    check: jest.fn().mockResolvedValue(options.dataAccess ?? false),
+    resolveAccess: jest.fn().mockResolvedValue({
+      isAdmin: false,
+      globalPermissions: new Set(options.dataAccess ? ['data:access'] : []),
+      scopedGrants: [],
+    }),
   };
   const service = new AlertDestinationsService(
     repo as never,
@@ -156,7 +160,7 @@ describe('AlertDestinationsService', () => {
       );
       expect(created.scope).toBe('infrastructure');
       expect((await service.list())[0].scope).toBe('infrastructure');
-      expect(policy.check).not.toHaveBeenCalled();
+      expect(policy.resolveAccess).not.toHaveBeenCalled();
     });
 
     it('refuses every application’s alerts to someone without data access', async () => {
@@ -168,9 +172,8 @@ describe('AlertDestinationsService', () => {
       );
       await expect(refusal).rejects.toBeInstanceOf(ForbiddenException);
       await expect(refusal).rejects.toThrow('data:access');
-      expect(policy.check).toHaveBeenCalledWith(
+      expect(policy.resolveAccess).toHaveBeenCalledWith(
         expect.objectContaining({ userId: 'u1' }),
-        'data:access',
       );
       expect(repo.save).not.toHaveBeenCalled();
     });

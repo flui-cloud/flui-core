@@ -52,7 +52,7 @@ export class CrashDiagnosesController {
   ) {}
 
   @Get()
-  @DataDoor()
+  @DataDoor('application')
   @OpenOnShowcase()
   @ApiOperation({ summary: 'List crash diagnoses for an application' })
   @ApiQuery({
@@ -82,7 +82,7 @@ export class CrashDiagnosesController {
   }
 
   @Get(':diagnosisId')
-  @DataDoor()
+  @DataDoor('application')
   @OpenOnShowcase()
   @ApiOperation({ summary: 'Get a single crash diagnosis' })
   async getOne(

@@ -26,6 +26,23 @@ import {
 } from '../utils/logql.util';
 
 /**
+ * The host's own sources; the pods are `kubernetes`. `syslog` is left out:
+ * on these nodes it is rsyslog's copy of the journal, so it doubles every line.
+ */
+export const HOST_LOG_SOURCES = ['journald', 'init', 'application'];
+
+function nodeSelector(
+  clusterId: string,
+  serverId?: string,
+  sources?: string[],
+): string {
+  const labels = [`cluster_id=${logqlString(clusterId)}`];
+  if (serverId) labels.push(`server_id=${logqlString(serverId)}`);
+  if (sources) labels.push(`source_type=~"${sources.join('|')}"`);
+  return `{${labels.join(',')}}`;
+}
+
+/**
  * Loki Query Service
  *
  * Executes LogQL queries against Loki HTTP API
@@ -243,10 +260,56 @@ export class LokiQueryService {
     start?: string,
     end?: string,
   ): Promise<ServerLogsResponseDto> {
-    // Build LogQL query using cluster_id (matches DB UUID directly)
-    let logQL = serverId
-      ? `{cluster_id=${logqlString(clusterId)},server_id=${logqlString(serverId)}}`
-      : `{cluster_id=${logqlString(clusterId)}}`;
+    return this.serverLogs(
+      { clusterId, serverId, selector: nodeSelector(clusterId, serverId) },
+      limit,
+      component,
+      search,
+      start,
+      end,
+    );
+  }
+
+  /**
+   * What the nodes' own sources wrote — the journal, the bootstrap and
+   * Flui's files on the host — and none of the applications' output, which
+   * reaches the same streams through the pod log files.
+   */
+  async getHostLogs(
+    clusterId: string,
+    serverId: string | undefined,
+    query: {
+      tail?: number;
+      component?: string;
+      search?: string;
+      start?: string;
+      end?: string;
+    },
+  ): Promise<ServerLogsResponseDto> {
+    return this.serverLogs(
+      {
+        clusterId,
+        serverId,
+        selector: nodeSelector(clusterId, serverId, HOST_LOG_SOURCES),
+      },
+      query.tail ?? 200,
+      query.component,
+      query.search,
+      query.start,
+      query.end,
+    );
+  }
+
+  private async serverLogs(
+    target: { clusterId: string; serverId?: string; selector: string },
+    limit: number,
+    component?: string,
+    search?: string,
+    start?: string,
+    end?: string,
+  ): Promise<ServerLogsResponseDto> {
+    const { clusterId, serverId } = target;
+    let logQL = target.selector;
 
     // Add component filter
     if (component) {

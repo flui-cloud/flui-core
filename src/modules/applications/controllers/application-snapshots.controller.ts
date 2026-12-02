@@ -115,7 +115,7 @@ export class ApplicationSnapshotsController {
   }
 
   @Post('applications/:id/snapshots/:snapshotId/restore')
-  @DataDoor()
+  @DataDoor('application')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Restore a snapshot into a new side-by-side PVC',
@@ -138,7 +138,7 @@ export class ApplicationSnapshotsController {
   }
 
   @Post('applications/:id/volumes/:volumeName/swap')
-  @DataDoor()
+  @DataDoor('application')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Swap an application volume PVC',
@@ -259,7 +259,7 @@ export class ApplicationSnapshotsController {
   }
 
   @Get('applications/:id/volume-backups/:backupId/files')
-  @DataDoor()
+  @DataDoor('application')
   @ApiOperation({
     summary: 'List the files of a directory inside a kopia volume backup',
     description:
@@ -277,7 +277,7 @@ export class ApplicationSnapshotsController {
   }
 
   @Post('applications/:id/volume-backups/:backupId/restore')
-  @DataDoor()
+  @DataDoor('application')
   @ActionCycle({
     action: 'POST /applications/:id/volume-backups/:backupId/restore',
     bind: ['id'],
@@ -313,7 +313,7 @@ export class ApplicationSnapshotsController {
   }
 
   @Post('applications/:id/volume-backups/:backupId/restore-files')
-  @DataDoor()
+  @DataDoor('application')
   @ActionCycle({
     action: 'POST /applications/:id/volume-backups/:backupId/restore-files',
     bind: ['id'],
@@ -386,7 +386,7 @@ export class ApplicationSnapshotsController {
   // ── Volume backups: take one ──────────────────────────────────
 
   @Post('applications/:id/backups')
-  @DataDoor()
+  @DataDoor('application')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Back up an application volume to S3-compatible storage',

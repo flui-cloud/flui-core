@@ -21,6 +21,7 @@ import {
   PolicyEngine,
 } from '../../iam/interfaces/policy-engine.interface';
 import { principalFromUser } from '../../iam/interfaces/iam.types';
+import { holdsEverywhere } from '../../iam/utils/holds-everywhere';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import {
   AlertDestinationEntity,
@@ -132,7 +133,8 @@ export class AlertDestinationsService {
     const permitted =
       !!actor &&
       !ceilingWithholds(actor, IAM_PERMISSION.DATA_ACCESS) &&
-      (await this.policy.check(
+      (await holdsEverywhere(
+        this.policy,
         principalFromUser(actor),
         IAM_PERMISSION.DATA_ACCESS,
       ));

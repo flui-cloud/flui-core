@@ -40,7 +40,7 @@ import type { AuthenticatedUser } from '../../auth/interfaces/authenticated-user
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
-import { DataDoor } from '../../iam/decorators/data-door.decorator';
+import { InstallationKeys } from '../../iam/decorators/installation-keys.decorator';
 
 @ApiTags('Mail')
 @Controller('mail/connections')
@@ -73,7 +73,7 @@ export class MailConnectionsController {
   }
 
   @Post()
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({
     summary: 'Connect a provider, and set everything up that can be set up',
@@ -108,7 +108,7 @@ export class MailConnectionsController {
   }
 
   @Post(':id/activate')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({
     summary: 'Make this the provider that carries its scope',
@@ -147,7 +147,7 @@ export class MailConnectionsController {
   }
 
   @Post(':id/publish')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -229,7 +229,7 @@ export class MailConnectionsController {
   }
 
   @Post(':id/webhook')
-  @DataDoor()
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({
     summary: 'Ask the provider again to deliver events here',

@@ -54,7 +54,11 @@ describe('subscribing to an application room', () => {
       findOne: jest.fn().mockResolvedValue(opts.app ?? null),
     };
     const access = {
-      can: jest.fn().mockResolvedValue(opts.mayRead ?? false),
+      can: jest.fn((_u: unknown, action: string) =>
+        Promise.resolve(
+          (opts.mayRead ?? false) && !(opts.withheld ?? []).includes(action),
+        ),
+      ),
     };
     const builds = {
       findOne: jest.fn().mockResolvedValue(opts.build ?? null),
@@ -327,7 +331,13 @@ describe('subscribing to a build room is audited', () => {
     const gateway = new ApplicationEventsGateway(
       {} as never,
       { findOne: jest.fn().mockResolvedValue({ id: 'a1' }) } as never,
-      { can: jest.fn().mockResolvedValue(opts.mayRead) } as never,
+      {
+        can: jest.fn((_u: unknown, action: string) =>
+          Promise.resolve(
+            opts.mayRead && !(opts.withheld ?? []).includes(action),
+          ),
+        ),
+      } as never,
       {
         findOne: jest.fn().mockResolvedValue({ id: 'b1', applicationId: 'a1' }),
       } as never,

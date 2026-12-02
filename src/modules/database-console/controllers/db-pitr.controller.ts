@@ -29,7 +29,7 @@ import { ApplicationsRepository } from '../../applications/repositories/applicat
  */
 @ApiTags('Database Console')
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/db-pitr')
 export class DbPitrController {
   constructor(

@@ -59,7 +59,7 @@ function parseShellQuery(
 
 /** Document (FerretDB / Mongo-wire) console: browse + read-only-gated command. */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/doc')
 export class DocumentConsoleController {
   constructor(

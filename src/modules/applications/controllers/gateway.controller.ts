@@ -44,7 +44,7 @@ export class GatewayController {
   constructor(private readonly gateway: GatewayService) {}
 
   @Get('routes')
-  @DataDoor()
+  @DataDoor('application')
   @ApiOperation({
     summary: 'List gateway routes',
     description:
@@ -139,7 +139,7 @@ export class GatewayController {
   }
 
   @Get('routes/:endpointId/compiled')
-  @DataDoor()
+  @DataDoor('application')
   @ApiOperation({
     summary: 'Preview the compiled Traefik resources for a route',
     description:

@@ -127,6 +127,31 @@ describe('creating a grant with an expiry', () => {
     expect(saved[0].grantedBy).toBe('owner@customer.example');
   });
 
+  it('gives the installation keys over the whole installation only', async () => {
+    const { svc, saved } = service();
+    await expect(
+      svc.createGrant(
+        {
+          ...dto,
+          role: 'installation_keys',
+          scopeType: 'cluster',
+          scopeRef: 'c1',
+          expiresAt: future().toISOString(),
+        } as never,
+        principal,
+      ),
+    ).rejects.toThrow(/whole installation/);
+    await svc.createGrant(
+      {
+        ...dto,
+        role: 'installation_keys',
+        expiresAt: future().toISOString(),
+      },
+      principal,
+    );
+    expect(saved).toHaveLength(1);
+  });
+
   it('refuses an expiry that has already passed', async () => {
     const { svc, saved } = service();
     await expect(

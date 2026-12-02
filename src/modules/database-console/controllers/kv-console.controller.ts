@@ -30,7 +30,7 @@ const DEFAULT_SCAN_COUNT = 100;
 
 /** Key-value (Redis/Valkey) console surface: keyspace browse + a read-only-gated command. */
 @UseGuards(PlatformFoundationGuard, AppOwnershipGuard)
-@DataDoor()
+@DataDoor('application')
 @Controller('applications/:id/kv')
 export class KvConsoleController {
   constructor(

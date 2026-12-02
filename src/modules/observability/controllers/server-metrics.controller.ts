@@ -299,6 +299,27 @@ export class ServerMetricsController {
     }
   }
 
+  @Get('clusters/:clusterId/host-logs')
+  @ApiOperation({
+    summary: "Get the nodes' own logs",
+    description:
+      "What the nodes' own sources wrote (journal, bootstrap, Flui's files on the host), without any application output, so it needs no data access. Use serverId to keep one server.",
+  })
+  @ApiParam({
+    name: 'clusterId',
+    description: 'Cluster ID (GUID)',
+    required: true,
+  })
+  @ApiQuery({ name: 'serverId', required: false, type: String })
+  @ApiResponse({ status: 200, type: ServerLogsResponseDto })
+  getHostLogs(
+    @Param('clusterId') clusterId: string,
+    @Query() query: ServerLogsQueryDto,
+    @Query('serverId', ServerIdPipe) serverId?: string,
+  ): Promise<ServerLogsResponseDto> {
+    return this.lokiQuery.getHostLogs(clusterId, serverId, query);
+  }
+
   /**
    * Get error logs for a cluster or specific server in a cluster
    */
