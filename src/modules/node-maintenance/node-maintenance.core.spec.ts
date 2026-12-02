@@ -1,0 +1,223 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import * as yaml from 'js-yaml';
+import {
+  BASELINE_PLAN,
+  baselineManifest,
+  REBOOT_AGENT_PLAN,
+  REBOOT_LABEL,
+  REBOOT_SERVER_PLAN,
+  rebootManifest,
+  rebootRound,
+  NodeRebootView,
+} from './node-maintenance.core';
+import {
+  baselineVersion,
+  METADATA_GUARD_SCRIPT,
+  NODE_STATUS_SCRIPT,
+  nodeBaselineScript,
+  rebootScript,
+} from './node-maintenance.scripts';
+
+function shellParses(script: string): void {
+  const dir = mkdtempSync(join(tmpdir(), 'flui-script-'));
+  try {
+    const file = join(dir, 's.sh');
+    writeFileSync(file, script);
+    execFileSync('sh', ['-n', file]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const docsOf = (manifest: string) =>
+  yaml.loadAll(manifest) as Array<Record<string, any>>;
+
+describe('the scripts a node runs', () => {
+  it('parse as shell', () => {
+    shellParses(nodeBaselineScript());
+    shellParses(NODE_STATUS_SCRIPT);
+    shellParses(METADATA_GUARD_SCRIPT);
+    shellParses(rebootScript());
+  });
+
+  it('turn security updates on and keep automatic reboots off', () => {
+    const script = nodeBaselineScript();
+    expect(script).toContain('APT::Periodic::Unattended-Upgrade "1";');
+    expect(script).toContain('Unattended-Upgrade::Automatic-Reboot "false";');
+    expect(script).toContain(
+      'systemctl enable --now apt-daily.timer apt-daily-upgrade.timer',
+    );
+  });
+
+  it('bring the K3s admin kubeconfig to root only', () => {
+    expect(nodeBaselineScript()).toContain(
+      "sed -i 's/--write-kubeconfig-mode=644/--write-kubeconfig-mode=600/'",
+    );
+  });
+
+  it('install the headers that follow the kernel only where DRBD is loaded', () => {
+    const script = nodeBaselineScript();
+    expect(script).toContain("grep -q '^drbd ' /proc/modules");
+    expect(script).toContain('KFLAVOUR="linux-headers-${KREL##*-}"');
+  });
+
+  it('keep pods, and only pods, away from the metadata service', () => {
+    expect(METADATA_GUARD_SCRIPT).toContain(
+      'iptables -I FORWARD 1 -s 10.42.0.0/16 -d 169.254.169.254/32 -j DROP',
+    );
+    expect(nodeBaselineScript()).toContain('flui-metadata-guard.timer');
+  });
+
+  it('reboot only when an update asked for it', () => {
+    expect(rebootScript()).toMatch(
+      /if \[ -f \/run\/reboot-required \]; then[\s\S]*systemctl reboot/,
+    );
+  });
+});
+
+describe('the baseline plan', () => {
+  const now = new Date('2026-12-02T10:00:00Z');
+
+  it('runs on every node without cordoning or draining it', () => {
+    const plan = docsOf(baselineManifest(now)).find((d) => d.kind === 'Plan')!;
+    expect(plan.metadata.name).toBe(BASELINE_PLAN);
+    expect(plan.spec.cordon).toBeUndefined();
+    expect(plan.spec.drain).toBeUndefined();
+    expect(plan.spec.tolerations).toEqual([{ operator: 'Exists' }]);
+    expect(plan.spec.upgrade.image).toMatch(/@sha256:[a-f0-9]{64}$/);
+    expect(plan.spec.upgrade.command).toEqual(['chroot', '/host']);
+  });
+
+  it('runs again each day and whenever the script changes', () => {
+    const script = nodeBaselineScript();
+    expect(baselineVersion(script, now)).not.toBe(
+      baselineVersion(script, new Date('2026-12-03T10:00:00Z')),
+    );
+    expect(baselineVersion(script, now)).not.toBe(
+      baselineVersion(`${script}\n`, now),
+    );
+  });
+});
+
+describe('the reboot plans', () => {
+  const docs = docsOf(rebootManifest(new Date('2026-12-02T10:00:00Z')));
+  const plan = (name: string) => docs.find((d) => d.metadata.name === name)!;
+
+  it('cordon a server and never drain it', () => {
+    const server = plan(REBOOT_SERVER_PLAN);
+    expect(server.spec.cordon).toBe(true);
+    expect(server.spec.drain).toBeUndefined();
+  });
+
+  it('drain an agent within a bounded time', () => {
+    expect(plan(REBOOT_AGENT_PLAN).spec.drain).toMatchObject({
+      ignoreDaemonSets: true,
+      timeout: '15m',
+    });
+  });
+
+  it('reboot one node of the cluster at a time, and only nodes Flui marked', () => {
+    for (const name of [REBOOT_SERVER_PLAN, REBOOT_AGENT_PLAN]) {
+      const p = plan(name);
+      expect(p.spec.concurrency).toBe(1);
+      expect(p.spec.exclusive).toBe(true);
+      expect(p.spec.nodeSelector.matchExpressions).toContainEqual({
+        key: REBOOT_LABEL,
+        operator: 'In',
+        values: ['true'],
+      });
+    }
+  });
+});
+
+describe('a reboot round', () => {
+  const node = (over: Partial<NodeRebootView>): NodeRebootView => ({
+    name: 'n1',
+    rebootRequired: false,
+    marked: false,
+    unschedulable: false,
+    wasSchedulable: null,
+    ...over,
+  });
+
+  it('does nothing when no node waits for a reboot', () => {
+    expect(
+      rebootRound({
+        windowOpen: true,
+        otherUpgradeRunning: false,
+        nodes: [node({})],
+      }),
+    ).toEqual({ steps: [], plans: false });
+  });
+
+  it('marks a waiting node and runs the plans inside the window', () => {
+    expect(
+      rebootRound({
+        windowOpen: true,
+        otherUpgradeRunning: false,
+        nodes: [node({ rebootRequired: true })],
+      }),
+    ).toEqual({
+      steps: [{ kind: 'mark', node: 'n1', wasSchedulable: true }],
+      plans: true,
+    });
+  });
+
+  it('waits for the window, and leaves the node alone meanwhile', () => {
+    expect(
+      rebootRound({
+        windowOpen: false,
+        otherUpgradeRunning: false,
+        nodes: [node({ rebootRequired: true })],
+      }),
+    ).toEqual({ steps: [], plans: false });
+  });
+
+  it('stands aside while another upgrade runs on the cluster', () => {
+    expect(
+      rebootRound({
+        windowOpen: true,
+        otherUpgradeRunning: true,
+        nodes: [node({ rebootRequired: true })],
+      }).plans,
+    ).toBe(false);
+  });
+
+  it('unmarks a node once it rebooted', () => {
+    expect(
+      rebootRound({
+        windowOpen: true,
+        otherUpgradeRunning: false,
+        nodes: [node({ marked: true, wasSchedulable: true })],
+      }).steps,
+    ).toEqual([{ kind: 'unmark', node: 'n1' }]);
+  });
+
+  it('puts back a node the closed window left cordoned, if it was schedulable before', () => {
+    expect(
+      rebootRound({
+        windowOpen: false,
+        otherUpgradeRunning: false,
+        nodes: [
+          node({
+            name: 'a',
+            rebootRequired: true,
+            marked: true,
+            unschedulable: true,
+            wasSchedulable: true,
+          }),
+          node({
+            name: 'b',
+            rebootRequired: true,
+            marked: true,
+            unschedulable: true,
+            wasSchedulable: false,
+          }),
+        ],
+      }).steps,
+    ).toEqual([{ kind: 'uncordon', node: 'a' }]);
+  });
+});

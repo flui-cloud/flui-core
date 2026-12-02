@@ -24,6 +24,27 @@ export const WORKLOAD_EPHEMERAL_DEFAULT = '8Gi';
 export const WORKLOAD_EPHEMERAL_REQUEST = '256Mi';
 
 export const WORKLOAD_LIMIT_RANGE_NAME = 'flui-workload-limits';
+
+const POD_SECURITY_LEVELS = new Set(['baseline', 'restricted']);
+
+/**
+ * Pod Security on an application namespace. Every namespace reports what the
+ * strictest level would refuse, without refusing it; refusing is switched on
+ * per installation with FLUI_POD_SECURITY_ENFORCE once those reports have been
+ * read, because an application written for root would stop starting.
+ */
+export function workloadPodSecurityLabels(
+  enforce: string | undefined = process.env.FLUI_POD_SECURITY_ENFORCE,
+): Record<string, string> {
+  const labels: Record<string, string> = {
+    'pod-security.kubernetes.io/warn': 'restricted',
+    'pod-security.kubernetes.io/audit': 'restricted',
+  };
+  if (enforce && POD_SECURITY_LEVELS.has(enforce)) {
+    labels['pod-security.kubernetes.io/enforce'] = enforce;
+  }
+  return labels;
+}
 export const PROJECT_SPACE_CLEARING_CODE = 'PROJECT_SPACE_CLEARING';
 export const PROJECT_SPACE_TAKEN_CODE = 'PROJECT_SPACE_TAKEN';
 
@@ -91,6 +112,14 @@ export class WorkloadNamespaceService {
       kubeconfig,
       buildWorkloadLimitRange(namespace),
     );
+    const security = workloadPodSecurityLabels();
+    if (Object.entries(security).some(([k, v]) => current[k] !== v)) {
+      await this.kubernetesService.mergePatchObject(kubeconfig, {
+        apiVersion: 'v1',
+        kind: 'Namespace',
+        metadata: { name: namespace, labels: security },
+      });
+    }
   }
 
   /**

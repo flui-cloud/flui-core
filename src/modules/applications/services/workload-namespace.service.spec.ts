@@ -7,11 +7,13 @@ import {
   WORKLOAD_LIMIT_RANGE_NAME,
   WorkloadNamespaceService,
   buildWorkloadLimitRange,
+  workloadPodSecurityLabels,
 } from './workload-namespace.service';
 
 describe('the ceiling a workload namespace carries', () => {
   const build = (labels: Record<string, string> | undefined) => {
     const applied: string[] = [];
+    const patched: Array<Record<string, any>> = [];
     const fenced: Array<{ namespace: string; isolated: boolean }> = [];
     const service = new WorkloadNamespaceService(
       {
@@ -20,6 +22,11 @@ describe('the ceiling a workload namespace carries', () => {
         applyManifest: jest.fn(async (_kc: string, yaml: string) => {
           applied.push(yaml);
         }),
+        mergePatchObject: jest.fn(
+          async (_kc: string, patch: Record<string, any>) => {
+            patched.push(patch);
+          },
+        ),
       } as never,
       {
         applyTo: jest.fn(
@@ -35,7 +42,7 @@ describe('the ceiling a workload namespace carries', () => {
       } as never,
       { exists: jest.fn().mockResolvedValue(false) } as never,
     );
-    return { service, applied, fenced };
+    return { service, applied, fenced, patched };
   };
 
   it('gives an ordinary namespace the ceiling', async () => {
@@ -83,6 +90,57 @@ describe('the ceiling a workload namespace carries', () => {
     ).resolves.toBeUndefined();
     expect(applied).toEqual([]);
     expect(applyTo).not.toHaveBeenCalled();
+  });
+
+  describe('Pod Security', () => {
+    it('reports what the restricted level would refuse, without refusing it', async () => {
+      const { service, patched } = build({ 'flui.cloud/tier': 'user' });
+      await service.ensure('kc', 'p-team', {}, 'c1');
+      expect(patched).toEqual([
+        {
+          apiVersion: 'v1',
+          kind: 'Namespace',
+          metadata: {
+            name: 'p-team',
+            labels: {
+              'pod-security.kubernetes.io/warn': 'restricted',
+              'pod-security.kubernetes.io/audit': 'restricted',
+            },
+          },
+        },
+      ]);
+    });
+
+    it('is not written again when the namespace already carries it', async () => {
+      const { service, patched } = build({
+        'pod-security.kubernetes.io/warn': 'restricted',
+        'pod-security.kubernetes.io/audit': 'restricted',
+      });
+      await service.ensure('kc', 'p-team', {}, 'c1');
+      expect(patched).toEqual([]);
+    });
+
+    it('never reaches a guest area, which sets its own', async () => {
+      const { service, patched } = build({ 'flui.cloud/sandbox': 'true' });
+      await service.ensure('kc', 'tenant-x', {}, 'c1');
+      expect(patched).toEqual([]);
+    });
+
+    it('refuses only at the level the installation enforces', () => {
+      expect(workloadPodSecurityLabels('baseline')).toMatchObject({
+        'pod-security.kubernetes.io/enforce': 'baseline',
+      });
+      expect(
+        workloadPodSecurityLabels('privileged')[
+          'pod-security.kubernetes.io/enforce'
+        ],
+      ).toBeUndefined();
+      expect(
+        workloadPodSecurityLabels(undefined)[
+          'pod-security.kubernetes.io/enforce'
+        ],
+      ).toBeUndefined();
+    });
   });
 
   describe("the cluster's egress rule", () => {

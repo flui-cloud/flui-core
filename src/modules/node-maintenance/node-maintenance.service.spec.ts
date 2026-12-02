@@ -1,0 +1,208 @@
+jest.mock('@kubernetes/client-node', () => ({}));
+
+import { NodeMaintenanceService } from './node-maintenance.service';
+import {
+  BASELINE_PLAN,
+  REBOOT_AGENT_PLAN,
+  REBOOT_LABEL,
+  REBOOT_SERVER_PLAN,
+  WAS_SCHEDULABLE_ANNOTATION,
+} from './node-maintenance.core';
+import { ClusterStatus } from '../infrastructure/clusters/entities/cluster.entity';
+
+const OPEN_NOW = {
+  timezone: 'UTC',
+  slots: [
+    {
+      days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
+      start: '00:00',
+      durationMinutes: 1439,
+    },
+  ],
+};
+
+function setup(options: {
+  window?: unknown;
+  waiting?: string[];
+  nodes?: Array<{
+    name: string;
+    labels?: Record<string, string>;
+    annotations?: Record<string, string>;
+    unschedulable?: boolean;
+  }>;
+  crd?: boolean;
+  k3sUpgradeActive?: boolean;
+}) {
+  const applied: string[] = [];
+  const patched: Array<{ node: string; metadata: unknown }> = [];
+  const deleted: string[] = [];
+  const uncordoned: string[] = [];
+  const nodes = options.nodes ?? [{ name: 'master-0' }];
+  const kube = {
+    readObject: jest.fn(async () =>
+      options.crd === false ? null : { kind: 'CustomResourceDefinition' },
+    ),
+    applyManifest: jest.fn(async (_k: string, manifest: string) => {
+      applied.push(manifest);
+      return [];
+    }),
+    listNodes: jest.fn(async () =>
+      nodes.map((n) => ({
+        metadata: {
+          name: n.name,
+          labels: n.labels ?? {},
+          annotations: n.annotations ?? {},
+        },
+        spec: { unschedulable: n.unschedulable ?? false },
+      })),
+    ),
+    getKubeClient: () => ({
+      batchApi: {
+        listNamespacedJob: async () => ({
+          items: options.k3sUpgradeActive ? [{ status: { active: 1 } }] : [],
+        }),
+      },
+    }),
+    mergePatchObject: jest.fn(
+      async (
+        _k: string,
+        patch: {
+          metadata: { name: string; labels: unknown; annotations: unknown };
+        },
+      ) => {
+        const { name, ...metadata } = patch.metadata;
+        patched.push({ node: name, metadata });
+      },
+    ),
+    uncordonNode: jest.fn(async (_k: string, node: string) => {
+      uncordoned.push(node);
+    }),
+    deleteObject: jest.fn(
+      async (_k: string, _v: string, kind: string, name: string) => {
+        deleted.push(`${kind}/${name}`);
+      },
+    ),
+  };
+  const metrics = {
+    queryInstant: jest.fn(async () => ({
+      status: 'success',
+      data: {
+        resultType: 'vector',
+        result: (options.waiting ?? []).map((id) => ({
+          metric: { server_id: id },
+          value: [0, '1'],
+        })),
+      },
+    })),
+  };
+  const cluster = {
+    id: 'c1',
+    name: 'wc',
+    status: ClusterStatus.READY,
+    provider: 'hetzner',
+    kubeconfigEncrypted: 'enc',
+    maintenanceWindow: options.window ?? null,
+    nodes: nodes.map((n) => ({ id: `id-${n.name}`, serverName: n.name })),
+  };
+  const service = new NodeMaintenanceService(
+    { find: async () => [cluster] } as never,
+    kube as never,
+    { decrypt: () => 'kubeconfig' } as never,
+    metrics as never,
+  );
+  return { service, cluster, applied, patched, deleted, uncordoned, kube };
+}
+
+describe('node maintenance on a cluster', () => {
+  const now = new Date('2026-12-02T10:00:00Z');
+
+  it('does nothing on a cluster without the upgrade controller', async () => {
+    const { service, cluster, applied } = setup({ crd: false });
+    await service.reconcile(cluster as never, now);
+    expect(applied).toEqual([]);
+  });
+
+  it('applies the baseline to every cluster it reaches', async () => {
+    const { service, cluster, applied } = setup({});
+    await service.reconcile(cluster as never, now);
+    expect(applied[0]).toContain(`name: ${BASELINE_PLAN}`);
+  });
+
+  it('never reboots a cluster that has no maintenance window', async () => {
+    const { service, cluster, applied, patched } = setup({
+      waiting: ['id-master-0'],
+    });
+    await service.reconcile(cluster as never, now);
+    expect(applied).toHaveLength(1);
+    expect(patched).toEqual([]);
+  });
+
+  it('marks the waiting node and runs the reboot plans inside the window', async () => {
+    const { service, cluster, applied, patched } = setup({
+      window: OPEN_NOW,
+      waiting: ['id-master-0'],
+    });
+    await service.reconcile(cluster as never, now);
+    expect(patched).toEqual([
+      {
+        node: 'master-0',
+        metadata: {
+          labels: { [REBOOT_LABEL]: 'true' },
+          annotations: { [WAS_SCHEDULABLE_ANNOTATION]: 'true' },
+        },
+      },
+    ]);
+    expect(applied[1]).toContain(`name: ${REBOOT_SERVER_PLAN}`);
+    expect(applied[1]).toContain(`name: ${REBOOT_AGENT_PLAN}`);
+  });
+
+  it('removes the plans and puts the node back when the window is closed', async () => {
+    const { service, cluster, deleted, uncordoned } = setup({
+      window: { timezone: 'UTC', slots: [] },
+      waiting: ['id-master-0'],
+      nodes: [
+        {
+          name: 'master-0',
+          labels: { [REBOOT_LABEL]: 'true' },
+          annotations: { [WAS_SCHEDULABLE_ANNOTATION]: 'true' },
+          unschedulable: true,
+        },
+      ],
+    });
+    await service.reconcile(cluster as never, now);
+    expect(uncordoned).toEqual(['master-0']);
+    expect(deleted).toEqual([
+      `Plan/${REBOOT_SERVER_PLAN}`,
+      `Plan/${REBOOT_AGENT_PLAN}`,
+      'Secret/flui-node-reboot',
+    ]);
+  });
+
+  it('stands aside while K3s is being upgraded', async () => {
+    const { service, cluster, applied } = setup({
+      window: OPEN_NOW,
+      waiting: ['id-master-0'],
+      k3sUpgradeActive: true,
+    });
+    await service.reconcile(cluster as never, now);
+    expect(applied).toHaveLength(1);
+  });
+
+  it('leaves clusters on servers the customer brings to the customer', async () => {
+    const { service, cluster, kube } = setup({});
+    cluster.provider = 'byos';
+    await service.tick();
+    expect(kube.applyManifest).not.toHaveBeenCalled();
+  });
+
+  it('can be turned off', async () => {
+    process.env.FLUI_NODE_MAINTENANCE = 'off';
+    try {
+      const { service, kube } = setup({});
+      await service.tick();
+      expect(kube.readObject).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.FLUI_NODE_MAINTENANCE;
+    }
+  });
+});

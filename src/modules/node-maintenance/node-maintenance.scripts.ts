@@ -1,0 +1,185 @@
+import { createHash } from 'node:crypto';
+import { POD_NETWORK } from '../infrastructure/clusters/constants';
+
+export const NODE_STATUS_DIR = '/var/lib/flui/node-exporter';
+export const POD_CIDR = POD_NETWORK;
+
+/**
+ * Writes what the operating system says about the node where node_exporter
+ * reads it: whether an installed update waits for a reboot, and whether
+ * security updates install on their own. Runs from a timer on the host, so the
+ * signal follows unattended upgrades instead of the daily baseline run.
+ */
+export const NODE_STATUS_SCRIPT = `#!/bin/sh
+out=${NODE_STATUS_DIR}/flui_node.prom
+tmp="$out.$$"
+reboot=0
+[ -f /run/reboot-required ] && reboot=1
+updates=0
+if systemctl is-enabled apt-daily-upgrade.timer >/dev/null 2>&1 && systemctl is-active apt-daily-upgrade.timer >/dev/null 2>&1; then
+  updates=1
+fi
+{
+  echo '# HELP flui_node_reboot_required 1 when an installed update waits for a reboot.'
+  echo '# TYPE flui_node_reboot_required gauge'
+  echo "flui_node_reboot_required $reboot"
+  echo '# HELP flui_node_security_updates_enabled 1 when the operating system installs security updates on its own.'
+  echo '# TYPE flui_node_security_updates_enabled gauge'
+  echo "flui_node_security_updates_enabled $updates"
+} > "$tmp" && chmod 644 "$tmp" && mv "$tmp" "$out"
+`;
+
+/**
+ * Pods reach the provider's metadata service through the node, and it answers
+ * with the node's user-data. Dropped on the forward path, so pods on the host
+ * network (the platform's own) are unaffected and a namespace's own policy
+ * cannot reopen it. Reasserted by a timer, because a rule set at boot can be
+ * pushed down by the network plugin's own.
+ */
+export const METADATA_GUARD_SCRIPT = `#!/bin/sh
+command -v iptables >/dev/null 2>&1 || exit 0
+iptables -C FORWARD -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP 2>/dev/null ||
+  iptables -I FORWARD 1 -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP
+`;
+
+/**
+ * What every node of an existing cluster is brought to, idempotently, by a
+ * daily run that never cordons or drains: security updates on with automatic
+ * reboots off, the K3s admin kubeconfig readable by root only, kernel headers
+ * that follow the kernel where DRBD is built, and the node status timer.
+ */
+export function nodeBaselineScript(): string {
+  return `#!/bin/sh
+set -u
+log() { echo "[flui-node-baseline] $*"; }
+
+if command -v apt-get >/dev/null 2>&1; then
+  cat > /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+CONF
+  cat > /etc/apt/apt.conf.d/52flui-unattended-upgrades <<'CONF'
+// Flui reboots nodes one at a time inside the maintenance window.
+Unattended-Upgrade::Automatic-Reboot "false";
+CONF
+  systemctl unmask --runtime apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
+  systemctl unmask apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
+  if systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1; then
+    log "security updates on"
+  else
+    log "could not turn security updates on"
+  fi
+fi
+
+UNIT=/etc/systemd/system/k3s.service
+if [ -f "$UNIT" ] && grep -q -- '--write-kubeconfig-mode=644' "$UNIT"; then
+  sed -i 's/--write-kubeconfig-mode=644/--write-kubeconfig-mode=600/' "$UNIT"
+  systemctl daemon-reload
+  log "K3s writes its admin kubeconfig as 600 from its next start"
+fi
+[ -f /etc/rancher/k3s/k3s.yaml ] && chmod 600 /etc/rancher/k3s/k3s.yaml
+
+KREL=$(uname -r)
+if grep -q '^drbd ' /proc/modules 2>/dev/null && command -v apt-get >/dev/null 2>&1; then
+  KFLAVOUR="linux-headers-\${KREL##*-}"
+  if ! dpkg -s "$KFLAVOUR" >/dev/null 2>&1; then
+    apt-get update -qq >/dev/null 2>&1 || true
+    if DEBIAN_FRONTEND=noninteractive apt-get install -y -qq "$KFLAVOUR" >/dev/null 2>&1; then
+      log "installed $KFLAVOUR so the next kernel comes with its headers"
+    else
+      log "could not install $KFLAVOUR"
+    fi
+  fi
+fi
+
+mkdir -p /usr/local/lib/flui ${NODE_STATUS_DIR}
+chmod 755 ${NODE_STATUS_DIR}
+cat > /usr/local/lib/flui/node-status.sh <<'SCRIPT'
+${NODE_STATUS_SCRIPT}SCRIPT
+chmod 755 /usr/local/lib/flui/node-status.sh
+cat > /etc/systemd/system/flui-node-status.service <<'UNIT'
+[Unit]
+Description=Flui node status for node_exporter
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/flui/node-status.sh
+UNIT
+cat > /etc/systemd/system/flui-node-status.timer <<'UNIT'
+[Unit]
+Description=Refresh the Flui node status
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now flui-node-status.timer >/dev/null 2>&1 || log "could not start the node status timer"
+/usr/local/lib/flui/node-status.sh
+
+cat > /usr/local/lib/flui/metadata-guard.sh <<'SCRIPT'
+${METADATA_GUARD_SCRIPT}SCRIPT
+chmod 755 /usr/local/lib/flui/metadata-guard.sh
+cat > /etc/systemd/system/flui-metadata-guard.service <<'UNIT'
+[Unit]
+Description=Keep pods away from the provider metadata service
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/flui/metadata-guard.sh
+UNIT
+cat > /etc/systemd/system/flui-metadata-guard.timer <<'UNIT'
+[Unit]
+Description=Reassert the metadata service guard
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now flui-metadata-guard.timer >/dev/null 2>&1 || log "could not start the metadata guard"
+/usr/local/lib/flui/metadata-guard.sh && log "pods cannot reach the metadata service"
+
+EXPORTER=/etc/systemd/system/node-exporter.service
+if [ -f "$EXPORTER" ] && ! grep -q -- '--collector.textfile.directory' "$EXPORTER"; then
+  awk -v dir='${NODE_STATUS_DIR}' '/--web.listen-address=/ { print "    --collector.textfile.directory=" dir " \\\\" } { print }' "$EXPORTER" > "$EXPORTER.flui" && mv "$EXPORTER.flui" "$EXPORTER"
+  systemctl daemon-reload
+  systemctl restart node-exporter && log "node_exporter publishes the node status"
+fi
+exit 0
+`;
+}
+
+/** Reboots only when an installed update asked for it; a rerun after the reboot finds nothing to do. */
+export function rebootScript(): string {
+  return String.raw`#!/bin/sh
+if [ -f /run/reboot-required ]; then
+  echo "[flui-node-reboot] rebooting: $(cat /run/reboot-required.pkgs 2>/dev/null | tr '\n' ' ')"
+  systemctl reboot
+  sleep 600
+  exit 1
+fi
+echo "[flui-node-reboot] nothing waits for a reboot"
+`;
+}
+
+export function scriptDigest(script: string): string {
+  return createHash('sha256').update(script).digest('hex').slice(0, 12);
+}
+
+/** Changes every day, so the baseline runs again and the node status stays fresh. */
+export function baselineVersion(script: string, now: Date): string {
+  return `${scriptDigest(script)}-${now.toISOString().slice(0, 10).replaceAll('-', '')}`;
+}
+
+/** One reboot round per day the window is open. */
+export function rebootVersion(now: Date): string {
+  return `reboot-${now.toISOString().slice(0, 10).replaceAll('-', '')}`;
+}
