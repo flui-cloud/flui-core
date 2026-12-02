@@ -29,9 +29,8 @@ describe('AppIdentityEmail1790000000053', () => {
     expect(sql.join('\n')).not.toContain('"identity_email_provider"');
   });
 
-  it('runs last, right after the database imports migration', () => {
+  it('runs right after the database imports migration', () => {
     const at = migrations.indexOf(AppIdentityEmail1790000000053);
     expect(migrations[at - 1].name).toBe('DbImports1790000000052');
-    expect(at).toBe(migrations.length - 1);
   });
 });

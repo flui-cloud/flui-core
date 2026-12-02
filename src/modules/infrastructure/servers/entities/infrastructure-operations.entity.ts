@@ -42,6 +42,7 @@ export enum OperationType {
    *  one operation that restarts K3s on a live master. */
   ENROL_CLUSTER_OVERLAY = 'enrol_cluster_overlay',
   RECOVER_NODE_ACCESS = 'recover_node_access',
+  ROTATE_SSH_CA = 'rotate_ssh_ca',
   REBUILD_CLUSTER = 'rebuild_cluster',
   // Application build operations
   BUILD_APPLICATION = 'build_application',
@@ -266,6 +267,10 @@ export enum OperationStep {
   // Etcd L1
   ETCD_RENDER_DROPIN = 'etcd_render_dropin',
   ETCD_SSH_APPLY = 'etcd_ssh_apply',
+  SSH_CA_TRUST_BOTH = 'ssh_ca_trust_both',
+  SSH_CA_AWAIT_PROMOTION = 'ssh_ca_await_promotion',
+  SSH_CA_PROMOTE = 'ssh_ca_promote',
+  SSH_CA_TRUST_NEW = 'ssh_ca_trust_new',
   ETCD_RELOAD_K3S = 'etcd_reload_k3s',
   ETCD_VERIFY_FIRST_SNAPSHOT = 'etcd_verify_first_snapshot',
 

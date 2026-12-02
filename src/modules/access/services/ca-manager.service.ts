@@ -5,9 +5,20 @@ import {
   NotFoundException,
   BadRequestException,
   ServiceUnavailableException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
+import {
+  InfrastructureOperationEntity,
+  OperationStatus,
+  OperationType,
+} from '../../infrastructure/servers/entities/infrastructure-operations.entity';
+import {
+  CaRotationState,
+  keysForNewNodes,
+} from '../ca-rotation/ca-rotation.core';
+import { trustFile } from '../ca-rotation/ca-trust.core';
 import { CAKeypairEntity } from '../entities/ca-keypair.entity';
 import { SSHKeyGeneratorService } from './ssh-key-generator.service';
 import { KeyStorageService } from './key-storage.service';
@@ -25,7 +36,30 @@ export class CAManagerService {
     private readonly caRepository: Repository<CAKeypairEntity>,
     private readonly keyGenerator: SSHKeyGeneratorService,
     private readonly keyStorage: KeyStorageService,
+    @Optional()
+    @InjectRepository(InfrastructureOperationEntity)
+    private readonly operations?: Repository<InfrastructureOperationEntity>,
   ) {}
+
+  /**
+   * The CA keys a node created now must trust. During a rotation that is the
+   * old and the new key, one per line, so a node born in the middle of it
+   * accepts whichever one signs; otherwise the CA's public key alone.
+   */
+  async nodeTrustKeys(): Promise<string> {
+    const rotation = await this.operations
+      ?.findOne({
+        where: {
+          operationType: OperationType.ROTATE_SSH_CA,
+          status: In([OperationStatus.PENDING, OperationStatus.IN_PROGRESS]),
+        },
+        order: { createdAt: 'DESC' },
+      })
+      .catch(() => null);
+    const state = rotation?.metadata?.rotation as CaRotationState | undefined;
+    const keys = state ? keysForNewNodes(state) : null;
+    return keys ? trustFile(keys).trimEnd() : this.getCAPublicKey();
+  }
 
   async initializeCA(): Promise<CAKeypairEntity> {
     throw new ConflictException(
@@ -191,6 +225,8 @@ echo "=== Enrollment completed successfully ==="
       replace?: boolean;
       metadata?: Record<string, any>;
       privateKey?: string;
+      /** Drop the replaced CA's private key, so it cannot sign again from here. */
+      forgetReplacedPrivateKey?: boolean;
     } = {},
   ): Promise<CAKeypairEntity> {
     this.logger.log('Registering external CA public key...');
@@ -233,6 +269,9 @@ echo "=== Enrollment completed successfully ==="
       // Deactivate existing CA
       this.logger.log(`Deactivating existing CA: ${existingCA.name}`);
       existingCA.isActive = false;
+      if (options.forgetReplacedPrivateKey) {
+        existingCA.encryptedPrivateKey = null;
+      }
       await this.caRepository.save(existingCA);
     }
 

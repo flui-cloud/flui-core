@@ -146,7 +146,7 @@ export class ByosNodeJoinService {
     await this.clusterRepository.save(cluster);
 
     const k3sToken = this.encryptionService.decrypt(cluster.k3sTokenEncrypted);
-    const caPublicKey = await this.caManager.getCAPublicKey();
+    const caPublicKey = await this.caManager.nodeTrustKeys();
     const scriptsBaseUrl =
       process.env.BOOTSTRAP_SCRIPTS_URL || getScriptsBaseUrl(token.useLatest);
 

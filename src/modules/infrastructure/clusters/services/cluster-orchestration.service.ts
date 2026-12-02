@@ -764,7 +764,7 @@ export class ClusterOrchestrationService {
 
     // Retrieve CA public key for injection into cloud-init
     // CA must be configured before cluster creation (validated in ClustersService)
-    const caPublicKey = await this.caManager.getCAPublicKey();
+    const caPublicKey = await this.caManager.nodeTrustKeys();
     this.logger.log(
       `CA public key retrieved for worker node ${serverName} cloud-init injection - ephemeral certificates enabled`,
     );
@@ -1710,11 +1710,13 @@ export class ClusterOrchestrationService {
     caPublicKey: string;
     caPrivateKey?: string;
   }> {
+    if (!withPrivateKey) {
+      return { caPublicKey: await this.caManager.nodeTrustKeys() };
+    }
     const caPublicKey = await this.caManager.getCAPublicKey();
     this.logger.log(
       `CA public key preview: ${caPublicKey.substring(0, 60)}...`,
     );
-    if (!withPrivateKey) return { caPublicKey };
 
     let caPrivateKey: string;
     try {

@@ -26,6 +26,7 @@ import { CAManagerService } from './services/ca-manager.service';
 import { CertificateSignerService } from './services/certificate-signer.service';
 import { CAController } from './controllers/ca.controller';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
+import { InfrastructureOperationEntity } from '../infrastructure/servers/entities/infrastructure-operations.entity';
 
 const accessRepositoryProvider = {
   provide: 'IAccessRepository',
@@ -53,6 +54,7 @@ const apiTokenRepositoryProvider = {
       ApiTokenEntity,
       CAKeypairEntity,
       ClusterEntity,
+      InfrastructureOperationEntity,
     ]),
   ],
   controllers: [AccessController, CAController],

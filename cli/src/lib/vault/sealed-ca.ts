@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -40,11 +41,16 @@ export class SealedCa {
   private readonly plainPath: string;
   private readonly pubPath: string;
 
+  /**
+   * @param subdir where the pair lives inside the profile: `ca` for the CA in
+   *   use, `ca/next` and `ca/previous` while a rotation is under way.
+   */
   constructor(
     private readonly profile: string = ProfileManager.getActiveProfile(),
     profileDir: string = ProfileManager.getProfileDir(profile),
+    subdir: string = 'ca',
   ) {
-    this.dir = join(profileDir, 'ca');
+    this.dir = join(profileDir, subdir);
     this.sealedPath = join(this.dir, 'ca_key.sealed');
     this.plainPath = join(this.dir, 'ca_key');
     this.pubPath = join(this.dir, 'ca_key.pub');
@@ -207,4 +213,87 @@ export class SealedCa {
 
 function keyMaterial(publicKey: string): string {
   return publicKey.split(/\s+/).slice(0, 2).join(' ');
+}
+
+/**
+ * Makes the pair in `ca/next` the CA in use and keeps the one it replaces in
+ * `ca/previous`, sealed, until the rotation ends. Moves only: nothing is
+ * decrypted, and an interrupted run leaves every key in one of the two places.
+ */
+export function promoteNextCa(
+  profileDir: string = ProfileManager.getProfileDir(
+    ProfileManager.getActiveProfile(),
+  ),
+): void {
+  const ca = join(profileDir, 'ca');
+  const next = join(ca, 'next');
+  const previous = join(ca, 'previous');
+  if (!existsSync(join(next, 'ca_key.sealed'))) {
+    throw new Error('No new CA is waiting in this profile.');
+  }
+  mkdirSync(previous, { recursive: true, mode: 0o700 });
+  for (const file of ['ca_key.sealed', 'ca_key', 'ca_key.pub']) {
+    if (existsSync(join(ca, file)))
+      renameSync(join(ca, file), join(previous, file));
+  }
+  for (const file of ['ca_key.sealed', 'ca_key.pub']) {
+    renameSync(join(next, file), join(ca, file));
+  }
+  rmSync(next, { recursive: true, force: true });
+}
+
+/** Removes `ca/<which>` once the rotation no longer needs it. */
+export function forgetCa(
+  which: 'next' | 'previous',
+  profileDir: string = ProfileManager.getProfileDir(
+    ProfileManager.getActiveProfile(),
+  ),
+): void {
+  rmSync(join(profileDir, 'ca', which), { recursive: true, force: true });
+}
+
+/**
+ * What a finished rotation left in this profile: the old pair after it is done,
+ * the pair never handed over after a cancel. The next run forgets it instead of
+ * starting another rotation.
+ */
+export function leftoverCa(
+  phase: string | undefined,
+  profileDir: string = ProfileManager.getProfileDir(
+    ProfileManager.getActiveProfile(),
+  ),
+): 'next' | 'previous' | null {
+  const left: Record<string, 'next' | 'previous'> = {
+    done: 'previous',
+    cancelled: 'next',
+  };
+  const which = phase ? left[phase] : undefined;
+  return which && existsSync(join(profileDir, 'ca', which, 'ca_key.pub'))
+    ? which
+    : null;
+}
+
+/**
+ * Finishes the local half of a promotion that stopped after Flui took the new
+ * key: the profile still signs with the old pair while `ca/next` holds the one
+ * Flui signs with. True when it moved them.
+ */
+export function catchUpPromotion(
+  phase: string | undefined,
+  newPublicKey: string | undefined,
+  profileDir: string = ProfileManager.getProfileDir(
+    ProfileManager.getActiveProfile(),
+  ),
+): boolean {
+  if (!phase || !newPublicKey) return false;
+  if (!['promoted', 'trust-new', 'done'].includes(phase)) return false;
+  const waiting = join(profileDir, 'ca', 'next', 'ca_key.pub');
+  if (!existsSync(waiting)) return false;
+  if (
+    keyMaterial(readFileSync(waiting, 'utf8')) !== keyMaterial(newPublicKey)
+  ) {
+    return false;
+  }
+  promoteNextCa(profileDir);
+  return true;
 }

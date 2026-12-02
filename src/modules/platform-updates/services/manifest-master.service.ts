@@ -10,6 +10,13 @@ import {
   readScript,
 } from './manifest-master.read';
 import { HOST_TOOLS_IMAGE } from '../../../config/platform-images.config';
+import {
+  BACKUP_DIR,
+  LOCK_DIR,
+  STAGING_DIR,
+  replaceValuesScript,
+  restoreScript,
+} from './manifest-master.scripts';
 
 export type { HeldFile } from './manifest-master.read';
 export {
@@ -17,14 +24,11 @@ export {
   parseReadLogs,
   readScript,
 } from './manifest-master.read';
-const STAGING_DIR = '/var/lib/rancher/k3s/server/flui-refresh-staging';
-export const BACKUP_DIR = '/var/lib/rancher/k3s/server/flui-refresh-backup';
-const LOCK_DIR = '/var/lib/rancher/k3s/server/.flui-refresh.lock';
-const DEFAULT_RESTORE_DIRS = {
-  manifests: MANIFEST_DIR,
-  backups: BACKUP_DIR,
-  lock: LOCK_DIR,
-};
+export {
+  BACKUP_DIR,
+  replaceValuesScript,
+  restoreScript,
+} from './manifest-master.scripts';
 const JOB_NAMESPACE = 'flui-local-storage';
 const FALLBACK_JOB_NAMESPACE = 'kube-system';
 const JOB_TIMEOUT_MS = 180_000;
@@ -45,28 +49,6 @@ export interface FileToWrite {
  * travels through pod logs. The second writes, and only after every digest
  * still matches.
  */
-/** Puts back the files a plan replaced and removes the ones it added. */
-export function restoreScript(
-  planId: string,
-  names: string[],
-  dirs = DEFAULT_RESTORE_DIRS,
-): string {
-  return [
-    'set -e',
-    `mkdir ${dirs.lock} 2>/dev/null || { echo "LOCKED"; exit 0; }`,
-    `trap 'rmdir ${dirs.lock} 2>/dev/null || true' EXIT`,
-    `BACK=${dirs.backups}/${planId}`,
-    `for name in ${names.join(' ')}; do`,
-    `  target=${dirs.manifests}/$name`,
-    '  if [ -e "$BACK/$name" ]; then',
-    '    cp "$BACK/$name" "$target"; echo "RESTORED $name"',
-    '  else',
-    '    rm -f "$target"; echo "REMOVED $name"',
-    '  fi',
-    'done',
-  ].join('\n');
-}
-
 @Injectable()
 export class ManifestMasterService {
   constructor(private readonly kubernetesService: KubernetesService) {}
@@ -166,6 +148,53 @@ export class ManifestMasterService {
   }
 
   /**
+   * Replaces the value of named keys in a manifest that carries a Secret, in
+   * place and in one move, without the values or the file ever reaching a log.
+   * The values travel as a Secret mounted into the job. No copy of the previous
+   * file is kept: the point of changing these values is that the old ones stop
+   * existing on the master.
+   */
+  async replaceSecretValues(
+    kubeconfig: string,
+    node: string,
+    file: string,
+    values: Record<string, string>,
+  ): Promise<string[]> {
+    if (!SAFE_NAME.test(file)) throw new Error(`Unsafe manifest name: ${file}`);
+    const keys = Object.keys(values);
+    if (!keys.every((k) => /^[A-Z][A-Z0-9_]*$/.test(k))) {
+      throw new Error('Secret keys must be upper-case identifiers');
+    }
+    const logs = await this.runJob(
+      kubeconfig,
+      node,
+      'flui-secret-values',
+      replaceValuesScript(file, keys),
+      true,
+      values,
+    );
+    if (logs.includes('LOCKED')) {
+      throw new ConflictException(
+        `Another change holds the lock on the master. Wait for it, or remove ${LOCK_DIR} if it is stale.`,
+      );
+    }
+    const missing = logs
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('MISSING ') || l === 'NOFILE');
+    if (missing.length) {
+      throw new ConflictException(
+        `${file} on the master does not carry ${missing.join(', ')}; nothing was changed.`,
+      );
+    }
+    return logs
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.startsWith('REPLACED '))
+      .map((l) => l.slice('REPLACED '.length));
+  }
+
+  /**
    * Undoes a write: every file the plan replaced comes back from its backup,
    * and every file it added is removed. K3s re-applies what it finds, so the
    * workloads return to the templates they ran before.
@@ -207,9 +236,10 @@ export class ManifestMasterService {
     prefix: string,
     script: string,
     writable: boolean,
-    payload?: string,
+    payload?: string | Record<string, string>,
   ): Promise<string> {
     const name = `${prefix}-${Date.now()}-${randomBytes(3).toString('hex')}`;
+    const payloadKind = typeof payload === 'string' ? 'ConfigMap' : 'Secret';
     const namespace = await this.jobNamespace(kubeconfig);
 
     try {
@@ -227,7 +257,7 @@ export class ManifestMasterService {
           node,
           script,
           writable,
-          payload !== undefined,
+          payload === undefined ? undefined : payloadKind,
         ),
       );
       await this.awaitJob(kubeconfig, name, namespace);
@@ -238,7 +268,7 @@ export class ManifestMasterService {
         .catch(() => undefined);
       if (payload !== undefined) {
         await this.kubernetesService
-          .deleteResource(kubeconfig, 'ConfigMap', name, namespace)
+          .deleteResource(kubeconfig, payloadKind, name, namespace)
           .catch(() => undefined);
       }
     }
@@ -265,8 +295,17 @@ export class ManifestMasterService {
   private payloadManifest(
     name: string,
     namespace: string,
-    payload: string,
+    payload: string | Record<string, string>,
   ): string {
+    if (typeof payload !== 'string') {
+      return JSON.stringify({
+        apiVersion: 'v1',
+        kind: 'Secret',
+        metadata: { name, namespace },
+        type: 'Opaque',
+        stringData: payload,
+      });
+    }
     const indented = payload
       .split('\n')
       .map((l) => `    ${l}`)
@@ -298,7 +337,7 @@ export class ManifestMasterService {
     node: string,
     script: string,
     writable: boolean,
-    withPayload: boolean,
+    payloadKind?: 'ConfigMap' | 'Secret',
   ): string {
     const lines = [
       'apiVersion: batch/v1',
@@ -334,11 +373,17 @@ export class ManifestMasterService {
       '          path: /var/lib/rancher/k3s/server',
       '          type: Directory',
     ];
-    if (withPayload) {
+    if (payloadKind === 'ConfigMap') {
       lines.push(
         '      - name: payload',
         '        configMap:',
         `          name: ${name}`,
+      );
+    } else if (payloadKind === 'Secret') {
+      lines.push(
+        '      - name: payload',
+        '        secret:',
+        `          secretName: ${name}`,
       );
     }
     lines.push(
@@ -350,7 +395,7 @@ export class ManifestMasterService {
       '          mountPath: /var/lib/rancher/k3s/server',
       `          readOnly: ${writable ? 'false' : 'true'}`,
     );
-    if (withPayload) {
+    if (payloadKind) {
       lines.push(
         '        - name: payload',
         '          mountPath: /flui',

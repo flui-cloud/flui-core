@@ -187,6 +187,10 @@ const LOCAL_PATH: Record<string, LocalPathEntry> = {
     viaApi: true,
     why: 'GET :id/inventory, a read of a live cluster. The local path supplies identity and transport only.',
   },
+  'commands/env/rotate-ssh-ca.ts': {
+    viaApi: true,
+    why: 'The rotation is an operation of the API. The local path supplies identity and transport, and the new CA, which the profile keeps sealed until the API asks for it.',
+  },
   'commands/env/storage.ts': {
     viaApi: true,
     why: 'GET :id/storage. Converted in step 3: a read of a live cluster.',
@@ -367,13 +371,13 @@ describe('the local path is a list somebody wrote down', () => {
    * asking the closed door for that service is the net loss. Two more have no
    * route at all.
    */
-  it('has sixteen of the forty-four deciding over HTTP', () => {
+  it('has seventeen of the forty-five deciding over HTTP', () => {
     const viaApi = Object.entries(LOCAL_PATH)
       .filter(([, entry]) => entry.viaApi)
       .map(([file]) => file);
     expect({ total: measured.length, viaApi: viaApi.length }).toEqual({
-      total: 44,
-      viaApi: 16,
+      total: 45,
+      viaApi: 17,
     });
   });
 });

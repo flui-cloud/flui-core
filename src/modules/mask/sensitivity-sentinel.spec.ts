@@ -1998,6 +1998,8 @@ const MASK_EXEMPT: string[] = [
   'GitHubOAuthStatusResponseDto.connectedAt', // modules/repositories/dto/github-oauth.dto.ts
   'GitHubOAuthStatusResponseDto.githubUsername', // modules/repositories/dto/github-oauth.dto.ts
   'GitHubOAuthStatusResponseDto.scopes', // modules/repositories/dto/github-oauth.dto.ts
+  'StartCaRotationDto.publicKey', // modules/access/ca-rotation/ca-rotation.dto.ts
+  'PromoteCaRotationDto.privateKey', // modules/access/ca-rotation/ca-rotation.dto.ts
   'GitHubSetupAppDto.appId', // modules/repositories/dto/github-oauth.dto.ts
   'GitHubSetupAppDto.appSlug', // modules/repositories/dto/github-oauth.dto.ts
   'GitHubSetupAppDto.callbackUrl', // modules/repositories/dto/github-oauth.dto.ts

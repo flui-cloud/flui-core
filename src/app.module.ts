@@ -71,6 +71,7 @@ import { DemoModule } from './modules/demo/demo.module';
 import { MaskModule } from './modules/mask/mask.module';
 import { PlatformUpdatesModule } from './modules/platform-updates/platform-updates.module';
 import { NodeMaintenanceModule } from './modules/node-maintenance/node-maintenance.module';
+import { CaRotationModule } from './modules/access/ca-rotation/ca-rotation.module';
 import { SecurityModule } from './modules/security/security.module';
 import { AttachedServicesModule } from './modules/attached-services/attached-services.module';
 import { QueueIntakeModule } from './common/queues/queue-intake.module';
@@ -194,6 +195,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     MaskModule,
     PlatformUpdatesModule,
     NodeMaintenanceModule,
+    CaRotationModule,
     SecurityModule,
     // Above applications and catalog both, so `deploy.services[]` can provision
     // a building block without either importing the other.
