@@ -45,7 +45,7 @@ spec:
   image:
     registry: docker.io
     repository: openbao/openbao
-    tag: '2.7'
+    tag: '2.7@sha256:ba4b133eb9586630024e71a617e66f37f29cc3534cdd46a6233e098ceded8dc9'
 
   # Run a production server on single-node Raft storage (OpenBao 2.7 removed
   # file storage). Re-invoke the image's entrypoint so it sets up the runtime,

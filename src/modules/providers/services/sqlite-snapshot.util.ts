@@ -1,3 +1,4 @@
+import { SQLITE_SNAPSHOT_IMAGE } from '../../../config/platform-images.config';
 /**
  * A consistent copy of every SQLite file on a volume that is being written.
  *
@@ -13,7 +14,7 @@
  * plus two lists: rclone filter rules that keep the live files out of an
  * upload, and the journal files a local copy has to delete after it lands.
  */
-export const SQLITE_SNAPSHOT_IMAGE = 'python:3.12-alpine';
+export { SQLITE_SNAPSHOT_IMAGE };
 
 const SNAPSHOT_PY = String.raw`
 import os, sqlite3

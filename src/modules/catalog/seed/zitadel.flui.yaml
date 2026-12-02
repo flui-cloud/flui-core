@@ -59,7 +59,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '17-alpine'
+        tag: '17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
       ports:
         - name: postgres
           internal: 5432
@@ -126,7 +126,7 @@ spec:
       image:
         registry: ghcr.io
         repository: zitadel/zitadel
-        tag: v4.20.5
+        tag: 'v4.20.5@sha256:cb21fe73badfe44972bb24a66cf0ebce6a8dc63ab8ed24567af6b731bd8bbf45'
       # The image is built FROM scratch: no shell, so the entrypoint is argv.
       # start-from-init creates the database, the first instance and its admin
       # on the first boot and skips what already exists on every later one.

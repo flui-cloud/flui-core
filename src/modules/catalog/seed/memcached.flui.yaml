@@ -36,7 +36,7 @@ spec:
   image:
     registry: docker.io
     repository: library/memcached
-    tag: '1.6-alpine'
+    tag: '1.6-alpine@sha256:084fb554292d1447bc2c68b80c2331b98834514f56c866bc21a61be3c2ee376d'
 
   ports:
     - name: memcached

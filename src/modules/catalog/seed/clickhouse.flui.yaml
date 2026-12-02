@@ -40,7 +40,7 @@ spec:
   image:
     registry: docker.io
     repository: clickhouse/clickhouse-server
-    tag: 26.8.41.14
+    tag: '26.8.41.14@sha256:4fcc05a5642c52250ab57a184bc0523a00ba5dcd4e8b43a918e7477b844f1048'
 
   ports:
     - name: http

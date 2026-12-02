@@ -21,6 +21,13 @@ Operational scripts for Flui contributors and users.
   pnpm release:index --notes "What changed"
   ```
 
+  A release that fixes security issues says so with one `--security` per fix; the
+  release page then opens with a Security section:
+
+  ```bash
+  pnpm release:index --notes "What changed" --security "GHSA-xxxx: what it allowed, now fixed"
+  ```
+
 - `release-notes.ts` — renders the GitHub release page of a version from its
   `releases.json` entry. CI publishes it on every `v*` tag, after the index;
   after adding notes by hand, refresh the page with:

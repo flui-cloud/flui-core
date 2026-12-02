@@ -53,7 +53,7 @@ spec:
       image:
         registry: ghcr.io
         repository: jitsi/prosody
-        tag: stable-11509-1
+        tag: 'stable-11509-1@sha256:78a39b0c19dffd1d4d735b2ed51718120c605fd3154d38b710f9962977e74b97'
       ports:
         - name: xmpp
           internal: 5222
@@ -150,7 +150,7 @@ spec:
       image:
         registry: ghcr.io
         repository: jitsi/jicofo
-        tag: stable-11509-1
+        tag: 'stable-11509-1@sha256:e622573578f030dd5c1857a54e201b4626dfe09f740559e0b71a54271c45b09e'
       # Nothing connects to jicofo: it dials out to prosody, so it has no port.
       env:
         - name: XMPP_SERVER
@@ -208,7 +208,7 @@ spec:
       image:
         registry: ghcr.io
         repository: jitsi/jvb
-        tag: stable-11509-1
+        tag: 'stable-11509-1@sha256:79c74d79b9cacdf52399492da792fe3ee2b736525db5d2b03625be6a3dc9e964'
       ports:
         - name: http
           internal: 8080
@@ -268,7 +268,7 @@ spec:
       image:
         registry: ghcr.io
         repository: jitsi/web
-        tag: stable-11509-1
+        tag: 'stable-11509-1@sha256:3afa84799775efcffd497234a3e3a88dea7ad71508a9a0b34dd92156c29ab997'
       ports:
         - name: http
           internal: 8000

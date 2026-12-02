@@ -57,7 +57,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '17-alpine'
+        tag: '17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
       ports:
         - name: postgres
           internal: 5432
@@ -125,7 +125,7 @@ spec:
       image:
         registry: ghcr.io
         repository: open-webui/open-webui
-        tag: v0.13.4
+        tag: 'v0.13.4@sha256:d5168bfbc28609eff5bea1b438dd864cf64d185cf6582c02244865e18385b901'
       ports:
         - name: http
           internal: 8080
@@ -207,7 +207,7 @@ spec:
       image:
         registry: ghcr.io
         repository: berriai/litellm
-        tag: v1.110.2
+        tag: 'v1.110.2@sha256:ef798594ca3db8d81bad2e1439f536f49b71fe095ee9f20416f5e149b4e22035'
       ports:
         - name: http
           internal: 4000

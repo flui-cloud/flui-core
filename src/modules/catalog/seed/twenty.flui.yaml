@@ -52,7 +52,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '16'
+        tag: '16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a'
       ports:
         - name: postgres
           internal: 5432
@@ -114,7 +114,7 @@ spec:
       image:
         registry: docker.io
         repository: library/redis
-        tag: 8-alpine
+        tag: '8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483'
       # Queued jobs live in Redis; evicting keys under memory pressure would
       # silently drop them.
       command:
@@ -167,7 +167,7 @@ spec:
       image:
         registry: docker.io
         repository: twentycrm/twenty
-        tag: v2.59.3
+        tag: 'v2.59.3@sha256:1a1e8a8db27fef92227e2817678968a17795d586c241be257c3c6305c65706a6'
       ports:
         - name: http
           internal: 3000
@@ -235,7 +235,7 @@ spec:
       image:
         registry: docker.io
         repository: twentycrm/twenty
-        tag: v2.59.3
+        tag: 'v2.59.3@sha256:1a1e8a8db27fef92227e2817678968a17795d586c241be257c3c6305c65706a6'
       # Same image as the server, run as the background job processor. k8s
       # command overrides the image entrypoint (which the server still runs for
       # DB migrations + cron registration), so the worker only processes jobs.

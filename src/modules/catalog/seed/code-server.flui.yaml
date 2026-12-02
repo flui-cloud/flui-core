@@ -41,7 +41,7 @@ spec:
   image:
     registry: docker.io
     repository: codercom/code-server
-    tag: '4.145.2'
+    tag: '4.145.2@sha256:09565f9e07f5624554e295e8bab0e2fec4a7c533eb3cff459ed6596a4d3d7c1c'
 
   ports:
     - name: http

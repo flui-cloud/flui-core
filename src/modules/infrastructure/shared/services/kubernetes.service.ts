@@ -17,6 +17,7 @@ import {
   roomWaitSeconds,
 } from '../utils/waits-for-room.util';
 import { runningPodForDatabase } from '../utils/database-pod.util';
+import { NODE_PROBE_IMAGE } from '../../../../config/platform-images.config';
 
 export interface ContainerResources {
   cpu: string | null;
@@ -109,7 +110,7 @@ const timeOfEvent = (event: k8s.CoreV1Event): number =>
 const ROOM_SETTLE_SECONDS = 45;
 
 /** The busybox K3s already keeps on every node. */
-export const NODE_PROBE_IMAGE = 'rancher/mirrored-library-busybox:1.36.1';
+export { NODE_PROBE_IMAGE };
 
 const DNS_RESPREAD_ANNOTATION = 'flui.cloud/dns-respread-at';
 
@@ -2010,7 +2011,7 @@ export class KubernetesService {
         containers: [
           {
             name: 'reader',
-            image: 'rancher/mirrored-library-busybox:1.36.1',
+            image: NODE_PROBE_IMAGE,
             command: ['cat', filePath],
             volumeMounts: [{ name: 'pvc', mountPath: '/pvc' }],
           },

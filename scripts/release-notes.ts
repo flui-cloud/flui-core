@@ -29,6 +29,17 @@ export function renderReleaseNotes(entry: ReleaseEntry): string {
     '',
   ];
 
+  if (entry.security?.length) {
+    lines.push(
+      '## Security',
+      '',
+      'This release fixes security issues. Update as soon as you can.',
+      '',
+      ...entry.security.map((s) => `- ${s}`),
+      '',
+    );
+  }
+
   if (entry.notes.length > 0) {
     lines.push("## What's new", '', ...entry.notes.map((n) => `- ${n}`), '');
   }

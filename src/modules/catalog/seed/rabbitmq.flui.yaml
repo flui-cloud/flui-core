@@ -43,7 +43,7 @@ spec:
   image:
     registry: docker.io
     repository: library/rabbitmq
-    tag: '4.4-management'
+    tag: '4.4-management@sha256:39755f407a3cfaa1daeaf4dc064b8d8e328183064b72abd8a4f477e0157f8062'
 
   ports:
     - name: amqp

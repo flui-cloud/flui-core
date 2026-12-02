@@ -38,7 +38,7 @@ spec:
   image:
     registry: quay.io
     repository: debezium/connect
-    tag: 3.7.1.Final
+    tag: '3.7.1.Final@sha256:8c9bf6dab1b3bb24825f923c41390dcc3124a5b94bdbfca94d14a1ce1507f00b'
 
   dependencies:
     - ref: kafka

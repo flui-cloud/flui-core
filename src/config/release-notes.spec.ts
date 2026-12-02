@@ -26,6 +26,21 @@ describe('release notes', () => {
     expect(md).toContain('## Install or upgrade');
   });
 
+  it('opens with what a security release fixes', () => {
+    const md = renderReleaseNotes({
+      ...entry,
+      security: ['GHSA-xxxx: a token could be read by another tenant.'],
+    });
+    expect(md.indexOf('## Security')).toBeLessThan(md.indexOf("## What's new"));
+    expect(md).toContain(
+      '- GHSA-xxxx: a token could be read by another tenant.',
+    );
+  });
+
+  it('says nothing about security on an ordinary release', () => {
+    expect(renderReleaseNotes(entry)).not.toContain('## Security');
+  });
+
   it('names the upgrade to exactly this version', () => {
     expect(renderReleaseNotes(entry)).toContain(
       'flui env upgrade --to 0.14.0\n',

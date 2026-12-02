@@ -6,6 +6,7 @@ import * as k8s from '@kubernetes/client-node';
 import { ClusterEntity } from '../entities/cluster.entity';
 import { KubernetesService } from '../../shared/services/kubernetes.service';
 import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
+import { HOST_TOOLS_IMAGE } from '../../../../config/platform-images.config';
 
 const FLUI_LOCAL_PATH = '/var/lib/flui/local';
 const JOB_NAMESPACE = 'flui-local-storage';
@@ -225,7 +226,7 @@ export function directIoJobManifest(jobName: string, node: string): string {
     '      - operator: Exists',
     '      containers:',
     '      - name: direct-io',
-    '        image: alpine:3.20',
+    `        image: ${HOST_TOOLS_IMAGE}`,
     '        securityContext:',
     '          privileged: true',
     '        command: ["sh","-c"]',

@@ -59,7 +59,7 @@ spec:
       image:
         registry: docker.io
         repository: goharbor/harbor-portal
-        tag: v2.15.5
+        tag: 'v2.15.5@sha256:2c05137a69a8f1cd51ce238b81f70d774396ff3a92494351857ced142d03253d'
       ports:
         - name: http
           internal: 8080
@@ -164,7 +164,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '17-alpine'
+        tag: '17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
       ports:
         - name: postgres
           internal: 5432
@@ -230,7 +230,7 @@ spec:
       image:
         registry: docker.io
         repository: valkey/valkey
-        tag: '9-alpine'
+        tag: '9-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742'
       ports:
         - name: valkey
           internal: 6379
@@ -277,7 +277,7 @@ spec:
       image:
         registry: docker.io
         repository: dxflrs/garage
-        tag: v2.5.0
+        tag: 'v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5'
       command:
         - /garage
         - server
@@ -382,7 +382,7 @@ spec:
       image:
         registry: docker.io
         repository: goharbor/registry-photon
-        tag: v2.15.5
+        tag: 'v2.15.5@sha256:6f9670a13d7f0ba2f896c571543343c1fcd9a36f585e30fe0f8c4edc9a0f8aa9'
       # The registry only accepts a bcrypt htpasswd file; it is written from
       # the hashed secret at start so the hash never sits in a config file.
       startCommand: >-
@@ -507,7 +507,7 @@ spec:
       image:
         registry: docker.io
         repository: goharbor/trivy-adapter-photon
-        tag: v2.15.5
+        tag: 'v2.15.5@sha256:953e84bc8aa5f4b60eaccde48d258b7e726a604b65a4d9bda75ee4766cef6be3'
       ports:
         - name: http
           internal: 8080
@@ -587,7 +587,7 @@ spec:
       image:
         registry: docker.io
         repository: goharbor/harbor-core
-        tag: v2.15.5
+        tag: 'v2.15.5@sha256:f7c0ad9b8bae40d4a6460e80be88b6c7d624eebdfbb5690b5b7ae13b4c1bd862'
       # The encryption key and the token signing key are written from the
       # encrypted env at start; KEY_PATH and TOKEN_PRIVATE_KEY_PATH point there.
       startCommand: >-
@@ -748,7 +748,7 @@ spec:
       image:
         registry: docker.io
         repository: goharbor/harbor-jobservice
-        tag: v2.15.5
+        tag: 'v2.15.5@sha256:aafa49237fef5ce8be2990caf7dcd4c9ff8d921d77c129bd36e4a5c510868a7c'
       ports:
         - name: http
           internal: 8080
@@ -850,7 +850,7 @@ spec:
       image:
         registry: docker.io
         repository: goharbor/harbor-registryctl
-        tag: v2.15.5
+        tag: 'v2.15.5@sha256:e3c64071cf72f47566f27a16d8a57c6a71ec710e72ba9190168d24103eb57925'
       ports:
         - name: http
           internal: 8080

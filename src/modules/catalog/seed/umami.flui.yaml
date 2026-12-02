@@ -55,7 +55,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '15-alpine'
+        tag: '15-alpine@sha256:71280c83ff4f237f613c69f706729310e1ab65f70f6c06824bc53ba6b7480875'
       ports:
         - name: postgres
           internal: 5432
@@ -119,7 +119,7 @@ spec:
       image:
         registry: ghcr.io
         repository: umami-software/umami
-        tag: 3.5.0
+        tag: '3.5.0@sha256:b64f40400d77bcadd39cf5c62a1e368c99524ca442024f96e1133355a19a5dbc'
       ports:
         - name: http
           internal: 3000

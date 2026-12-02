@@ -45,7 +45,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '16-alpine'
+        tag: '16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d'
       ports:
         - name: postgres
           internal: 5432
@@ -96,7 +96,7 @@ spec:
       image:
         registry: docker.io
         repository: library/redis
-        tag: '8-alpine'
+        tag: '8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483'
       ports:
         - name: redis
           internal: 6379
@@ -143,7 +143,7 @@ spec:
       image:
         registry: docker.io
         repository: library/nats
-        tag: '2.10-alpine'
+        tag: '2.10-alpine@sha256:b83efabe3e7def1e0a4a31ec6e078999bb17c80363f881df35edc70fcb6bb927'
       startCommand: 'nats-server --jetstream --store_dir=/data --http_port=8222'
       ports:
         - name: client
@@ -190,7 +190,7 @@ spec:
       image:
         registry: ghcr.io
         repository: flui-cloud/flui-demo-app
-        tag: '0.1.0'
+        tag: '0.1.0@sha256:8f20b11306a44eaa96aa0573ed6541293d3d84de3f14e53dba74041cde76de23'
       ports:
         - name: http
           internal: 3000

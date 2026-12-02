@@ -1,5 +1,30 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
+import { createHash } from 'node:crypto';
+import { REFLECTOR_IMAGE } from '../../../config/platform-images.config';
+
+export const REFLECTOR_MANIFEST_SHA256 =
+  '4dcf0807f4a396ea09a1bd151c84177f4a20cb03dcc4b3934491a299bf25d9c6';
+
+/** The release manifest, refused unless it is the one checked, with its image fixed by digest. */
+export function pinnedReflectorManifest(
+  manifest: string,
+  expectedSha = REFLECTOR_MANIFEST_SHA256,
+): string {
+  const sha = createHash('sha256').update(manifest).digest('hex');
+  if (sha !== expectedSha) {
+    throw new Error(
+      `The kubernetes-reflector manifest does not match its pinned checksum (got ${sha}).`,
+    );
+  }
+  const tagged = REFLECTOR_IMAGE.split('@')[0];
+  if (!manifest.includes(tagged)) {
+    throw new Error(
+      `The kubernetes-reflector manifest does not run ${tagged}.`,
+    );
+  }
+  return manifest.replaceAll(tagged, REFLECTOR_IMAGE);
+}
 
 /**
  * Installs kubernetes-reflector (emberstack) on a target cluster. Reflector
@@ -55,7 +80,7 @@ export class ReflectorInstallerService {
         `Failed to fetch reflector manifest from ${ReflectorInstallerService.MANIFEST_URL}: ${response.status} ${response.statusText}`,
       );
     }
-    this.manifestCache = await response.text();
+    this.manifestCache = pinnedReflectorManifest(await response.text());
     return this.manifestCache;
   }
 

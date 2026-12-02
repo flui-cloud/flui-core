@@ -24,6 +24,8 @@ const read = (rel: string): string | null =>
   existsSync(join(BOOTSTRAP, rel))
     ? readFileSync(join(BOOTSTRAP, rel), 'utf8')
     : null;
+const releaseImage = (rel: string): string =>
+  /image:\s*['"]?([^'"\s]+)/.exec(read(rel) ?? '')?.[1] ?? '';
 
 const TRUTH = {
   FLUI_BASE_DOMAIN: 'royal-gecko-72.1-2-3-4.nip.io',
@@ -209,7 +211,10 @@ function setup(options: {
         template: {
           spec: {
             containers: [
-              { name: 'alertmanager', image: 'prom/alertmanager:v0.27.0' },
+              {
+                name: 'alertmanager',
+                image: releaseImage('control/04d-alertmanager.yaml'),
+              },
             ],
           },
         },

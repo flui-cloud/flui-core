@@ -84,7 +84,7 @@ describe('the NATS a cluster’s applications share', () => {
     );
     expect(conf).not.toMatch(/S[OAU][A-Z2-7]{50,}/);
     expect(applied[2].spec.template.spec.containers[0].image).toMatch(
-      /-alpine$/,
+      /-alpine@sha256:[a-f0-9]{64}$/,
     );
     expect(
       applied[2].spec.volumeClaimTemplates[0].spec.resources.requests.storage,

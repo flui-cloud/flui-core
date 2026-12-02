@@ -56,7 +56,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '17-alpine'
+        tag: '17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
       # Events are stored in partitioned tables; a query that cannot narrow to
       # one partition locks every partition, which outgrows the default of 64.
       command:
@@ -129,7 +129,7 @@ spec:
       image:
         registry: docker.io
         repository: valkey/valkey
-        tag: '9-alpine'
+        tag: '9-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742'
       ports:
         - name: valkey
           internal: 6379
@@ -175,7 +175,7 @@ spec:
       image:
         registry: docker.io
         repository: glitchtip/glitchtip
-        tag: 7.0.0
+        tag: '7.0.0@sha256:c245745b4179667da3aebd73fb8d4f1fd918f7d68ba07d1fd73ea688933b6e01'
       ports:
         - name: http
           internal: 8000

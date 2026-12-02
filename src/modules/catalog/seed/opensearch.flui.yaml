@@ -37,7 +37,7 @@ spec:
   image:
     registry: docker.io
     repository: opensearchproject/opensearch
-    tag: '3'
+    tag: '3@sha256:02358b2be62b268a404a54581184d027ac0dfa8f875be15fe4c4fa3f8884f464'
 
   # Re-invoke the image's own entrypoint (keeps the security/admin-password bootstrap) and pass
   # single-node mode as a -E setting — `discovery.type` can't be a K8s env var name (dots), and

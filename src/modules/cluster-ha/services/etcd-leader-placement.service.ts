@@ -10,9 +10,10 @@ import {
   etcdMembersOf,
   memberOfServer,
 } from '../utils/etcd-leader.core';
+import { ETCDCTL_IMAGE } from '../../../config/platform-images.config';
 
 /** The etcd release K3s embeds is 3.6; its etcdctl speaks to it. */
-export const ETCDCTL_IMAGE = 'quay.io/coreos/etcd:v3.6.16';
+export { ETCDCTL_IMAGE };
 const ETCD_TLS_DIR = '/var/lib/rancher/k3s/server/tls/etcd';
 
 const etcdctl = (...args: string[]) => [

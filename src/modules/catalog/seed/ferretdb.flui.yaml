@@ -53,10 +53,10 @@ spec:
       image:
         registry: ghcr.io
         repository: ferretdb/postgres-documentdb
-        # Floating `17` tracks the latest Postgres-17 build of the 2.x line
-        # (currently 17-0.107.0-ferretdb-2.7.0); released in lockstep with the
-        # proxy `2` tag, so the two stay version-aligned.
-        tag: '17'
+        # `17` is the Postgres-17 build of the 2.x line (17-0.107.0-ferretdb-2.7.0
+        # when pinned), released in lockstep with the proxy's `2`. The digest
+        # fixes the build; Renovate moves tag and digest together.
+        tag: '17@sha256:2386795ec2aa7ae559304361979f1dc5708d383ee9020ae63dadc2940dfe58f7'
       ports:
         - name: postgres
           internal: 5432
@@ -127,8 +127,8 @@ spec:
       image:
         registry: ghcr.io
         repository: ferretdb/ferretdb
-        # Floating `2` tracks the latest 2.x (currently 2.7.0); never jumps to 3.x.
-        tag: '2'
+        # `2` is the 2.x line (2.7.0 when pinned); it never jumps to 3.x.
+        tag: '2@sha256:5706414241eb84f0515512c37b46db0f1b1eac9e5ceb7e4c2523211c184b1985'
       ports:
         - name: mongodb
           internal: 27017

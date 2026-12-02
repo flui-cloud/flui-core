@@ -27,6 +27,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { RELEASE, ReleaseManifest } from '../src/config/release.config';
 import { compareVersions } from '../src/modules/platform-updates/utils/version-compare';
+import {
+  manifestImages,
+  platformImageInventory,
+} from '../src/config/platform-inventory';
 
 const ROOT = path.resolve(__dirname, '..');
 const INDEX_FILE = path.join(ROOT, 'releases.json');
@@ -51,6 +55,10 @@ export interface ReleaseEntry {
   k3s?: { version: string };
   systemComponents?: Record<string, string>;
   manifestSets?: ManifestSet[];
+  /** Third-party images the release can put on a cluster, by tag and digest. */
+  components?: { images: string[] };
+  /** What the release fixes in security, one line each; present only on a security release. */
+  security?: string[];
 }
 
 export interface ReleaseIndex {
@@ -210,6 +218,24 @@ export function changedManifestSets(
   }
 }
 
+/** The images the bootstrap manifests of a checkout declare; empty without one. */
+export function bootstrapImages(repo: string): string[] {
+  const dir = path.join(repo, 'manifests');
+  if (!fs.existsSync(dir)) return [];
+  const files = (fs.readdirSync(dir, { recursive: true }) as string[])
+    .filter((f) => /\.ya?ml$/.test(f))
+    .map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+  return manifestImages(files);
+}
+
+function securityOf(
+  given: string[] | undefined,
+  existing: ReleaseEntry | null,
+): { security?: string[] } {
+  const security = given?.length ? given : existing?.security;
+  return security?.length ? { security: [...security] } : {};
+}
+
 export function buildEntry(input: {
   release: ReleaseManifest;
   existing: ReleaseEntry | null;
@@ -219,6 +245,8 @@ export function buildEntry(input: {
   notes: string[];
   minFrom?: string;
   manifestSets?: ManifestSet[] | null;
+  images?: string[];
+  security?: string[];
 }): ReleaseEntry {
   const { release, existing, previousEntry } = input;
   const requiresBootstrap = previousEntry
@@ -247,6 +275,8 @@ export function buildEntry(input: {
     k3s: { version: release.k3s.version },
     systemComponents: { ...release.systemComponents },
     manifestSets: [...manifestSets],
+    ...(input.images?.length ? { components: { images: input.images } } : {}),
+    ...securityOf(input.security, existing),
   };
 }
 
@@ -279,6 +309,7 @@ function main(): void {
     publishedAt: existing?.publishedAt ?? publishedAt(RELEASE.version),
     migrations: migrationsSince(previous),
     notes: flagValues('notes'),
+    security: flagValues('security'),
     minFrom: flagValues('min-from')[0] ?? existing?.minFrom,
     manifestSets: !previousEntry
       ? null
@@ -291,6 +322,12 @@ function main(): void {
               RELEASE.bootstrapRef,
             )
           : null,
+    images: [
+      ...new Set([
+        ...platformImageInventory(),
+        ...bootstrapImages(BOOTSTRAP_DIR),
+      ]),
+    ].sort(),
   });
 
   fs.writeFileSync(

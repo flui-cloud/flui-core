@@ -54,7 +54,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '15'
+        tag: '15@sha256:868b5ee219026c0f34c99d696d4494ccb3705cf1a18bed1e0b9de64d9c011ccd'
       ports:
         - name: postgres
           internal: 5432
@@ -118,7 +118,7 @@ spec:
       image:
         registry: docker.io
         repository: valkey/valkey
-        tag: '8.1'
+        tag: '8.1@sha256:5032c4dd7abe08d6fd9382054608183e2bf1f7e3895ef619b8784698454325f7'
       ports:
         - name: valkey
           internal: 6379
@@ -164,7 +164,7 @@ spec:
       image:
         registry: docker.io
         repository: penpotapp/backend
-        tag: '2.18'
+        tag: '2.18@sha256:431f2535de47bf847be9331ab4838dcb3bf2fe48de861034076cae42e89a1789'
       ports:
         - name: http
           internal: 6060
@@ -278,7 +278,7 @@ spec:
       image:
         registry: docker.io
         repository: penpotapp/exporter
-        tag: '2.18'
+        tag: '2.18@sha256:60679fcc2dbc5dd2ca8cb2e57a67ea05ff2154a942d15e6e28fb9efa5db06d1d'
       ports:
         - name: http
           internal: 6061
@@ -331,7 +331,7 @@ spec:
       image:
         registry: docker.io
         repository: penpotapp/frontend
-        tag: '2.18'
+        tag: '2.18@sha256:65109ceb13f28fc0d040c404d5e006689c491b899a4229d084a84b73edc266c7'
       ports:
         - name: http
           internal: 8080

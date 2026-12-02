@@ -55,7 +55,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '17-alpine'
+        tag: '17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
       ports:
         - name: postgres
           internal: 5432
@@ -121,7 +121,7 @@ spec:
       image:
         registry: docker.io
         repository: valkey/valkey
-        tag: '9-alpine'
+        tag: '9-alpine@sha256:3ad5a213cb1bc2fd4a113c89b6248a88655a6bf1dda69519d04e03cd3e3d2742'
       ports:
         - name: valkey
           internal: 6379
@@ -167,7 +167,7 @@ spec:
       image:
         registry: ghcr.io
         repository: activepieces/activepieces
-        tag: '0.93.0'
+        tag: '0.93.0@sha256:151c2a4326c30a6a8086297136644da9b58072212c35bca7c87dcb5724e7d687'
       ports:
         - name: http
           internal: 80

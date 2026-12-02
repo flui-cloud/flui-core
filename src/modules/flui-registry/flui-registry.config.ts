@@ -1,3 +1,7 @@
+import {
+  REGISTRY_IMAGE,
+  REGISTRY_CACHE_IMAGE,
+} from '../../config/platform-images.config';
 export type ImageRegistryMode = 'ghcr' | 'flui';
 export type RegistryStorageBackend = 'filesystem' | 's3';
 
@@ -133,15 +137,13 @@ export function fluiRegistryConfigFrom(
     issuer: get('FLUI_REGISTRY_ISSUER')?.trim() || 'flui-api',
     pushTokenSeconds: seconds(get('FLUI_REGISTRY_PUSH_TOKEN_SECONDS'), 900),
     pullTokenSeconds: seconds(get('FLUI_REGISTRY_PULL_TOKEN_SECONDS'), 300),
-    image:
-      get('FLUI_REGISTRY_IMAGE')?.trim() || 'ghcr.io/project-zot/zot:v2.1.22',
+    image: get('FLUI_REGISTRY_IMAGE')?.trim() || REGISTRY_IMAGE,
     storage: get('FLUI_REGISTRY_STORAGE')?.trim() || '20Gi',
     storageBackend,
     storageClass: get('FLUI_REGISTRY_STORAGE_CLASS')?.trim() || null,
     replicas,
     cacheImage:
-      get('FLUI_REGISTRY_CACHE_IMAGE')?.trim() ||
-      'docker.io/library/redis:7.4-alpine',
+      get('FLUI_REGISTRY_CACHE_IMAGE')?.trim() || REGISTRY_CACHE_IMAGE,
     keepTags: seconds(get('FLUI_REGISTRY_KEEP_TAGS'), 3),
     appQuotaMb: count(get('FLUI_REGISTRY_APP_QUOTA_MB'), 0),
     maxRequestMb: count(get('FLUI_REGISTRY_MAX_REQUEST_MB'), 0),

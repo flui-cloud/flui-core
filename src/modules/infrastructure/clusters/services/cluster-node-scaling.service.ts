@@ -35,6 +35,7 @@ import {
   HaResizeReadiness,
   NodeResizeHaService,
 } from './node-resize-ha.service';
+import { HOST_TOOLS_IMAGE } from '../../../../config/platform-images.config';
 
 export interface ScaleNodeImpactDto {
   clusterId: string;
@@ -928,7 +929,7 @@ export class ClusterNodeScalingService {
       '      hostPID: true',
       '      containers:',
       '      - name: resize',
-      '        image: alpine:3.20',
+      `        image: ${HOST_TOOLS_IMAGE}`,
       '        securityContext:',
       '          privileged: true',
       '        command: ["sh","-c"]',

@@ -5,6 +5,7 @@ import * as k8s from '@kubernetes/client-node';
 import { ClusterEntity } from '../entities/cluster.entity';
 import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
 import { KubernetesService } from '../../shared/services/kubernetes.service';
+import { HOST_TOOLS_IMAGE } from '../../../../config/platform-images.config';
 
 const FLUI_LOCAL_STORAGE_PATH = '/var/lib/flui/local';
 /**
@@ -319,7 +320,7 @@ export class NodeStorageQuotaService {
       '        effect: NoSchedule',
       '      containers:',
       '      - name: quota',
-      '        image: alpine:3.20',
+      `        image: ${HOST_TOOLS_IMAGE}`,
       '        securityContext:',
       '          privileged: true',
       '        command: ["sh","-c"]',

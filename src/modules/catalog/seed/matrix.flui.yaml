@@ -58,7 +58,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '17-alpine'
+        tag: '17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
       ports:
         - name: postgres
           internal: 5432
@@ -128,7 +128,7 @@ spec:
       image:
         registry: docker.io
         repository: matrixdotorg/synapse
-        tag: v1.165.0
+        tag: 'v1.165.0@sha256:673b4223c81a7634fd07d832b939a58f97081cfdaae7cdd2d1664cdcf7611b62'
       # Config files carry addresses only, so the secrets are written from the
       # environment into a second config file Synapse merges at start. The
       # signing key is generated once on the volume.
@@ -278,7 +278,7 @@ spec:
       image:
         registry: docker.io
         repository: vectorim/element-web
-        tag: v1.12.35
+        tag: 'v1.12.35@sha256:406b48b80153818284a235fa3600b2a5b5b6b0aa0e4ef4896b36d8d3461352f3'
       ports:
         - name: http
           internal: 8080

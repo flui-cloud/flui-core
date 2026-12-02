@@ -24,6 +24,7 @@ import {
   kopiaRebuildRestoreEnv,
   kopiaRebuildRestoreScript,
 } from './kopia-rebuild-restore.util';
+import { VOLUME_RCLONE_IMAGE } from '../../../config/platform-images.config';
 
 type AppEnv = NonNullable<ApplicationEntity['env']>;
 
@@ -82,7 +83,6 @@ export const RESTORE_INIT_PREFIX = 'flui-restore-';
 export const RESTORE_ENV_PREFIXES = ['RCLONE_CONFIG_FLUI_', 'FLUI_RESTORE_'];
 export const RESTORE_CRYPT_PREFIX = 'FLUI_RESTORE_CRYPT_';
 const RESTORE_MOUNT = '/flui-restore';
-const RCLONE_IMAGE = 'rclone/rclone:1.67';
 /** kopia's configuration and cache, apart from the volume being filled. */
 const KOPIA_WORK_VOLUME = `${RESTORE_INIT_PREFIX}kopia-work`;
 
@@ -287,7 +287,7 @@ export function rcloneRestoreInitContainer(
 
   return {
     name: restoreContainerName(volumeName),
-    image: RCLONE_IMAGE,
+    image: VOLUME_RCLONE_IMAGE,
     imagePullPolicy: 'IfNotPresent',
     command: ['/bin/sh', '-c', script],
     // The bucket and the credentials are the same for the whole pod and live

@@ -1,6 +1,6 @@
 export const BACKUP_QUEUE = 'backup';
 
-export const RCLONE_IMAGE = 'rclone/rclone:1.68';
+export { BACKUP_RCLONE_IMAGE as RCLONE_IMAGE } from '../../config/platform-images.config';
 
 export const BACKUP_JOB_TYPES = {
   RUN_DB_BACKUP: 'run-db-backup',

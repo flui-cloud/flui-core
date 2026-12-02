@@ -9,6 +9,7 @@ import {
   parseReadLogs,
   readScript,
 } from './manifest-master.read';
+import { HOST_TOOLS_IMAGE } from '../../../config/platform-images.config';
 
 export type { HeldFile } from './manifest-master.read';
 export {
@@ -343,7 +344,7 @@ export class ManifestMasterService {
     lines.push(
       '      containers:',
       '      - name: refresh',
-      '        image: alpine:3.20',
+      `        image: ${HOST_TOOLS_IMAGE}`,
       '        volumeMounts:',
       '        - name: server',
       '          mountPath: /var/lib/rancher/k3s/server',

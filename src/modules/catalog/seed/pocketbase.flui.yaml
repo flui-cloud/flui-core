@@ -44,7 +44,7 @@ spec:
   image:
     registry: ghcr.io
     repository: muchobien/pocketbase
-    tag: '0.40'
+    tag: '0.40@sha256:9a0be68a80ca1348ba8d15f217b3f983be4c094b3c571a09b3ebdeb357259338'
 
   ports:
     - name: http

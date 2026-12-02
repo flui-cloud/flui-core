@@ -35,7 +35,7 @@ spec:
   image:
     registry: docker.io
     repository: pgvector/pgvector
-    tag: 'pg17'
+    tag: 'pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd'
 
   ports:
     - name: postgres

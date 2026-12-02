@@ -6,10 +6,14 @@ import { AppBuildEntity } from '../entities/app-build.entity';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { GitBuildSourceConfig } from '../../applications/interfaces/source-config.interface';
 import { DeployStrategy } from '../../frameworks/framework-core/enums/deploy-strategy.enum';
+import {
+  BUILDKIT_IMAGE,
+  BUILDKIT_ROOTLESS_IMAGE,
+} from '../../../config/platform-images.config';
 
 export const BUILD_NAMESPACE = 'flui-build';
 export const BUILD_RUNNER_IMAGE =
-  'ghcr.io/dawit-io/flui-build-runner:railpack-0.22.2';
+  'ghcr.io/dawit-io/flui-build-runner:railpack-0.22.2-buildkit-0.35.1';
 export const BUILD_CACHE_PVC_NAME = 'flui-buildkit-cache';
 
 interface BuildJobInfo {
@@ -382,8 +386,8 @@ spec:
             runAsGroup: 1000`;
 
     const buildkitImage = usePrivileged
-      ? 'moby/buildkit:v0.15.1'
-      : 'moby/buildkit:v0.15.1-rootless';
+      ? BUILDKIT_IMAGE
+      : BUILDKIT_ROOTLESS_IMAGE;
 
     const manifest = String.raw`
 apiVersion: batch/v1
@@ -622,18 +626,20 @@ ${buildkitSecurityContext}
     const jobName = `flui-bootstrap-runner-${Date.now().toString(36)}`;
 
     const dockerfile = [
-      'FROM debian:12-slim',
+      'FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e',
       'ARG RAILPACK_VERSION=0.22.2',
-      'ARG BUILDKIT_VERSION=0.15.1',
+      'ARG BUILDKIT_VERSION=0.35.1',
       'RUN apt-get update -qq \\',
       '    && apt-get install -y -qq --no-install-recommends curl ca-certificates \\',
       '    && rm -rf /var/lib/apt/lists/*',
-      'RUN curl -fsSL "https://github.com/railwayapp/railpack/releases/download/v${RAILPACK_VERSION}/railpack-v${RAILPACK_VERSION}-x86_64-unknown-linux-musl.tar.gz" \\',
-      '    | tar xz -C /usr/local/bin railpack \\',
-      '    && chmod +x /usr/local/bin/railpack',
-      'RUN curl -fsSL "https://github.com/moby/buildkit/releases/download/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz" \\',
-      '    | tar xz -C /usr/local/bin --strip-components=1 bin/buildctl \\',
-      '    && chmod +x /usr/local/bin/buildctl',
+      'RUN curl -fsSL -o /tmp/railpack.tar.gz "https://github.com/railwayapp/railpack/releases/download/v${RAILPACK_VERSION}/railpack-v${RAILPACK_VERSION}-x86_64-unknown-linux-musl.tar.gz" \\',
+      '    && echo "8b73f9cde1932867a0fe54c7115c16c5707d770708b5649545daa969dfb2c527  /tmp/railpack.tar.gz" | sha256sum -c - \\',
+      '    && tar xzf /tmp/railpack.tar.gz -C /usr/local/bin railpack \\',
+      '    && chmod +x /usr/local/bin/railpack && rm /tmp/railpack.tar.gz',
+      'RUN curl -fsSL -o /tmp/buildkit.tar.gz "https://github.com/moby/buildkit/releases/download/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz" \\',
+      '    && echo "b248c2b91698aafef11818fe8b681dc5e341581f7d5676709ff45ca1f29b0408  /tmp/buildkit.tar.gz" | sha256sum -c - \\',
+      '    && tar xzf /tmp/buildkit.tar.gz -C /usr/local/bin --strip-components=1 bin/buildctl \\',
+      '    && chmod +x /usr/local/bin/buildctl && rm /tmp/buildkit.tar.gz',
       'RUN railpack --version && buildctl --version',
     ].join('\n');
 
@@ -692,7 +698,7 @@ spec:
               memory: 128Mi
       containers:
         - name: bootstrap
-          image: moby/buildkit:v0.15.1
+          image: ${BUILDKIT_IMAGE}
           command:
             - sh
             - -c
@@ -729,7 +735,7 @@ spec:
               cpu: 2000m
               memory: 2Gi
         - name: buildkitd
-          image: moby/buildkit:v0.15.1
+          image: ${BUILDKIT_IMAGE}
           args:
             - --addr
             - unix:///run/buildkit/buildkitd.sock

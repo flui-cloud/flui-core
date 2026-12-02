@@ -23,6 +23,10 @@ export interface PlatformReleaseEntry {
   systemComponents?: Record<string, string>;
   /** Schema 2: bootstrap manifest sets the release changes. */
   manifestSets?: Array<'control' | 'workload' | 'common'>;
+  /** Third-party images the release can put on a cluster, by tag and digest. */
+  components?: { images: string[] };
+  /** What the release fixes in security, one line each; present only on a security release. */
+  security?: string[];
 }
 
 export interface PlatformReleaseManifest {

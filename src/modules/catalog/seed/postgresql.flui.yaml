@@ -30,7 +30,7 @@ spec:
   image:
     registry: ghcr.io
     repository: flui-cloud/flui-postgres
-    tag: '17-dev'
+    tag: '17-dev@sha256:0938627b07e40bc67a0810c22d48eebe892b65b2aae36db8b2a5e106e730e451'
   imagePullPolicy: Always
 
   ports:

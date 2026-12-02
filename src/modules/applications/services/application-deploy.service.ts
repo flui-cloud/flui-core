@@ -1002,10 +1002,10 @@ export class ApplicationDeployService {
     if (!allowed || allowed.length === 0) return;
     if (allowed.includes('*')) return;
 
-    const lastColon = imageRef.lastIndexOf(':');
-    const lastSlash = imageRef.lastIndexOf('/');
-    const tag =
-      lastColon > lastSlash ? imageRef.slice(lastColon + 1) : 'latest';
+    const ref = imageRef.split('@')[0];
+    const lastColon = ref.lastIndexOf(':');
+    const lastSlash = ref.lastIndexOf('/');
+    const tag = lastColon > lastSlash ? ref.slice(lastColon + 1) : 'latest';
 
     if (!matchesAnyPattern(tag, allowed)) {
       throw new BadRequestException(

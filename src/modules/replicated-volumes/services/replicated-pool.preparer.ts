@@ -12,6 +12,7 @@ import {
   replicatedPoolHostScript,
 } from '../utils/replicated-volumes.core';
 import { replicatedVoteHostScript } from '../utils/replicated-votes.core';
+import { HOST_TOOLS_IMAGE } from '../../../config/platform-images.config';
 
 const JOB_TIMEOUT_MS = 15 * 60 * 1000;
 const JOB_POLL_MS = 3000;
@@ -177,7 +178,7 @@ export function hostScriptJobManifest(
     '      - operator: Exists',
     '      containers:',
     '      - name: replicated-pool',
-    '        image: alpine:3.20',
+    `        image: ${HOST_TOOLS_IMAGE}`,
     '        securityContext:',
     '          privileged: true',
     '        command: ["sh","-c"]',

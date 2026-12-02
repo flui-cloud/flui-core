@@ -1,5 +1,6 @@
+import { HOST_TOOLS_IMAGE } from '../../../config/platform-images.config';
 const NAMESPACE = 'flui-system';
-const IMAGE = 'alpine:3.20';
+const IMAGE = HOST_TOOLS_IMAGE;
 
 /**
  * Rejected rather than escaped.

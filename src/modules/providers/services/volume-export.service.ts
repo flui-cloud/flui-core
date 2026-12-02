@@ -16,7 +16,6 @@ import {
   VolumeExportCapabilities,
 } from '../interfaces/volume-export.interface';
 
-const TAR_IMAGE = 'busybox:1.37';
 import {
   SQLITE_LOCAL_FINISH,
   renderSqliteSnapshotInit,
@@ -29,12 +28,15 @@ import {
   renderRcloneScriptBlock,
   withRcloneS3Secret,
 } from './rclone-s3-secret.util';
-const RCLONE_IMAGE = 'rclone/rclone:1.67';
+import {
+  TAR_IMAGE,
+  VOLUME_RCLONE_IMAGE,
+} from '../../../config/platform-images.config';
 
 /**
  * What rclone says when the source changed while it was being read. Each
  * string was confirmed present in the pinned image's binary, so they are tied
- * to that pin: re-check them when RCLONE_IMAGE moves.
+ * to that pin: re-check them when VOLUME_RCLONE_IMAGE moves.
  */
 const RCLONE_TEAR_MARKERS = [
   'corrupted on transfer',
@@ -1149,7 +1151,7 @@ export class VolumeExportService implements IVolumeExport {
       ...(sqlite ? renderSqliteSnapshotInit() : []),
       '      containers:',
       '        - name: rclone',
-      `          image: ${RCLONE_IMAGE}`,
+      `          image: ${VOLUME_RCLONE_IMAGE}`,
       '          command:',
       '            - /bin/sh',
       '            - -c',
@@ -1218,7 +1220,7 @@ export class VolumeExportService implements IVolumeExport {
       ...(nodeSelectorBlock ? [nodeSelectorBlock] : []),
       '      containers:',
       '        - name: rclone',
-      `          image: ${RCLONE_IMAGE}`,
+      `          image: ${VOLUME_RCLONE_IMAGE}`,
       '          command:',
       '            - /bin/sh',
       '            - -c',
@@ -1268,7 +1270,7 @@ export class VolumeExportService implements IVolumeExport {
       '      restartPolicy: Never',
       '      containers:',
       '        - name: rclone',
-      `          image: ${RCLONE_IMAGE}`,
+      `          image: ${VOLUME_RCLONE_IMAGE}`,
       '          command:',
       '            - /bin/sh',
       '            - -c',

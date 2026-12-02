@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  bootstrapImages,
   buildEntry,
   buildIndex,
   changedManifestSets,
@@ -70,6 +71,57 @@ describe('release-index generator', () => {
       manifestSets: ['workload'],
     });
     expect(entry.manifestSets).toEqual(['workload']);
+  });
+
+  it('lists the images the release can put on a cluster', () => {
+    const image = `busybox:1.36@sha256:${'a'.repeat(64)}`;
+    const entry = buildEntry({
+      release,
+      existing: null,
+      previousEntry: schema1Entry,
+      publishedAt: '2026-10-01T00:00:00Z',
+      migrations: 0,
+      notes: [],
+      images: [image],
+    });
+    expect(entry.components).toEqual({ images: [image] });
+  });
+
+  it('records what a security release fixes, and keeps it when the entry is rebuilt', () => {
+    const first = buildEntry({
+      release,
+      existing: null,
+      previousEntry: schema1Entry,
+      publishedAt: '2026-10-01T00:00:00Z',
+      migrations: 0,
+      notes: [],
+      security: ['GHSA-xxxx fixed'],
+    });
+    expect(first.security).toEqual(['GHSA-xxxx fixed']);
+    const again = buildEntry({
+      release,
+      existing: first,
+      previousEntry: schema1Entry,
+      publishedAt: '2026-10-01T00:00:00Z',
+      migrations: 0,
+      notes: [],
+    });
+    expect(again.security).toEqual(['GHSA-xxxx fixed']);
+  });
+
+  it('reads the images of a bootstrap checkout, and none without one', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'bootstrap-'));
+    try {
+      mkdirSync(join(repo, 'manifests', 'control'), { recursive: true });
+      writeFileSync(
+        join(repo, 'manifests', 'control', 'a.yaml'),
+        '      containers:\n        - image: redis:7-alpine\n',
+      );
+      expect(bootstrapImages(repo)).toEqual(['redis:7-alpine']);
+      expect(bootstrapImages(join(repo, 'missing'))).toEqual([]);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
   });
 
   it('names none when the bootstrap did not move', () => {

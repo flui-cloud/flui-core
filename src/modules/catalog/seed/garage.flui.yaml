@@ -39,7 +39,7 @@ spec:
   image:
     registry: docker.io
     repository: dxflrs/garage
-    tag: v2.5.0
+    tag: 'v2.5.0@sha256:677e5b758e4425a325b811c425c026bf35a4bf42f7ddbaa773de3f4fd779a5a5'
 
   # Garage ships distroless (no /bin/sh), so the start command is exec-form argv,
   # not a shell string. --single-node bootstraps the cluster layout; --default-bucket

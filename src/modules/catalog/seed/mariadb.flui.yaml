@@ -33,7 +33,7 @@ spec:
   image:
     registry: docker.io
     repository: library/mariadb
-    tag: '12.3-noble'
+    tag: '12.3-noble@sha256:7a6c5d2070f93bb2b233ca818e46dc5ae2f25dd655f794e5216e36dba2d114a3'
 
   ports:
     - name: mysql

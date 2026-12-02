@@ -57,7 +57,7 @@ spec:
       image:
         registry: docker.io
         repository: library/postgres
-        tag: '17-alpine'
+        tag: '17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73'
       ports:
         - name: postgres
           internal: 5432
@@ -126,7 +126,7 @@ spec:
       image:
         registry: docker.io
         repository: apache/airflow
-        tag: 3.4.0
+        tag: '3.4.0@sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572'
       command:
         - bash
         - -c
@@ -265,7 +265,7 @@ spec:
       image:
         registry: docker.io
         repository: apache/airflow
-        tag: 3.4.0
+        tag: '3.4.0@sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572'
       command:
         - airflow
         - scheduler
@@ -343,7 +343,7 @@ spec:
       image:
         registry: docker.io
         repository: apache/airflow
-        tag: 3.4.0
+        tag: '3.4.0@sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572'
       command:
         - airflow
         - dag-processor
@@ -421,7 +421,7 @@ spec:
       image:
         registry: docker.io
         repository: apache/airflow
-        tag: 3.4.0
+        tag: '3.4.0@sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572'
       command:
         - airflow
         - triggerer

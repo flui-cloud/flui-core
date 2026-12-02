@@ -51,7 +51,7 @@ spec:
       image:
         registry: docker.io
         repository: library/mariadb
-        tag: '12.3-noble'
+        tag: '12.3-noble@sha256:7a6c5d2070f93bb2b233ca818e46dc5ae2f25dd655f794e5216e36dba2d114a3'
       ports:
         - name: mysql
           internal: 3306
@@ -122,7 +122,7 @@ spec:
       image:
         registry: docker.io
         repository: library/redis
-        tag: '8-alpine'
+        tag: '8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483'
       ports:
         - name: redis
           internal: 6379
@@ -170,7 +170,7 @@ spec:
       image:
         registry: docker.io
         repository: library/nextcloud
-        tag: '35-apache'
+        tag: '35-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f'
       ports:
         - name: http
           internal: 80
@@ -293,7 +293,7 @@ spec:
       image:
         registry: docker.io
         repository: onlyoffice/documentserver
-        tag: '10.0.0.1'
+        tag: '10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3'
       ports:
         - name: http
           internal: 80
