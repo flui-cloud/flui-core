@@ -7,32 +7,51 @@ on:
   pull_request:
     branches:
       - main
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+env:
+  HIGH_BLOCK_FROM: '2027-01-04'
 
 jobs:
   gitleaks:
     name: Gitleaks - Secret Scanning
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
-      - name: Run Gitleaks
+      - name: Select the commits to scan
+        id: range
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [ -n "$BASE" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            echo "log_opts=$BASE..$HEAD" >> "$GITHUB_OUTPUT"
+          else
+            echo "log_opts=-1 $HEAD" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run Gitleaks on the new commits
         run: |
           docker run --rm -v "$PWD:/repo" -w /repo \
-            zricethezav/gitleaks:latest detect \
-            --source=. \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git . \
+            --log-opts="${{ steps.range.outputs.log_opts }}" \
             --redact \
+            --no-banner \
             --report-format=sarif \
-            --report-path=gitleaks.sarif \
-            --exit-code=0
+            --report-path=gitleaks.sarif
 
       - name: Upload Gitleaks report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: gitleaks-report
           path: gitleaks.sarif
@@ -41,16 +60,15 @@ jobs:
 
   eslint:
     name: ESLint - Code Quality
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: 'pnpm'
@@ -66,7 +84,7 @@ jobs:
 
       - name: Upload ESLint report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: eslint-report
           path: eslint.sarif
@@ -74,21 +92,31 @@ jobs:
 
   semgrep:
     name: Semgrep - SAST
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    continue-on-error: true
     container:
-      image: semgrep/semgrep
+      image: semgrep/semgrep:1.187.0@sha256:0c8dfa7aa1ca8c50233ec9110e8cd88d139dedd603d56507493f74c6f4b3e062
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
-      - name: Run Semgrep
+      - name: Run Semgrep on the new code
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          baseline=""
+          if [ -n "$BASE" ] && [ "$BASE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BASE^{commit}" 2>/dev/null; then
+            baseline="--baseline-commit=$BASE"
+          fi
+          set +e
           semgrep scan \
             --config auto \
-            --sarif \
-            --output semgrep.sarif \
+            --severity ERROR \
+            --error \
+            $baseline \
+            --sarif-output=semgrep.sarif \
             --include='src/**' \
             --include='cli/src/**' \
             --exclude='**/node_modules/**' \
@@ -96,48 +124,61 @@ jobs:
             --exclude='**/generated/**' \
             --exclude='**/*.spec.ts' \
             --exclude='**/*.e2e-spec.ts' \
-            . || true
+            .
+          rc=$?
+          set -e
+          if [ "$rc" -eq 1 ]; then
+            if [ "$(date -u +%Y%m%d)" -ge "$(echo "$HIGH_BLOCK_FROM" | tr -d -)" ]; then
+              echo "::error title=Semgrep::New high-severity findings in this change."
+              exit 1
+            fi
+            echo "::warning title=Semgrep::New high-severity findings in this change. They block from $HIGH_BLOCK_FROM."
+            exit 0
+          fi
+          exit "$rc"
 
       - name: Upload Semgrep report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: semgrep-report
           path: semgrep.sarif
           retention-days: 30
           if-no-files-found: warn
 
-  pnpm-audit:
-    name: pnpm audit - Dependency Vulnerabilities
+  dependencies:
+    name: Dependency vulnerabilities
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    continue-on-error: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
-          cache: 'pnpm'
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: API dependencies
+        run: node scripts/ci/dependency-gate.mjs
 
-      - name: Audit (high/critical only)
-        run: pnpm audit --audit-level=high --prod || true
+      - name: CLI dependencies
+        if: always()
+        working-directory: cli
+        run: node ../scripts/ci/dependency-gate.mjs
 
       - name: Audit JSON report
         if: always()
-        run: pnpm audit --json > pnpm-audit.json || true
+        run: |
+          pnpm audit --prod --json > pnpm-audit.json || true
+          (cd cli && pnpm audit --prod --json > ../pnpm-audit-cli.json) || true
 
       - name: Upload audit report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pnpm-audit-report
-          path: pnpm-audit.json
+          path: |
+            pnpm-audit.json
+            pnpm-audit-cli.json
           retention-days: 30
           if-no-files-found: warn

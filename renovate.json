@@ -1,0 +1,55 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "docker:pinDigests"
+  ],
+  "timezone": "Europe/Rome",
+  "schedule": ["before 6am on monday"],
+  "minimumReleaseAge": "3 days",
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "labels": ["security"]
+  },
+  "labels": ["dependencies"],
+  "packageRules": [
+    {
+      "matchUpdateTypes": ["minor", "patch", "digest", "pin", "pinDigest"],
+      "groupName": "non-major dependencies"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions"
+    },
+    {
+      "matchFileNames": ["src/modules/catalog/seed/**"],
+      "groupName": null,
+      "additionalBranchPrefix": "catalog-",
+      "labels": ["catalog"]
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Catalog entry images",
+      "managerFilePatterns": ["/^src/modules/catalog/seed/.+\\.flui\\.yaml$/"],
+      "matchStrings": [
+        "registry: (?<registry>[^\\s'\"]+)\\s+repository: (?<depName>[^\\s'\"]+)\\s+(?:#[^\\n]*\\n\\s*)*tag: '?(?<currentValue>[^'@\\s]+)(?:@(?<currentDigest>sha256:[a-f0-9]{64}))?'?"
+      ],
+      "datasourceTemplate": "docker",
+      "packageNameTemplate": "{{{registry}}}/{{{depName}}}",
+      "versioningTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "description": "Images the API runs on a cluster",
+      "managerFilePatterns": ["/^src/config/platform-images\\.config\\.ts$/"],
+      "matchStrings": [
+        "'(?<depName>[a-z0-9][a-z0-9./_-]*):(?<currentValue>[A-Za-z0-9][A-Za-z0-9._+-]*)@(?<currentDigest>sha256:[a-f0-9]{64})'"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "docker"
+    }
+  ]
+}

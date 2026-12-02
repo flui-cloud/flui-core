@@ -145,6 +145,20 @@ Read more in the docs: [what Flui is](https://docs.flui.cloud/concepts/00-what-i
 - **[flui-spec](https://github.com/flui-cloud/flui-spec)**: the `flui.yaml` specification
 - **[bootstrap-scripts](https://github.com/flui-cloud/bootstrap-scripts)**: what gets installed on each server
 
+## Security
+
+Report a vulnerability privately, as described in [SECURITY.md](SECURITY.md).
+
+Every Flui image is signed when it is published, and carries its build provenance and an SBOM. To check that an image was built from this repository by its release workflow:
+
+```bash
+cosign verify ghcr.io/flui-cloud/core:<version> \
+  --certificate-identity-regexp '^https://github.com/flui-cloud/flui-core/\.github/workflows/docker-publish\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+For the dashboard image, use `ghcr.io/flui-cloud/dashboard` and `flui-cloud/flui-dashboard` in the same command. The SBOM and the provenance are listed with `docker buildx imagetools inspect ghcr.io/flui-cloud/core:<version> --format '{{ json .SBOM }}'` and `'{{ json .Provenance }}'`.
+
 ## Contributing
 
 Flui is meant to grow as a community project, and contributions of every size help: code, docs, a new provider integration, a framework template, a bug report. Something not working? [Open an issue](https://github.com/flui-cloud/flui-core/issues) and include the output of `flui version`. For larger changes, open an issue first so we can agree on the direction. The code is TypeScript (NestJS for the API, oclif for the CLI) and uses `pnpm`. Contributions are licensed under the repository's license, with no CLA or DCO sign-off; the shared workflow is in [CONTRIBUTING.md](https://github.com/flui-cloud/.github/blob/main/CONTRIBUTING.md).

@@ -12,12 +12,13 @@
 # follows `mariadb:11-jammy`. Forgetting to is a shipper that will not start —
 # loud — rather than a backup that quietly stops being taken.
 ARG MARIADB_MAJOR=11
-FROM docker.io/library/mariadb:${MARIADB_MAJOR}-jammy
+ARG BASE_IMAGE=docker.io/library/mariadb:${MARIADB_MAJOR}-jammy
+FROM ${BASE_IMAGE}
 
 # Copied from the image already pinned for the copy pod rather than downloaded:
 # one rclone version across the whole product and a reproducible build. The
 # official MariaDB image ships no curl or wget to download it with anyway.
-COPY --from=docker.io/rclone/rclone:1.67 /usr/local/bin/rclone /usr/local/bin/rclone
+COPY --from=docker.io/rclone/rclone:1.67@sha256:ec0f519fefc0d157b95ef30e230c0e945715e0235e4a868432622527f1d578f9 /usr/local/bin/rclone /usr/local/bin/rclone
 
 # `mariadb`, `mariadb-backup`, `mariadb-binlog` and `gosu` are already in the
 # base, and so is the CA bundle TLS to object storage needs, at

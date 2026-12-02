@@ -5,7 +5,8 @@
 # (`repo1-block`), and a build without zstd, which Flui's config names.
 # PG_MAJOR selects the server major; 17 is the catalog's own.
 ARG PG_MAJOR=17
-FROM docker.io/library/postgres:${PG_MAJOR}
+ARG BASE_IMAGE=docker.io/library/postgres:${PG_MAJOR}
+FROM ${BASE_IMAGE}
 
 RUN set -eux; \
     apt-get update; \
