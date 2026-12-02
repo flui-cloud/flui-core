@@ -1,5 +1,4 @@
 jest.mock('@kubernetes/client-node', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
 jest.mock('@octokit/rest', () => ({ Octokit: class {} }));
@@ -112,8 +111,6 @@ const DOOR_ROUTES: [Controller, string][] = [
   [ApplicationLogsController, 'logSources'],
   [ApplicationLogsController, 'getAppLogs'],
   [ApplicationLogsController, 'getApplicationLogs'],
-  [ApplicationLogsController, 'getAppLogVolume'],
-  [ApplicationLogsController, 'getApplicationLogVolume'],
   [ServerMetricsController, 'getClusterLogs'],
   [ServerMetricsController, 'getClusterErrorLogs'],
   [ScheduledJobsController, 'runs'],
@@ -268,6 +265,10 @@ const EXEMPT: Record<string, string> = {
     "Opens the identity provider's console for a while; gated on iam:manage-users and audited.",
   'POST /identity/console/close':
     "Closes the identity provider's console; gated on iam:manage-users and audited.",
+  'GET /observability/clusters/:clusterId/apps/logs/volume':
+    'How many lines per level over time, with no search and no line: a platform operator reads it without data access.',
+  'GET /observability/applications/:id/logs/volume':
+    'How many lines per level over time, with no search and no line: a platform operator reads it without data access.',
 };
 
 const EXEMPT_DIRS = [

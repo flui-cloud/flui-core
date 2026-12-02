@@ -1,4 +1,5 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
 import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -6,9 +7,12 @@ import { BackupJobEntity } from '../entities/backup-job.entity';
 import { BackupPolicyEntity } from '../entities/backup-policy.entity';
 import { BackupEngineClass } from '../enums/backup-engine-class.enum';
 import { BackupJobStatus } from '../enums/backup-job.enum';
+import { BackupPolicyStatus } from '../enums/backup-policy-status.enum';
 import { AlertEventEntity } from '../../observability/entities/alert-event.entity';
+import type { IncomingAlert } from '../../observability/services/alert-events.service';
 
 export const BACKUP_FAILED_ALERT = 'FluiBackupFailed';
+export const BACKUP_MISSED_ALERT = 'FluiBackupMissed';
 
 function backupSummary(
   policyName: string,
@@ -111,6 +115,74 @@ export class BackupAlertService {
       },
     };
 
+    await this.raise(incoming, platform ? null : policy.userId);
+  }
+
+  /**
+   * A scheduled run that never started is not a failure anybody hears of: no
+   * job ends, so `settled` is never called. Each enabled policy whose next run
+   * is overdue by more than the grace opens an episode of its own, closed once
+   * the schedule moves on.
+   */
+  @Cron(process.env.FLUI_BACKUP_MISSED_CRON || '41 * * * *')
+  async checkMissed(now: Date = new Date()): Promise<void> {
+    try {
+      const policies = await this.policies.find({
+        where: { enabled: true, status: BackupPolicyStatus.ACTIVE },
+      });
+      for (const policy of policies) {
+        await this.inTurn(`missed:${policy.id}`, () =>
+          this.settleMissed(policy, now),
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `Missed backups not checked: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  private async settleMissed(
+    policy: BackupPolicyEntity,
+    now: Date,
+  ): Promise<void> {
+    const fingerprint = `backup-missed:${policy.id}`;
+    const missed = isMissed(policy, now, missedGraceMs());
+    const open = await this.events.findOne({
+      where: { fingerprint, status: 'firing' },
+      order: { startsAt: 'DESC' },
+    });
+    if (missed === Boolean(open)) return;
+    const platform = policy.engineClass === BackupEngineClass.PLATFORM;
+    await this.raise(
+      {
+        fingerprint,
+        status: missed ? 'firing' : 'resolved',
+        startsAt: open?.startsAt ?? now,
+        endsAt: missed ? null : now,
+        alertname: BACKUP_MISSED_ALERT,
+        severity: platform ? 'critical' : 'warning',
+        fluiKind: 'backup',
+        clusterId: policy.clusterId ?? null,
+        labels: {
+          alertname: BACKUP_MISSED_ALERT,
+          policy: policy.name,
+          engine: policy.engineClass,
+        },
+        annotations: {
+          summary: missed
+            ? `Backup "${policy.name}" did not run when it was due`
+            : `Backup "${policy.name}" runs on schedule again`,
+        },
+      },
+      platform ? null : policy.userId,
+    );
+  }
+
+  private async raise(
+    incoming: IncomingAlert,
+    ownerUserId: string | null,
+  ): Promise<void> {
     const { AlertEventsService } = await import(
       '../../observability/services/alert-events.service'
     );
@@ -127,9 +199,22 @@ export class BackupAlertService {
 
     const transitions = await recorder.record([incoming]);
     for (const { kind, event } of transitions) {
-      void routing.deliver(kind, event, {
-        ownerUserId: platform ? null : policy.userId,
-      });
+      void routing.deliver(kind, event, { ownerUserId });
     }
   }
+}
+
+function missedGraceMs(): number {
+  const minutes = Number(process.env.FLUI_BACKUP_MISSED_GRACE_MINUTES ?? 120);
+  return (Number.isFinite(minutes) && minutes > 0 ? minutes : 120) * 60_000;
+}
+
+/** Due longer ago than the grace, with a schedule that should have moved it on. */
+export function isMissed(
+  policy: Pick<BackupPolicyEntity, 'cronSchedule' | 'nextRunAt'>,
+  now: Date,
+  graceMs: number,
+): boolean {
+  if (!policy.cronSchedule || !policy.nextRunAt) return false;
+  return now.getTime() - new Date(policy.nextRunAt).getTime() > graceMs;
 }

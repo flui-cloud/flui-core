@@ -1,6 +1,6 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
-import { BackupAlertService } from './backup-alert.service';
+import { BackupAlertService, isMissed } from './backup-alert.service';
 import { BackupJobStatus } from '../enums/backup-job.enum';
 import { BackupEngineClass } from '../enums/backup-engine-class.enum';
 import { AlertEventsService } from '../../observability/services/alert-events.service';
@@ -126,5 +126,103 @@ describe('BackupAlertService', () => {
     const h = harness(BackupEngineClass.VOLUME_COPY);
     await h.svc.settled('j1', BackupJobStatus.RUNNING);
     expect(h.record).not.toHaveBeenCalled();
+  });
+});
+
+describe('a scheduled backup that never started', () => {
+  const now = new Date('2026-12-02T10:00:00Z');
+  const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000);
+
+  it('is missed once its run is overdue by more than the grace', () => {
+    expect(
+      isMissed(
+        { cronSchedule: '0 2 * * *', nextRunAt: hoursAgo(3) },
+        now,
+        2 * 3_600_000,
+      ),
+    ).toBe(true);
+    expect(
+      isMissed(
+        { cronSchedule: '0 2 * * *', nextRunAt: hoursAgo(1) },
+        now,
+        2 * 3_600_000,
+      ),
+    ).toBe(false);
+    expect(
+      isMissed(
+        { cronSchedule: undefined, nextRunAt: hoursAgo(30) },
+        now,
+        2 * 3_600_000,
+      ),
+    ).toBe(false);
+  });
+
+  function missedHarness(nextRunAt: Date) {
+    const events: Array<{
+      fingerprint: string;
+      status: string;
+      startsAt: Date;
+    }> = [];
+    const record = jest.fn(async (alerts: Array<Record<string, any>>) => {
+      const a = alerts[0];
+      const open = events.find(
+        (e) => e.fingerprint === a.fingerprint && e.status === 'firing',
+      );
+      if (a.status === 'firing' && !open) {
+        events.push({
+          fingerprint: a.fingerprint,
+          status: 'firing',
+          startsAt: a.startsAt,
+        });
+        return [{ kind: 'fired', event: a }];
+      }
+      if (a.status === 'resolved' && open) {
+        open.status = 'resolved';
+        return [{ kind: 'resolved', event: a }];
+      }
+      return [];
+    });
+    const deliver = jest.fn().mockResolvedValue(undefined);
+    const policy = {
+      id: 'p1',
+      name: 'nightly',
+      engineClass: BackupEngineClass.DATABASE,
+      clusterId: 'c1',
+      userId: 'owner-1',
+      cronSchedule: '0 2 * * *',
+      nextRunAt,
+    };
+    const svc = new BackupAlertService(
+      {} as never,
+      { find: async () => [policy] } as never,
+      {
+        findOne: async () => events.find((e) => e.status === 'firing') ?? null,
+      } as never,
+      {
+        get: (token: unknown) =>
+          token === AlertEventsService
+            ? { record }
+            : token === AlertRoutingService
+              ? { deliver }
+              : undefined,
+      } as never,
+    );
+    return { svc, deliver, policy };
+  }
+
+  it('opens one episode, tells the owner, and closes it when the schedule moves on', async () => {
+    const { svc, deliver, policy } = missedHarness(hoursAgo(5));
+    await svc.checkMissed(now);
+    await svc.checkMissed(now);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(deliver.mock.calls[0][1]).toMatchObject({
+      alertname: 'FluiBackupMissed',
+      fingerprint: 'backup-missed:p1',
+    });
+    expect(deliver.mock.calls[0][2]).toEqual({ ownerUserId: 'owner-1' });
+    policy.nextRunAt = new Date(now.getTime() + 3_600_000);
+    await svc.checkMissed(now);
+    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(deliver.mock.calls[1][0]).toBe('resolved');
   });
 });

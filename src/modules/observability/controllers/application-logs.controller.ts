@@ -267,7 +267,6 @@ export class ApplicationLogsController {
    * are fetched. This is the same technique Grafana uses for its log volume panel.
    */
   @Get('clusters/:clusterId/apps/logs/volume')
-  @DataDoor()
   @RequireSection(SECTION.INFRASTRUCTURE)
   @ApiOperation({
     summary: 'Get log volume over time (chart data)',
@@ -341,7 +340,6 @@ export class ApplicationLogsController {
   }
 
   @Get('applications/:id/logs/volume')
-  @DataDoor()
   @OpenOnShowcase()
   @UseGuards(AppAccessGuard)
   @ApiOperation({
