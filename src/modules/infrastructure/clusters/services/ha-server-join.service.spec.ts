@@ -1,7 +1,6 @@
 // Pulled in transitively and ship ESM that jest won't parse; unused on these paths.
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { HaServerJoinService, haJoinOutcome } from './ha-server-join.service';
 
@@ -30,6 +29,7 @@ describe('HaServerJoinService', () => {
         prepareBootstrapKey: jest.fn(),
         bootstrapPrivateKey: jest.fn().mockResolvedValue('priv'),
         nodeSshHost: (_c: unknown, n: { serverName: string }) => n.serverName,
+        clusterEncryptsSecrets: jest.fn().mockResolvedValue(true),
         ...orchestration,
       } as never,
       nodeRepository as never,
@@ -188,6 +188,7 @@ describe('HaServerJoinService', () => {
       expect(failed).toEqual([]);
       const script = execCommand.mock.calls[0][3] as string;
       expect(script).toContain("K3S_URL='https://10.0.1.2:6443'");
+      expect(script).toContain('FLUI_SECRETS_ENCRYPTION=true');
       expect(script).toContain("FLUI_SHARED_STORAGE_MASTER_IP='10.0.1.2'");
     });
 

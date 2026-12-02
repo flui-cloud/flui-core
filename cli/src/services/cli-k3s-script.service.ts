@@ -13,6 +13,7 @@ import {
   resolveEffectiveImageTags,
 } from '../config/release-override';
 import { RELEASE } from '../../../src/config/release.config';
+import { k3sArtifactEnv } from '../../../src/config/k3s-artifacts.config';
 import { renderHostFirewallPreamble } from '../../../src/modules/providers/core/firewall/host-firewall-preamble';
 import { getFirewallRulesForClusterType } from '../../../src/modules/infrastructure/firewalls/templates/firewall-rules.template';
 import {
@@ -206,6 +207,7 @@ export class CliK3sScriptService {
           CLUSTER_NAME: config.clusterName,
           K3S_TOKEN: config.k3sToken,
           K3S_VERSION: config.k3sVersion || RELEASE.k3s.version,
+          ...k3sArtifactEnv(config.k3sVersion || RELEASE.k3s.version),
           ...installedReleaseEnv(
             scriptsBaseUrl,
             getEffectiveRelease(config.useLatest ?? false),
@@ -343,6 +345,7 @@ export class CliK3sScriptService {
         K3S_TOKEN: config.k3sToken,
         K3S_URL: `https://${config.masterIp}:6443`,
         K3S_VERSION: config.k3sVersion || RELEASE.k3s.version,
+        ...k3sArtifactEnv(config.k3sVersion || RELEASE.k3s.version),
         MASTER_IP: config.masterIp,
         FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
         // Flui shared storage (NFS+fscache, scaling doc §14)

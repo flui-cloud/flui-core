@@ -6,6 +6,7 @@ import {
 } from 'src/config/bootstrap.config';
 import { RELEASE } from 'src/config/release.config';
 import { K3S_DEFAULT_VERSION, POD_NETWORK } from '../constants';
+import { k3sArtifactEnv } from 'src/config/k3s-artifacts.config';
 import { FirewallRule } from 'src/modules/providers/interfaces/firewall-provider.interface';
 import { renderHostFirewallPreamble } from 'src/modules/providers/core/firewall/host-firewall-preamble';
 import { overlayRulesetOptions } from 'src/modules/providers/core/firewall/overlay-ruleset-policy';
@@ -179,6 +180,8 @@ export interface K3sWorkerConfig {
   masterIp: string;
   /** `server` joins the control plane and its datastore; absent is an agent, as always. */
   k3sRole?: 'agent' | 'server';
+  /** A joining server must match the cluster's secret encryption at rest. */
+  secretsEncryption?: boolean;
   /**
    * Bought before the first server exists: the node prepares itself and waits
    * for Flui to write where to join, so the boot script carries no token.
@@ -294,6 +297,11 @@ export function nfsAllowedNetworks(privateNetworks?: string[]): string {
     );
   if (!networks.length) return '';
   return [...new Set(networks)].join(',');
+}
+
+/** Only a control cluster keeps the SSH CA's private key; see `loadCaKeyPair`. */
+function controlCaPrivateKey(config: K3sMasterConfig): string {
+  return config.deployObservabilityStack ? config.caPrivateKey || '' : '';
 }
 
 @Injectable()
@@ -420,6 +428,7 @@ export class K3sScriptService {
           CLUSTER_NAME: config.clusterName,
           K3S_TOKEN: config.k3sToken,
           K3S_VERSION: config.k3sVersion || K3S_DEFAULT_VERSION,
+          ...k3sArtifactEnv(config.k3sVersion || K3S_DEFAULT_VERSION),
           ...installedReleaseEnv(BOOTSTRAP_CONFIG.scriptsBaseUrl),
           DEPLOY_OBSERVABILITY_STACK: config.deployObservabilityStack
             ? 'true'
@@ -431,7 +440,7 @@ export class K3sScriptService {
           GRAFANA_PASSWORD: config.grafanaPassword ?? '',
           FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
           SSH_CA_PUBLIC_KEY: config.caPublicKey || '',
-          SSH_CA_PRIVATE_KEY: config.caPrivateKey || '',
+          SSH_CA_PRIVATE_KEY: controlCaPrivateKey(config),
           // Reserved before the node existed; only its key comes from the node.
           FLUI_WG_ADDRESS: config.wgAddress || '',
           FLUI_WG_CONTROL_PUBKEY: config.wgControl?.publicKey || '',
@@ -527,7 +536,9 @@ export class K3sScriptService {
           CLUSTER_NAME: config.clusterName,
           ...joinEnv(config),
           FLUI_K3S_ROLE: config.k3sRole ?? 'agent',
+          FLUI_SECRETS_ENCRYPTION: config.secretsEncryption ? 'true' : 'false',
           K3S_VERSION: config.k3sVersion || K3S_DEFAULT_VERSION,
+          ...k3sArtifactEnv(config.k3sVersion || K3S_DEFAULT_VERSION),
           FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
           // Multi-cluster observability
           OBSERVABILITY_CLUSTER_IP: config.controlClusterIp || '',

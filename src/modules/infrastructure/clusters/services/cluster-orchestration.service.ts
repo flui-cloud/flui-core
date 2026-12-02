@@ -66,6 +66,10 @@ import {
 } from '../utils/install-log-target.util';
 import { managementNetworkOn } from '../../networking/management-network.state';
 import { PlannedServer } from '../utils/ha-creation-plan.core';
+import {
+  encryptsSecrets,
+  NODE_ARGS_ANNOTATION,
+} from '../utils/secrets-encryption.util';
 
 // A server first syncs etcd from the cluster, so it is given longer than a worker.
 const SERVER_JOIN_TIMEOUT_MS = 600_000;
@@ -168,7 +172,9 @@ export class ClusterOrchestrationService {
     // Decrypt K3s token
     const k3sToken = this.encryptionService.decrypt(cluster.k3sTokenEncrypted);
 
-    const { caPublicKey, caPrivateKey } = await this.loadCaKeyPair();
+    const { caPublicKey, caPrivateKey } = await this.loadCaKeyPair(
+      isControlClusterType(cluster.clusterType),
+    );
 
     const controlClusterIp = await this.resolveControlClusterIp(cluster);
     const topology = this.topologyOf(cluster.provider, location);
@@ -797,6 +803,12 @@ export class ClusterOrchestrationService {
       controlClusterIp,
     ]);
 
+    const secretsEncryption = await this.joiningServerEncrypts(
+      cluster,
+      k3sRole,
+      joinLater,
+    );
+
     // Generate worker init script WITH serverId (node.id from database)
     const workerScript = await this.k3sScriptService.generateWorkerScript({
       serverId: node.id, // IMPORTANT: Pass database node ID for observability metrics
@@ -808,6 +820,7 @@ export class ClusterOrchestrationService {
       masterIp,
       k3sRole,
       joinLater,
+      secretsEncryption,
       k3sVersion: cluster.k3sVersion,
       instanceId: serverName,
       instanceName: serverName,
@@ -859,6 +872,7 @@ export class ClusterOrchestrationService {
           masterIp,
           k3sRole,
           joinLater,
+          secretsEncryption,
           k3sVersion: cluster.k3sVersion,
           instanceId: serverName,
           instanceName: serverName,
@@ -1027,6 +1041,33 @@ export class ClusterOrchestrationService {
     return this.awaitJoin(cluster, node, k3sRole, operationId, {
       tailWith: captureInstallLog ? bootstrapKey.privateKey : undefined,
     });
+  }
+
+  /** A server that joins now takes the cluster's setting; an agent and a later join need none here. */
+  private async joiningServerEncrypts(
+    cluster: ClusterEntity,
+    k3sRole: 'server' | 'agent',
+    joinLater: boolean,
+  ): Promise<boolean> {
+    if (k3sRole !== 'server' || joinLater) return false;
+    return this.clusterEncryptsSecrets(cluster);
+  }
+
+  /** Whether the cluster's servers encrypt secrets at rest, as K3s recorded on one of them. */
+  async clusterEncryptsSecrets(cluster: ClusterEntity): Promise<boolean> {
+    if (!cluster.kubeconfigEncrypted) return false;
+    const kubeconfig = this.encryptionService.decrypt(
+      cluster.kubeconfigEncrypted,
+    );
+    const nodes = await this.kubernetesService.listNodes(kubeconfig);
+    const server = nodes.find(
+      (n) =>
+        n.metadata?.labels?.['node-role.kubernetes.io/control-plane'] ===
+        'true',
+    );
+    return encryptsSecrets(
+      server?.metadata?.annotations?.[NODE_ARGS_ANNOTATION],
+    );
   }
 
   /** Where Flui reaches a node over SSH from where this API runs. */
@@ -1660,14 +1701,20 @@ export class ClusterOrchestrationService {
     return node;
   }
 
-  private async loadCaKeyPair(): Promise<{
+  /**
+   * Only a control cluster keeps the CA's private key, to sign terminal
+   * certificates. A workload master would carry it in its user-data, which any
+   * pod on that node can read from the provider's metadata service.
+   */
+  private async loadCaKeyPair(withPrivateKey: boolean): Promise<{
     caPublicKey: string;
-    caPrivateKey: string;
+    caPrivateKey?: string;
   }> {
     const caPublicKey = await this.caManager.getCAPublicKey();
     this.logger.log(
       `CA public key preview: ${caPublicKey.substring(0, 60)}...`,
     );
+    if (!withPrivateKey) return { caPublicKey };
 
     let caPrivateKey: string;
     try {

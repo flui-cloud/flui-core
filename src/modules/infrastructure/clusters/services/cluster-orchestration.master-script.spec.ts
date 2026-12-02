@@ -1,6 +1,5 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
-jest.mock('ip-cidr', () => ({}));
 
 import { ClusterOrchestrationService } from './cluster-orchestration.service';
 import { ClusterType } from '../entities/cluster.entity';
@@ -50,8 +49,22 @@ describe('the boot script a new master receives', () => {
         } as never,
         'op-1',
       );
-    return { create, generateMasterScript };
+    const loadCaKeyPair = (service as unknown as { loadCaKeyPair: jest.Mock })
+      .loadCaKeyPair;
+    return { create, generateMasterScript, loadCaKeyPair };
   }
+
+  it('asks only for the public half of the SSH CA for a workload master', async () => {
+    const { create, loadCaKeyPair } = build({
+      address: '10.250.0.9',
+      mode: 'overlay',
+      peers: [],
+    });
+
+    await expect(create()).rejects.toBe(STOP);
+
+    expect(loadCaKeyPair).toHaveBeenCalledWith(false);
+  });
 
   it('keeps the Flui network settings alongside the bootstrap key', async () => {
     const control = {

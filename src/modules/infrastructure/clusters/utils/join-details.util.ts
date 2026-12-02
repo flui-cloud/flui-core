@@ -2,6 +2,7 @@ export interface JoinDetails {
   masterIp: string;
   k3sToken: string;
   sharedStorageMasterIp?: string | null;
+  secretsEncryption?: boolean;
 }
 
 export const JOIN_DETAILS_HANDED_OVER = 'join-details-handed-over';
@@ -29,6 +30,7 @@ export function joinDetailsScript(details: JoinDetails): string {
           `FLUI_SHARED_STORAGE_MASTER_IP=${quoted(details.sharedStorageMasterIp)}`,
         ]
       : []),
+    ...(details.secretsEncryption ? ['FLUI_SECRETS_ENCRYPTION=true'] : []),
   ];
   return [
     'set -e',

@@ -348,7 +348,11 @@ export class HaServerJoinService {
   ): Promise<void> {
     const host = this.orchestration.nodeSshHost(cluster, node);
     if (!host) throw new Error(`${node.serverName} has no address to reach`);
-    const script = joinDetailsScript(details);
+    const script = joinDetailsScript({
+      ...details,
+      secretsEncryption:
+        await this.orchestration.clusterEncryptsSecrets(cluster),
+    });
     let lastError = '';
     for (let attempt = 1; attempt <= HAND_OVER_ATTEMPTS; attempt++) {
       try {
