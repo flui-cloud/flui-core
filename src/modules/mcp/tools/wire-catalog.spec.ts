@@ -261,6 +261,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   cluster_node_scale_preview: { nodeId: 'n1' },
   cluster_storage_status: {},
   platform_component_list: {},
+  cluster_inventory: {},
   dns_issuer_list: {},
   dns_internal_hosting: {},
   san_certificate_list: {},

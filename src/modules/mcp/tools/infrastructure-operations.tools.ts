@@ -318,6 +318,19 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
   }),
 
   defineTool({
+    name: 'cluster_inventory',
+    routes: ['GET /infrastructure/clusters/:clusterId/inventory'],
+    description:
+      'Every container running on a cluster, grouped as platform, system, catalog or customer, with the image it asked for and the digest its node actually runs. One line per component and build, however many replicas run it. Use it to answer which version of something runs where, and before reasoning about a vulnerability in an image.',
+    scope: MCP_SCOPE.INFRA_READ,
+    inputSchema: clusterArg,
+    run: async (args, ctx) => {
+      const id = await resolveClusterId(ctx, args.clusterId);
+      return ctx.api.get(`/infrastructure/clusters/${encoded(id)}/inventory`);
+    },
+  }),
+
+  defineTool({
     name: 'dns_issuer_list',
     routes: ['GET /clusters/:clusterId/dns-zone/issuers'],
     description:

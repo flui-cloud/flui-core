@@ -183,6 +183,10 @@ const LOCAL_PATH: Record<string, LocalPathEntry> = {
     viaApi: true,
     why: 'GET :id/capacity-plan. Converted in step 3: reads a live cluster, so the API is up by precondition.',
   },
+  'commands/env/inventory.ts': {
+    viaApi: true,
+    why: 'GET :id/inventory, a read of a live cluster. The local path supplies identity and transport only.',
+  },
   'commands/env/storage.ts': {
     viaApi: true,
     why: 'GET :id/storage. Converted in step 3: a read of a live cluster.',
@@ -363,13 +367,13 @@ describe('the local path is a list somebody wrote down', () => {
    * asking the closed door for that service is the net loss. Two more have no
    * route at all.
    */
-  it('has fifteen of the forty-three deciding over HTTP', () => {
+  it('has sixteen of the forty-four deciding over HTTP', () => {
     const viaApi = Object.entries(LOCAL_PATH)
       .filter(([, entry]) => entry.viaApi)
       .map(([file]) => file);
     expect({ total: measured.length, viaApi: viaApi.length }).toEqual({
-      total: 43,
-      viaApi: 15,
+      total: 44,
+      viaApi: 16,
     });
   });
 });
