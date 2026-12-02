@@ -415,7 +415,7 @@ spec:
         - name: ghcr-runner-pull-secret
       initContainers:
         - name: git-clone
-          image: alpine/git:2.43.0
+          image: alpine/git:2.43.0@sha256:76fdb7210689fc26c6ff101c4adacf9d12d3d25a919a7d8ff42ebaef5bedba65
           command:
             - sh
             - -c

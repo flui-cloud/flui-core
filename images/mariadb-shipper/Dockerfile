@@ -18,7 +18,7 @@ FROM ${BASE_IMAGE}
 # Copied from the image already pinned for the copy pod rather than downloaded:
 # one rclone version across the whole product and a reproducible build. The
 # official MariaDB image ships no curl or wget to download it with anyway.
-COPY --from=docker.io/rclone/rclone:1.67@sha256:ec0f519fefc0d157b95ef30e230c0e945715e0235e4a868432622527f1d578f9 /usr/local/bin/rclone /usr/local/bin/rclone
+COPY --from=docker.io/rclone/rclone:1.76@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466 /usr/local/bin/rclone /usr/local/bin/rclone
 
 # `mariadb`, `mariadb-backup`, `mariadb-binlog` and `gosu` are already in the
 # base, and so is the CA bundle TLS to object storage needs, at

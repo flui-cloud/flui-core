@@ -5,6 +5,7 @@ import { SharedInfrastructureModule } from '../infrastructure/shared/shared-infr
 import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { SecurityInventoryController } from './security-inventory.controller';
 import { SecurityInventoryService } from './security-inventory.service';
+import { VulnerabilityFeedService } from './vulnerability-feed.service';
 
 @Module({
   imports: [
@@ -13,7 +14,7 @@ import { SecurityInventoryService } from './security-inventory.service';
     EncryptionModule,
   ],
   controllers: [SecurityInventoryController],
-  providers: [SecurityInventoryService],
+  providers: [SecurityInventoryService, VulnerabilityFeedService],
   exports: [SecurityInventoryService],
 })
 export class SecurityModule {}

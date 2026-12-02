@@ -20,11 +20,11 @@ export const NODE_PROBE_IMAGE =
 
 /** Object storage transfers of backups and replicas. */
 export const BACKUP_RCLONE_IMAGE =
-  'rclone/rclone:1.68@sha256:74c51b8817e5431bd6d7ed27cb2a50d8ee78d77f6807b72a41ef6f898845942b';
+  'rclone/rclone:1.76@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466';
 
 /** Volume exports and restores from a rebuilt cluster. */
 export const VOLUME_RCLONE_IMAGE =
-  'rclone/rclone:1.67@sha256:ec0f519fefc0d157b95ef30e230c0e945715e0235e4a868432622527f1d578f9';
+  'rclone/rclone:1.76@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466';
 
 /** Consistent copy of a SQLite database inside a volume. */
 export const SQLITE_SNAPSHOT_IMAGE =

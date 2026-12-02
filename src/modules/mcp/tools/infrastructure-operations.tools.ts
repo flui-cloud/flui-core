@@ -331,6 +331,23 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
   }),
 
   defineTool({
+    name: 'cluster_vulnerabilities',
+    routes: [
+      'GET /infrastructure/clusters/:clusterId/inventory/vulnerabilities',
+    ],
+    description:
+      "Known vulnerabilities in what runs on a cluster: its inventory matched with the findings Flui publishes daily for the images its releases run. Exploited ones (listed by CISA) first, then by severity, each with the package, the installed version and the version that fixes it. A build the findings do not cover is 'not assessed': never read that as clean.",
+    scope: MCP_SCOPE.INFRA_READ,
+    inputSchema: clusterArg,
+    run: async (args, ctx) => {
+      const id = await resolveClusterId(ctx, args.clusterId);
+      return ctx.api.get(
+        `/infrastructure/clusters/${encoded(id)}/inventory/vulnerabilities`,
+      );
+    },
+  }),
+
+  defineTool({
     name: 'installation_status_report',
     routes: ['GET /installation/status-report'],
     description:

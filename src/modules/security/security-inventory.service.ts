@@ -48,10 +48,10 @@ export class SecurityInventoryService {
       )
       .map((p) => {
         const statuses = new Map(
-          (p.status?.containerStatuses ?? []).map((s) => [
-            s.name,
-            s.imageID || null,
-          ]),
+          [
+            ...(p.status?.initContainerStatuses ?? []),
+            ...(p.status?.containerStatuses ?? []),
+          ].map((s) => [s.name, s.imageID || null]),
         );
         const owner = p.metadata?.ownerReferences?.[0];
         return {
@@ -61,7 +61,10 @@ export class SecurityInventoryService {
           namespaceLabels: nsLabels.get(p.metadata?.namespace ?? '') ?? {},
           owner: owner ? { kind: owner.kind, name: owner.name } : null,
           nodeName: p.spec?.nodeName ?? null,
-          containers: (p.spec?.containers ?? []).map((c) => ({
+          containers: [
+            ...(p.spec?.initContainers ?? []),
+            ...(p.spec?.containers ?? []),
+          ].map((c) => ({
             name: c.name,
             image: c.image ?? '',
             imageID: statuses.get(c.name) ?? null,
