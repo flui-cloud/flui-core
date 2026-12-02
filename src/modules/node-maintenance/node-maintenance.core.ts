@@ -1,10 +1,15 @@
 import * as yaml from 'js-yaml';
-import { HOST_TOOLS_IMAGE } from '../../config/platform-images.config';
 import {
-  SUC_NAMESPACE,
-  SUC_SERVICE_ACCOUNT,
-} from '../platform-updates/utils/k3s-plans.util';
+  ALL_TAINTS,
+  HostPlanDoc,
+  hostPlan,
+  hostPlanSecret,
+  hostRun,
+  hostSecretMount,
+} from '../../common/k8s/host-plan.util';
 import {
+  BaselineOptions,
+  DEFAULT_BASELINE,
   baselineVersion,
   nodeBaselineScript,
   rebootScript,
@@ -22,58 +27,16 @@ export const REBOOT_DRAIN_TIMEOUT = '15m';
 
 const CONTROL_PLANE = 'node-role.kubernetes.io/control-plane';
 
-const PROVENANCE = {
-  'app.kubernetes.io/managed-by': 'flui-cloud',
-  'flui.cloud/managed': 'true',
-  'flui.cloud/scope': 'system',
-  'flui.cloud/owner-kind': 'platform',
-  'flui.cloud/owner-id': 'flui-core',
-};
+const MAINTENANCE = { 'flui.cloud/node-maintenance': 'true' };
 
-type Doc = Record<string, unknown>;
-
-const ALL_TAINTS = [{ operator: 'Exists' }];
-
-function secret(name: string, file: string, content: string): Doc {
-  return {
-    apiVersion: 'v1',
-    kind: 'Secret',
-    metadata: { name, namespace: SUC_NAMESPACE, labels: PROVENANCE },
-    type: 'Opaque',
-    stringData: { [file]: content },
-  };
-}
-
-function plan(name: string, spec: Doc): Doc {
-  return {
-    apiVersion: 'upgrade.cattle.io/v1',
-    kind: 'Plan',
-    metadata: {
-      name,
-      namespace: SUC_NAMESPACE,
-      labels: { ...PROVENANCE, 'flui.cloud/node-maintenance': 'true' },
-    },
-    spec: { serviceAccountName: SUC_SERVICE_ACCOUNT, ...spec },
-  };
-}
-
-function hostRun(secretName: string, file: string): Doc {
-  return {
-    image: HOST_TOOLS_IMAGE,
-    command: ['chroot', '/host'],
-    args: ['sh', `/run/system-upgrade/secrets/${secretName}/${file}`],
-  };
-}
-
-const secretMount = (name: string) => [
-  { name, path: `/host/run/system-upgrade/secrets/${name}` },
-];
-
-export function baselineManifest(now: Date): string {
-  const script = nodeBaselineScript();
-  const docs: Doc[] = [
-    secret(BASELINE_SECRET, 'baseline.sh', script),
-    plan(BASELINE_PLAN, {
+export function baselineManifest(
+  now: Date,
+  options: BaselineOptions = DEFAULT_BASELINE,
+): string {
+  const script = nodeBaselineScript(options);
+  const docs: HostPlanDoc[] = [
+    hostPlanSecret(BASELINE_SECRET, { 'baseline.sh': script }),
+    hostPlan(BASELINE_PLAN, MAINTENANCE, {
       concurrency: 1,
       version: baselineVersion(script, now),
       nodeSelector: {
@@ -82,7 +45,7 @@ export function baselineManifest(now: Date): string {
         ],
       },
       tolerations: ALL_TAINTS,
-      secrets: secretMount(BASELINE_SECRET),
+      secrets: hostSecretMount(BASELINE_SECRET),
       upgrade: hostRun(BASELINE_SECRET, 'baseline.sh'),
     }),
   ];
@@ -98,9 +61,9 @@ export function baselineManifest(now: Date): string {
 export function rebootManifest(now: Date): string {
   const version = rebootVersion(now);
   const marked = { key: REBOOT_LABEL, operator: 'In', values: ['true'] };
-  const docs: Doc[] = [
-    secret(REBOOT_SECRET, 'reboot.sh', rebootScript()),
-    plan(REBOOT_SERVER_PLAN, {
+  const docs: HostPlanDoc[] = [
+    hostPlanSecret(REBOOT_SECRET, { 'reboot.sh': rebootScript() }),
+    hostPlan(REBOOT_SERVER_PLAN, MAINTENANCE, {
       concurrency: 1,
       exclusive: true,
       version,
@@ -112,10 +75,10 @@ export function rebootManifest(now: Date): string {
       },
       tolerations: ALL_TAINTS,
       cordon: true,
-      secrets: secretMount(REBOOT_SECRET),
+      secrets: hostSecretMount(REBOOT_SECRET),
       upgrade: hostRun(REBOOT_SECRET, 'reboot.sh'),
     }),
-    plan(REBOOT_AGENT_PLAN, {
+    hostPlan(REBOOT_AGENT_PLAN, MAINTENANCE, {
       concurrency: 1,
       exclusive: true,
       version,
@@ -132,7 +95,7 @@ export function rebootManifest(now: Date): string {
         deleteEmptydirData: true,
         timeout: REBOOT_DRAIN_TIMEOUT,
       },
-      secrets: secretMount(REBOOT_SECRET),
+      secrets: hostSecretMount(REBOOT_SECRET),
       upgrade: hostRun(REBOOT_SECRET, 'reboot.sh'),
     }),
   ];

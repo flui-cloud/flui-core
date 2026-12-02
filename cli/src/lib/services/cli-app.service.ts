@@ -4,6 +4,7 @@ import { FollowedOperation, followOperation } from '../follow-operation';
 import type { EndpointSyncOutcome } from 'src/modules/dns/utils/endpoint-sync.core';
 import type { CertificatePhase } from 'src/modules/dns/utils/certificate-phase.core';
 import type { UdpPortsView } from '../udp-ports';
+import type { NodeMaintenanceView } from 'src/modules/node-maintenance/node-status.core';
 
 export interface AppSummary {
   id: string;
@@ -764,6 +765,22 @@ export class CliAppService {
   ): Promise<ClusterMaintenance> {
     return this.apiClient.delete<ClusterMaintenance>(
       `/infrastructure/clusters/${clusterId}/maintenance-window`,
+    );
+  }
+
+  async nodeMaintenance(clusterId: string): Promise<NodeMaintenanceView> {
+    return this.apiClient.get<NodeMaintenanceView>(
+      `/infrastructure/clusters/${clusterId}/node-maintenance`,
+    );
+  }
+
+  async setSecurityUpdates(
+    clusterId: string,
+    enabled: boolean,
+  ): Promise<NodeMaintenanceView> {
+    return this.apiClient.put<NodeMaintenanceView>(
+      `/infrastructure/clusters/${clusterId}/security-updates`,
+      { enabled },
     );
   }
 

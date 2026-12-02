@@ -14,15 +14,27 @@ export const NODE_STATUS_SCRIPT = `#!/bin/sh
 out=${NODE_STATUS_DIR}/flui_node.prom
 tmp="$out.$$"
 reboot=0
-[ -f /run/reboot-required ] && reboot=1
+since=0
+packages=0
+if [ -f /run/reboot-required ]; then
+  reboot=1
+  since=$(stat -c %Y /run/reboot-required 2>/dev/null || echo 0)
+  [ -f /run/reboot-required.pkgs ] && packages=$(sort -u /run/reboot-required.pkgs | grep -c .)
+fi
 updates=0
-if systemctl is-enabled apt-daily-upgrade.timer >/dev/null 2>&1 && systemctl is-active apt-daily-upgrade.timer >/dev/null 2>&1; then
+if systemctl is-enabled apt-daily-upgrade.timer >/dev/null 2>&1 && systemctl is-active apt-daily-upgrade.timer >/dev/null 2>&1 && grep -q 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades 2>/dev/null; then
   updates=1
 fi
 {
   echo '# HELP flui_node_reboot_required 1 when an installed update waits for a reboot.'
   echo '# TYPE flui_node_reboot_required gauge'
   echo "flui_node_reboot_required $reboot"
+  echo '# HELP flui_node_reboot_required_since_seconds When the wait for a reboot began, as a Unix time; 0 when none waits.'
+  echo '# TYPE flui_node_reboot_required_since_seconds gauge'
+  echo "flui_node_reboot_required_since_seconds $since"
+  echo '# HELP flui_node_reboot_packages How many packages ask for the reboot.'
+  echo '# TYPE flui_node_reboot_packages gauge'
+  echo "flui_node_reboot_packages $packages"
   echo '# HELP flui_node_security_updates_enabled 1 when the operating system installs security updates on its own.'
   echo '# TYPE flui_node_security_updates_enabled gauge'
   echo "flui_node_security_updates_enabled $updates"
@@ -48,7 +60,17 @@ iptables -C FORWARD -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP 2>/dev/null ||
  * reboots off, the K3s admin kubeconfig readable by root only, kernel headers
  * that follow the kernel where DRBD is built, and the node status timer.
  */
-export function nodeBaselineScript(): string {
+export interface BaselineOptions {
+  /** Off when the cluster's owner turned the operating system's updates off. */
+  securityUpdates: boolean;
+}
+
+export const DEFAULT_BASELINE: BaselineOptions = { securityUpdates: true };
+
+export function nodeBaselineScript(
+  options: BaselineOptions = DEFAULT_BASELINE,
+): string {
+  const unattended = options.securityUpdates ? '1' : '0';
   return `#!/bin/sh
 set -u
 log() { echo "[flui-node-baseline] $*"; }
@@ -56,7 +78,7 @@ log() { echo "[flui-node-baseline] $*"; }
 if command -v apt-get >/dev/null 2>&1; then
   cat > /etc/apt/apt.conf.d/20auto-upgrades <<'CONF'
 APT::Periodic::Update-Package-Lists "1";
-APT::Periodic::Unattended-Upgrade "1";
+APT::Periodic::Unattended-Upgrade "${unattended}";
 CONF
   cat > /etc/apt/apt.conf.d/52flui-unattended-upgrades <<'CONF'
 // Flui reboots nodes one at a time inside the maintenance window.
@@ -65,7 +87,7 @@ CONF
   systemctl unmask --runtime apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
   systemctl unmask apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1 || true
   if systemctl enable --now apt-daily.timer apt-daily-upgrade.timer >/dev/null 2>&1; then
-    log "security updates on"
+    log "security updates ${options.securityUpdates ? 'on' : "off, by the cluster owner's choice"}"
   else
     log "could not turn security updates on"
   fi

@@ -221,3 +221,23 @@ describe('a reboot round', () => {
     ).toEqual([{ kind: 'uncordon', node: 'a' }]);
   });
 });
+
+describe('the switch for the operating system updates', () => {
+  it('writes them off on the node and changes the plan, so every node hears of it', () => {
+    const on = nodeBaselineScript();
+    const off = nodeBaselineScript({ securityUpdates: false });
+    expect(on).toContain('APT::Periodic::Unattended-Upgrade "1";');
+    expect(off).toContain('APT::Periodic::Unattended-Upgrade "0";');
+    expect(off).toContain("off, by the cluster owner's choice");
+    const now = new Date('2026-12-02T10:00:00Z');
+    expect(baselineVersion(off, now)).not.toBe(baselineVersion(on, now));
+  });
+
+  it('publishes since when a node waits and for how many packages', () => {
+    expect(NODE_STATUS_SCRIPT).toContain(
+      'flui_node_reboot_required_since_seconds $since',
+    );
+    expect(NODE_STATUS_SCRIPT).toContain('flui_node_reboot_packages $packages');
+    expect(NODE_STATUS_SCRIPT).toContain('Unattended-Upgrade "1"');
+  });
+});

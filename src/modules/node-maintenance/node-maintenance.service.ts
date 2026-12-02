@@ -1,4 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -10,7 +16,26 @@ import {
 import { KubernetesService } from '../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../shared/encryption/services/encryption.service';
 import { PrometheusQueryService } from '../observability/services/prometheus-query.service';
-import { isOpen } from '../infrastructure/maintenance/maintenance-window.core';
+import {
+  isOpen,
+  nextOpening,
+} from '../infrastructure/maintenance/maintenance-window.core';
+import {
+  InfrastructureOperationEntity,
+  OperationStatus,
+  OperationType,
+} from '../infrastructure/servers/entities/infrastructure-operations.entity';
+import {
+  RebootRoundRecord,
+  advanceRound,
+  roundOutcome,
+  roundProgress,
+} from './reboot-round.core';
+import {
+  NodeMaintenanceView,
+  ServerSamples,
+  nodeMaintenanceRows,
+} from './node-status.core';
 import {
   AGENT_PLAN,
   PLAN_CRD,
@@ -51,6 +76,9 @@ export class NodeMaintenanceService {
     private readonly kube: KubernetesService,
     private readonly encryption: EncryptionService,
     private readonly metrics: PrometheusQueryService,
+    @Optional()
+    @InjectRepository(InfrastructureOperationEntity)
+    private readonly operations?: Repository<InfrastructureOperationEntity>,
   ) {}
 
   private get enabled(): boolean {
@@ -98,15 +126,21 @@ export class NodeMaintenanceService {
     );
     if (!crd) return;
 
-    await this.kube.applyManifest(kubeconfig, baselineManifest(now));
+    await this.kube.applyManifest(
+      kubeconfig,
+      baselineManifest(now, {
+        securityUpdates: cluster.metadata?.securityUpdates !== 'off',
+      }),
+    );
     if (!this.rebootsEnabled) return;
 
     const nodes = await this.kube.listNodes(kubeconfig);
     const waiting = await this.nodesWaitingForReboot(cluster);
+    const windowOpen = cluster.maintenanceWindow
+      ? isOpen(cluster.maintenanceWindow, now)
+      : false;
     const round = rebootRound({
-      windowOpen: cluster.maintenanceWindow
-        ? isOpen(cluster.maintenanceWindow, now)
-        : false,
+      windowOpen,
       otherUpgradeRunning: await this.k3sUpgradeRunning(kubeconfig),
       nodes: nodes.map((n) => this.viewOf(n, waiting)),
     });
@@ -155,22 +189,182 @@ export class NodeMaintenanceService {
         SUC_NAMESPACE,
       );
     }
+    await this.recordRound(cluster, kubeconfig, waiting, windowOpen);
   }
 
-  /** Node names whose operating system waits for a reboot, from the node status metric. */
+  /**
+   * Keeps one operation per round of reboots, node by node, so `flui operation`
+   * shows which node waits, which reboots, which came back and which the window
+   * closed on.
+   */
+  private async recordRound(
+    cluster: ClusterEntity,
+    kubeconfig: string,
+    waiting: Set<string>,
+    windowOpen: boolean,
+  ): Promise<void> {
+    if (!this.operations) return;
+    const nodes = (await this.kube.listNodes(kubeconfig)).map((n) => {
+      const view = this.viewOf(n, waiting);
+      return {
+        name: view.name,
+        marked: view.marked,
+        schedulable: !view.unschedulable,
+        rebootRequired: view.rebootRequired,
+      };
+    });
+    const active = await this.operations.findOne({
+      where: {
+        operationType: OperationType.NODE_REBOOT_ROUND,
+        resourceId: cluster.id,
+        status: OperationStatus.IN_PROGRESS,
+      },
+    });
+    if (!active && !nodes.some((n) => n.marked)) return;
+    const round = advanceRound(
+      (active?.metadata as { round?: RebootRoundRecord })?.round ?? null,
+      nodes,
+      windowOpen,
+    );
+    const op =
+      active ??
+      this.operations.create({
+        operationType: OperationType.NODE_REBOOT_ROUND,
+        status: OperationStatus.IN_PROGRESS,
+        resourceType: 'cluster',
+        resourceId: cluster.id,
+        resourceName: cluster.name,
+        startedAt: new Date(),
+        totalSteps: 1,
+        currentStepIndex: 0,
+        currentStepProgress: 0,
+        progress: 0,
+        metadata: {} as never,
+      });
+    op.metadata = { ...op.metadata, round } as never;
+    op.progress = roundProgress(round);
+    const outcome = roundOutcome(round);
+    if (outcome !== 'running') {
+      op.status =
+        outcome === 'completed'
+          ? OperationStatus.COMPLETED
+          : OperationStatus.FAILED;
+      op.completedAt = new Date();
+      if (outcome === 'stopped') {
+        const stopped = Object.entries(round.nodes)
+          .filter(([, state]) => state === 'stopped')
+          .map(([name]) => name);
+        op.errorMessage = `The window closed before ${stopped.join(', ')} rebooted; they wait for the next one.`;
+      }
+    }
+    await this.operations.save(op);
+  }
+
+  /** Each node's updates, pending reboot and last boot, with the cluster's switch and window. */
+  async view(
+    clusterId: string,
+    now = new Date(),
+  ): Promise<NodeMaintenanceView> {
+    const cluster = await this.clusters.findOne({
+      where: { id: clusterId },
+      relations: ['nodes'],
+    });
+    if (!cluster) throw new NotFoundException(`Cluster ${clusterId} not found`);
+    const byServer = async (metric: string): Promise<ServerSamples> => {
+      const result = await this.metrics
+        .queryInstant(
+          `max by (node) (${metric}{cluster_id="${promString(cluster.id)}"})`,
+        )
+        .catch(() => null);
+      const out: ServerSamples = {};
+      for (const sample of result?.data?.result ?? []) {
+        const node = sample.metric?.node;
+        if (node) out[node] = Number.parseFloat(sample.value?.[1] ?? 'NaN');
+      }
+      return out;
+    };
+    const [updates, reboot, since, packages, boot] = await Promise.all([
+      byServer('flui_node_security_updates_enabled'),
+      byServer('flui_node_reboot_required'),
+      byServer('flui_node_reboot_required_since_seconds'),
+      byServer('flui_node_reboot_packages'),
+      byServer('node_boot_time_seconds'),
+    ]);
+    const kube: Record<string, { marked: boolean; schedulable: boolean }> = {};
+    if (cluster.kubeconfigEncrypted && cluster.provider !== 'byos') {
+      const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted);
+      const nodes = await this.kube.listNodes(kubeconfig).catch(() => []);
+      for (const n of nodes) {
+        kube[n.metadata?.name ?? ''] = {
+          marked: n.metadata?.labels?.[REBOOT_LABEL] === 'true',
+          schedulable: n.spec?.unschedulable !== true,
+        };
+      }
+    }
+    const next = cluster.maintenanceWindow
+      ? nextOpening(cluster.maintenanceWindow, now)
+      : null;
+    return {
+      securityUpdates:
+        cluster.metadata?.securityUpdates === 'off' ? 'off' : 'on',
+      window: cluster.maintenanceWindow ?? null,
+      nextWindow: next ? next.toISOString() : null,
+      nodes: nodeMaintenanceRows(
+        (cluster.nodes ?? []).map((n) => ({
+          id: n.id,
+          serverName: n.serverName,
+        })),
+        { updates, reboot, since, packages, boot },
+        kube,
+      ),
+    };
+  }
+
+  /**
+   * Turns the operating system's own security updates on or off on every node
+   * of a cluster, now rather than at the next hourly pass. Off is a choice the
+   * alerts keep showing: a node not installing security updates is reported.
+   */
+  async setSecurityUpdates(
+    clusterId: string,
+    enabled: boolean,
+  ): Promise<NodeMaintenanceView> {
+    const cluster = await this.clusters.findOne({ where: { id: clusterId } });
+    if (!cluster) throw new NotFoundException(`Cluster ${clusterId} not found`);
+    if (cluster.provider === 'byos') {
+      throw new BadRequestException(
+        'Servers you bring keep their own update settings: Flui does not change them.',
+      );
+    }
+    cluster.metadata = {
+      ...cluster.metadata,
+      securityUpdates: enabled ? 'on' : 'off',
+    };
+    await this.clusters.save(cluster);
+    if (cluster.kubeconfigEncrypted && cluster.status === ClusterStatus.READY) {
+      await this.reconcile(cluster, new Date()).catch((error) =>
+        this.logger.warn(
+          `Updates switch saved for ${cluster.name}, applied at the next pass: ${(error as Error).message}`,
+        ),
+      );
+    }
+    return this.view(clusterId);
+  }
+
+  /**
+   * Node names whose operating system waits for a reboot, from the node status
+   * metric. The metrics agent labels node series with `node`, the Kubernetes
+   * node name, which is the server name Flui records.
+   */
   private async nodesWaitingForReboot(
     cluster: ClusterEntity,
   ): Promise<Set<string>> {
     const result = await this.metrics.queryInstant(
-      `max by (server_id) (flui_node_reboot_required{cluster_id="${promString(cluster.id)}"}) == 1`,
-    );
-    const byId = new Map(
-      (cluster.nodes ?? []).map((n) => [n.id, n.serverName]),
+      `max by (node) (flui_node_reboot_required{cluster_id="${promString(cluster.id)}"}) == 1`,
     );
     const names = new Set<string>();
     for (const sample of result.data?.result ?? []) {
-      const name = byId.get(sample.metric?.server_id ?? '');
-      if (name) names.add(name);
+      if (sample.metric?.node) names.add(sample.metric.node);
     }
     return names;
   }

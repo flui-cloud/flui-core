@@ -112,6 +112,7 @@ import { WireGuardHubKeySealed1790000000000 } from './1790000000000-WireGuardHub
 import { RecoverNodeAccessOperation1790000000001 } from './1790000000001-RecoverNodeAccessOperation';
 import { SshCaRotation1790000000054 } from './1790000000054-SshCaRotation';
 import { AccessRequests1790000000055 } from './1790000000055-AccessRequests';
+import { NodeRebootRound1790000000056 } from './1790000000056-NodeRebootRound';
 
 // Explicit array, not a dist glob: nest build webpack-bundles to one file,
 // so a `dist/migrations/*.js` glob resolves to nothing at runtime.
@@ -231,4 +232,5 @@ export const migrations = [
   AppIdentityEmail1790000000053,
   SshCaRotation1790000000054,
   AccessRequests1790000000055,
+  NodeRebootRound1790000000056,
 ];

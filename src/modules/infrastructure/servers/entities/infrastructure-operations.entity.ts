@@ -43,6 +43,7 @@ export enum OperationType {
   ENROL_CLUSTER_OVERLAY = 'enrol_cluster_overlay',
   RECOVER_NODE_ACCESS = 'recover_node_access',
   ROTATE_SSH_CA = 'rotate_ssh_ca',
+  NODE_REBOOT_ROUND = 'node_reboot_round',
   REBUILD_CLUSTER = 'rebuild_cluster',
   // Application build operations
   BUILD_APPLICATION = 'build_application',

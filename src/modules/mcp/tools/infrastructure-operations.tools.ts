@@ -331,6 +331,42 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
   }),
 
   defineTool({
+    name: 'cluster_node_maintenance',
+    routes: ['GET /infrastructure/clusters/:clusterId/node-maintenance'],
+    description:
+      "Each node's operating system on a cluster: whether it installs security updates on its own, whether it waits for a reboot, since when and for how many packages, its last boot, and whether it is being rebooted in this window; with the cluster's updates switch and next maintenance window. A node that has not reported yet shows as unknown, never as up to date.",
+    scope: MCP_SCOPE.INFRA_READ,
+    inputSchema: clusterArg,
+    run: async (args, ctx) => {
+      const id = await resolveClusterId(ctx, args.clusterId);
+      return ctx.api.get(
+        `/infrastructure/clusters/${encoded(id)}/node-maintenance`,
+      );
+    },
+  }),
+
+  defineTool({
+    name: 'cluster_security_updates_set',
+    routes: ['PUT /infrastructure/clusters/:clusterId/security-updates'],
+    description:
+      "Turn the operating system's own security updates on or off on every node of a cluster. Turning them off leaves the nodes unpatched until someone turns them on again, and the alerts report it all along: say so, and get the person's agreement, before turning them off.",
+    scope: MCP_SCOPE.INFRA_WRITE,
+    inputSchema: {
+      ...clusterArg,
+      enabled: z
+        .boolean()
+        .describe('true to install security updates, false to stop.'),
+    },
+    run: async (args, ctx) => {
+      const id = await resolveClusterId(ctx, args.clusterId);
+      return ctx.api.put(
+        `/infrastructure/clusters/${encoded(id)}/security-updates`,
+        { enabled: args.enabled },
+      );
+    },
+  }),
+
+  defineTool({
     name: 'dns_issuer_list',
     routes: ['GET /clusters/:clusterId/dns-zone/issuers'],
     description:

@@ -32,6 +32,7 @@ function setup(options: {
   }>;
   crd?: boolean;
   k3sUpgradeActive?: boolean;
+  operations?: unknown;
 }) {
   const applied: string[] = [];
   const patched: Array<{ node: string; metadata: unknown }> = [];
@@ -89,7 +90,7 @@ function setup(options: {
       data: {
         resultType: 'vector',
         result: (options.waiting ?? []).map((id) => ({
-          metric: { server_id: id },
+          metric: { node: id },
           value: [0, '1'],
         })),
       },
@@ -104,13 +105,31 @@ function setup(options: {
     maintenanceWindow: options.window ?? null,
     nodes: nodes.map((n) => ({ id: `id-${n.name}`, serverName: n.name })),
   };
+  const saved: unknown[] = [];
   const service = new NodeMaintenanceService(
-    { find: async () => [cluster] } as never,
+    {
+      find: async () => [cluster],
+      findOne: async () => cluster,
+      save: async (c: unknown) => {
+        saved.push(c);
+        return c;
+      },
+    } as never,
     kube as never,
     { decrypt: () => 'kubeconfig' } as never,
     metrics as never,
+    options.operations as never,
   );
-  return { service, cluster, applied, patched, deleted, uncordoned, kube };
+  return {
+    service,
+    cluster,
+    applied,
+    patched,
+    deleted,
+    uncordoned,
+    kube,
+    saved,
+  };
 }
 
 describe('node maintenance on a cluster', () => {
@@ -130,7 +149,7 @@ describe('node maintenance on a cluster', () => {
 
   it('never reboots a cluster that has no maintenance window', async () => {
     const { service, cluster, applied, patched } = setup({
-      waiting: ['id-master-0'],
+      waiting: ['master-0'],
     });
     await service.reconcile(cluster as never, now);
     expect(applied).toHaveLength(1);
@@ -140,7 +159,7 @@ describe('node maintenance on a cluster', () => {
   it('marks the waiting node and runs the reboot plans inside the window', async () => {
     const { service, cluster, applied, patched } = setup({
       window: OPEN_NOW,
-      waiting: ['id-master-0'],
+      waiting: ['master-0'],
     });
     await service.reconcile(cluster as never, now);
     expect(patched).toEqual([
@@ -159,7 +178,7 @@ describe('node maintenance on a cluster', () => {
   it('removes the plans and puts the node back when the window is closed', async () => {
     const { service, cluster, deleted, uncordoned } = setup({
       window: { timezone: 'UTC', slots: [] },
-      waiting: ['id-master-0'],
+      waiting: ['master-0'],
       nodes: [
         {
           name: 'master-0',
@@ -181,7 +200,7 @@ describe('node maintenance on a cluster', () => {
   it('stands aside while K3s is being upgraded', async () => {
     const { service, cluster, applied } = setup({
       window: OPEN_NOW,
-      waiting: ['id-master-0'],
+      waiting: ['master-0'],
       k3sUpgradeActive: true,
     });
     await service.reconcile(cluster as never, now);
@@ -204,5 +223,70 @@ describe('node maintenance on a cluster', () => {
     } finally {
       delete process.env.FLUI_NODE_MAINTENANCE;
     }
+  });
+});
+
+describe('the updates switch and the view of each node', () => {
+  it('turns the updates off on every node now, and says so', async () => {
+    const { service, applied, saved } = setup({
+      nodes: [{ name: 'master-0' }],
+    });
+    const view = await service.setSecurityUpdates('c1', false);
+    expect(
+      (saved[0] as { metadata: Record<string, string> }).metadata
+        .securityUpdates,
+    ).toBe('off');
+    expect(applied[0]).toContain('Unattended-Upgrade "0"');
+    expect(view.securityUpdates).toBe('off');
+  });
+
+  it('shows each node with what it reports and whether it is marked', async () => {
+    const { service } = setup({
+      nodes: [
+        {
+          name: 'master-0',
+          labels: { [REBOOT_LABEL]: 'true' },
+          unschedulable: true,
+        },
+      ],
+      waiting: ['master-0'],
+    });
+    const view = await service.view('c1', new Date('2026-12-02T10:00:00Z'));
+    expect(view.nodes).toEqual([
+      expect.objectContaining({
+        name: 'master-0',
+        rebootRequired: true,
+        marked: true,
+        schedulable: false,
+      }),
+    ]);
+    expect(view.nextWindow).toBeNull();
+  });
+});
+
+describe('each round of reboots on the Operations page', () => {
+  it('opens a record when the window marks a node, with the node waiting', async () => {
+    const saved: Array<Record<string, any>> = [];
+    const operations = {
+      findOne: jest.fn(async () => null),
+      create: (r: Record<string, unknown>) => r,
+      save: jest.fn(async (r: Record<string, any>) => {
+        saved.push(r);
+        return r;
+      }),
+    };
+    const { service, cluster } = setup({
+      window: OPEN_NOW,
+      waiting: ['master-0'],
+      nodes: [{ name: 'master-0', labels: { [REBOOT_LABEL]: 'true' } }],
+      operations,
+    });
+    await service.reconcile(cluster as never, new Date('2026-12-02T10:00:00Z'));
+    expect(saved[0]).toMatchObject({
+      operationType: 'node_reboot_round',
+      resourceId: 'c1',
+      status: 'IN_PROGRESS',
+      metadata: { round: { nodes: { 'master-0': 'waiting' } } },
+    });
   });
 });

@@ -59,6 +59,7 @@ describe('MigrationMeasures1790000000029', () => {
       'AppIdentityEmail1790000000053',
       'SshCaRotation1790000000054',
       'AccessRequests1790000000055',
+      'NodeRebootRound1790000000056',
     ]);
   });
 });
