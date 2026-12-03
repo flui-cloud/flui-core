@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -6,6 +7,7 @@ import { ClusterEntity } from '../entities/cluster.entity';
 import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
 import { KubernetesService } from '../../shared/services/kubernetes.service';
 import { FLUI_SHARED_STORAGE_PATH } from '../constants/storage-conventions';
+import { NODE_PROBE_IMAGE } from '../../../../config/platform-images.config';
 
 /** Where `flui-local` keeps a dedicated application's data, on each node's own disk. */
 const FLUI_LOCAL_STORAGE_PATH = '/var/lib/flui/local';
@@ -126,11 +128,12 @@ export class ClusterStorageUsageService {
       }
     }
 
+    volumes.sort((a, b) => b.bytes - a.bytes);
     return {
       measuredAt: new Date().toISOString(),
       nodes: measured,
       unreachable,
-      volumes: volumes.sort((a, b) => b.bytes - a.bytes),
+      volumes,
       byNamespace: this.foldByNamespace(volumes),
       totals: {
         local: this.sum(volumes, 'local'),
@@ -181,9 +184,7 @@ export class ClusterStorageUsageService {
     node: string,
     includeShared: boolean,
   ): Promise<VolumeUsage[]> {
-    const jobName = `flui-storage-usage-${Date.now()}-${Math.random()
-      .toString(36)
-      .slice(2, 7)}`;
+    const jobName = `flui-storage-usage-${Date.now()}-${randomBytes(3).toString('hex')}`;
     const roots = includeShared
       ? `local:${FLUI_LOCAL_STORAGE_PATH} shared:${FLUI_SHARED_STORAGE_PATH}`
       : `local:${FLUI_LOCAL_STORAGE_PATH}`;
@@ -256,7 +257,7 @@ export class ClusterStorageUsageService {
       '        effect: NoSchedule',
       '      containers:',
       '      - name: measure',
-      '        image: busybox:1.36',
+      `        image: ${NODE_PROBE_IMAGE}`,
       '        command: ["sh","-c"]',
       `        args: ["${escaped}"]`,
       '        volumeMounts:',

@@ -8,7 +8,7 @@
 
 /** Privileged jobs that act on the host through `nsenter`. */
 export const HOST_TOOLS_IMAGE =
-  'alpine:3.20@sha256:d9e853e87e55526f6b2917df91a2115c36dd7c696a35be12163d44e6e2a4b6bc';
+  'alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf';
 
 /** Copies volume contents into and out of archives. */
 export const TAR_IMAGE =
@@ -16,7 +16,7 @@ export const TAR_IMAGE =
 
 /** Short-lived probes that only need a shell on a node. */
 export const NODE_PROBE_IMAGE =
-  'rancher/mirrored-library-busybox:1.36.1@sha256:8a45424ddf949bbe9bb3231b05f9032a45da5cd036eb4867b511b00734756d6f';
+  'rancher/mirrored-library-busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e';
 
 /** Object storage transfers of backups and replicas. */
 export const BACKUP_RCLONE_IMAGE =
@@ -31,13 +31,13 @@ export const SQLITE_SNAPSHOT_IMAGE =
   'python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89';
 
 export const ETCDCTL_IMAGE =
-  'quay.io/coreos/etcd:v3.6.16@sha256:a9c7cc12156f4b26ca41f0b57ba5b76c45037ff6c1e47ea3d68cb7908d48a965';
+  'quay.io/coreos/etcd:v3.6.17@sha256:316f5d367455f75a327f9dc72f669cbf645651859fa2e272f692a1f2dee6f5c9';
 
 export const NATS_IMAGE =
   'docker.io/library/nats:2.15-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a';
 
 export const REGISTRY_IMAGE =
-  'ghcr.io/project-zot/zot:v2.1.22@sha256:96cda11459ce6f8c60da3b03f03e9f67fd11b3ae2d82c4c04c92b3c608996080';
+  'ghcr.io/project-zot/zot:v2.1.23@sha256:9d3de83ac2099e6f4843045b4c9b65b7e8baf40f92d28f54906dee9d4d390fd7';
 
 export const REGISTRY_CACHE_IMAGE =
   'docker.io/library/redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe';
