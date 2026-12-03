@@ -34,22 +34,23 @@ export interface ReleaseManifest {
 }
 
 export const RELEASE: ReleaseManifest = {
-  version: '0.16.0-rc.5',
+  version: '0.16.0-rc.6',
   // A commit ref, not a tag: the manifests pinned by digest, nodes kept patched
-  // with pods off the metadata service, and the updated platform components.
-  bootstrapRef: 'c1e9ce3',
+  // with pods off the metadata service, the updated platform components, and
+  // cert-manager's DNS webhooks pinned by digest.
+  bootstrapRef: '0069be0',
   images: {
     // Release tags: the tag build is what makes an image exist under the
-    // release's own name. Both repositories are tagged `v0.16.0-rc.5`, so a
+    // release's own name. Both repositories are tagged `v0.16.0-rc.6`, so a
     // rollout never waits on a pull that cannot succeed.
-    fluiApi: '0.16.0-rc.5',
-    fluiWeb: '0.16.0-rc.5',
+    fluiApi: '0.16.0-rc.6',
+    fluiWeb: '0.16.0-rc.6',
     // Pinned by its own version, not the platform's: 0.8.x is the sign-in
     // relay that asks the API and serves the trial notice page, which this
     // API's gateway and sandbox installs expect.
     fluiAuthz: '0.8.1',
   },
-  k3s: { version: 'v1.35.10+k3s1' },
+  k3s: { version: 'v1.35.11+k3s1' },
   systemComponents: {
     certManager: 'v1.21.3',
     systemUpgradeController: 'v0.21.1',
