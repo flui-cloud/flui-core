@@ -1,3 +1,4 @@
+import { overrideKubeconfigServer } from '../../../common/k8s/kubeconfig-server-override';
 import { Processor, Process } from '@nestjs/bull';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bull';
@@ -2432,14 +2433,7 @@ export class CatalogInstallProcessor {
     const kubeconfig = this.encryptionService.decrypt(
       cluster.kubeconfigEncrypted,
     );
-    const override = process.env.KUBECONFIG_SERVER_OVERRIDE;
-    if (!override) return kubeconfig;
-    // Same scoping as KubernetesService.patchKubeconfigServer: an optional
-    // match keeps a multi-cluster dev setup from hijacking every cluster.
-    const match = process.env.KUBECONFIG_SERVER_OVERRIDE_MATCH;
-    return kubeconfig.replaceAll(/server:\s*https?:\/\/[^\s]+/g, (line) =>
-      !match || line.includes(match) ? `server: ${override}` : line,
-    );
+    return overrideKubeconfigServer(kubeconfig);
   }
 
   private postInstallStepMatches(

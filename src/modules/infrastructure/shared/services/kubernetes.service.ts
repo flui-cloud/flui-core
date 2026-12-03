@@ -1,3 +1,4 @@
+import { overrideKubeconfigServer } from '../../../../common/k8s/kubeconfig-server-override';
 import { randomBytes } from 'node:crypto';
 import { TOPOLOGY_ZONE_LABEL } from '../../../providers/core/node-topology';
 import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
@@ -2164,30 +2165,12 @@ export class KubernetesService {
   }
 
   /**
-   * Rewrite the kubeconfig server URL if KUBECONFIG_SERVER_OVERRIDE is set.
-   *
-   * When the API runs inside the cluster the bootstrap seeder replaces
-   * 127.0.0.1 with kubernetes.default.svc so that in-cluster DNS resolves it.
-   * In local development that address is unreachable.
-   *
-   * Set KUBECONFIG_SERVER_OVERRIDE=https://<MASTER_IP>:6443 in .env to have
-   * every kubeconfig transparently rewritten before use.
-   *
-   * Example .env:
-   *   KUBECONFIG_SERVER_OVERRIDE=https://1.2.3.4:6443
+   * Rewrite the kubeconfig server URL for an API run outside the cluster, where
+   * the address the bootstrap seeder wrote (kubernetes.default.svc) does not
+   * resolve. See {@link overrideKubeconfigServer} for the variables.
    */
   patchKubeconfigServer(kubeconfig: string): string {
-    const override = process.env.KUBECONFIG_SERVER_OVERRIDE;
-    if (!override) {
-      return kubeconfig;
-    }
-    // Optional scope: only rewrite servers containing this substring, so a
-    // multi-cluster dev setup can tunnel ONE cluster without hijacking the
-    // kubeconfigs of the others.
-    const match = process.env.KUBECONFIG_SERVER_OVERRIDE_MATCH;
-    return kubeconfig.replaceAll(/server:\s*https?:\/\/[^\s]+/g, (line) =>
-      !match || line.includes(match) ? `server: ${override}` : line,
-    );
+    return overrideKubeconfigServer(kubeconfig);
   }
 
   /**
