@@ -16,8 +16,13 @@ RUN apk add --no-cache git
 WORKDIR /src
 RUN git clone --depth 1 --branch "v${KOPIA_VERSION}" https://github.com/kopia/kopia.git . \
  && test "$(git rev-parse HEAD)" = "${KOPIA_COMMIT}"
-RUN go get golang.org/x/net@v0.63.0 golang.org/x/crypto@v0.59.0 google.golang.org/grpc@v1.83.1 \
+RUN go get golang.org/x/net@v0.63.0 golang.org/x/crypto@v0.59.0 google.golang.org/grpc@v1.83.2 \
       github.com/go-jose/go-jose/v4@v4.1.6 github.com/klauspost/compress@v1.20.2 \
+      go.opentelemetry.io/otel@v1.47.0 go.opentelemetry.io/otel/trace@v1.47.0 \
+      go.opentelemetry.io/otel/metric@v1.47.0 go.opentelemetry.io/otel/sdk@v1.47.0 \
+      go.opentelemetry.io/otel/sdk/metric@v1.47.0 \
+      go.opentelemetry.io/otel/exporters/otlp/otlptrace@v1.47.0 \
+      go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc@v1.47.0 \
  && go mod tidy
 RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o /out/kopia \
     -ldflags "-s -w \
