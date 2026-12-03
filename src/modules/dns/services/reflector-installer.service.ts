@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { REFLECTOR_IMAGE } from '../../../config/platform-images.config';
 
 export const REFLECTOR_MANIFEST_SHA256 =
-  '4dcf0807f4a396ea09a1bd151c84177f4a20cb03dcc4b3934491a299bf25d9c6';
+  '72a5a723ab1d0eca1bbc9fcf3b58306a2eab4c4f226d207be03ee581bb223000';
 
 /** The release manifest, refused unless it is the one checked, with its image fixed by digest. */
 export function pinnedReflectorManifest(
@@ -26,6 +26,19 @@ export function pinnedReflectorManifest(
   return manifest.replaceAll(tagged, REFLECTOR_IMAGE);
 }
 
+/** Whether an installed reflector Deployment already runs the pinned image. */
+export function runsPinnedReflector(deployment: unknown): boolean {
+  const body = (deployment as { body?: unknown })?.body ?? deployment;
+  const containers = (
+    body as {
+      spec?: {
+        template?: { spec?: { containers?: Array<{ image?: string }> } };
+      };
+    }
+  )?.spec?.template?.spec?.containers;
+  return containers?.[0]?.image === REFLECTOR_IMAGE;
+}
+
 /**
  * Installs kubernetes-reflector (emberstack) on a target cluster. Reflector
  * watches a source Secret carrying `reflector.v1.k8s.emberstack.com/reflection-allowed`
@@ -34,12 +47,13 @@ export function pinnedReflectorManifest(
  * TLS Secret from `flui-system` into each app namespace.
  *
  * Installation is idempotent: `ensureInstalled` can be called on every
- * `ensureForCluster` invocation with negligible cost after the first run.
+ * `ensureForCluster` invocation with negligible cost after the first run, and
+ * it updates a reflector that runs another image than the pinned one.
  */
 @Injectable()
 export class ReflectorInstallerService {
   private readonly logger = new Logger(ReflectorInstallerService.name);
-  private static readonly VERSION = 'v9.1.36';
+  private static readonly VERSION = 'v10.0.81';
   private static readonly MANIFEST_URL = `https://github.com/emberstack/kubernetes-reflector/releases/download/${ReflectorInstallerService.VERSION}/reflector.yaml`;
   private static readonly DEPLOYMENT_NAME = 'reflector';
   private static readonly DEPLOYMENT_NAMESPACE = 'kube-system';
@@ -57,12 +71,12 @@ export class ReflectorInstallerService {
       ReflectorInstallerService.DEPLOYMENT_NAME,
       ReflectorInstallerService.DEPLOYMENT_NAMESPACE,
     );
-    if (existing) {
+    if (existing && runsPinnedReflector(existing)) {
       return;
     }
 
     this.logger.log(
-      `Installing kubernetes-reflector ${ReflectorInstallerService.VERSION}`,
+      `${existing ? 'Updating' : 'Installing'} kubernetes-reflector ${ReflectorInstallerService.VERSION}`,
     );
     const manifest = await this.fetchManifest();
     await this.kubernetesService.applyManifest(kubeconfig, manifest);

@@ -1,7 +1,10 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
 import { createHash } from 'node:crypto';
-import { pinnedReflectorManifest } from './reflector-installer.service';
+import {
+  pinnedReflectorManifest,
+  runsPinnedReflector,
+} from './reflector-installer.service';
 import { REFLECTOR_IMAGE } from '../../../config/platform-images.config';
 
 const sha = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -17,6 +20,18 @@ describe('the kubernetes-reflector manifest Flui applies', () => {
     expect(pinnedReflectorManifest(manifest, sha(manifest))).toContain(
       `image: "${REFLECTOR_IMAGE}"`,
     );
+  });
+
+  it('leaves a reflector on the pinned image alone and updates one on another', () => {
+    const running = (image: string) => ({
+      body: { spec: { template: { spec: { containers: [{ image }] } } } },
+    });
+    expect(runsPinnedReflector(running(REFLECTOR_IMAGE))).toBe(true);
+    expect(
+      runsPinnedReflector(
+        running('docker.io/emberstack/kubernetes-reflector:9.1.36'),
+      ),
+    ).toBe(false);
   });
 
   it('is refused when it no longer names the image Flui pinned', () => {

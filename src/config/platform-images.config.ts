@@ -50,4 +50,4 @@ export const BUILDKIT_ROOTLESS_IMAGE =
 
 /** Copies the wildcard certificate Secret into the namespaces that serve it. */
 export const REFLECTOR_IMAGE =
-  'docker.io/emberstack/kubernetes-reflector:9.1.36@sha256:0d29195198474f6b16f0e0476da84e025ba218554b579d5580ee41de80217d1f';
+  'docker.io/emberstack/kubernetes-reflector:10.0.81@sha256:818d7d62218b0cee62a7eed3e05b23af4ce3b55d8de36a34cb2a40c3871de5d8';
