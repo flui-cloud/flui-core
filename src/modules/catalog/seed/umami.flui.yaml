@@ -22,7 +22,7 @@ metadata:
     - composed
   license: MIT
   version: '3.5'
-  maintainedAt: '2026-11-20'
+  maintainedAt: '2026-12-03'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/umami.svg
   links:
     website: https://umami.is
@@ -119,7 +119,7 @@ spec:
       image:
         registry: ghcr.io
         repository: umami-software/umami
-        tag: '3.5.0@sha256:b64f40400d77bcadd39cf5c62a1e368c99524ca442024f96e1133355a19a5dbc'
+        tag: '3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0'
       ports:
         - name: http
           internal: 3000

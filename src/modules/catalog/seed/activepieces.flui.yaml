@@ -25,8 +25,8 @@ metadata:
     - no-code
     - composed
   license: MIT
-  version: '0.93'
-  maintainedAt: '2026-11-21'
+  version: '0.94'
+  maintainedAt: '2026-12-03'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/activepieces.svg
   links:
     website: https://www.activepieces.com
@@ -167,7 +167,7 @@ spec:
       image:
         registry: ghcr.io
         repository: activepieces/activepieces
-        tag: '0.93.0@sha256:151c2a4326c30a6a8086297136644da9b58072212c35bca7c87dcb5724e7d687'
+        tag: '0.94.0@sha256:be0ff0426f5fa81e4c60d2ee8cef17bed2d5d053726b001949b4e5cd02c96f45'
       ports:
         - name: http
           internal: 80

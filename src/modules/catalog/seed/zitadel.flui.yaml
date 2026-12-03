@@ -24,8 +24,8 @@ metadata:
     - mfa
     - composed
   license: AGPL-3.0
-  version: '4.20'
-  maintainedAt: '2026-11-20'
+  version: '4.21'
+  maintainedAt: '2026-12-03'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/zitadel.svg
   links:
     website: https://zitadel.com
@@ -126,7 +126,7 @@ spec:
       image:
         registry: ghcr.io
         repository: zitadel/zitadel
-        tag: 'v4.20.5@sha256:cb21fe73badfe44972bb24a66cf0ebce6a8dc63ab8ed24567af6b731bd8bbf45'
+        tag: 'v4.21.0@sha256:07029b6b0690a089f4f518f6c0ef8a9b9ec30045a2514af139de4170e7b933c4'
       # The image is built FROM scratch: no shell, so the entrypoint is argv.
       # start-from-init creates the database, the first instance and its admin
       # on the first boot and skips what already exists on every later one.
