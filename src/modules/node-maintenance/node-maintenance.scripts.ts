@@ -43,15 +43,18 @@ fi
 
 /**
  * Pods reach the provider's metadata service through the node, and it answers
- * with the node's user-data. Dropped on the forward path, so pods on the host
- * network (the platform's own) are unaffected and a namespace's own policy
- * cannot reopen it. Reasserted by a timer, because a rule set at boot can be
- * pushed down by the network plugin's own.
+ * with the node's user-data. Dropped in the raw table, before any forwarding
+ * rule: kube-router's chain heads FORWARD and accepts the traffic of a pod no
+ * policy selects, so a drop anywhere below it never sees a packet. Only the pod
+ * network is matched, so pods on the host network (the platform's own) are
+ * unaffected, and a namespace's own policy cannot reopen it. Reasserted by a
+ * timer, which also removes the FORWARD rule older nodes still carry.
  */
 export const METADATA_GUARD_SCRIPT = `#!/bin/sh
 command -v iptables >/dev/null 2>&1 || exit 0
-iptables -C FORWARD -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP 2>/dev/null ||
-  iptables -I FORWARD 1 -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP
+iptables -D FORWARD -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP 2>/dev/null || true
+iptables -t raw -C PREROUTING -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP 2>/dev/null ||
+  iptables -t raw -I PREROUTING 1 -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP
 `;
 
 /**

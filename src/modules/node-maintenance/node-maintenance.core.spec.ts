@@ -66,7 +66,11 @@ describe('the scripts a node runs', () => {
 
   it('keep pods, and only pods, away from the metadata service', () => {
     expect(METADATA_GUARD_SCRIPT).toContain(
-      'iptables -I FORWARD 1 -s 10.42.0.0/16 -d 169.254.169.254/32 -j DROP',
+      'iptables -t raw -I PREROUTING 1 -s 10.42.0.0/16 -d 169.254.169.254/32 -j DROP',
+    );
+    expect(METADATA_GUARD_SCRIPT).not.toContain('iptables -I FORWARD');
+    expect(METADATA_GUARD_SCRIPT).toContain(
+      'iptables -D FORWARD -s 10.42.0.0/16 -d 169.254.169.254/32 -j DROP',
     );
     expect(nodeBaselineScript()).toContain('flui-metadata-guard.timer');
   });
