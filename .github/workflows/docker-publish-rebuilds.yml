@@ -12,6 +12,7 @@ on:
       - 'images/cnpg-pgbackrest/**'
       - 'images/kafka/**'
       - 'images/postgres-documentdb/**'
+      - 'images/debezium/**'
       - '.github/workflows/docker-publish-rebuilds.yml'
   workflow_dispatch:
 
@@ -60,6 +61,11 @@ jobs:
             target: ''
             version: '17-0.107.0-ferretdb-2.7.0'
             license: PostgreSQL AND MIT
+          - image: debezium-connect
+            context: images/debezium
+            target: ''
+            version: '3.7.1.Final'
+            license: Apache-2.0
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
