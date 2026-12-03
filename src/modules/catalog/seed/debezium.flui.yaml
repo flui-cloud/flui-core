@@ -25,7 +25,7 @@ metadata:
     - building-block
   license: Apache-2.0
   version: '3.7'
-  maintainedAt: '2026-11-21'
+  maintainedAt: '2026-12-03'
   icon: https://raw.githubusercontent.com/debezium/debezium.github.io/develop/assets/images/color_black_debezium_type_600px.svg
   links:
     website: https://debezium.io
@@ -35,10 +35,12 @@ metadata:
 spec:
   type: building-block
 
+  # Debezium's 3.7.1.Final copied by Flui (images/debezium): quay.io re-pushes
+  # the release tag every night and drops the digest this seed would pin.
   image:
-    registry: quay.io
-    repository: debezium/connect
-    tag: '3.7.1.Final@sha256:8c9bf6dab1b3bb24825f923c41390dcc3124a5b94bdbfca94d14a1ce1507f00b'
+    registry: ghcr.io
+    repository: flui-cloud/debezium-connect
+    tag: '3.7.1.Final@sha256:cfdeca87674efc7f15b12f8b9d02135cc26176a1587790fe78e3941e479ff1d2'
 
   dependencies:
     - ref: kafka
