@@ -17,6 +17,8 @@ export interface Finding {
   fixedIn: string | null;
   /** Listed by CISA as exploited in the wild. */
   kev: boolean;
+  /** Flui's OpenVEX judgement that this image is not affected, with its reason. */
+  notAffected?: { justification: string; statement: string };
 }
 
 export interface VulnerabilityFeed {
@@ -71,12 +73,14 @@ export function matchInventory(
     const entry = item.digest ? feed?.images[item.digest] : undefined;
     const findings = [...(entry?.findings ?? [])].sort(
       (a, b) =>
+        Number(!!a.notAffected) - Number(!!b.notAffected) ||
         Number(b.kev) - Number(a.kev) ||
         ORDER.indexOf(a.severity) - ORDER.indexOf(b.severity) ||
         a.id.localeCompare(b.id),
     );
     if (!entry) summary.notAssessed += 1;
     for (const f of findings) {
+      if (f.notAffected) continue;
       summary[f.severity] += 1;
       if (f.kev) summary.kev += 1;
     }

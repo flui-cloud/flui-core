@@ -1,0 +1,37 @@
+{
+  "@context": "https://openvex.dev/ns/v0.2.0",
+  "@id": "https://github.com/flui-cloud/flui-core/blob/main/security/not-affected.openvex.json",
+  "author": "Flui",
+  "timestamp": "2026-12-03T22:00:00Z",
+  "version": 1,
+  "statements": [
+    {
+      "vulnerability": { "name": "GHSA-f3gh-529w-v32x" },
+      "products": [
+        {
+          "@id": "pkg:oci/zitadel?repository_url=ghcr.io/zitadel/zitadel",
+          "subcomponents": [{ "@id": "pkg:golang/github.com/zitadel/zitadel" }]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "The advisory covers Zitadel 2.x before 2.63.8. Flui runs Zitadel v4, which contains that fix; the scanner compares the Go pseudo-version that v4 builds record (v1.80.0-…) with the 2.x range."
+    },
+    {
+      "vulnerability": { "name": "CVE-2026-111497" },
+      "products": [
+        {
+          "@id": "pkg:oci/jicofo?repository_url=ghcr.io/jitsi/jicofo&tag=stable-11509-2",
+          "subcomponents": [{ "@id": "pkg:deb/nodejs@26.14.0-1nodesource1" }]
+        },
+        {
+          "@id": "pkg:oci/jvb?repository_url=ghcr.io/jitsi/jvb&tag=stable-11509-2",
+          "subcomponents": [{ "@id": "pkg:deb/nodejs@26.14.0-1nodesource1" }]
+        }
+      ],
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact_statement": "Node.js fixed this Brotli flaw in 26.12.1 (21 October 2026). These images ship Node.js 26.14.0, which includes the fix; the scanner has no fixed version on record for the 26 line."
+    }
+  ]
+}

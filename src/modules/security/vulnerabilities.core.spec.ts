@@ -76,4 +76,43 @@ describe('matching what runs against the published findings', () => {
   it('assesses nothing without a feed', () => {
     expect(matchInventory([item({})], null).summary.notAssessed).toBe(1);
   });
+
+  it('never counts a finding Flui judged not affected, and lists it last', () => {
+    const judged: VulnerabilityFeed = {
+      ...feed,
+      images: {
+        [D1]: {
+          image: 'redis:7.4',
+          findings: [
+            {
+              id: 'CVE-2026-9',
+              severity: 'critical',
+              package: 'zlib',
+              installed: '1.3',
+              fixedIn: '1.4',
+              kev: true,
+              notAffected: {
+                justification: 'vulnerable_code_not_present',
+                statement: 'Fixed in the build this image ships.',
+              },
+            },
+            {
+              id: 'CVE-2026-1',
+              severity: 'low',
+              package: 'busybox',
+              installed: '1.37',
+              fixedIn: null,
+              kev: false,
+            },
+          ],
+        },
+      },
+    };
+    const report = matchInventory([item({})], judged);
+    expect(report.summary).toMatchObject({ critical: 0, low: 1, kev: 0 });
+    expect(report.images[0].findings.map((f) => f.id)).toEqual([
+      'CVE-2026-1',
+      'CVE-2026-9',
+    ]);
+  });
 });
