@@ -6,6 +6,7 @@ import {
   PGBACKREST_PLUGIN_MANIFEST_URL,
   pgbackrestPluginPlacement,
   pinnedPgbackrestPluginManifest,
+  runsPinnedPgbackrestPlugin,
 } from '../utils/pgbackrest-plugin.core';
 
 const READY_TIMEOUT_MS = 5 * 60 * 1000;
@@ -13,9 +14,9 @@ const POLL_INTERVAL_MS = 3000;
 
 /**
  * Installs the pgBackRest plugin beside CloudNativePG the first time a highly
- * available database is backed up, and never before. Its controller and the
- * operator talk over TLS that cert-manager issues, which every Flui cluster
- * has from its first boot.
+ * available database is backed up, and never before, and moves an installed
+ * one onto the pinned images. Its controller and the operator talk over TLS
+ * that cert-manager issues, which every Flui cluster has from its first boot.
  */
 @Injectable()
 export class PgbackrestPluginInstallerService {
@@ -31,6 +32,13 @@ export class PgbackrestPluginInstallerService {
       PGBACKREST_PLUGIN_DEPLOYMENT,
       CNPG_NAMESPACE,
     );
+    if (existing && !runsPinnedPgbackrestPlugin(existing)) {
+      this.logger.log('Updating the pgBackRest plugin for CloudNativePG');
+      await this.kubernetesService.serverSideApply(
+        kubeconfig,
+        await this.fetchManifest(),
+      );
+    }
     if (!existing) {
       const issuerKind = await this.kubernetesService
         .readObject(

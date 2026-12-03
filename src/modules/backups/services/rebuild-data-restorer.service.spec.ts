@@ -736,7 +736,9 @@ describe('RebuildDataRestorer', () => {
       const companions = (row as never as { companions: any }).companions;
       const init = companions.initContainers[0];
       expect(init.name).toBe('flui-restore-data');
-      expect(init.image).toMatch(/^kopia\/kopia:0\.23\.1@sha256:/);
+      expect(init.image).toMatch(
+        /^ghcr\.io\/flui-cloud\/kopia:0\.23\.1@sha256:/,
+      );
       const script = init.command[2] as string;
       expect(script).toContain('repository connect "$@" --readonly');
       expect(script).toContain('--override-username=flui-api');
@@ -848,7 +850,7 @@ describe('RebuildDataRestorer', () => {
       const images = (
         row as never as { companions: any }
       ).companions.initContainers.map((c: { image: string }) => c.image);
-      expect(images[0]).toMatch(/^kopia\//);
+      expect(images[0]).toMatch(/^ghcr\.io\/flui-cloud\/kopia:/);
       expect(images[1]).toMatch(/^rclone\//);
       const names = (row as never as { env: Array<{ name: string }> }).env.map(
         (e) => e.name,

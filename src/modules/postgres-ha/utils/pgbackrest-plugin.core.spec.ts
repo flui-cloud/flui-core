@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as yaml from 'js-yaml';
 import {
-  PGBACKREST_PLUGIN_IMAGE_DIGESTS,
+  PGBACKREST_PLUGIN_IMAGES,
   archiveThroughPluginPatch,
   pgbackrestPluginPlacement,
   pinnedPgbackrestPluginManifest,
@@ -9,6 +9,7 @@ import {
   promotedReplicaPatch,
   renderPgbackrestStanza,
   renderPluginBackup,
+  runsPinnedPgbackrestPlugin,
   stopArchivingPatch,
 } from './pgbackrest-plugin.core';
 
@@ -42,11 +43,37 @@ describe('the pgBackRest plugin, pinned', () => {
       pinnedPgbackrestPluginManifest(manifest, sha),
     ) as any[];
     expect(Buffer.from(secret.data.SIDECAR_IMAGE, 'base64').toString()).toBe(
-      `${sidecar}@${PGBACKREST_PLUGIN_IMAGE_DIGESTS[sidecar]}`,
+      PGBACKREST_PLUGIN_IMAGES[sidecar],
     );
     expect(deployment.spec.template.spec.containers[0].image).toBe(
-      `${controller}@${PGBACKREST_PLUGIN_IMAGE_DIGESTS[controller]}`,
+      PGBACKREST_PLUGIN_IMAGES[controller],
     );
+  });
+
+  it("runs Flui's rebuild of the same release, by digest", () => {
+    for (const image of Object.values(PGBACKREST_PLUGIN_IMAGES)) {
+      expect(image).toMatch(
+        /^ghcr\.io\/flui-cloud\/cnpg-pgbackrest-[a-z-]+:0\.0\.3@sha256:[0-9a-f]{64}$/,
+      );
+    }
+  });
+
+  it('tells an installed controller on the pinned image from one on another', () => {
+    const on = (image: string) => ({
+      spec: { template: { spec: { containers: [{ image }] } } },
+    });
+    expect(
+      runsPinnedPgbackrestPlugin(on(PGBACKREST_PLUGIN_IMAGES[controller])),
+    ).toBe(true);
+    expect(
+      runsPinnedPgbackrestPlugin({
+        body: on(PGBACKREST_PLUGIN_IMAGES[controller]),
+      }),
+    ).toBe(true);
+    expect(
+      runsPinnedPgbackrestPlugin(on(`${controller}@sha256:${'0'.repeat(64)}`)),
+    ).toBe(false);
+    expect(runsPinnedPgbackrestPlugin({})).toBe(false);
   });
 });
 

@@ -130,7 +130,9 @@ describe('kopia repository location', () => {
 describe('one kopia build everywhere', () => {
   it('pins the image by digest, and the API image copies kopia from that same pin', () => {
     expect(KOPIA_IMAGE).toMatch(
-      new RegExp(`^kopia/kopia:${KOPIA_VERSION}@sha256:[0-9a-f]{64}$`),
+      new RegExp(
+        `^ghcr\\.io/flui-cloud/kopia:${KOPIA_VERSION}@sha256:[0-9a-f]{64}$`,
+      ),
     );
     const dockerfile = readFileSync(
       join(__dirname, '..', '..', '..', '..', 'Dockerfile'),

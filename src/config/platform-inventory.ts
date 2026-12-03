@@ -1,6 +1,6 @@
 import * as platformImages from './platform-images.config';
 import { PIRAEUS_IMAGE_DIGESTS } from '../modules/replicated-volumes/utils/piraeus-images';
-import { PGBACKREST_PLUGIN_IMAGE_DIGESTS } from '../modules/postgres-ha/utils/pgbackrest-plugin.core';
+import { PGBACKREST_PLUGIN_IMAGES } from '../modules/postgres-ha/utils/pgbackrest-plugin.core';
 import { CNPG_OPERATOR_IMAGE_DIGEST } from '../modules/postgres-ha/utils/cnpg-images';
 import {
   CNPG_POSTGRES_IMAGE,
@@ -22,7 +22,7 @@ export function platformImageInventory(): string[] {
     ...new Set([
       ...Object.values(platformImages),
       ...withDigests(PIRAEUS_IMAGE_DIGESTS),
-      ...withDigests(PGBACKREST_PLUGIN_IMAGE_DIGESTS),
+      ...Object.values(PGBACKREST_PLUGIN_IMAGES),
       `ghcr.io/cloudnative-pg/cloudnative-pg:${CNPG_VERSION}@${CNPG_OPERATOR_IMAGE_DIGEST}`,
       CNPG_POSTGRES_IMAGE,
       DEFAULT_PGBOUNCER_IMAGE,

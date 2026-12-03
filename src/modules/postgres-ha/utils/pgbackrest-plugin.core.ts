@@ -20,21 +20,40 @@ export const PGBACKREST_PLUGIN_DEPLOYMENT = 'pgbackrest-controller';
 /** The container the plugin adds to every instance; pgBackRest reads its configuration from its env. */
 export const PGBACKREST_SIDECAR = 'plugin-pgbackrest';
 
-/** By the digest Docker Hub served on 8 November 2026; a tag can be moved, a digest cannot. */
-export const PGBACKREST_PLUGIN_IMAGE_DIGESTS: Record<string, string> = {
+/**
+ * Each image the manifest names, replaced by Flui's rebuild of the same
+ * release (images/cnpg-pgbackrest) and fixed by digest.
+ */
+export const PGBACKREST_PLUGIN_IMAGES: Record<string, string> = {
   'registry.hub.docker.com/dalibo/cnpg-pgbackrest-controller:0.0.3':
-    'sha256:9563249502db7c1ae22c5e1979ab7ffd040559ea8c7544bfad25c5254c7ceb2e',
+    'ghcr.io/flui-cloud/cnpg-pgbackrest-controller:0.0.3@sha256:0643276d19fd9e0300ca0468bb3dcc9003ea2d876c93bb2f42c4b3189633c18d',
   'registry.hub.docker.com/dalibo/cnpg-pgbackrest-sidecar:0.0.3':
-    'sha256:3cb4ab8de262147f800be40e0bb082d33728060665282f1524d95c9772ee77c3',
+    'ghcr.io/flui-cloud/cnpg-pgbackrest-sidecar:0.0.3@sha256:6e877ff8b5c563adc882392efb404e26988c46d057290572b850354142ce863c',
   'registry.hub.docker.com/dalibo/cnpg-pgbackrest-sidecar-exporter:0.0.3':
-    'sha256:45cbe4898b1b16a3cab0263a1af26c4af2cfbf523de5312836ad4b3adc98fcf0',
+    'ghcr.io/flui-cloud/cnpg-pgbackrest-sidecar-exporter:0.0.3@sha256:71ecb3ea186c5e6e13a404c80f2dd43f66c4a2b913d1af3c557f0ba7e42fd0de',
 };
 
 function pinned(image: string): string {
-  if (image.includes('@')) return image;
-  const digest = PGBACKREST_PLUGIN_IMAGE_DIGESTS[image];
-  if (!digest) throw new Error(`No pinned digest for ${image}`);
-  return `${image}@${digest}`;
+  const replacement = PGBACKREST_PLUGIN_IMAGES[image];
+  if (!replacement) throw new Error(`No pinned image for ${image}`);
+  return replacement;
+}
+
+/** Whether an installed plugin controller already runs the pinned images. */
+export function runsPinnedPgbackrestPlugin(deployment: unknown): boolean {
+  const body = (deployment as { body?: unknown })?.body ?? deployment;
+  const containers = (
+    body as {
+      spec?: {
+        template?: { spec?: { containers?: Array<{ image?: string }> } };
+      };
+    }
+  )?.spec?.template?.spec?.containers;
+  const pinnedImages = new Set(Object.values(PGBACKREST_PLUGIN_IMAGES));
+  return (
+    !!containers?.length &&
+    containers.every((c) => !!c.image && pinnedImages.has(c.image))
+  );
 }
 
 function pinSidecarImages(secret: Record<string, any>): void {
