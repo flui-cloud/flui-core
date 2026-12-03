@@ -41,20 +41,26 @@ fi
 } > "$tmp" && chmod 644 "$tmp" && mv "$tmp" "$out"
 `;
 
+const LINK_LOCAL = '169.254.0.0/16';
+
 /**
  * Pods reach the provider's metadata service through the node, and it answers
- * with the node's user-data. Dropped in the raw table, before any forwarding
- * rule: kube-router's chain heads FORWARD and accepts the traffic of a pod no
- * policy selects, so a drop anywhere below it never sees a packet. Only the pod
- * network is matched, so pods on the host network (the platform's own) are
- * unaffected, and a namespace's own policy cannot reopen it. Reasserted by a
- * timer, which also removes the FORWARD rule older nodes still carry.
+ * with the node's user-data. The whole link-local range is dropped, because the
+ * address differs by provider (169.254.42.42 on Scaleway, 169.254.169.254 on
+ * most others) and a pod has no other reason to reach it. Dropped in the raw
+ * table, before any forwarding rule: kube-router's chain heads FORWARD and
+ * accepts the traffic of a pod no policy selects, so a drop anywhere below it
+ * never sees a packet. Only the pod network is matched, so pods on the host
+ * network (the platform's own) are unaffected, and a namespace's own policy
+ * cannot reopen it. Reasserted by a timer, which also removes the narrower
+ * rules older nodes still carry.
  */
 export const METADATA_GUARD_SCRIPT = `#!/bin/sh
 command -v iptables >/dev/null 2>&1 || exit 0
 iptables -D FORWARD -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP 2>/dev/null || true
-iptables -t raw -C PREROUTING -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP 2>/dev/null ||
-  iptables -t raw -I PREROUTING 1 -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP
+iptables -t raw -D PREROUTING -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP 2>/dev/null || true
+iptables -t raw -C PREROUTING -s ${POD_CIDR} -d ${LINK_LOCAL} -j DROP 2>/dev/null ||
+  iptables -t raw -I PREROUTING 1 -s ${POD_CIDR} -d ${LINK_LOCAL} -j DROP
 `;
 
 /**
