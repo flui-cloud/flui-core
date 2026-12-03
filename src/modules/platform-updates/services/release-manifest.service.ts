@@ -7,7 +7,7 @@ import {
 import { compareVersions } from '../utils/version-compare';
 
 const DEFAULT_MANIFEST_URL =
-  'https://raw.githubusercontent.com/flui-cloud/flui-core/master/releases.json';
+  'https://raw.githubusercontent.com/flui-cloud/flui-core/main/releases.json';
 const DEFAULT_TTL_MS = 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 8000;
 
@@ -43,7 +43,7 @@ export class ReleaseManifestService {
 
   private get ttlMs(): number {
     const raw = this.configService.get<string>('FLUI_RELEASES_TTL_MS');
-    const parsed = raw ? Number.parseInt(raw, 10) : NaN;
+    const parsed = raw ? Number.parseInt(raw, 10) : Number.NaN;
     return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TTL_MS;
   }
 
@@ -93,11 +93,11 @@ export class ReleaseManifestService {
    */
   private validate(raw: unknown): PlatformReleaseManifest {
     if (typeof raw !== 'object' || raw === null) {
-      throw new Error('Release manifest is not an object');
+      throw new TypeError('Release manifest is not an object');
     }
     const doc = raw as Partial<PlatformReleaseManifest>;
     if (!Array.isArray(doc.releases)) {
-      throw new Error('Release manifest carries no releases array');
+      throw new TypeError('Release manifest carries no releases array');
     }
     const releases = doc.releases
       .filter((entry): entry is PlatformReleaseEntry => this.isEntry(entry))

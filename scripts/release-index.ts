@@ -218,13 +218,20 @@ export function changedManifestSets(
   }
 }
 
-/** `sed` rewrites that fix an upstream manifest's image by digest: `#ref#&@sha256:…#`. */
-const SCRIPT_PIN = /#([a-z0-9./-]+:[A-Za-z0-9._-]+)#&@(sha256:[0-9a-f]{64})#/g;
+/**
+ * How a bootstrap script fixes an image it does not declare in a manifest:
+ * a `sed` rewrite of an upstream manifest (`#ref#&@sha256:…#`), or the default
+ * of an `*_IMAGE` variable a Helm chart receives (`X_IMAGE="${X_IMAGE:-ref@sha256:…}"`).
+ */
+const SCRIPT_PINS = [
+  /#([a-z0-9./-]+:[A-Za-z0-9._-]+)#&@(sha256:[0-9a-f]{64})#/g,
+  /_IMAGE="\$\{[A-Z0-9_]+:-([a-z0-9./-]+:[A-Za-z0-9._-]+)@(sha256:[0-9a-f]{64})\}"/g,
+];
 
 /**
  * The images a bootstrap checkout runs, empty without one: those its manifests
- * declare and those its scripts fix by digest in an upstream manifest they
- * apply, such as cert-manager's.
+ * declare and those its scripts fix by digest in an upstream manifest or Helm
+ * chart they install, such as cert-manager's and its DNS webhooks.
  */
 export function bootstrapImages(repo: string): string[] {
   const dir = path.join(repo, 'manifests');
@@ -237,13 +244,12 @@ export function bootstrapImages(repo: string): string[] {
     ? fs
         .readdirSync(scripts)
         .filter((f) => f.endsWith('.sh'))
-        .flatMap((f) =>
-          [
-            ...fs
-              .readFileSync(path.join(scripts, f), 'utf8')
-              .matchAll(SCRIPT_PIN),
-          ].map((m) => `${m[1]}@${m[2]}`),
-        )
+        .flatMap((f) => {
+          const text = fs.readFileSync(path.join(scripts, f), 'utf8');
+          return SCRIPT_PINS.flatMap((pin) =>
+            [...text.matchAll(pin)].map((m) => `${m[1]}@${m[2]}`),
+          );
+        })
     : [];
   return [...new Set([...manifestImages(files), ...pinned])].sort((a, b) =>
     a.localeCompare(b),

@@ -121,9 +121,12 @@ describe('release-index generator', () => {
       mkdirSync(join(repo, 'scripts'));
       writeFileSync(
         join(repo, 'scripts', 'init.sh'),
-        `sed -i -e 's#quay.io/jetstack/cert-manager-controller:v1.21.3#&@sha256:${'b'.repeat(64)}#' m.yaml\n`,
+        `sed -i -e 's#quay.io/jetstack/cert-manager-controller:v1.21.3#&@sha256:${'b'.repeat(64)}#' m.yaml\n` +
+          `WEBHOOK_IMAGE="\${WEBHOOK_IMAGE:-docker.io/hetzner/cert-manager-webhook-hetzner:v0.6.7@sha256:${'c'.repeat(64)}}"\n` +
+          `UNPINNED_IMAGE="\${UNPINNED_IMAGE:-docker.io/acme/x:1}"\n`,
       );
       expect(bootstrapImages(repo)).toEqual([
+        `docker.io/hetzner/cert-manager-webhook-hetzner:v0.6.7@sha256:${'c'.repeat(64)}`,
         `quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:${'b'.repeat(64)}`,
         'redis:7-alpine',
       ]);
