@@ -143,7 +143,7 @@ spec:
       image:
         registry: docker.io
         repository: library/nats
-        tag: '2.10-alpine@sha256:b83efabe3e7def1e0a4a31ec6e078999bb17c80363f881df35edc70fcb6bb927'
+        tag: '2.15-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a'
       startCommand: 'nats-server --jetstream --store_dir=/data --http_port=8222'
       ports:
         - name: client
