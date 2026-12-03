@@ -26,11 +26,11 @@ export const PGBACKREST_SIDECAR = 'plugin-pgbackrest';
  */
 export const PGBACKREST_PLUGIN_IMAGES: Record<string, string> = {
   'registry.hub.docker.com/dalibo/cnpg-pgbackrest-controller:0.0.3':
-    'ghcr.io/flui-cloud/cnpg-pgbackrest-controller:0.0.3@sha256:0643276d19fd9e0300ca0468bb3dcc9003ea2d876c93bb2f42c4b3189633c18d',
+    'ghcr.io/flui-cloud/cnpg-pgbackrest-controller:0.0.3@sha256:e020b9d341efacbf8ed1e453fd08f4f9f36ac04a4adbe34631ef2c42e139a5b2',
   'registry.hub.docker.com/dalibo/cnpg-pgbackrest-sidecar:0.0.3':
-    'ghcr.io/flui-cloud/cnpg-pgbackrest-sidecar:0.0.3@sha256:6e877ff8b5c563adc882392efb404e26988c46d057290572b850354142ce863c',
+    'ghcr.io/flui-cloud/cnpg-pgbackrest-sidecar:0.0.3@sha256:693a308450dfea698ed549aad48b4f7a27f1984b8c35eb41caa40d51abd6a2f7',
   'registry.hub.docker.com/dalibo/cnpg-pgbackrest-sidecar-exporter:0.0.3':
-    'ghcr.io/flui-cloud/cnpg-pgbackrest-sidecar-exporter:0.0.3@sha256:71ecb3ea186c5e6e13a404c80f2dd43f66c4a2b913d1af3c557f0ba7e42fd0de',
+    'ghcr.io/flui-cloud/cnpg-pgbackrest-sidecar-exporter:0.0.3@sha256:7bdc0aa9acf479947d8b97906570062a8c247d205d93947467b9c36b96c221a4',
 };
 
 function pinned(image: string): string {

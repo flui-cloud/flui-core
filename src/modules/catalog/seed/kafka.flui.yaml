@@ -20,7 +20,7 @@ metadata:
     - building-block
   license: Apache-2.0
   version: '4.4'
-  maintainedAt: '2026-11-20'
+  maintainedAt: '2026-12-03'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/apache-kafka.svg
   links:
     website: https://kafka.apache.org
@@ -36,12 +36,13 @@ spec:
   type: building-block
   engine: kafka
 
-  # Official Apache Kafka image, KRaft combined mode (broker + controller in one
-  # node) — no ZooKeeper. Pinned to the latest stable 4.3.x line.
+  # Apache's Kafka 4.4.0 image rebuilt by Flui on current packages
+  # (images/kafka), KRaft combined mode (broker + controller in one node) — no
+  # ZooKeeper.
   image:
-    registry: docker.io
-    repository: apache/kafka
-    tag: '4.4.0@sha256:833b867a9585a141da455dc2b57431c65cbccb27f11c91f694444cca9f777e0f'
+    registry: ghcr.io
+    repository: flui-cloud/kafka
+    tag: '4.4.0@sha256:4ec3d3bd3647cb08620e8d4f5a660d219a0eb9686fdf740f7c876412e6e89a93'
 
   ports:
     - name: kafka

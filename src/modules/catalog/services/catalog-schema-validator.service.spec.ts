@@ -47,7 +47,7 @@ describe('CatalogSchemaValidatorService', () => {
       const manifest = service.validate(seed('ferretdb.flui.yaml'));
       const spec = manifest.spec as CatalogSpecComposed;
       const db = spec.components.find((c) => c.name === 'db');
-      expect(db?.image.repository).toBe('ferretdb/postgres-documentdb');
+      expect(db?.image.repository).toBe('flui-cloud/postgres-documentdb');
       expect(db?.engine).toBe('postgres');
     });
   });

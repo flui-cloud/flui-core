@@ -310,7 +310,7 @@ export interface CatalogPostInstallStep {
 /**
  * The data engine a component/block speaks — drives the dashboard's Access tab and console
  * routing. Declared, never inferred from the image or the component name: ferretdb's `db`
- * component runs ferretdb/postgres-documentdb and speaks postgres.
+ * component runs FerretDB's postgres-documentdb and speaks postgres.
  * Superset of the console-capable `DbEngine`; the rest only get connection details.
  */
 export type CatalogDbEngine =

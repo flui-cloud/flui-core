@@ -19,10 +19,10 @@ metadata:
     - composed
     - open-source
   license: Apache-2.0
-  # Track the FerretDB 2.x line: images pin the major (proxy `2`, backend `17`)
-  # so patches/minors flow on redeploy but never jump to a breaking 3.x.
+  # Track the FerretDB 2.x line: the proxy on `2` and the backend on its matching
+  # build, both by digest, never a breaking 3.x.
   version: '2'
-  maintainedAt: '2026-06-16'
+  maintainedAt: '2026-12-03'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/ferretdb.svg
   links:
     website: https://www.ferretdb.com
@@ -52,11 +52,11 @@ spec:
       engine: postgres
       image:
         registry: ghcr.io
-        repository: ferretdb/postgres-documentdb
-        # `17` is the Postgres-17 build of the 2.x line (17-0.107.0-ferretdb-2.7.0
-        # when pinned), released in lockstep with the proxy's `2`. The digest
-        # fixes the build; Renovate moves tag and digest together.
-        tag: '17@sha256:2386795ec2aa7ae559304361979f1dc5708d383ee9020ae63dadc2940dfe58f7'
+        repository: flui-cloud/postgres-documentdb
+        # FerretDB's 17-0.107.0-ferretdb-2.7.0 build, rebuilt by Flui on current
+        # Debian packages (images/postgres-documentdb). It is released in
+        # lockstep with the proxy's `2`: a new proxy release needs a new rebuild.
+        tag: '17-0.107.0-ferretdb-2.7.0@sha256:307dad920e80b160b9be8306b7d67f6bd70303dbdf9beb7e5d7640a0881e4f8f'
       ports:
         - name: postgres
           internal: 5432
