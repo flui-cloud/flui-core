@@ -75,7 +75,6 @@ describe('CatalogSchemaValidatorService', () => {
     const files = [
       'umami.flui.yaml',
       'nextcloud.flui.yaml',
-      'penpot.flui.yaml',
       'twenty.flui.yaml',
       'activepieces.flui.yaml',
       'ferretdb.flui.yaml',
@@ -92,10 +91,10 @@ describe('CatalogSchemaValidatorService', () => {
   });
 
   it('keeps the component a post-install command runs in', () => {
-    const manifest = service.validate(seed('penpot.flui.yaml'));
+    const manifest = service.validate(seed('matrix.flui.yaml'));
     const steps = (manifest.spec as CatalogSpecComposed).postInstall;
     expect(steps?.map((s) => [s.name, s.exec?.component])).toEqual([
-      ['create-admin', 'backend'],
+      ['create-admin', 'synapse'],
     ]);
   });
 

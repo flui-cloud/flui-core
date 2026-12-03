@@ -17,7 +17,7 @@ metadata:
     - notifications
   license: MIT
   version: '2'
-  maintainedAt: '2026-04-23'
+  maintainedAt: '2026-12-03'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/uptime-kuma.svg
   links:
     website: https://uptime.kuma.pet
@@ -40,7 +40,7 @@ spec:
   image:
     registry: docker.io
     repository: louislam/uptime-kuma
-    tag: '2@sha256:d4cc60d8f4f2b103425ae4206ddbb2f2cc8f01b3280c7b9f9b4f1a5dc9eb279e'
+    tag: '2-slim@sha256:4028be66c425621731407e992343d486f7b74e4e28956de032ce85552285beaa'
 
   ports:
     - name: http

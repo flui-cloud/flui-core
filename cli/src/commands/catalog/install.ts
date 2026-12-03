@@ -51,7 +51,7 @@ export default class CatalogInstallCmd extends Command {
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> umami',
     '<%= config.bin %> <%= command.id %> umami --name "Umami" --wait',
-    '<%= config.bin %> <%= command.id %> penpot --input ADMIN_EMAIL=me@example.com --wait',
+    '<%= config.bin %> <%= command.id %> gitea --input GITEA_ADMIN_EMAIL=me@example.com --wait',
     '<%= config.bin %> <%= command.id %> postgresql --option pooler=false',
     '<%= config.bin %> <%= command.id %> postgresql --option poolerSessionMode=true',
     '<%= config.bin %> <%= command.id %> debezium --dependency kafka=new',

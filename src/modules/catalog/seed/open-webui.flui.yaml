@@ -24,7 +24,7 @@ metadata:
     - composed
   license: Open WebUI License
   version: '0.13'
-  maintainedAt: '2026-11-20'
+  maintainedAt: '2026-12-03'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/open-webui.svg
   links:
     website: https://openwebui.com
@@ -125,7 +125,7 @@ spec:
       image:
         registry: ghcr.io
         repository: open-webui/open-webui
-        tag: 'v0.13.4@sha256:d5168bfbc28609eff5bea1b438dd864cf64d185cf6582c02244865e18385b901'
+        tag: 'v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22'
       ports:
         - name: http
           internal: 8080

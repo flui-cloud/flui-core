@@ -264,7 +264,7 @@ export interface CatalogAuthOidc {
   redirectPath?: string;
   redirectPaths?: string[];
   scopes?: string[];
-  /** Composed apps: component receiving the OIDC env/config when it differs from the exposed one (e.g. Penpot backend). Defaults to primary. */
+  /** Composed apps: component receiving the OIDC env/config when it differs from the exposed one (e.g. a backend behind the exposed frontend). Defaults to primary. */
   targetComponent?: string;
   /** Extra env injected into the target component only in OIDC mode, alongside the client credentials. */
   extraEnv?: Record<string, string>;

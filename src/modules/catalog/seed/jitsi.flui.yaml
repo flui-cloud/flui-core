@@ -26,7 +26,7 @@ metadata:
     - composed
   license: Apache-2.0
   version: stable-11509
-  maintainedAt: '2026-11-21'
+  maintainedAt: '2026-12-03'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/jitsi-meet.svg
   links:
     website: https://jitsi.org/jitsi-meet/
@@ -53,7 +53,7 @@ spec:
       image:
         registry: ghcr.io
         repository: jitsi/prosody
-        tag: 'stable-11509-1@sha256:78a39b0c19dffd1d4d735b2ed51718120c605fd3154d38b710f9962977e74b97'
+        tag: 'stable-11509-2@sha256:75dc37e156d86f84f30e3f541d57c261bfaa5e4e95ab1acc900104d93daf9053'
       ports:
         - name: xmpp
           internal: 5222
@@ -150,7 +150,7 @@ spec:
       image:
         registry: ghcr.io
         repository: jitsi/jicofo
-        tag: 'stable-11509-1@sha256:e622573578f030dd5c1857a54e201b4626dfe09f740559e0b71a54271c45b09e'
+        tag: 'stable-11509-2@sha256:25733432ccc7ea71e6a0fc210f2bd7607824602b3ff4f912bd47b6d9e1496921'
       # Nothing connects to jicofo: it dials out to prosody, so it has no port.
       env:
         - name: XMPP_SERVER
@@ -208,7 +208,7 @@ spec:
       image:
         registry: ghcr.io
         repository: jitsi/jvb
-        tag: 'stable-11509-1@sha256:79c74d79b9cacdf52399492da792fe3ee2b736525db5d2b03625be6a3dc9e964'
+        tag: 'stable-11509-2@sha256:2d78cedf7598050e2ad8158181918a55acbb5444a52567205feb0fb4dd547c52'
       ports:
         - name: http
           internal: 8080
@@ -268,7 +268,7 @@ spec:
       image:
         registry: ghcr.io
         repository: jitsi/web
-        tag: 'stable-11509-1@sha256:3afa84799775efcffd497234a3e3a88dea7ad71508a9a0b34dd92156c29ab997'
+        tag: 'stable-11509-2@sha256:8ecf685e42f060726b02e45b8f50568129162bff16d0cb9f3986afadeef2de8d'
       ports:
         - name: http
           internal: 8000
