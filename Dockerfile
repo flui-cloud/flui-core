@@ -8,6 +8,12 @@ RUN pnpm install --frozen-lockfile --shamefully-hoist
 COPY . .
 RUN pnpm run build
 
+FROM node:22.23-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS deps
+WORKDIR /app
+RUN corepack enable
+COPY package.json pnpm-lock.yaml .npmrc* ./
+RUN pnpm install --frozen-lockfile --shamefully-hoist --prod --ignore-scripts
+
 FROM node:22.23-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
 LABEL org.opencontainers.image.title="Flui API" \
       org.opencontainers.image.description="Flui API: open source PaaS for European cloud providers and your own servers." \
@@ -15,11 +21,17 @@ LABEL org.opencontainers.image.title="Flui API" \
       org.opencontainers.image.url="https://flui.cloud" \
       org.opencontainers.image.documentation="https://docs.flui.cloud" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later"
-RUN apk add --no-cache openssh-client
+# The API runs node, kopia and ssh only: npm, npx, corepack and yarn would ship
+# their own dependencies, and their vulnerabilities, without ever being called.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache openssh-client \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+      /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+      /opt/yarn-* /usr/local/bin/yarn /usr/local/bin/yarnpkg
 COPY --from=kopia /bin/kopia /usr/local/bin/kopia
 WORKDIR /app
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/node_modules ./node_modules
+COPY --from=deps /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./
 COPY --from=builder /app/src ./src
 EXPOSE 3000
