@@ -1,0 +1,90 @@
+name: Publish rebuilt third-party images
+
+# Third-party images Flui runs whose upstream has no release on patched bases.
+# Each is the upstream release rebuilt from its source, in images/<name>, and
+# is dropped once upstream publishes a fixed release.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'images/kopia/**'
+      - 'images/cnpg-pgbackrest/**'
+      - '.github/workflows/docker-publish-rebuilds.yml'
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io/flui-cloud
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: kopia
+            context: images/kopia
+            target: ''
+            version: '0.23.1'
+            license: Apache-2.0
+          - image: cnpg-pgbackrest-controller
+            context: images/cnpg-pgbackrest
+            target: controller
+            version: '0.0.3'
+            license: Apache-2.0
+          - image: cnpg-pgbackrest-sidecar
+            context: images/cnpg-pgbackrest
+            target: sidecar
+            version: '0.0.3'
+            license: Apache-2.0
+          - image: cnpg-pgbackrest-sidecar-exporter
+            context: images/cnpg-pgbackrest
+            target: sidecar-exporter
+            version: '0.0.3'
+            license: Apache-2.0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # Go cross-compiles natively; QEMU runs only the package upgrade of the arm64 base.
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: ${{ matrix.context }}
+          target: ${{ matrix.target }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ matrix.image }}:${{ matrix.version }}
+            ${{ env.REGISTRY }}/${{ matrix.image }}:${{ matrix.version }}-${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/flui-cloud/flui-core
+            org.opencontainers.image.version=${{ matrix.version }}
+            org.opencontainers.image.licenses=${{ matrix.license }}
+            org.opencontainers.image.description=${{ matrix.image }} ${{ matrix.version }}, rebuilt by Flui from the upstream release on patched bases
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.6'
+
+      - name: Sign the published image
+        run: cosign sign --yes "${REGISTRY}/${IMAGE}@${DIGEST}"
+        env:
+          IMAGE: ${{ matrix.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
