@@ -13,6 +13,14 @@ export interface K3sArtifacts {
 }
 
 export const K3S_ARTIFACTS: Readonly<Record<string, K3sArtifacts>> = {
+  'v1.35.11+k3s1': {
+    installer:
+      '8598e002e61d658fed7b7542fc6d2c66d8da6eae69e088830105d2ee1ffb6d91',
+    binary: {
+      amd64: 'd8f79c8c5773ba5ac5709f20e2ad79019f2e61c9674a3a5d60b366f597cb5e97',
+      arm64: '089e966dccae8165de3903b19e794b6fa64e5a23a8d9c891d2ad871c7d0daf09',
+    },
+  },
   'v1.35.10+k3s1': {
     installer:
       '8598e002e61d658fed7b7542fc6d2c66d8da6eae69e088830105d2ee1ffb6d91',
