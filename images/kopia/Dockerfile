@@ -16,7 +16,9 @@ RUN apk add --no-cache git
 WORKDIR /src
 RUN git clone --depth 1 --branch "v${KOPIA_VERSION}" https://github.com/kopia/kopia.git . \
  && test "$(git rev-parse HEAD)" = "${KOPIA_COMMIT}"
-RUN go get golang.org/x/net@v0.63.0 golang.org/x/crypto@v0.59.0 && go mod tidy
+RUN go get golang.org/x/net@v0.63.0 golang.org/x/crypto@v0.59.0 google.golang.org/grpc@v1.83.1 \
+      github.com/go-jose/go-jose/v4@v4.1.6 github.com/klauspost/compress@v1.20.2 \
+ && go mod tidy
 RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o /out/kopia \
     -ldflags "-s -w \
       -X github.com/kopia/kopia/repo.BuildVersion=${KOPIA_VERSION} \

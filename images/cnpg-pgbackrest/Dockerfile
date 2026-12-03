@@ -18,7 +18,7 @@ RUN apk add --no-cache git
 WORKDIR /src/plugin
 RUN git clone --depth 1 --branch "v${PLUGIN_VERSION}" https://github.com/dalibo/cnpg-plugin-pgbackrest.git . \
  && test "$(git rev-parse HEAD)" = "${PLUGIN_COMMIT}"
-RUN go get golang.org/x/net@v0.63.0 && go mod tidy
+RUN go get golang.org/x/net@v0.63.0 google.golang.org/grpc@v1.83.1 && go mod tidy
 RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o /out/cnpg-i-pgbackrest ./cmd/
 WORKDIR /src/exporter
 RUN git clone --depth 1 --branch "v${EXPORTER_VERSION}" https://github.com/woblerr/pgbackrest_exporter.git . \

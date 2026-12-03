@@ -1,14 +1,17 @@
 name: Publish rebuilt third-party images
 
 # Third-party images Flui runs whose upstream has no release on patched bases.
-# Each is the upstream release rebuilt from its source, in images/<name>, and
-# is dropped once upstream publishes a fixed release.
+# Each is the upstream release rebuilt from its source, or its upstream image
+# with current packages, in images/<name>, and is dropped once upstream
+# publishes a fixed release.
 on:
   push:
     branches: [main]
     paths:
       - 'images/kopia/**'
       - 'images/cnpg-pgbackrest/**'
+      - 'images/kafka/**'
+      - 'images/postgres-documentdb/**'
       - '.github/workflows/docker-publish-rebuilds.yml'
   workflow_dispatch:
 
@@ -47,6 +50,16 @@ jobs:
             target: sidecar-exporter
             version: '0.0.3'
             license: Apache-2.0
+          - image: kafka
+            context: images/kafka
+            target: ''
+            version: '4.4.0'
+            license: Apache-2.0
+          - image: postgres-documentdb
+            context: images/postgres-documentdb
+            target: ''
+            version: '17-0.107.0-ferretdb-2.7.0'
+            license: PostgreSQL AND MIT
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
