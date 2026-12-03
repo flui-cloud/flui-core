@@ -30,18 +30,25 @@ type ControlPlaneApi = Awaited<ReturnType<typeof openControlPlane>>['api'];
 
 export default class EnvRotateSshCa extends Command {
   static readonly description =
-    "Rotate the environment's SSH CA, one step per run. The first run makes a " +
-    'new CA in this profile and has every node trust it beside the old one; once ' +
-    'they all do, --promote hands it to Flui, which signs with it from then on; ' +
-    'half an hour later every node trusts the new key alone and the old one is gone.';
+    "Rotate the environment's SSH CA, one step per run. --start makes a new CA in " +
+    'this profile and has every node trust it beside the old one; running it again ' +
+    'shows where the nodes are; once they all trust it, --promote hands it to Flui, ' +
+    'which signs with it from then on; half an hour later every node trusts the new ' +
+    'key alone and the old one is gone.';
 
   static readonly examples = [
+    '<%= config.bin %> <%= command.id %> --start',
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> --promote',
     '<%= config.bin %> <%= command.id %> --cancel',
   ];
 
   static readonly flags = {
+    start: Flags.boolean({
+      description:
+        'Begin a new rotation: a new CA in this profile, trusted by every node beside the old one',
+      exclusive: ['promote', 'cancel'],
+    }),
     promote: Flags.boolean({
       description:
         'Once every node trusts the new key: hand it to Flui, which signs with it from then on and restarts its API',
@@ -88,7 +95,12 @@ export default class EnvRotateSshCa extends Command {
   private async step(
     api: ControlPlaneApi,
     op: RotationOperation | null,
-    flags: { cancel?: boolean; promote?: boolean; json?: boolean },
+    flags: {
+      start?: boolean;
+      cancel?: boolean;
+      promote?: boolean;
+      json?: boolean;
+    },
   ): Promise<RotationOperation | null> {
     const state = op?.metadata?.rotation;
     const underWay =
@@ -97,7 +109,10 @@ export default class EnvRotateSshCa extends Command {
       if (!underWay) this.error('No rotation of the SSH CA is under way.');
       return api.post<RotationOperation>(`${ROTATIONS}/${op!.id}/cancel`, {});
     }
-    if (!underWay) return this.startOrForget(api, state, !!flags.json);
+    if (!underWay)
+      return this.startOrForget(api, op, !!flags.start, !!flags.json);
+    if (flags.start)
+      this.error('A rotation of the SSH CA is already under way.');
     if (state!.phase !== 'ready' || !flags.promote) return op;
     const privateKey = new SealedCa(
       undefined,
@@ -112,16 +127,27 @@ export default class EnvRotateSshCa extends Command {
     return promoted;
   }
 
+  /**
+   * With no rotation under way, a plain run only tidies the profile and reports
+   * the last rotation; starting another takes --start, so following one to its
+   * end never begins the next by accident.
+   */
   private async startOrForget(
     api: ControlPlaneApi,
-    state: CaRotationState | undefined,
+    last: RotationOperation | null,
+    start: boolean,
     json: boolean,
   ): Promise<RotationOperation | null> {
-    const leftover = leftoverCa(state?.phase);
+    const leftover = leftoverCa(last?.metadata?.rotation?.phase);
     if (leftover) {
       forgetCa(leftover);
       if (json) console.log(JSON.stringify({ forgotten: leftover }));
       else console.log(chalk.bold(FORGOTTEN[leftover]));
+      return null;
+    }
+    if (!start) {
+      if (json) console.log(JSON.stringify(last, null, 2));
+      else console.log(chalk.bold(NOTHING_UNDER_WAY));
       return null;
     }
     const next = new SealedCa(undefined, undefined, 'ca/next');
@@ -151,9 +177,12 @@ export default class EnvRotateSshCa extends Command {
 
 const FORGOTTEN = {
   previous:
-    'The old key is gone from this profile too. Run this again to start a new rotation.',
-  next: 'The new key that was never handed over is gone from this profile. Run this again to start a new rotation.',
+    'The old key is gone from this profile too. --start begins a new rotation.',
+  next: 'The new key that was never handed over is gone from this profile. --start begins a new rotation.',
 };
+
+const NOTHING_UNDER_WAY =
+  'No rotation of the SSH CA is under way. --start begins one.';
 
 function summary(trust: ClusterTrust): string {
   if (trust.unreachable) return chalk.red(trust.unreachable);
