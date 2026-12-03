@@ -64,7 +64,7 @@ describe('the highly available Postgres Flui asks the operator for', () => {
     expect(
       (renderCnpgCluster(base).spec as Record<string, any>).imageName,
     ).toBe(
-      'ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie@sha256:4d0aac315c4d8c3202252bd06fea83b16951cc57234a7b610eeaa382ff4482d0',
+      'ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie@sha256:1c5cf41945f978ab5d0147b48f73f5b39baa06c6c7e369726a25645c69db834f',
     );
     expect(
       (

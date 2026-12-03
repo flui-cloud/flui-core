@@ -1,4 +1,4 @@
-export const CNPG_VERSION = '1.30.1';
+export const CNPG_VERSION = '1.30.2';
 export const CNPG_MANIFEST_URL = `https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v${CNPG_VERSION}/cnpg-${CNPG_VERSION}.yaml`;
 export const CNPG_NAMESPACE = 'cnpg-system';
 export const CNPG_DEPLOYMENT = 'cnpg-controller-manager';
@@ -10,7 +10,7 @@ export const CNPG_API_VERSION = 'postgresql.cnpg.io/v1';
  * digest: CloudNativePG rebuilds its images under the same tag.
  */
 export const CNPG_POSTGRES_IMAGE =
-  'ghcr.io/cloudnative-pg/postgresql:17.11-standard-trixie@sha256:4d0aac315c4d8c3202252bd06fea83b16951cc57234a7b610eeaa382ff4482d0';
+  'ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie@sha256:1c5cf41945f978ab5d0147b48f73f5b39baa06c6c7e369726a25645c69db834f';
 export const POSTGRES_HA_QUEUE = 'postgres-ha';
 export const POSTGRES_HA_JOB_ACTIVATE = 'activate-database-ha';
 /** The only range the copy may stream from. */

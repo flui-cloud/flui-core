@@ -4,8 +4,8 @@ import { CNPG_OPERATOR_IMAGE_DIGEST, pinnedCnpgManifest } from './cnpg-images';
 describe('the Postgres HA operator pinned by digest', () => {
   const manifest = [
     '        - name: OPERATOR_IMAGE_NAME',
-    '          value: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1',
-    '        image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1',
+    '          value: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2',
+    '        image: ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2',
   ].join('\n');
   const sha = createHash('sha256').update(manifest).digest('hex');
 
@@ -19,7 +19,7 @@ describe('the Postgres HA operator pinned by digest', () => {
     const pinned = pinnedCnpgManifest(manifest, sha);
     expect(
       pinned.split(
-        `ghcr.io/cloudnative-pg/cloudnative-pg:1.30.1@${CNPG_OPERATOR_IMAGE_DIGEST}`,
+        `ghcr.io/cloudnative-pg/cloudnative-pg:1.30.2@${CNPG_OPERATOR_IMAGE_DIGEST}`,
       ),
     ).toHaveLength(3);
   });

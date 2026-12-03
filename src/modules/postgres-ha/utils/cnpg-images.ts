@@ -1,15 +1,15 @@
 import { createHash } from 'node:crypto';
 import { CNPG_VERSION } from '../postgres-ha.constants';
 
-/** The SHA-256 of the 1.30.1 release manifest: a manifest that differs is refused. */
+/** The SHA-256 of the 1.30.2 release manifest: a manifest that differs is refused. */
 export const CNPG_MANIFEST_SHA256 =
-  '37237f145d8138256ea25ae830f87759255665ff08f8d552fdd8224a5ec032fb';
+  'ea4cc355b394e10661d30c6b409cefb19029dd973bccb76b1ed8c789985bc68c';
 
 const OPERATOR_IMAGE = `ghcr.io/cloudnative-pg/cloudnative-pg:${CNPG_VERSION}`;
 
-/** The operator's image by the digest GHCR served on 8 November 2026; a tag can be moved, a digest cannot. */
+/** The operator's image by the digest GHCR served on 3 December 2026; a tag can be moved, a digest cannot. */
 export const CNPG_OPERATOR_IMAGE_DIGEST =
-  'sha256:923c267ec29636db3bee20f993d0ec4973fa22998e1adad37da79e4d32b5bc07';
+  'sha256:f96f6be3d81ec93819b443c665c575c609342fca840df90d4d87dae314a5b913';
 
 /**
  * The release manifest with the operator's image fixed by digest, in its

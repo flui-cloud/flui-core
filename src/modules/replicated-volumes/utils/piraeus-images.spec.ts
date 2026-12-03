@@ -7,8 +7,11 @@ const imageConfig = [
   'base: quay.io/piraeusdatastore',
   'components:',
   '  linstor-satellite:',
-  '    tag: v1.35.2',
+  '    tag: v1.35.3',
   '    image: piraeus-server',
+  '  linstor-csi:',
+  '    tag: v1.13.2',
+  '    image: piraeus-csi',
   '  drbd-module-loader:',
   '    tag: v9.3.4',
   '    image: drbd9-resolute',
@@ -32,7 +35,7 @@ const manifest = [
       template: {
         spec: {
           containers: [
-            { image: 'quay.io/piraeusdatastore/piraeus-operator:v2.12.0' },
+            { image: 'quay.io/piraeusdatastore/piraeus-operator:v2.12.1' },
           ],
         },
       },
@@ -55,7 +58,7 @@ describe('the volume engine pinned by digest', () => {
     ) as any;
 
     expect(config.components['linstor-satellite'].digest).toBe(
-      PIRAEUS_IMAGE_DIGESTS['quay.io/piraeusdatastore/piraeus-server:v1.35.2'],
+      PIRAEUS_IMAGE_DIGESTS['quay.io/piraeusdatastore/piraeus-server:v1.35.3'],
     );
     expect(config.components['drbd-module-loader'].digest).toBe(
       PIRAEUS_IMAGE_DIGESTS['quay.io/piraeusdatastore/drbd9-resolute:v9.3.4'],
@@ -64,12 +67,25 @@ describe('the volume engine pinned by digest', () => {
       PIRAEUS_IMAGE_DIGESTS['quay.io/piraeusdatastore/drbd9-noble:v9.3.4'],
     );
     expect(docs[1].spec.template.spec.containers[0].image).toBe(
-      `quay.io/piraeusdatastore/piraeus-operator:v2.12.0@${PIRAEUS_IMAGE_DIGESTS['quay.io/piraeusdatastore/piraeus-operator:v2.12.0']}`,
+      `quay.io/piraeusdatastore/piraeus-operator:v2.12.1@${PIRAEUS_IMAGE_DIGESTS['quay.io/piraeusdatastore/piraeus-operator:v2.12.1']}`,
     );
   });
 
+  it('takes the newer patch of a helper the manifest names, never of the DRBD module', () => {
+    const docs = yaml.loadAll(pinnedPiraeusManifest(manifest, sha)) as any[];
+    const config = yaml.load(
+      docs[0].data['0_piraeus_datastore_images.yaml'],
+    ) as any;
+
+    expect(config.components['linstor-csi'].tag).toBe('v1.13.3');
+    expect(config.components['linstor-csi'].digest).toBe(
+      PIRAEUS_IMAGE_DIGESTS['quay.io/piraeusdatastore/piraeus-csi:v1.13.3'],
+    );
+    expect(config.components['drbd-module-loader'].tag).toBe('v9.3.4');
+  });
+
   it('refuses an image it has no digest for, rather than running it by tag', () => {
-    const other = manifest.replace('v1.35.2', 'v1.99.0');
+    const other = manifest.replace('v1.35.3', 'v1.99.0');
     expect(() =>
       pinnedPiraeusManifest(
         other,

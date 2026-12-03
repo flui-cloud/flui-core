@@ -1,4 +1,4 @@
-export const PIRAEUS_VERSION = 'v2.12.0';
+export const PIRAEUS_VERSION = 'v2.12.1';
 export const PIRAEUS_MANIFEST_URL = `https://github.com/piraeusdatastore/piraeus-operator/releases/download/${PIRAEUS_VERSION}/manifest.yaml`;
 export const PIRAEUS_NAMESPACE = 'piraeus-datastore';
 export const PIRAEUS_OPERATOR_DEPLOYMENT =
