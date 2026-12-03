@@ -218,14 +218,36 @@ export function changedManifestSets(
   }
 }
 
-/** The images the bootstrap manifests of a checkout declare; empty without one. */
+/** `sed` rewrites that fix an upstream manifest's image by digest: `#ref#&@sha256:…#`. */
+const SCRIPT_PIN = /#([a-z0-9./-]+:[A-Za-z0-9._-]+)#&@(sha256:[0-9a-f]{64})#/g;
+
+/**
+ * The images a bootstrap checkout runs, empty without one: those its manifests
+ * declare and those its scripts fix by digest in an upstream manifest they
+ * apply, such as cert-manager's.
+ */
 export function bootstrapImages(repo: string): string[] {
   const dir = path.join(repo, 'manifests');
   if (!fs.existsSync(dir)) return [];
   const files = (fs.readdirSync(dir, { recursive: true }) as string[])
     .filter((f) => /\.ya?ml$/.test(f))
     .map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
-  return manifestImages(files);
+  const scripts = path.join(repo, 'scripts');
+  const pinned = fs.existsSync(scripts)
+    ? fs
+        .readdirSync(scripts)
+        .filter((f) => f.endsWith('.sh'))
+        .flatMap((f) =>
+          [
+            ...fs
+              .readFileSync(path.join(scripts, f), 'utf8')
+              .matchAll(SCRIPT_PIN),
+          ].map((m) => `${m[1]}@${m[2]}`),
+        )
+    : [];
+  return [...new Set([...manifestImages(files), ...pinned])].sort((a, b) =>
+    a.localeCompare(b),
+  );
 }
 
 function securityOf(

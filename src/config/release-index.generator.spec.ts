@@ -118,6 +118,15 @@ describe('release-index generator', () => {
         '      containers:\n        - image: redis:7-alpine\n',
       );
       expect(bootstrapImages(repo)).toEqual(['redis:7-alpine']);
+      mkdirSync(join(repo, 'scripts'));
+      writeFileSync(
+        join(repo, 'scripts', 'init.sh'),
+        `sed -i -e 's#quay.io/jetstack/cert-manager-controller:v1.21.3#&@sha256:${'b'.repeat(64)}#' m.yaml\n`,
+      );
+      expect(bootstrapImages(repo)).toEqual([
+        `quay.io/jetstack/cert-manager-controller:v1.21.3@sha256:${'b'.repeat(64)}`,
+        'redis:7-alpine',
+      ]);
       expect(bootstrapImages(join(repo, 'missing'))).toEqual([]);
     } finally {
       rmSync(repo, { recursive: true, force: true });
