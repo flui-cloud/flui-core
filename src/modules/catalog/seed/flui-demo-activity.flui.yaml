@@ -18,8 +18,8 @@ metadata:
     - sse
     - composed
   license: MIT
-  version: '0.1.0'
-  maintainedAt: '2026-06-29'
+  version: '0.1.1'
+  maintainedAt: '2026-12-03'
   links:
     source: https://github.com/flui-cloud/flui-demo-app
   ratings:
@@ -190,7 +190,7 @@ spec:
       image:
         registry: ghcr.io
         repository: flui-cloud/flui-demo-app
-        tag: '0.1.0@sha256:8f20b11306a44eaa96aa0573ed6541293d3d84de3f14e53dba74041cde76de23'
+        tag: '0.1.1@sha256:1caad174fcea5a7c3ab9896f704a1c7b1962f0608e8a55868d5d99f202899cba'
       ports:
         - name: http
           internal: 3000
