@@ -66,10 +66,21 @@ function build(
   env: Record<string, string> = {},
 ) {
   const emitAlert = jest.fn();
-  const gateway = { emitAlert } as unknown as UserEventsGateway;
+  const gateway = {
+    emitAlert,
+    connectedUsers: jest
+      .fn()
+      .mockResolvedValue([
+        { userId: 'admin-1' },
+        { userId: 'guest-1' },
+        { userId: 'maintainer-1' },
+      ]),
+  } as unknown as UserEventsGateway;
   const moduleRef = { get: jest.fn().mockReturnValue(gateway) };
-  const users = {
-    find: jest.fn().mockResolvedValue([{ id: 'admin-1' }, { id: 'admin-2' }]),
+  const audience = {
+    mayHear: jest.fn(
+      async (u: { userId: string }) => !u.userId.startsWith('guest'),
+    ),
   };
   const destinations = {
     find: jest.fn().mockResolvedValue(rows),
@@ -86,12 +97,12 @@ function build(
   const service = new AlertRoutingService(
     config as never,
     destinations as never,
-    users as never,
     mail as never,
+    audience as never,
     encryption as never,
     moduleRef as never,
   );
-  return { service, emitAlert, users, destinations, mail };
+  return { service, emitAlert, audience, destinations, mail };
 }
 
 beforeEach(() => {
@@ -110,13 +121,17 @@ describe('AlertRoutingService — the bell', () => {
     expect(emitAlert.mock.calls.map((c) => c[0])).toEqual(['owner-1']);
   });
 
-  it('rings every administrator for an alert nobody owns', async () => {
-    const { service, emitAlert } = build();
+  it('rings whoever is signed in and runs the installation for an alert nobody owns, and no guest', async () => {
+    const { service, emitAlert, audience } = build();
     await service.deliver('fired', event(), { ownerUserId: null });
     expect(emitAlert.mock.calls.map((c) => c[0])).toEqual([
       'admin-1',
-      'admin-2',
+      'maintainer-1',
     ]);
+    expect(audience.mayHear).toHaveBeenCalledWith(
+      { userId: 'guest-1' },
+      'FluiNodeDown',
+    );
     expect(emitAlert.mock.calls[0][1]).toEqual(
       expect.objectContaining({
         kind: 'fired',

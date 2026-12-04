@@ -16,6 +16,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { AlertEventsService } from '../services/alert-events.service';
+import { AlertAudienceService } from '../services/alert-audience.service';
 import { AlertEventEntity } from '../entities/alert-event.entity';
 import { ApplicationService } from '../../applications/services/application.service';
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
@@ -41,6 +42,7 @@ export class AlertEventsController {
     private readonly alertEvents: AlertEventsService,
     private readonly applicationService: ApplicationService,
     private readonly applicationAccess: ApplicationAccessService,
+    private readonly audience: AlertAudienceService,
   ) {}
 
   @Get('applications/:id/alerts')
@@ -94,27 +96,32 @@ export class AlertEventsController {
   }
 
   /**
-   * Admin-only, and deliberately a separate route rather than a flag on the others:
-   * infrastructure annotations carry node hostnames and internal service ids, which
-   * are exactly the things a tenant should not be able to enumerate.
+   * A separate route rather than a flag on the others: infrastructure
+   * annotations carry node hostnames and internal service ids, which are exactly
+   * the things a tenant should not be able to enumerate. Open to whoever the
+   * same alerts ring for — administrators and holders of `cluster:manage` across
+   * the installation — and never to a demo guest.
    */
   @Get('alerts/infrastructure')
   @ApiOperation({
     summary: 'Get infrastructure alerts',
     description:
       'Node alerts and any alert whose subject could not be attributed to an ' +
-      'application. Requires an administrator.',
+      'application. Requires an administrator or cluster:manage across the installation.',
   })
   @ApiResponse({ status: 200, type: AlertEventsResponseDto })
-  @ApiResponse({ status: 403, description: 'Not an administrator' })
+  @ApiResponse({
+    status: 403,
+    description: 'Neither an administrator nor managing the infrastructure',
+  })
   async getInfrastructureAlerts(
     @Query() query: AlertEventsQueryDto,
     @Req() req: Request,
   ): Promise<AlertEventsResponseDto> {
     const user = req.user as AuthenticatedUser | undefined;
-    if (!user?.isAdmin) {
+    if (!(await this.audience.mayHear(user, ''))) {
       throw new ForbiddenException(
-        'Infrastructure alerts require an administrator',
+        'Infrastructure alerts require managing the infrastructure across the installation',
       );
     }
     const rows = await this.alertEvents.listInfrastructure({

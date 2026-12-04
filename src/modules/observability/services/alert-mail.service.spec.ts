@@ -52,6 +52,9 @@ const build = (
     find: async () => over.admins ?? [{ email: 'admin@example.test' }],
   };
   const clusters = { findOne: async () => over.cluster ?? null };
+  const audience = {
+    mailRecipients: async () => (await users.find()).map((a) => a.email),
+  };
   return {
     sent,
     service: new AlertMailService(
@@ -59,6 +62,7 @@ const build = (
       sender as never,
       users as never,
       clusters as never,
+      audience as never,
     ),
   };
 };
@@ -214,6 +218,7 @@ describe('AlertMailService', () => {
         find: async () => [{ email: 'a@b.test' }],
       } as never,
       { findOne: async () => null } as never,
+      { mailRecipients: async () => ['a@b.test'] } as never,
     );
 
     await expect(failing.deliver('fired', event())).resolves.toBe(false);

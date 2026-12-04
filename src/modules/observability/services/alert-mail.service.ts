@@ -7,6 +7,7 @@ import { UserEntity } from '../../auth/entities/user.entity';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { AlertEventEntity } from '../entities/alert-event.entity';
 import { AlertMailAudience, renderAlertMail } from './alert-mail.template';
+import { AlertAudienceService } from './alert-audience.service';
 
 /**
  * Severities that are worth an email.
@@ -56,6 +57,7 @@ export class AlertMailService {
     private readonly users: Repository<UserEntity>,
     @InjectRepository(ClusterEntity)
     private readonly clusters: Repository<ClusterEntity>,
+    private readonly audience: AlertAudienceService,
   ) {}
 
   configured(): boolean {
@@ -75,7 +77,10 @@ export class AlertMailService {
     if (!this.configured()) return false;
     if (!this.emailed(event, subject)) return false;
 
-    const { to, audience } = await this.recipients(subject.ownerUserId ?? null);
+    const { to, audience } = await this.recipients(
+      subject.ownerUserId ?? null,
+      event.alertname,
+    );
     if (to.length === 0) {
       this.logger.warn(
         `No recipient for ${event.alertname}: nobody owns it and no administrator has an address`,
@@ -144,12 +149,13 @@ export class AlertMailService {
   }
 
   /**
-   * Who hears about it. An owner when the alert has one, the instance's
-   * administrators when it does not — a node going down is nobody's application
-   * and everybody's problem.
+   * Who hears about it. An owner when the alert has one; when it does not, the
+   * people who run the instance — administrators and whoever holds the area
+   * across the whole installation.
    */
   private async recipients(
     ownerUserId: string | null,
+    alertname: string,
   ): Promise<{ to: string[]; audience: AlertMailAudience }> {
     if (ownerUserId) {
       const owner = await this.users.findOne({
@@ -159,12 +165,8 @@ export class AlertMailService {
       if (owner?.email) return { to: [owner.email], audience: 'owner' };
     }
 
-    const admins = await this.users.find({
-      where: { isAdmin: true },
-      select: { email: true },
-    });
     return {
-      to: admins.map((a) => a.email).filter((e): e is string => !!e),
+      to: await this.audience.mailRecipients(alertname),
       audience: 'admin',
     };
   }

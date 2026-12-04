@@ -13,6 +13,7 @@ import { WsAuthService } from '../services/ws-auth.service';
 import { installWsAuth } from '../utils/ws-auth-middleware.util';
 import { WS_CORS } from '../../../config/cors-origin.config';
 import { carriesAdminReach } from '../utils/credential-ceiling.util';
+import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
 
 export interface AlertNotificationPayload {
   id: string;
@@ -102,6 +103,16 @@ export class UserEventsGateway implements OnGatewayInit {
    */
   emitScaling(fluiUserId: string, payload: ScalingNotificationPayload): void {
     this.server.to(`user:${fluiUserId}`).emit('scaling:event', payload);
+  }
+
+  /** Whoever has this namespace open right now, once each, as their socket authenticated them. */
+  async connectedUsers(): Promise<AuthenticatedUser[]> {
+    const byId = new Map<string, AuthenticatedUser>();
+    for (const socket of await this.server.fetchSockets()) {
+      const user = (socket.data as { user?: AuthenticatedUser }).user;
+      if (user?.userId && !byId.has(user.userId)) byId.set(user.userId, user);
+    }
+    return [...byId.values()];
   }
 
   emitAlert(fluiUserId: string, payload: AlertNotificationPayload): void {

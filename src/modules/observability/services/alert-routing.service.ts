@@ -10,11 +10,11 @@ import {
   guardedRequest,
   isAllowedHost,
 } from '../../../common/net/egress-guard';
-import { UserEntity } from '../../auth/entities/user.entity';
 import { UserEventsGateway } from '../../auth/gateway/user-events.gateway';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { AlertDestinationEntity } from '../entities/alert-destination.entity';
 import { AlertEventEntity } from '../entities/alert-event.entity';
+import { AlertAudienceService } from './alert-audience.service';
 import { AlertMailService } from './alert-mail.service';
 import { alertDashboardLink } from './alert-mail.template';
 import { meetsFloor, signAlertWebhook } from './alert-routing.util';
@@ -51,9 +51,8 @@ export class AlertRoutingService {
     private readonly config: ConfigService,
     @InjectRepository(AlertDestinationEntity)
     private readonly destinations: Repository<AlertDestinationEntity>,
-    @InjectRepository(UserEntity)
-    private readonly users: Repository<UserEntity>,
     private readonly mail: AlertMailService,
+    private readonly audience: AlertAudienceService,
     private readonly encryption: EncryptionService,
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
@@ -147,12 +146,7 @@ export class AlertRoutingService {
       if (!gateway) return;
       const recipients = ownerUserId
         ? [ownerUserId]
-        : (
-            await this.users.find({
-              where: { isAdmin: true },
-              select: { id: true },
-            })
-          ).map((u) => u.id);
+        : await this.hearersOnline(gateway, event.alertname);
       for (const userId of recipients) {
         gateway.emitAlert(userId, {
           id: event.id,
@@ -170,6 +164,18 @@ export class AlertRoutingService {
         `Bell for ${event.alertname} not rung: ${(error as Error).message}`,
       );
     }
+  }
+
+  /** Whoever is signed in right now and runs what no application owns. */
+  private async hearersOnline(
+    gateway: UserEventsGateway,
+    alertname: string,
+  ): Promise<string[]> {
+    const out: string[] = [];
+    for (const user of await gateway.connectedUsers()) {
+      if (await this.audience.mayHear(user, alertname)) out.push(user.userId);
+    }
+    return out;
   }
 
   private async email(

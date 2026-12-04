@@ -36,6 +36,7 @@ import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entit
 import { AlertEventEntity } from './entities/alert-event.entity';
 import { UserEntity } from '../auth/entities/user.entity';
 import { MailModule } from '../mail/mail.module';
+import { AlertAudienceService } from './services/alert-audience.service';
 import { AlertMailService } from './services/alert-mail.service';
 import { AlertRoutingService } from './services/alert-routing.service';
 import { AlertDestinationsService } from './services/alert-destinations.service';
@@ -107,6 +108,7 @@ import { ApplicationsModule } from '../applications/applications.module';
     ApplicationTrafficService,
     AlertEventsService,
     AlertMailService,
+    AlertAudienceService,
     AlertRoutingService,
     AlertDestinationsService,
     AlertMaintenanceScheduler,
@@ -119,6 +121,7 @@ import { ApplicationsModule } from '../applications/applications.module';
     ApplicationTrafficService,
     AlertEventsService,
     AlertMailService,
+    AlertAudienceService,
     AlertRoutingService,
   ],
 })
