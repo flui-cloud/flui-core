@@ -16,11 +16,30 @@ import {
   MapDetail,
   projectRepositoryApply,
   projectRepositoryMap,
+  repositoryMapForModel,
   unitIdsOf,
 } from './repo-map.views';
+import { untrusted, untrustedDeep } from './untrusted-text';
 
 /** Path-segment safety: a value from a model is input, not a literal. */
 const enc = encodeURIComponent;
+
+const REPO_LIST_TEXT_MAX = 300;
+const UNIT_LIST_MAX = 1000;
+
+/**
+ * The connected repositories, with what their owners wrote — a description, a
+ * name — cleaned on the way to the model. The empty answer carries Flui's own
+ * note, which stays whole.
+ */
+function repositoryListForModel(data: unknown): unknown {
+  if (Array.isArray(data)) return untrustedDeep(data, REPO_LIST_TEXT_MAX);
+  const empty = data as { repositories?: unknown[]; note?: string };
+  return {
+    ...empty,
+    repositories: untrustedDeep(empty.repositories, REPO_LIST_TEXT_MAX),
+  };
+}
 
 /**
  * `owner/repo`, from either of the two things a model hands over. Anything that
@@ -155,6 +174,7 @@ export const REPO_TOOLS: ToolDef[] = [
           : 'This is empty because GitHub is not connected at all, not because the person has no repositories. Nothing can be deployed from a repository until that is fixed — send them through github_connect, and do not list or guess repository names.',
       };
     },
+    forModel: repositoryListForModel,
   }),
   defineTool({
     name: 'integration_status',
@@ -352,12 +372,13 @@ export const REPO_TOOLS: ToolDef[] = [
           // Silently answering with empty arrays would read as "this unit has
           // nothing in it", which is the one wrong answer a model cannot detect.
           throw new Error(
-            `This repository has no unit "${args.unitId}". Units mapped at this commit: ${ids.length ? ids.join(', ') : '(none)'}. Call again without unitId to see the whole map.`,
+            `This repository has no unit "${args.unitId}". Units mapped at this commit: ${ids.length ? untrusted(ids.join(', '), UNIT_LIST_MAX) : '(none)'}. Call again without unitId to see the whole map.`,
           );
         }
       }
       return projectRepositoryMap(map, detail, args.unitId);
     },
+    forModel: repositoryMapForModel,
   }),
   defineTool({
     name: 'repo_map_apply',

@@ -7,9 +7,12 @@ import {
   resolveClusterId,
   ToolDef,
 } from './mcp-tool.util';
+import { untrustedDeep } from './untrusted-text';
 
 /** Path-segment safety: an id from a model is input, not a literal. */
 const enc = encodeURIComponent;
+
+const ALERT_TEXT_MAX = 500;
 
 /** Parse a compact relative window ("15m", "1h", "6h", "2d", "1w") to milliseconds. */
 function durationToMs(since: string): number | undefined {
@@ -134,6 +137,7 @@ export const OBSERVABILITY_TOOLS: ToolDef[] = [
         alerts: page.alerts,
       };
     },
+    forModel: (data) => untrustedDeep(data, ALERT_TEXT_MAX),
   }),
   defineTool({
     name: 'log_sources',

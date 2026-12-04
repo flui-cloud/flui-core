@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { MCP_SCOPE } from '../constants/mcp-scopes';
 import { defineTool, ToolDef } from './mcp-tool.util';
+import { untrustedDeep } from './untrusted-text';
+
+const MAIL_TEXT_MAX = 320;
 
 const FAILURE_KINDS = new Set(['bounced', 'complained', 'deferred']);
 
@@ -67,7 +70,7 @@ export const MAIL_TOOLS: ToolDef[] = [
           acc[kind] = (acc[kind] ?? 0) + 1;
           return acc;
         }, {}),
-        failures: failed.slice(0, 25),
+        failures: untrustedDeep(failed.slice(0, 25), MAIL_TEXT_MAX),
         failures_truncated: failed.length > 25,
       };
     },
@@ -96,5 +99,6 @@ export const MAIL_TOOLS: ToolDef[] = [
     scope: MCP_SCOPE.MAIL_READ,
     inputSchema: {},
     run: (_args, ctx) => ctx.api.get('/mail/suppressions'),
+    forModel: (data) => untrustedDeep(data, MAIL_TEXT_MAX),
   }),
 ];

@@ -26,6 +26,9 @@ import {
   startedOutcome,
   ToolDef,
 } from './mcp-tool.util';
+import { untrusted } from './untrusted-text';
+
+const OPERATION_ERROR_MAX = 800;
 
 /**
  * What a removal preview should read like to a model that is about to suggest a
@@ -143,7 +146,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
         done: terminal,
         progress: terminal ? undefined : op.progress,
         step,
-        error: op.errorMessage,
+        error: untrusted(op.errorMessage, OPERATION_ERROR_MAX),
         note,
       };
     },

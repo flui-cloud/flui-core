@@ -6,10 +6,13 @@ import {
   defineTool,
   ToolDef,
 } from './mcp-tool.util';
+import { untrusted, untrustedDeep } from './untrusted-text';
 
 const enc = encodeURIComponent;
 
 const MODEL_QUERY_MAX = 200;
+const MODEL_NAME_MAX = 128;
+const POOLER_TEXT_MAX = 200;
 
 interface SessionView {
   pid: number;
@@ -52,7 +55,7 @@ export function sessionsForModel(data: unknown): unknown {
       backendStart: s.backendStart,
       kind: s.kind,
       via: s.via,
-      app: s.clientApp?.name ?? null,
+      app: untrusted(s.clientApp?.name, MODEL_NAME_MAX) ?? null,
       state: s.state,
       waitingOn: s.waitEventType ? `${s.waitEventType}:${s.waitEvent}` : null,
       xactAgeMs: s.xactAgeMs,
@@ -60,10 +63,10 @@ export function sessionsForModel(data: unknown): unknown {
       writing: s.writing,
       blockedBy: s.blockedBy,
       blocks: s.blocks,
-      query: s.query.slice(0, MODEL_QUERY_MAX),
+      query: untrusted(s.query, MODEL_QUERY_MAX),
       actions: s.actions,
     })),
-    pooler: v.pooler,
+    pooler: untrustedDeep(v.pooler, POOLER_TEXT_MAX),
   };
 }
 

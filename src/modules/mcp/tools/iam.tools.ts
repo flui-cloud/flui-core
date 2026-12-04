@@ -2,8 +2,12 @@ import { z } from 'zod';
 import { defineTool, ToolDef } from './mcp-tool.util';
 import { MCP_SCOPE } from '../constants/mcp-scopes';
 import { ASSIGNABLE_ROLE_KEYS } from '../../iam/constants/iam-roles';
+import { untrustedDeep } from './untrusted-text';
 
 const enc = encodeURIComponent;
+
+const REQUEST_TEXT_MAX = 500;
+const AUDIT_TEXT_MAX = 254;
 
 /**
  * What the model should be told about an access change, and in what order.
@@ -270,6 +274,7 @@ export const IAM_TOOLS: ToolDef[] = [
     inputSchema: {},
     scope: MCP_SCOPE.IAM_READ,
     run: (_args, ctx) => ctx.api.get('/iam/access-requests'),
+    forModel: (data) => untrustedDeep(data, REQUEST_TEXT_MAX),
   }),
   defineTool({
     name: 'access_request_create',
@@ -380,6 +385,7 @@ export const IAM_TOOLS: ToolDef[] = [
       const suffix = qs ? `?${qs}` : '';
       return ctx.api.get(`/audit/events${suffix}`);
     },
+    forModel: (data) => untrustedDeep(data, AUDIT_TEXT_MAX),
   }),
   defineTool({
     name: 'identity_console_status',

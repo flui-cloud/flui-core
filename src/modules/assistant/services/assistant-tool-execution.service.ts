@@ -18,7 +18,7 @@ import { describeError } from '../../shared/utils/error.util';
 import { AgentToolStep, PendingAction } from '../interfaces/agent';
 import { ChatCompletionMessage, ToolCall } from '../interfaces/chat-completion';
 import { cacheKey, modelView, parseArgs, recordTool } from './tool-call.util';
-import { READ_SURFACE_TOOL } from './surface-block.util';
+import { READ_SURFACE_TOOL, renderFullSurface } from './surface-block.util';
 import { AssistantPendingActionsService } from './assistant-pending-actions.service';
 import { AssistantProposalsService } from './assistant-proposals.service';
 import { isOfferedToGuest } from '../../mcp/services/sandbox-tool-visibility';
@@ -300,7 +300,8 @@ export class AssistantToolExecutionService {
   /**
    * `read_surface`: hand back the full, already-accepted Semantic Surface for this
    * turn — nothing this returns was not already sent to the model in compact form
-   * as the digest (§8.4); this is the same object, just untrimmed. Never routes
+   * as the digest (§8.4); this is the same object, untrimmed, under the same
+   * fence and the same cleaning of its strings. Never routes
    * through `ctx.api` (there is nothing to fetch, it is already on the context),
    * so none of the scope/tier/idempotency machinery `execOne`'s normal path runs
    * applies here.
@@ -339,12 +340,12 @@ export class AssistantToolExecutionService {
       });
       return 'There is no Semantic Surface on this turn — the interface either sent none, or it was rejected (e.g. a stale revision). Answer from the conversation alone.';
     }
-    const json = JSON.stringify(ctx.semanticSurface);
+    const fenced = renderFullSurface(ctx.semanticSurface);
     await recordTool(this.audit, ctx, name, auditDef, true, undefined, {
       data: { surfaceId: ctx.semanticSurface.surface.id },
     });
     steps.push({ toolCallId: tc.id, name, ok: true });
-    return json;
+    return fenced;
   }
 
   /**

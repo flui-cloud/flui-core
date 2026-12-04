@@ -8,8 +8,14 @@
  * around them.
  */
 
+import { untrusted, untrustedDeep } from './untrusted-text';
+
 /** Path-segment safety: an id from a model is input, not a literal. */
 export const enc = encodeURIComponent;
+
+const DEBUG_TEXT_MAX = 300;
+const DEBUG_REASON_MAX = 64;
+const DEBUG_CHANGE_TEXT_MAX = 200;
 
 // Explicit sentinel so a weak model reads "no endpoint" rather than guessing one
 // exists (or deflecting to the CLI) when the url/internalUrl fields are simply absent.
@@ -140,24 +146,27 @@ export function podDebugView(data: unknown): unknown {
       name: c.name,
       ready: c.ready,
       restarts: c.restartCount,
-      problem: containerProblem(c.state),
+      problem: untrusted(containerProblem(c.state), DEBUG_TEXT_MAX),
     })),
     missingMounts: (p.volumes ?? [])
       .filter((v) => v.exists === false)
       .map((v) => v.name),
     events: (p.events ?? []).slice(0, 6).map((e) => ({
       type: e.type,
-      reason: e.reason,
-      message: e.message,
+      reason: untrusted(e.reason, DEBUG_REASON_MAX),
+      message: untrusted(e.message, DEBUG_TEXT_MAX),
       count: e.count,
     })),
     ...(p.latestSuggestion
       ? {
           suggestion: {
             diagnosisId: p.latestDiagnosisId,
-            says: p.latestSuggestion.message,
+            says: untrusted(p.latestSuggestion.message, DEBUG_TEXT_MAX),
             appliable: p.latestSuggestion.type === 'resources',
-            change: p.latestSuggestion.payload,
+            change: untrustedDeep(
+              p.latestSuggestion.payload,
+              DEBUG_CHANGE_TEXT_MAX,
+            ),
           },
         }
       : {}),

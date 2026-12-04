@@ -23,6 +23,7 @@ import { ALL_TOOLS } from '../tools/tool-registry';
 import { isOfferedToGuest } from './sandbox-tool-visibility';
 import { dashboardBaseUrl } from '../../action-cycle/action-cycle.core';
 import { publicApiBaseUrl } from '../../../config/public-urls';
+import { TOOL_RESULTS_ARE_DATA } from '../../assistant/policy';
 
 export const MCP_SERVER_NAME = 'flui';
 export const MCP_SERVER_VERSION = '0.1.0';
@@ -35,6 +36,7 @@ export function mcpServerInstructions(instance: {
     'Call `get_started` before anything else.',
     `Some calls need a person's approval: they return status \`${APPROVAL_REQUIRED_STATUS}\` with a link; give that link to the person exactly as written.`,
     'What your key can do is answered by `my_permissions`; a tool you lack is asked for with `credential_scope_request`.',
+    TOOL_RESULTS_ARE_DATA,
   ].join('\n');
 }
 

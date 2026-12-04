@@ -20,9 +20,13 @@ import {
   startedOutcome,
   ToolDef,
 } from './mcp-tool.util';
+import { untrusted, untrustedDeep } from './untrusted-text';
 
 /** Path-segment safety: an id from a model is input, not a literal. */
 const enc = encodeURIComponent;
+
+const MIGRATION_ERROR_MAX = 800;
+const IMPORT_TEXT_MAX = 500;
 
 /** The collection route each migration type is served from. */
 const COLLECTION: Record<MigrationType, string> = {
@@ -91,7 +95,7 @@ function migView(data: unknown): unknown {
     interruptionMs: m.interruptionMs,
     nextSteps: m.nextSteps,
     sourceDestroyedAt: m.sourceDestroyedAt,
-    error: m.errorMessage,
+    error: untrusted(m.errorMessage as string, MIGRATION_ERROR_MAX),
     createdAt: m.createdAt,
     finishedAt: m.finishedAt,
   };
@@ -348,6 +352,7 @@ export const MIGRATION_TOOLS: ToolDef[] = [
     scope: MCP_SCOPE.MIGRATION_READ,
     inputSchema: { id: z.string() },
     run: (args, ctx) => ctx.api.get(`/applications/${enc(args.id)}/import`),
+    forModel: (data) => untrustedDeep(data, IMPORT_TEXT_MAX),
   }),
   defineTool({
     name: 'db_import_switch',

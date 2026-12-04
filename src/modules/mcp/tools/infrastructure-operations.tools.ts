@@ -99,6 +99,46 @@ function queued(
   );
 }
 
+/** A piece of a node's install log, as `GET .../log/chunk` answers it. */
+interface InstallLogChunk {
+  operationId?: string;
+  status?: string;
+  text?: string;
+  since?: number;
+  next?: number;
+  more?: boolean;
+  captured?: boolean;
+  truncated?: boolean;
+  done?: boolean;
+  note?: string | null;
+}
+
+/**
+ * A piece of a node's install log as the model is told about it: where it
+ * starts and ends and how much it holds, never its lines — the same choice as
+ * `app_logs`. The log is whatever the node's bootstrap printed, so it is read by
+ * a person, and the model keeps only what following the install needs.
+ */
+function installLogView(data: unknown): unknown {
+  const chunk = data as InstallLogChunk;
+  const text = chunk.text ?? '';
+  const lineBreaks = text.split('\n').length - 1;
+  return {
+    operationId: chunk.operationId,
+    status: chunk.status,
+    since: chunk.since,
+    next: chunk.next,
+    more: chunk.more,
+    done: chunk.done,
+    captured: chunk.captured,
+    truncated: chunk.truncated,
+    lines: text && !text.endsWith('\n') ? lineBreaks + 1 : lineBreaks,
+    note: chunk.note,
+    logLines:
+      'Not included here, by design: a person reads them with `flui node logs <operationId>`, and for a new cluster on its progress page in the dashboard. Do not quote, summarise or diagnose the log from this result; for why a node install failed, use operation_status and point the person to the log.',
+  };
+}
+
 export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
   defineTool({
     name: 'cluster_maintenance',
@@ -259,7 +299,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
     name: 'node_install_log',
     routes: ['GET /infrastructure/operations/:id/log/chunk'],
     description:
-      "Read the install log of a node that an operation is creating — the first node of a new cluster, or a single added node — a piece at a time. Read-only. Start with `since` 0 (or omit it); pass the answer's `next` as `since` to read on. `more` true means another piece is already waiting, so read again at once; `done` true means the operation finished and the end was reached, so stop. While the node installs, wait a few seconds between reads. When `captured` is false the log is empty and `note` says why: relay it as it is instead of saying the log is empty. The operationId comes from the tool that added the node or from operation_status.",
+      "Follow the install log of a node that an operation is creating — the first node of a new cluster, or a single added node — a piece at a time. Read-only. You get where each piece starts and ends and how many lines it holds, never the lines: a person reads them with `flui node logs <operationId>`. Start with `since` 0 (or omit it); pass the answer's `next` as `since` to read on. `more` true means another piece is already waiting, so read again at once; `done` true means the operation finished and the end was reached, so stop. While the node installs, wait a few seconds between reads. When `captured` is false the log is empty and `note` says why: relay it as it is instead of saying the log is empty. The operationId comes from the tool that added the node or from operation_status.",
     scope: MCP_SCOPE.INFRA_READ,
     inputSchema: {
       operationId: z.string().describe('The operation that creates the node.'),
@@ -272,6 +312,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
         `/infrastructure/operations/${encoded(args.operationId)}/log/chunk`,
         { since: args.since ?? 0 },
       ),
+    forModel: installLogView,
   }),
 
   defineTool({

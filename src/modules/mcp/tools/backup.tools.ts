@@ -2,9 +2,37 @@ import { z } from 'zod';
 import { CreateBackupJobDto } from '../../backups/dto/create-backup-job.dto';
 import { MCP_SCOPE } from '../constants/mcp-scopes';
 import { defineTool, ToolDef } from './mcp-tool.util';
+import { untrusted, untrustedDeep } from './untrusted-text';
 
 /** Path-segment safety: an id from a model is input, not a literal. */
 const enc = encodeURIComponent;
+
+const BROWSE_ENTRIES_MAX = 100;
+const FILE_NAME_MAX = 255;
+const BROWSE_PATH_MAX = 1024;
+
+/**
+ * One directory of a volume backup as the model reads it. File names are
+ * written by the application and by its users, so each is cleaned, and the
+ * listing stops at a hundred entries and says how many there were.
+ */
+function backupBrowseView(data: unknown): unknown {
+  const listing = data as {
+    backupId?: string;
+    path?: string;
+    isFile?: boolean;
+    entries?: unknown[];
+  };
+  const entries = listing.entries ?? [];
+  return {
+    backupId: listing.backupId,
+    path: untrusted(listing.path, BROWSE_PATH_MAX),
+    isFile: listing.isFile,
+    total: entries.length,
+    entries: untrustedDeep(entries.slice(0, BROWSE_ENTRIES_MAX), FILE_NAME_MAX),
+    entriesTruncated: entries.length > BROWSE_ENTRIES_MAX,
+  };
+}
 
 /**
  * Backup control tools: read the backup posture, list backups, run an
@@ -191,7 +219,7 @@ export const BACKUP_TOOLS: ToolDef[] = [
     name: 'app_volume_backup_browse',
     routes: ['GET /applications/:id/volume-backups/:backupId/files'],
     description:
-      'List one directory inside a kopia volume backup (backupId from app_volume_backup_list, where browsable is true). `path` is relative to the volume root; omit it for the root. Each entry has name, type (directory | file | symlink), size, modifiedAt and mode. Nothing is restored and no file content is returned.',
+      'List one directory inside a kopia volume backup (backupId from app_volume_backup_list, where browsable is true). `path` is relative to the volume root; omit it for the root. Each entry has name, type (directory | file | symlink), size, modifiedAt and mode; at most 100 entries are listed, `total` says how many the directory holds. Nothing is restored and no file content is returned.',
     scope: MCP_SCOPE.APP_READ,
     inputSchema: {
       applicationId: z.string(),
@@ -203,6 +231,7 @@ export const BACKUP_TOOLS: ToolDef[] = [
         `/applications/${enc(args.applicationId)}/volume-backups/${enc(args.backupId)}/files`,
         args.path ? { path: args.path } : undefined,
       ),
+    forModel: backupBrowseView,
   }),
   defineTool({
     name: 'backup_restore_database',

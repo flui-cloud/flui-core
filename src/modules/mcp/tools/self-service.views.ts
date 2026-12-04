@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { McpApiError } from '../services/mcp-api.client';
 import { enc } from './application-views.util';
 import { McpToolContext } from './mcp-tool.util';
+import { untrusted } from './untrusted-text';
 
 /**
  * How the self-service tools say what came back.
@@ -282,6 +283,11 @@ export interface VariablesView {
 }
 
 const MASKED = '****';
+const VARIABLE_VALUE_MAX = 500;
+const VARIABLE_KEY_MAX = 128;
+
+const variableKeys = (keys?: string[]): string[] =>
+  (keys ?? []).map((key) => untrusted(key, VARIABLE_KEY_MAX));
 
 /**
  * The variables, split the way the product splits them.
@@ -297,14 +303,19 @@ export function variablesView(raw: unknown): unknown {
   const sensitive = new Set(v.sensitiveKeys ?? []);
   const plain: Record<string, string> = {};
   for (const [key, value] of Object.entries(v.data ?? {})) {
-    if (!sensitive.has(key) && value !== MASKED) plain[key] = value;
+    if (!sensitive.has(key) && value !== MASKED) {
+      plain[untrusted(key, VARIABLE_KEY_MAX)] = untrusted(
+        value,
+        VARIABLE_VALUE_MAX,
+      );
+    }
   }
   return {
-    app: v.name,
+    app: untrusted(v.name, VARIABLE_KEY_MAX),
     plain,
-    sensitiveKeys: v.sensitiveKeys ?? [],
-    awaitingAValue: v.pendingKeys ?? [],
-    note: '`plain` carries real values. `sensitiveKeys` are configured and their values are NOT readable from here, by design — never guess or reconstruct one. `awaitingAValue` is declared-but-missing: ask a person for it with app_variable_request, never invent it.',
+    sensitiveKeys: variableKeys(v.sensitiveKeys),
+    awaitingAValue: variableKeys(v.pendingKeys),
+    note: '`plain` carries real values, shown on one line and shortened with … when long, so never copy one back into a write — keys you do not name are left as they are. `sensitiveKeys` are configured and their values are NOT readable from here, by design — never guess or reconstruct one. `awaitingAValue` is declared-but-missing: ask a person for it with app_variable_request, never invent it.',
   };
 }
 

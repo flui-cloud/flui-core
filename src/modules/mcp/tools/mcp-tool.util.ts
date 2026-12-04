@@ -365,8 +365,29 @@ export async function removeApplication(
   };
 }
 
+/**
+ * The most one tool result hands an MCP client, in characters: about the 25k
+ * tokens clients commonly accept before refusing a result outright. Wider than
+ * the in-product assistant's cap because an external agent has the context to
+ * spend, but bounded, because a result is also text a third party can fill.
+ */
+export const MCP_RESULT_MAX_CHARS = 100_000;
+
 export function jsonResult(data: unknown): ToolResult {
-  return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+  const text = JSON.stringify(data, null, 2);
+  if (!text || text.length <= MCP_RESULT_MAX_CHARS) {
+    return { content: [{ type: 'text', text }] };
+  }
+  return {
+    content: [
+      {
+        type: 'text',
+        text:
+          text.slice(0, MCP_RESULT_MAX_CHARS) +
+          `\n…[truncated: this result was ${text.length} characters and only the first ${MCP_RESULT_MAX_CHARS} are shown, so it is not valid JSON past this point. Narrow the request (a filter, a shorter window, one unit, a lower detail) to read the rest.]`,
+      },
+    ],
+  };
 }
 
 export function errorResult(message: string): ToolResult {

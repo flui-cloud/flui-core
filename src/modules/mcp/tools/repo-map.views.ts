@@ -24,7 +24,12 @@
  * wants it — a compact default with a stated way out is not a summary.
  */
 
+import { untrustedDeep } from './untrusted-text';
+
 export type MapDetail = 'decision' | 'evidence' | 'full';
+
+const REPO_TEXT_MAX = 500;
+const RENDERED_YAML_MAX = 8000;
 
 interface Scoped {
   unit?: string | null;
@@ -304,6 +309,22 @@ export function projectRepositoryMap(
     map,
     render,
     note: noteFor(response.read, detail, unitId),
+  };
+}
+
+/**
+ * What reaches the model of a map, at any detail. Nearly every string in it was
+ * read out of somebody else's repository — paths, excerpts, env names, prose
+ * quoting them — so each goes through `untrusted`, and a rendered `yaml` keeps
+ * its lines because it is handed on as the input of another tool. The closing
+ * `note` is Flui's own and stays whole.
+ */
+export function repositoryMapForModel(data: unknown): unknown {
+  if (!isRecord(data)) return untrustedDeep(data, REPO_TEXT_MAX);
+  const { note, ...rest } = data;
+  return {
+    ...untrustedDeep(rest, REPO_TEXT_MAX, { yaml: RENDERED_YAML_MAX }),
+    ...(note === undefined ? {} : { note }),
   };
 }
 
