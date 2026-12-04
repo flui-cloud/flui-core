@@ -1,3 +1,4 @@
+jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('../../common/leadership/advisory-lock', () =>
   jest.requireActual('../../common/leadership/testing/fake-advisory-locks'),
 );
@@ -48,7 +49,11 @@ function operation(over: {
   } as never;
 }
 
-function build(rows: unknown[], affected = 1) {
+function build(
+  rows: unknown[],
+  affected = 1,
+  copies?: { otherVersions: jest.Mock },
+) {
   const repo = {
     manager: {},
     find: jest.fn().mockResolvedValue(rows),
@@ -57,7 +62,14 @@ function build(rows: unknown[], affected = 1) {
   };
   const queue = { add: jest.fn() };
   return {
-    service: new PlatformUpdateResumeService(repo as never, queue as never),
+    service: Object.assign(
+      new PlatformUpdateResumeService(
+        repo as never,
+        queue as never,
+        copies as never,
+      ),
+      { sleep: () => Promise.resolve() },
+    ),
     repo,
     queue,
   };
@@ -174,6 +186,7 @@ describe('PlatformUpdateResumeService — phased updates', () => {
       }),
     ]);
     await service.onApplicationBootstrap();
+    await service.continuing;
 
     const [where, saved] = repo.update.mock.calls[0];
     expect(where).toEqual({ id: 'op-1', status: OperationStatus.IN_PROGRESS });
@@ -189,6 +202,60 @@ describe('PlatformUpdateResumeService — phased updates', () => {
       { operationId: 'op-1' },
       expect.objectContaining({ attempts: 1 }),
     );
+  });
+
+  it('hands the rest of the update over only once no copy of the API on another version is left', async () => {
+    const copies = {
+      otherVersions: jest
+        .fn()
+        .mockResolvedValueOnce(2)
+        .mockResolvedValueOnce(1)
+        .mockResolvedValue(0),
+    };
+    const { service, queue } = build(
+      [
+        phased({
+          targetVersion: RELEASE.version,
+          awaitingSelfRestart: true,
+          running: 'images',
+          deadlineInMs: 5 * MIN,
+        }),
+      ],
+      1,
+      copies,
+    );
+    const added: number[] = [];
+    queue.add.mockImplementation(() => {
+      added.push(copies.otherVersions.mock.calls.length);
+    });
+    await service.onApplicationBootstrap();
+    await service.continuing;
+
+    expect(copies.otherVersions).toHaveBeenCalledTimes(3);
+    expect(added).toEqual([3]);
+  });
+
+  it('hands it over anyway once the longest shutdown is surely over, when the copies cannot be read', async () => {
+    const copies = { otherVersions: jest.fn().mockResolvedValue(null) };
+    const { service, queue } = build(
+      [
+        phased({
+          targetVersion: RELEASE.version,
+          awaitingSelfRestart: true,
+          running: 'images',
+          deadlineInMs: 5 * MIN,
+        }),
+      ],
+      1,
+      copies,
+    );
+    let t = 0;
+    service.now = () => (t += MIN);
+    await service.onApplicationBootstrap();
+    await service.continuing;
+
+    expect(queue.add).toHaveBeenCalledTimes(1);
+    expect(copies.otherVersions.mock.calls.length).toBeLessThanOrEqual(12);
   });
 
   it('keeps the phase deadline rather than the 15-minute rule while it has time left', async () => {

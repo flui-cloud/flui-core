@@ -60,6 +60,7 @@ export interface UpgradePhaseClusterView {
   stepIndex?: number;
   nodes?: UpgradeNodeView[];
   changes?: string[];
+  note?: string;
   error?: string;
 }
 
@@ -248,6 +249,7 @@ function operationClusterLines(c: UpgradePhaseClusterView): string[] {
     ...(c.nodes ?? []).map(nodeLine),
   ];
   out.push(...(c.changes ?? []).map((line) => chalk.dim(`       ${line}`)));
+  if (c.note) out.push(chalk.dim(`       ${c.note}`));
   if (c.error) out.push(chalk.red(`       ${c.error}`));
   return out;
 }

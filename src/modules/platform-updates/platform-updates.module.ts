@@ -22,6 +22,7 @@ import { BootstrapFilesService } from './services/bootstrap-files.service';
 import { InstallValuesService } from './services/install-values.service';
 import { MasterAccessService } from './services/master-access.service';
 import { CertificateStackService } from './services/certificate-stack.service';
+import { ApiCopiesService } from './services/api-copies.service';
 import { InstallStateService } from './services/install-state.service';
 import { InstallSourcesService } from './services/install-sources.service';
 import { InstallValuesController } from './controllers/install-values.controller';
@@ -72,6 +73,7 @@ import { DeclaredImageScheduler } from './schedulers/declared-image.scheduler';
     InstallValuesService,
     MasterAccessService,
     CertificateStackService,
+    ApiCopiesService,
     InstallStateService,
     InstallSourcesService,
     K3sUpgradeService,

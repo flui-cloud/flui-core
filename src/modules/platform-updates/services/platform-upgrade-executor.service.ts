@@ -35,6 +35,7 @@ import {
 } from '../utils/platform-upgrade.util';
 import { UPGRADE_STEPS } from '../utils/upgrade-plan.util';
 import { describeChange } from '../utils/certificate-stack.util';
+import { clustersToReach, reconnoitre } from '../utils/upgrade-census.util';
 import {
   PHASE_STEP,
   addMissingPhases,
@@ -120,6 +121,7 @@ export class PlatformUpgradeExecutorService {
     const start = await this.records.load(operationId);
     if (!start) return;
     if (!this.mayWalk(start.operation.status, start.metadata)) return;
+    const census = await this.census(start.metadata);
     await this.records.mutate(operationId, (m, op) => {
       op.status = OperationStatus.IN_PROGRESS;
       op.startedAt = op.startedAt ?? new Date(this.now());
@@ -127,6 +129,7 @@ export class PlatformUpgradeExecutorService {
         m.operationSteps = UPGRADE_STEPS;
         op.totalSteps = UPGRADE_STEPS.length;
       }
+      if (census) reconnoitre(m, census.gone, census.updatable);
     });
 
     for (const key of PHASE_ORDER) {
@@ -184,10 +187,42 @@ export class PlatformUpgradeExecutorService {
     ) {
       return false;
     }
-    return !(
-      metadata.awaitingSelfRestart &&
-      this.runningVersion !== metadata.targetVersion
+    if (this.runningVersion === metadata.targetVersion) return true;
+    if (metadata.awaitingSelfRestart) return false;
+    const apiMoved = metadata.components.some(
+      (c) =>
+        c.key === 'fluiApi' &&
+        c.status === 'done' &&
+        c.targetVersion === metadata.targetVersion,
     );
+    if (apiMoved) {
+      this.logger.warn(
+        `Platform update to ${metadata.targetVersion} is left to the API on that version; this copy runs ${this.runningVersion}.`,
+      );
+    }
+    return !apiMoved;
+  }
+
+  /**
+   * The clusters as they are now. A failure to read them is not a reason to
+   * stop: the phases reach each cluster themselves and fail on the one they
+   * cannot.
+   */
+  private async census(metadata: PlatformUpgradeMetadata): Promise<{
+    gone: Set<string>;
+    updatable: Awaited<ReturnType<MasterAccessService['updatableClusters']>>;
+  } | null> {
+    try {
+      return {
+        updatable: await this.masters.updatableClusters(),
+        gone: await this.masters.goneClusterIds(clustersToReach(metadata)),
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Could not read the clusters before walking the update: ${(error as Error).message}`,
+      );
+      return null;
+    }
   }
 
   private runPhase(
@@ -464,14 +499,10 @@ export class PlatformUpgradeExecutorService {
           clusters: clusters.length,
         });
       await this.records.mutate(operationId, (m) => {
-        const p = phaseOf(m, 'certificates');
-        p.clusters = clusters.map((c) => ({
-          clusterId: c.id,
-          clusterName: c.name,
-          clusterType: c.clusterType,
-          status: 'pending' as const,
-        }));
-        p.deadlineAt = new Date(deadline).toISOString();
+        reconnoitre(m, new Set(), clusters);
+        phaseOf(m, 'certificates').deadlineAt = new Date(
+          deadline,
+        ).toISOString();
       });
       ({ metadata } = (await this.records.load(operationId))!);
     }

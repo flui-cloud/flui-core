@@ -113,6 +113,8 @@ export interface UpgradePhaseCluster {
   nodeCount?: number;
   /** Certificates: what moved on this cluster. */
   changes?: string[];
+  /** Why a cluster was skipped without an error. */
+  note?: string;
   error?: string;
 }
 

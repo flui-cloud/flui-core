@@ -16,6 +16,13 @@ import { MasterKind } from './bootstrap-files.service';
 import { MasterAccess } from '../interfaces/install-values.interface';
 import { ClusterRef } from '../utils/upgrade-plan.util';
 
+const GONE = new Set<ClusterStatus>([
+  ClusterStatus.DELETING,
+  ClusterStatus.DELETION_FAILED,
+  ClusterStatus.DELETED,
+  ClusterStatus.LOST,
+]);
+
 /** The kubeconfig and master node of a cluster, as the platform update reaches them. */
 @Injectable()
 export class MasterAccessService {
@@ -40,6 +47,19 @@ export class MasterAccessService {
           ? ('control' as const)
           : ('workload' as const),
       }));
+  }
+
+  /** Of these clusters, the ones deleted, being deleted or lost since. */
+  async goneClusterIds(ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set();
+    const rows = await this.clusterRepository.find({
+      where: { id: In(ids) },
+      select: ['id', 'status'],
+    });
+    const alive = new Set(
+      rows.filter((r) => !GONE.has(r.status)).map((r) => r.id),
+    );
+    return new Set(ids.filter((id) => !alive.has(id)));
   }
 
   async controlMaster(): Promise<MasterAccess> {

@@ -22,6 +22,7 @@ import {
   OperationType,
   PlatformUpdateOperationMetadata,
 } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
+import { ApiCopiesService } from './api-copies.service';
 import {
   PLATFORM_UPDATE_QUEUE,
   PlatformUpdateJobData,
@@ -39,6 +40,8 @@ import {
 } from '../utils/upgrade-state.util';
 
 const STALL_TIMEOUT_MS = 15 * 60 * 1_000;
+const ALONE_POLL_MS = 10_000;
+const ALONE_WAIT_MS = 12 * 60 * 1_000;
 const LOCK_NAME = 'platform-update-resume';
 
 /**
@@ -62,7 +65,13 @@ export class PlatformUpdateResumeService implements OnApplicationBootstrap {
     @Optional()
     @InjectQueue(PLATFORM_UPDATE_QUEUE)
     private readonly queue?: Queue<PlatformUpdateJobData>,
+    @Optional()
+    private readonly copies?: ApiCopiesService,
   ) {}
+
+  sleep: (ms: number) => Promise<void> = (ms) =>
+    new Promise((resolve) => setTimeout(resolve, ms));
+  now: () => number = () => Date.now();
 
   /**
    * Every copy of the API on the new version boots into this: one at a time,
@@ -150,10 +159,32 @@ export class PlatformUpdateResumeService implements OnApplicationBootstrap {
       metadata: continuedAfterRestart(metadata, new Date()),
     });
     if (!settled) return;
-    if (this.queue) await enqueueUpgrade(this.queue, operation.id);
     this.logger.log(
-      `Platform update ${operation.id}: the API is on ${RELEASE.version}; continuing with K3s and the checks.`,
+      `Platform update ${operation.id}: the API is on ${RELEASE.version}; continuing with K3s and the checks once the older copies are gone.`,
     );
+    this.continuing = this.enqueueWhenAlone(operation.id).catch((error) =>
+      this.logger.error(
+        `Platform update ${operation.id} could not be continued: ${(error as Error).message}`,
+      ),
+    );
+  }
+
+  /** The continuation started at boot, for whoever needs to wait on it. */
+  continuing?: Promise<void>;
+
+  /**
+   * A copy of the API on the previous version keeps its queue worker for as long
+   * as it takes to shut down, and would take the continuation and walk the rest
+   * of the update with the old code. So the job waits until no copy on another
+   * image is left, or until the longest shutdown is surely over.
+   */
+  private async enqueueWhenAlone(operationId: string): Promise<void> {
+    const until = this.now() + ALONE_WAIT_MS;
+    while (this.copies && this.now() < until) {
+      if ((await this.copies.otherVersions()) === 0) break;
+      await this.sleep(ALONE_POLL_MS);
+    }
+    if (this.queue) await enqueueUpgrade(this.queue, operationId);
   }
 
   /** Each phase of a planned update has its own deadline. */

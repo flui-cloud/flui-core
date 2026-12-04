@@ -124,6 +124,7 @@ interface Setup {
   certificateChanges?: Record<string, string[]>;
   certificatesFailOn?: string;
   certificatesUnsupported?: boolean;
+  goneClusters?: string[];
 }
 
 function build(setup: Setup = {}) {
@@ -301,6 +302,11 @@ function build(setup: Setup = {}) {
       { id: 'ctl', name: 'control', clusterType: 'control' },
       { id: 'w1', name: 'work-1', clusterType: 'workload' },
     ]),
+    goneClusterIds: jest.fn((ids: string[]) =>
+      Promise.resolve(
+        new Set(ids.filter((id) => setup.goneClusters?.includes(id))),
+      ),
+    ),
   };
   const change = (name: string) => ({
     deployment: 'cert-manager',
@@ -389,6 +395,7 @@ function build(setup: Setup = {}) {
     apiSizing,
     certificates,
     masters,
+    clusters,
   };
 }
 
@@ -469,6 +476,84 @@ describe('PlatformUpgradeExecutorService', () => {
     expect(meta.operationSteps).toHaveLength(6);
     expect(masters.updatableClusters).toHaveBeenCalledTimes(1);
     expect(row().status).toBe(OperationStatus.COMPLETED);
+  });
+
+  it('skips a cluster deleted since the plan, in every phase still to run, and says why', async () => {
+    const { service, calls, row, masters, clusters } = build({
+      goneClusters: ['w1'],
+      certificateChanges: { w1: ['cert-manager'], ctl: ['cert-manager'] },
+    });
+    masters.updatableClusters.mockResolvedValue([
+      { id: 'ctl', name: 'control', clusterType: 'control' },
+    ]);
+    clusters.find.mockResolvedValue([
+      {
+        id: 'ctl',
+        name: 'control',
+        clusterType: 'control',
+        kubeconfigEncrypted: 'e',
+      },
+    ]);
+    await service.execute('op-1');
+
+    expect(calls).not.toContain('manifests:w1');
+    expect(calls).not.toContain('k3s:w1');
+    expect(calls).not.toContain('certificates:w1');
+    expect(calls).toContain('certificates:ctl');
+    const meta = row().metadata;
+    for (const key of ['manifests', 'k3s']) {
+      const w1 = meta.phases
+        .find((p) => p.key === key)
+        ?.clusters?.find((c) => c.clusterId === 'w1');
+      expect(w1?.status).toBe('skipped');
+      expect(w1?.note).toMatch(/Deleted while the update ran/);
+    }
+    expect(
+      meta.phases
+        .find((p) => p.key === 'certificates')
+        ?.clusters?.map((c) => c.clusterId),
+    ).toEqual(['ctl']);
+    expect(row().status).toBe(OperationStatus.COMPLETED);
+  });
+
+  it('takes in a cluster added since the plan for cert-manager only', async () => {
+    const { service, calls, row, masters } = build({
+      certificateChanges: { w2: ['cert-manager'] },
+    });
+    masters.updatableClusters.mockResolvedValue([
+      { id: 'ctl', name: 'control', clusterType: 'control' },
+      { id: 'w1', name: 'work-1', clusterType: 'workload' },
+      { id: 'w2', name: 'work-2', clusterType: 'workload' },
+    ]);
+    await service.execute('op-1');
+
+    expect(calls).not.toContain('manifests:w2');
+    expect(calls).toContain('certificates:w2');
+    const order = row()
+      .metadata.phases.find((p) => p.key === 'certificates')
+      ?.clusters?.map((c) => c.clusterId);
+    expect(order?.at(-1)).toBe('ctl');
+  });
+
+  it('is not continued by an older copy of the API once the new one took over', async () => {
+    const meta = metadata({
+      apiMoves: true,
+      statuses: { backup: 'done', manifests: 'done', images: 'done' },
+    });
+    meta.components = meta.components.map((c) =>
+      c.key === 'fluiApi' ? { ...c, status: 'done' } : c,
+    );
+    const { service, calls, row } = build({
+      meta,
+      status: OperationStatus.IN_PROGRESS,
+      runningVersion: '1.0.0',
+    });
+    await service.execute('op-1');
+
+    expect(calls).toEqual([]);
+    expect(row().metadata.phases.find((p) => p.key === 'k3s')?.status).toBe(
+      'pending',
+    );
   });
 
   it('stops on the cluster whose cert-manager did not move, and says what to do', async () => {

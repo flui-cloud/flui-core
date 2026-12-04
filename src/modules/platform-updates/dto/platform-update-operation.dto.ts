@@ -195,6 +195,12 @@ export class PlatformUpdatePhaseClusterDto {
   changes?: string[];
 
   @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    description: 'Why the cluster was skipped without an error.',
+  })
+  note?: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
   @ApiPropertyOptional({ type: [PlatformUpdateNodeStateDto] })
   nodes?: PlatformUpdateNodeStateDto[];
 }
