@@ -67,6 +67,7 @@ import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { ApplicationsModule } from '../applications/applications.module';
 import { AccessModule } from '../access/access.module';
 import { FirewallsModule } from '../infrastructure/firewalls/firewalls.module';
+import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-config.module';
 
 @Module({
   imports: [
@@ -106,6 +107,7 @@ import { FirewallsModule } from '../infrastructure/firewalls/firewalls.module';
     ]),
     SharedInfrastructureModule,
     EncryptionModule,
+    DashboardConfigModule,
     ApplicationsModule,
     AccessModule,
     FirewallsModule,

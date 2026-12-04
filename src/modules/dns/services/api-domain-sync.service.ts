@@ -192,36 +192,27 @@ export class ApiDomainSyncService {
       }
 
       const cmBody = configMap.body ?? configMap;
-      const data: Record<string, string> = { ...cmBody.data };
-
-      data['API_BASE_URL'] = `https://${apiDomain}`;
-      data['WEBHOOK_BASE_URL'] = `https://${apiDomain}`;
-      data['FRONTEND_URL'] = `https://${webDomain}`;
+      const data: Record<string, string | null> = {
+        API_BASE_URL: `https://${apiDomain}`,
+        WEBHOOK_BASE_URL: `https://${apiDomain}`,
+        FRONTEND_URL: `https://${webDomain}`,
+        ZITADEL_ISSUER: null,
+        ZITADEL_JWKS_URI: null,
+      };
       if (authDomain) {
-        data['OIDC_ISSUER'] = `https://${authDomain}`;
-        if (!data['OIDC_JWKS_URI']) {
-          data['OIDC_JWKS_URI'] =
+        data.OIDC_ISSUER = `https://${authDomain}`;
+        if (!cmBody.data?.OIDC_JWKS_URI) {
+          data.OIDC_JWKS_URI =
             'http://zitadel.flui-system.svc.cluster.local:8080/oauth/v2/keys';
         }
       }
-      delete data['ZITADEL_ISSUER'];
-      delete data['ZITADEL_JWKS_URI'];
 
-      const dataLines = Object.entries(data)
-        .map(([k, v]) => `  ${k}: "${v}"`)
-        .join('\n');
-
-      const updatedManifest = [
-        'apiVersion: v1',
-        'kind: ConfigMap',
-        'metadata:',
-        `  name: ${cmBody.metadata?.name ?? 'flui-api-config'}`,
-        `  namespace: ${cmBody.metadata?.namespace ?? 'flui-system'}`,
-        'data:',
-        dataLines,
-      ].join('\n');
-
-      await this.kubernetesService.replaceManifest(kubeconfig, updatedManifest);
+      await this.kubernetesService.patchConfigMapData(
+        kubeconfig,
+        'flui-api-config',
+        'flui-system',
+        data,
+      );
       this.logger.log(
         `flui-api-config ConfigMap updated: OIDC_ISSUER=https://${authDomain}, API_BASE_URL=https://${apiDomain}, FRONTEND_URL=https://${webDomain}`,
       );

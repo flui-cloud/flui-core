@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
 export class WebDomainSyncResultDto {
   @ApiProperty({ description: 'FQDN used as apiBaseUrl in flui-web-config' })
@@ -19,4 +20,18 @@ export class WebDomainSyncResultDto {
     description: 'Whether the flui-web deployment restart was triggered',
   })
   deploymentRestarted: boolean;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    description:
+      'Whether the manifest the cluster recreates flui-web-config from at every restart carries the same configuration',
+  })
+  survivesRestart: boolean;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiPropertyOptional({
+    description:
+      'Why that manifest still holds the previous configuration, when it does',
+  })
+  survivesRestartReason?: string;
 }

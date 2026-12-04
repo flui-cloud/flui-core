@@ -220,18 +220,12 @@ export class AuthDomainSyncService {
         return false;
       }
 
-      const updatedManifest = [
-        'apiVersion: v1',
-        'kind: ConfigMap',
-        'metadata:',
-        `  name: ${cmBody.metadata?.name ?? 'zitadel-config'}`,
-        `  namespace: ${cmBody.metadata?.namespace ?? 'flui-system'}`,
-        'data:',
-        '  config.yaml: |',
-        ...updatedConfig.split('\n').map((line) => `    ${line}`),
-      ].join('\n');
-
-      await this.kubernetesService.replaceManifest(kubeconfig, updatedManifest);
+      await this.kubernetesService.patchConfigMapData(
+        kubeconfig,
+        'zitadel-config',
+        'flui-system',
+        { 'config.yaml': updatedConfig },
+      );
       this.logger.log(
         `Auth ConfigMap updated with ExternalDomain: ${newDomain}`,
       );

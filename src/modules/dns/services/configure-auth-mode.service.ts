@@ -18,6 +18,7 @@ import { ConfigureAuthModeDto } from '../dto/configure-auth-mode.dto';
 import { ConfigureAuthModeResultDto } from '../dto/configure-auth-mode-result.dto';
 import { ApiKeyService } from '../../auth/services/api-key.service';
 import { SERVICE_IDENTITY } from '../../auth/constants/service-identities';
+import { DashboardConfigService } from '../../platform-updates/web-config/dashboard-config.service';
 
 @Injectable()
 export class ConfigureAuthModeService {
@@ -32,6 +33,7 @@ export class ConfigureAuthModeService {
     private readonly encryptionService: EncryptionService,
     private readonly appManagementService: AppManagementService,
     private readonly apiKeyService: ApiKeyService,
+    private readonly dashboardConfig: DashboardConfigService,
   ) {}
 
   async configureAuthMode(
@@ -88,7 +90,11 @@ export class ConfigureAuthModeService {
 
     const secretPatched = await this.patchSecret(kubeconfig, dto, apiKey);
     const apiConfigMapPatched = await this.updateApiConfigMap(kubeconfig, dto);
-    const webConfigMapPatched = await this.updateWebConfigMap(kubeconfig, dto);
+    const webConfigMapPatched = await this.updateWebConfigMap(
+      kubeconfig,
+      cluster.id,
+      dto,
+    );
 
     const fluiApiApp = await this.findApp(cluster.id, 'flui-api');
     const fluiWebApp = await this.findApp(cluster.id, 'flui-web');
@@ -183,34 +189,22 @@ export class ConfigureAuthModeService {
         return false;
       }
 
-      const cmBody = configMap.body ?? configMap;
-      const data: Record<string, string> = { ...cmBody.data };
-
-      data['AUTH_MODE'] = dto.authMode;
-      data['OIDC_ISSUER'] = dto.authMode === 'oidc' ? dto.oidcIssuer : '';
-      // Stable in-cluster URL avoids TLS validation against app endpoints.
-      data['OIDC_JWKS_URI'] =
-        dto.authMode === 'oidc'
-          ? 'http://zitadel.flui-system.svc.cluster.local:8080/oauth/v2/keys'
-          : '';
-      delete data['ZITADEL_ISSUER'];
-      delete data['ZITADEL_JWKS_URI'];
-
-      const dataLines = Object.entries(data)
-        .map(([k, v]) => `  ${k}: "${v}"`)
-        .join('\n');
-
-      const updatedManifest = [
-        'apiVersion: v1',
-        'kind: ConfigMap',
-        'metadata:',
-        `  name: ${cmBody.metadata?.name ?? 'flui-api-config'}`,
-        `  namespace: ${cmBody.metadata?.namespace ?? 'flui-system'}`,
-        'data:',
-        dataLines,
-      ].join('\n');
-
-      await this.kubernetesService.replaceManifest(kubeconfig, updatedManifest);
+      await this.kubernetesService.patchConfigMapData(
+        kubeconfig,
+        'flui-api-config',
+        'flui-system',
+        {
+          AUTH_MODE: dto.authMode,
+          OIDC_ISSUER: dto.authMode === 'oidc' ? (dto.oidcIssuer ?? '') : '',
+          // Stable in-cluster URL avoids TLS validation against app endpoints.
+          OIDC_JWKS_URI:
+            dto.authMode === 'oidc'
+              ? 'http://zitadel.flui-system.svc.cluster.local:8080/oauth/v2/keys'
+              : '',
+          ZITADEL_ISSUER: null,
+          ZITADEL_JWKS_URI: null,
+        },
+      );
       this.logger.log(
         `flui-api-config ConfigMap updated: AUTH_MODE=${dto.authMode}`,
       );
@@ -225,56 +219,29 @@ export class ConfigureAuthModeService {
 
   private async updateWebConfigMap(
     kubeconfig: string,
+    clusterId: string,
     dto: ConfigureAuthModeDto,
   ): Promise<boolean> {
     try {
-      const configMap = await this.kubernetesService.getResource(
+      const update = await this.dashboardConfig.update(
         kubeconfig,
-        'ConfigMap',
-        'flui-web-config',
-        'flui-system',
+        clusterId,
+        (config) => {
+          config.authMode = dto.authMode;
+          config.oidcIssuer =
+            dto.authMode === 'oidc' ? (dto.oidcIssuer ?? '') : '';
+          config.oidcClientId =
+            dto.authMode === 'oidc' ? (dto.oidcClientId ?? '') : '';
+        },
       );
-
-      if (!configMap) {
+      if (!update) {
         this.logger.warn(
           'flui-web-config ConfigMap not found, skipping update',
         );
         return false;
       }
-
-      const cmBody = configMap.body ?? configMap;
-      const rawConfig: string = cmBody.data?.['config.json'] ?? '{}';
-
-      let config: Record<string, string>;
-      try {
-        config = JSON.parse(rawConfig);
-      } catch {
-        config = {};
-      }
-
-      config['authMode'] = dto.authMode;
-      config['oidcIssuer'] = dto.authMode === 'oidc' ? dto.oidcIssuer : '';
-      config['oidcClientId'] = dto.authMode === 'oidc' ? dto.oidcClientId : '';
-      // Drop legacy keys no longer consumed by the dashboard.
-      delete config['apiUrl'];
-      delete config['authUrl'];
-
-      const updatedJson = JSON.stringify(config, null, 2);
-
-      const updatedManifest = [
-        'apiVersion: v1',
-        'kind: ConfigMap',
-        'metadata:',
-        `  name: ${cmBody.metadata?.name ?? 'flui-web-config'}`,
-        `  namespace: ${cmBody.metadata?.namespace ?? 'flui-system'}`,
-        'data:',
-        '  config.json: |',
-        ...updatedJson.split('\n').map((line) => `    ${line}`),
-      ].join('\n');
-
-      await this.kubernetesService.replaceManifest(kubeconfig, updatedManifest);
       this.logger.log(
-        `flui-web-config ConfigMap updated: authMode=${dto.authMode}`,
+        `flui-web-config ConfigMap updated: authMode=${dto.authMode} (master manifest: ${update.declared})`,
       );
       return true;
     } catch (err) {

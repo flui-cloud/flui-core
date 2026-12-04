@@ -63,6 +63,7 @@ import { ClusterDnsZoneController } from './controllers/cluster-dns-zone.control
 import { AppEndpointController } from './controllers/app-endpoint.controller';
 import { SanCertificateController } from './controllers/san-certificate.controller';
 import { ClusterDnsGateway } from './gateway/cluster-dns.gateway';
+import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-config.module';
 
 @Module({
   imports: [
@@ -88,6 +89,7 @@ import { ClusterDnsGateway } from './gateway/cluster-dns.gateway';
     WsAuthModule,
     IamModule,
     forwardRef(() => ScalingModule),
+    DashboardConfigModule,
   ],
   providers: [
     DnsZoneService,

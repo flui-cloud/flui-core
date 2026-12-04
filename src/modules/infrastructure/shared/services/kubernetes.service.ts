@@ -1746,6 +1746,26 @@ export class KubernetesService {
     );
   }
 
+  /**
+   * Changes some keys of a ConfigMap and leaves the rest of the object as it
+   * was; a null value removes the key. Never a replace: k3s keeps what it last
+   * applied from the master manifests in the object's annotations, and an
+   * object without them is rewritten from the file at the next k3s start.
+   */
+  async patchConfigMapData(
+    kubeconfigContent: string,
+    name: string,
+    namespace: string,
+    data: Record<string, string | null>,
+  ): Promise<void> {
+    await this.mergePatchObject(kubeconfigContent, {
+      apiVersion: 'v1',
+      kind: 'ConfigMap',
+      metadata: { name, namespace },
+      data,
+    });
+  }
+
   /** RFC 6902 JSON patch on the status subresource of a namespaced custom object. */
   async jsonPatchObjectStatus(
     kubeconfigContent: string,

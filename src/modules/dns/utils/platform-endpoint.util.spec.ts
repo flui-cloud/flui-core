@@ -63,6 +63,7 @@ describe('platform endpoint choice', () => {
         {} as never,
         {} as never,
         {} as never,
+        {} as never,
       );
       await expect(service['resolveFqdn']('app-web', 'flui-web')).resolves.toBe(
         'dashboard.flui.cloud',

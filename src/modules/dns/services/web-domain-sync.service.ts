@@ -14,6 +14,10 @@ import { AppManagementService } from '../../applications/services/app-management
 import { SyncWebDomainDto } from '../dto/sync-web-domain.dto';
 import { WebDomainSyncResultDto } from '../dto/web-domain-sync-result.dto';
 import { findPlatformEndpoint } from '../utils/platform-endpoint.util';
+import {
+  DashboardConfigService,
+  WebConfigUpdate,
+} from '../../platform-updates/web-config/dashboard-config.service';
 
 @Injectable()
 export class WebDomainSyncService {
@@ -27,6 +31,7 @@ export class WebDomainSyncService {
     private readonly kubernetesService: KubernetesService,
     private readonly encryptionService: EncryptionService,
     private readonly appManagementService: AppManagementService,
+    private readonly dashboardConfig: DashboardConfigService,
   ) {}
 
   async syncWebDomain(
@@ -59,8 +64,9 @@ export class WebDomainSyncService {
       `Syncing web config for cluster ${clusterId}: apiBaseUrl=https://${apiDomain}, oidcIssuer=${oidcIssuer} (web: ${webDomain})`,
     );
 
-    const configMapUpdated = await this.updateWebConfigMap(
+    const update = await this.updateWebConfig(
       kubeconfig,
+      clusterId,
       apiDomain,
       authDomain,
     );
@@ -71,8 +77,10 @@ export class WebDomainSyncService {
     const result: WebDomainSyncResultDto = {
       apiDomain,
       authDomain: authDomain ?? '',
-      configMapUpdated,
+      configMapUpdated: update !== null,
       deploymentRestarted,
+      survivesRestart: update !== null && update.declared !== 'failed',
+      ...(update?.reason ? { survivesRestartReason: update.reason } : {}),
     };
 
     const webEndpoint = await this.resolveEndpoint(
@@ -122,72 +130,41 @@ export class WebDomainSyncService {
     return endpoint.fqdn;
   }
 
-  private async updateWebConfigMap(
+  private async updateWebConfig(
     kubeconfig: string,
+    clusterId: string,
     apiDomain: string,
     authDomain: string | null,
-  ): Promise<boolean> {
+  ): Promise<WebConfigUpdate | null> {
     try {
-      const configMap = await this.kubernetesService.getResource(
+      const update = await this.dashboardConfig.update(
         kubeconfig,
-        'ConfigMap',
-        'flui-web-config',
-        'flui-system',
+        clusterId,
+        (config) => {
+          config.apiBaseUrl = `https://${apiDomain}`;
+          config.wsUrl = `wss://${apiDomain}`;
+          if (authDomain && config.authMode === 'oidc') {
+            config.oidcIssuer = `https://${authDomain}`;
+          }
+        },
       );
-
-      if (!configMap) {
+      if (!update) {
         this.logger.warn(
           'flui-web-config ConfigMap not found, skipping update',
         );
-        return false;
+        return null;
       }
-
-      const cmBody = configMap.body ?? configMap;
-      const rawConfig: string = cmBody.data?.['config.json'] ?? '{}';
-
-      let config: Record<string, string>;
-      try {
-        config = JSON.parse(rawConfig);
-      } catch {
-        this.logger.warn(
-          'config.json is not valid JSON, initializing empty object',
-        );
-        config = {};
-      }
-
-      config.apiBaseUrl = `https://${apiDomain}`;
-      config.wsUrl = `wss://${apiDomain}`;
-      if (authDomain && config.authMode === 'oidc') {
-        config.oidcIssuer = `https://${authDomain}`;
-      }
-      // Drop legacy keys no longer consumed by the dashboard.
-      delete config.apiUrl;
-      delete config.authUrl;
-
-      const updatedJson = JSON.stringify(config, null, 2);
-
-      const updatedManifest = [
-        'apiVersion: v1',
-        'kind: ConfigMap',
-        'metadata:',
-        `  name: ${cmBody.metadata?.name ?? 'flui-web-config'}`,
-        `  namespace: ${cmBody.metadata?.namespace ?? 'flui-system'}`,
-        'data:',
-        '  config.json: |',
-        ...updatedJson.split('\n').map((line) => `    ${line}`),
-      ].join('\n');
-
-      await this.kubernetesService.replaceManifest(kubeconfig, updatedManifest);
       this.logger.log(
         `flui-web-config ConfigMap updated with apiBaseUrl: https://${apiDomain}` +
-          (authDomain ? `, oidcIssuer: https://${authDomain}` : ''),
+          (authDomain ? `, oidcIssuer: https://${authDomain}` : '') +
+          ` (master manifest: ${update.declared})`,
       );
-      return true;
+      return update;
     } catch (err) {
       this.logger.error(
         `Failed to update flui-web-config ConfigMap: ${err.message}`,
       );
-      return false;
+      return null;
     }
   }
 

@@ -10,6 +10,7 @@ import { EncryptionService } from '../../shared/encryption/services/encryption.s
 import { OidcProviderAdminClient } from '../../oidc/services/oidc-provider-admin.service';
 import { OidcIdentityBranding } from '../../oidc/services/oidc-identity-branding.service';
 import { buildSystemNipHostname } from '../../dns/utils/nip-hostname.util';
+import { DashboardConfigService } from '../../platform-updates/web-config/dashboard-config.service';
 import {
   IDP_AGENT_SCOPE_ROLES,
   IDP_COARSE_ROLES,
@@ -120,6 +121,7 @@ export class OidcBootstrapService {
     private readonly encryptionService: EncryptionService,
     private readonly oidcProvider: OidcProviderAdminClient,
     private readonly oidcBranding: OidcIdentityBranding,
+    private readonly dashboardConfig: DashboardConfigService,
   ) {}
 
   /**
@@ -274,13 +276,17 @@ export class OidcBootstrapService {
       this.logger.warn(`Branding application failed (non-fatal): ${message}`);
     }
 
-    const configMapsPatched = await this.patchClusterConfigs(kubeconfig, {
-      issuer,
-      clientId: app.clientId,
-      cliClientId: cliApp.clientId,
-      mcpClientId,
-      pat,
-    });
+    const configMapsPatched = await this.patchClusterConfigs(
+      kubeconfig,
+      cluster.id,
+      {
+        issuer,
+        clientId: app.clientId,
+        cliClientId: cliApp.clientId,
+        mcpClientId,
+        pat,
+      },
+    );
 
     // No restart: surface in-process so this pod serves them. A self-restart
     // here used to wipe these and race the secret patch.
@@ -803,6 +809,7 @@ export class OidcBootstrapService {
 
   private async patchClusterConfigs(
     kubeconfig: string,
+    clusterId: string,
     data: {
       issuer: string;
       clientId: string;
@@ -827,7 +834,12 @@ export class OidcBootstrapService {
         data.cliClientId,
         data.mcpClientId,
       );
-      await this.patchWebConfigMap(kubeconfig, data.issuer, data.clientId);
+      await this.patchWebConfigMap(
+        kubeconfig,
+        clusterId,
+        data.issuer,
+        data.clientId,
+      );
       return true;
     } catch (err) {
       this.logger.error(`Failed to patch cluster configs: ${err.message}`);
@@ -849,67 +861,40 @@ export class OidcBootstrapService {
     );
     const body = cm?.body ?? cm;
     if (!body) throw new Error('flui-api-config ConfigMap not found');
-    const existingData: Record<string, string> = { ...body.data };
-    existingData['AUTH_MODE'] = 'oidc';
-    existingData['OIDC_ISSUER'] = issuer;
-    // Must use the public URL: the OIDC provider rejects /oauth/v2/keys when Host doesn't match its external domain.
-    existingData['OIDC_JWKS_URI'] =
-      `${issuer.replace(/\/+$/, '')}/oauth/v2/keys`;
-    if (cliClientId) existingData['OIDC_CLI_CLIENT_ID'] = cliClientId;
-    if (mcpClientId) existingData['OIDC_MCP_CLIENT_ID'] = mcpClientId;
-    delete existingData['ZITADEL_ISSUER'];
-    delete existingData['ZITADEL_JWKS_URI'];
-
-    const dataLines = Object.entries(existingData)
-      .map(([k, v]) => `  ${k}: "${v}"`)
-      .join('\n');
-    const manifest = [
-      'apiVersion: v1',
-      'kind: ConfigMap',
-      'metadata:',
-      `  name: ${body.metadata?.name ?? 'flui-api-config'}`,
-      `  namespace: ${body.metadata?.namespace ?? 'flui-system'}`,
-      'data:',
-      dataLines,
-    ].join('\n');
-    await this.kubernetesService.replaceManifest(kubeconfig, manifest);
+    const data: Record<string, string | null> = {
+      AUTH_MODE: 'oidc',
+      OIDC_ISSUER: issuer,
+      // Must use the public URL: the OIDC provider rejects /oauth/v2/keys when Host doesn't match its external domain.
+      OIDC_JWKS_URI: `${issuer.replace(/\/+$/, '')}/oauth/v2/keys`,
+      ZITADEL_ISSUER: null,
+      ZITADEL_JWKS_URI: null,
+    };
+    if (cliClientId) data.OIDC_CLI_CLIENT_ID = cliClientId;
+    if (mcpClientId) data.OIDC_MCP_CLIENT_ID = mcpClientId;
+    await this.kubernetesService.patchConfigMapData(
+      kubeconfig,
+      'flui-api-config',
+      'flui-system',
+      data,
+    );
   }
 
   private async patchWebConfigMap(
     kubeconfig: string,
+    clusterId: string,
     issuer: string,
     clientId: string,
   ): Promise<void> {
-    const cm = await this.kubernetesService.getResource(
+    const update = await this.dashboardConfig.update(
       kubeconfig,
-      'ConfigMap',
-      'flui-web-config',
-      'flui-system',
+      clusterId,
+      (config) => {
+        config.authMode = 'oidc';
+        config.oidcIssuer = issuer;
+        config.oidcClientId = clientId;
+      },
     );
-    const body = cm?.body ?? cm;
-    if (!body) throw new Error('flui-web-config ConfigMap not found');
-    const raw = body.data?.['config.json'] ?? '{}';
-    let config: Record<string, string>;
-    try {
-      config = JSON.parse(raw);
-    } catch {
-      config = {};
-    }
-    config.authMode = 'oidc';
-    config.oidcIssuer = issuer;
-    config.oidcClientId = clientId;
-    const updated = JSON.stringify(config, null, 2);
-    const manifest = [
-      'apiVersion: v1',
-      'kind: ConfigMap',
-      'metadata:',
-      `  name: ${body.metadata?.name ?? 'flui-web-config'}`,
-      `  namespace: ${body.metadata?.namespace ?? 'flui-system'}`,
-      'data:',
-      '  config.json: |',
-      ...updated.split('\n').map((line) => `    ${line}`),
-    ].join('\n');
-    await this.kubernetesService.replaceManifest(kubeconfig, manifest);
+    if (!update) throw new Error('flui-web-config ConfigMap not found');
   }
 
   private async getKubeconfig(cluster: ClusterEntity): Promise<string> {
