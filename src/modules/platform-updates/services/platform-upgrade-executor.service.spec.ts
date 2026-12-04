@@ -121,6 +121,9 @@ interface Setup {
   userId?: string | null;
   policyOwner?: string | null;
   backupJobs?: Record<string, BackupJobStatus>;
+  certificateChanges?: Record<string, string[]>;
+  certificatesFailOn?: string;
+  certificatesUnsupported?: boolean;
 }
 
 function build(setup: Setup = {}) {
@@ -293,6 +296,42 @@ function build(setup: Setup = {}) {
       },
     ]),
   ) as never;
+  const masters = {
+    updatableClusters: jest.fn().mockResolvedValue([
+      { id: 'ctl', name: 'control', clusterType: 'control' },
+      { id: 'w1', name: 'work-1', clusterType: 'workload' },
+    ]),
+  };
+  const change = (name: string) => ({
+    deployment: 'cert-manager',
+    name,
+    from: 'quay.io/jetstack/cert-manager-controller:v1.17.1',
+    to: 'quay.io/jetstack/cert-manager-controller:v1.21.3',
+  });
+  const certificates = {
+    plan: jest.fn((clusterId: string) =>
+      Promise.resolve({
+        supported: !setup.certificatesUnsupported,
+        changes: (setup.certificateChanges?.[clusterId] ?? []).map(change),
+      }),
+    ),
+    run: jest.fn((clusterId: string) => {
+      if (setup.certificatesUnsupported) return Promise.resolve(null);
+      const behind = setup.certificateChanges?.[clusterId] ?? [];
+      if (behind.length === 0) return Promise.resolve([]);
+      calls.push(`certificates:${clusterId}`);
+      if (clusterId === setup.certificatesFailOn) {
+        return Promise.reject(
+          new Error(
+            'The cert-manager module stopped with status 1: helm failed',
+          ),
+        );
+      }
+      return Promise.resolve(
+        (setup.certificateChanges?.[clusterId] ?? []).map(change),
+      );
+    }),
+  };
   const encryption = { decrypt: jest.fn(() => 'kubeconfig') };
   const apiSizing = {
     reconcile: jest.fn(() => {
@@ -319,6 +358,8 @@ function build(setup: Setup = {}) {
     k3s as never,
     declaredImages as never,
     checks,
+    masters as never,
+    certificates as never,
     apiSizing as never,
   );
   service.sleep = () => Promise.resolve();
@@ -346,6 +387,8 @@ function build(setup: Setup = {}) {
     k3s,
     declaredImages,
     apiSizing,
+    certificates,
+    masters,
   };
 }
 
@@ -374,9 +417,92 @@ describe('PlatformUpgradeExecutorService', () => {
       ['manifests', 'done'],
       ['images', 'done'],
       ['k3s', 'done'],
+      ['certificates', 'done'],
       ['verify', 'done'],
     ]);
     expect(row().metadata.phases[0].backupJobId).toBe('job-1');
+  });
+
+  it('brings cert-manager forward after K3s, workload clusters first, and records what moved', async () => {
+    const { service, calls, row } = build({
+      certificateChanges: {
+        w1: ['cert-manager'],
+        ctl: ['cert-manager'],
+      },
+    });
+    await service.execute('op-1');
+
+    expect(calls.slice(calls.indexOf('k3s:ctl'))).toEqual([
+      'k3s:ctl',
+      'certificates:w1',
+      'certificates:ctl',
+      `declare:web:${TARGET}`,
+    ]);
+    const phase = row().metadata.phases.find((p) => p.key === 'certificates');
+    expect(phase?.clusters?.map((c) => [c.clusterId, c.status])).toEqual([
+      ['w1', 'done'],
+      ['ctl', 'done'],
+    ]);
+    expect(phase?.clusters?.[0].changes).toEqual([
+      'cert-manager v1.17.1 → v1.21.3',
+    ]);
+    expect(row().status).toBe(OperationStatus.COMPLETED);
+  });
+
+  it('adds the phase to an update planned by an API that did not have it', async () => {
+    const { service, row, masters } = build({
+      meta: metadata({
+        statuses: { backup: 'done', manifests: 'done', images: 'done' },
+      }),
+    });
+    await service.execute('op-1');
+
+    const meta = row().metadata;
+    expect(meta.phases.map((p) => p.key)).toEqual([
+      'backup',
+      'manifests',
+      'images',
+      'k3s',
+      'certificates',
+      'verify',
+    ]);
+    expect(meta.operationSteps).toHaveLength(6);
+    expect(masters.updatableClusters).toHaveBeenCalledTimes(1);
+    expect(row().status).toBe(OperationStatus.COMPLETED);
+  });
+
+  it('stops on the cluster whose cert-manager did not move, and says what to do', async () => {
+    const { service, calls, row } = build({
+      certificateChanges: {
+        w1: ['cert-manager'],
+        ctl: ['cert-manager'],
+      },
+      certificatesFailOn: 'w1',
+    });
+    await service.execute('op-1');
+
+    expect(calls).not.toContain('certificates:ctl');
+    const meta = row().metadata;
+    expect(row().status).toBe(OperationStatus.FAILED);
+    expect(meta.failedPhase).toBe('certificates');
+    expect(meta.guidance).toMatch(/never downgraded/);
+    const phase = meta.phases.find((p) => p.key === 'certificates');
+    expect(phase?.clusters?.find((c) => c.clusterId === 'w1')?.status).toBe(
+      'failed',
+    );
+  });
+
+  it('leaves cert-manager alone when the release has no module to bring it forward', async () => {
+    const { service, row, certificates } = build({
+      certificatesUnsupported: true,
+      certificateChanges: { w1: ['cert-manager'] },
+    });
+    await service.execute('op-1');
+
+    expect(certificates.plan).not.toHaveBeenCalled();
+    const phase = row().metadata.phases.find((p) => p.key === 'certificates');
+    expect(phase?.clusters?.every((c) => c.status === 'skipped')).toBe(true);
+    expect(row().status).toBe(OperationStatus.COMPLETED);
   });
 
   it('waits for what the manifests run to come back before moving on', async () => {
@@ -581,7 +707,8 @@ describe('PlatformUpgradeExecutorService', () => {
     await service.execute('op-1');
     expect(row().status).toBe(OperationStatus.FAILED);
     expect(row().metadata.failedPhase).toBe('verify');
-    const checks = row().metadata.phases[4].checks ?? [];
+    const checks =
+      row().metadata.phases.find((p) => p.key === 'verify')?.checks ?? [];
     expect(checks.some((c) => !c.ok && /traefik/i.test(c.name))).toBe(true);
   });
 

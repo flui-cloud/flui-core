@@ -102,12 +102,13 @@ describe('phase ordering', () => {
     { clusterType: 'workload' as const, clusterName: 'w2' },
   ];
 
-  it('runs backup, manifests, images, K3s and verify, in that order', () => {
+  it('runs backup, manifests, images, K3s, cert-manager and verify, in that order', () => {
     expect(PHASE_ORDER).toEqual([
       'backup',
       'manifests',
       'images',
       'k3s',
+      'certificates',
       'verify',
     ]);
   });

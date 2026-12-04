@@ -16,9 +16,8 @@ describe('StatusReportDestination1790000000057', () => {
     ]);
   });
 
-  it('runs last, right after the reboot round migration', () => {
+  it('runs right after the reboot round migration', () => {
     const at = migrations.indexOf(StatusReportDestination1790000000057);
     expect(migrations[at - 1].name).toBe('NodeRebootRound1790000000056');
-    expect(at).toBe(migrations.length - 1);
   });
 });

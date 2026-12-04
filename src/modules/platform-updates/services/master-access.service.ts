@@ -7,12 +7,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import {
   ClusterEntity,
+  ClusterStatus,
   CONTROL_CLUSTER_TYPES,
   isControlClusterType,
 } from '../../infrastructure/clusters/entities/cluster.entity';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { MasterKind } from './bootstrap-files.service';
 import { MasterAccess } from '../interfaces/install-values.interface';
+import { ClusterRef } from '../utils/upgrade-plan.util';
 
 /** The kubeconfig and master node of a cluster, as the platform update reaches them. */
 @Injectable()
@@ -22,6 +24,23 @@ export class MasterAccessService {
     private readonly clusterRepository: Repository<ClusterEntity>,
     private readonly encryptionService: EncryptionService,
   ) {}
+
+  /** The ready clusters a platform update reaches, oldest first. */
+  async updatableClusters(): Promise<ClusterRef[]> {
+    const rows = await this.clusterRepository.find({
+      where: { status: ClusterStatus.READY },
+      order: { createdAt: 'ASC' },
+    });
+    return rows
+      .filter((c) => c.kubeconfigEncrypted)
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        clusterType: isControlClusterType(c.clusterType)
+          ? ('control' as const)
+          : ('workload' as const),
+      }));
+  }
 
   async controlMaster(): Promise<MasterAccess> {
     const cluster = await this.clusterRepository.findOne({

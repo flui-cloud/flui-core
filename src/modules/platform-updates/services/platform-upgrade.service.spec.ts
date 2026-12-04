@@ -77,6 +77,9 @@ interface Opts {
   operation?: unknown;
   jobState?: string;
   missingKeyOn?: string;
+  certificateChanges?: Record<string, number>;
+  certificatesUnsupported?: boolean;
+  certificatesUnreadableOn?: string;
 }
 
 function build(opts: Opts = {}) {
@@ -189,7 +192,34 @@ function build(opts: Opts = {}) {
       }
     }),
   };
-  const clusters = { find: jest.fn().mockResolvedValue(CLUSTERS) };
+  const masters = {
+    updatableClusters: jest.fn().mockResolvedValue(
+      CLUSTERS.map((c) => ({
+        id: c.id,
+        name: c.name,
+        clusterType: c.clusterType,
+      })),
+    ),
+  };
+  const certificates = {
+    plan: jest.fn((clusterId: string) => {
+      if (clusterId === opts.certificatesUnreadableOn) {
+        return Promise.reject(new Error('connect ETIMEDOUT'));
+      }
+      return Promise.resolve({
+        supported: !opts.certificatesUnsupported,
+        changes: Array.from(
+          { length: opts.certificateChanges?.[clusterId] ?? 0 },
+          () => ({
+            deployment: 'cert-manager',
+            name: 'cert-manager',
+            from: 'quay.io/jetstack/cert-manager-controller:v1.17.1',
+            to: 'quay.io/jetstack/cert-manager-controller:v1.21.3',
+          }),
+        ),
+      });
+    }),
+  };
   const policies = {
     findOne: jest
       .fn()
@@ -220,11 +250,12 @@ function build(opts: Opts = {}) {
     manifests as never,
     k3s as never,
     runner as never,
-    clusters as never,
+    masters as never,
     policies as never,
     operations as never,
     queue as never,
     audit as never,
+    certificates as never,
   );
   return { service, manifests, queue, audit, saved, operations };
 }
@@ -240,11 +271,50 @@ describe('PlatformUpgradeService.plan', () => {
       'manifests',
       'images',
       'k3s',
+      'certificates',
       'verify',
     ]);
     expect(plan.bootstrapRef).toBe('ref-99');
     expect(plan.k3sVersion).toBe(K3S);
     expect(plan.applicable).toBe(true);
+  });
+
+  it('brings cert-manager forward where it is behind, workload clusters first', async () => {
+    const { service } = build({ certificateChanges: { ctl: 1, w1: 1 } });
+    const plan = await service.plan(TARGET);
+    const phase = plan.phases.find((p) => p.key === 'certificates');
+    expect(phase?.willRun).toBe(true);
+    expect(phase?.clusters?.map((c) => c.clusterId)).toEqual(['w1', 'ctl']);
+    expect(phase?.clusters?.[0].changes).toEqual([
+      'cert-manager v1.17.1 → v1.21.3',
+    ]);
+    expect(phase?.summary).toMatch(
+      /^work-1: cert-manager v1\.17\.1 → v1\.21\.3/,
+    );
+  });
+
+  it('has nothing to do for cert-manager where every cluster is in line, or the release cannot bring it forward', async () => {
+    const inLine = await build().service.plan(TARGET);
+    expect(inLine.phases.find((p) => p.key === 'certificates')?.willRun).toBe(
+      false,
+    );
+    const unsupported = await build({
+      certificatesUnsupported: true,
+      certificateChanges: { w1: 1 },
+    }).service.plan(TARGET);
+    const phase = unsupported.phases.find((p) => p.key === 'certificates');
+    expect(phase?.willRun).toBe(false);
+    expect(phase?.clusters).toEqual([]);
+  });
+
+  it('stops on a cluster whose cert-manager cannot be read', async () => {
+    const { service } = build({ certificatesUnreadableOn: 'w1' });
+    const plan = await service.plan(TARGET);
+    expect(plan.applicable).toBe(false);
+    expect(plan.blockers).toContainEqual({
+      phase: 'certificates',
+      message: 'cert-manager on work-1 could not be read: connect ETIMEDOUT',
+    });
   });
 
   it('refreshes manifests on the control first, and upgrades K3s on the control last', async () => {
@@ -336,6 +406,7 @@ describe('PlatformUpgradeService.apply', () => {
       ['manifests', 'pending'],
       ['images', 'pending'],
       ['k3s', 'pending'],
+      ['certificates', 'skipped'],
       ['verify', 'pending'],
     ]);
     expect(meta.phases[1].clusters?.map((c) => c.planId)).toEqual([

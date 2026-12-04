@@ -11,11 +11,6 @@ import { Queue } from 'bull';
 import { Repository } from 'typeorm';
 import { RELEASE } from '../../../config/release.config';
 import {
-  ClusterEntity,
-  ClusterStatus,
-  isControlClusterType,
-} from '../../infrastructure/clusters/entities/cluster.entity';
-import {
   InfrastructureOperationEntity,
   OperationStatus,
   OperationType,
@@ -28,6 +23,8 @@ import { ReleaseManifestService } from './release-manifest.service';
 import { ManifestRefreshService } from './manifest-refresh.service';
 import { K3sUpgradeService } from './k3s-upgrade.service';
 import { PlatformUpdateRunnerService } from './platform-update-runner.service';
+import { MasterAccessService } from './master-access.service';
+import { CertificateStackService } from './certificate-stack.service';
 import {
   PLATFORM_UPDATE_QUEUE,
   PlatformUpdateJobData,
@@ -45,9 +42,16 @@ import {
 } from '../interfaces/platform-upgrade.interface';
 import {
   isAcknowledged,
+  k3sOrder,
   manifestOrder,
   upgradeDigest,
 } from '../utils/platform-upgrade.util';
+import {
+  NO_CERTIFICATES_PHASE,
+  certificateClusterFor,
+  certificatesPhaseFor,
+  unreadableCertificateCluster,
+} from '../utils/certificate-phase.util';
 import { resumedMetadata } from '../utils/upgrade-state.util';
 import {
   ClusterRef,
@@ -99,8 +103,7 @@ export class PlatformUpgradeService {
     private readonly manifests: ManifestRefreshService,
     private readonly k3s: K3sUpgradeService,
     private readonly runner: PlatformUpdateRunnerService,
-    @InjectRepository(ClusterEntity)
-    private readonly clusterRepository: Repository<ClusterEntity>,
+    private readonly masters: MasterAccessService,
     @InjectRepository(BackupPolicyEntity)
     private readonly policyRepository: Repository<BackupPolicyEntity>,
     @InjectRepository(InfrastructureOperationEntity)
@@ -108,6 +111,7 @@ export class PlatformUpgradeService {
     @InjectQueue(PLATFORM_UPDATE_QUEUE)
     private readonly queue: Queue<PlatformUpdateJobData>,
     private readonly audit: AuditService,
+    private readonly certificates: CertificateStackService,
   ) {}
 
   async plan(targetVersion?: string): Promise<PlatformUpgradePlan> {
@@ -127,7 +131,7 @@ export class PlatformUpgradeService {
     }
     const bootstrapRef = release?.bootstrapRef ?? RELEASE.bootstrapRef;
     const k3sVersion = release?.k3s?.version ?? null;
-    const clusters = await this.clusters();
+    const clusters = await this.masters.updatableClusters();
 
     const backup = await this.backupPhase();
     const manifests = await this.manifestPhase(
@@ -137,13 +141,15 @@ export class PlatformUpgradeService {
     );
     const images = await this.imagePhase(status);
     const k3s = await this.k3sPhase(k3sVersion, manifests);
-    const phases = [backup, manifests, images, k3s, VERIFY_PHASE];
+    const certificates = await this.certificatesPhase(clusters, bootstrapRef);
+    const phases = [backup, manifests, images, k3s, certificates, VERIFY_PHASE];
 
     if (
       releaseBlockers.length === 0 &&
       !manifests.willRun &&
       !images.willRun &&
-      !k3s.willRun
+      !k3s.willRun &&
+      !certificates.willRun
     ) {
       releaseBlockers.push({
         phase: 'release',
@@ -329,22 +335,6 @@ export class PlatformUpgradeService {
       .catch(() => undefined);
   }
 
-  private async clusters(): Promise<ClusterRef[]> {
-    const rows = await this.clusterRepository.find({
-      where: { status: ClusterStatus.READY },
-      order: { createdAt: 'ASC' },
-    });
-    return rows
-      .filter((c) => c.kubeconfigEncrypted)
-      .map((c) => ({
-        id: c.id,
-        name: c.name,
-        clusterType: isControlClusterType(c.clusterType)
-          ? ('control' as const)
-          : ('workload' as const),
-      }));
-  }
-
   private async backupPhase(): Promise<UpgradePlanPhase> {
     const policy = await this.policyRepository.findOne({
       where: { engineClass: BackupEngineClass.PLATFORM, enabled: true },
@@ -378,6 +368,25 @@ export class PlatformUpgradeService {
   ): Promise<UpgradePlanPhase> {
     const refs = await this.platformUpdates.imageRefsFor(status.components);
     return imagePhaseFor(status, refs);
+  }
+
+  private async certificatesPhase(
+    clusters: ClusterRef[],
+    ref: string,
+  ): Promise<UpgradePlanPhase> {
+    const out: UpgradePlanCluster[] = [];
+    for (const cluster of k3sOrder(clusters)) {
+      try {
+        const plan = await this.certificates.plan(cluster.id, ref);
+        if (!plan.supported) return NO_CERTIFICATES_PHASE;
+        out.push(certificateClusterFor(cluster, plan));
+      } catch (error) {
+        out.push(
+          unreadableCertificateCluster(cluster, (error as Error).message),
+        );
+      }
+    }
+    return certificatesPhaseFor(out);
   }
 
   private async k3sPhase(

@@ -188,6 +188,13 @@ export class PlatformUpdatePhaseClusterDto {
   stepIndex?: number;
 
   @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Certificates: what moved on this cluster, one line per part.',
+  })
+  changes?: string[];
+
+  @Sensitivity(Sensitivity.PUBLIC)
   @ApiPropertyOptional({ type: [PlatformUpdateNodeStateDto] })
   nodes?: PlatformUpdateNodeStateDto[];
 }
@@ -208,7 +215,9 @@ export class PlatformUpdateCheckDto {
 
 export class PlatformUpdatePhaseDto {
   @Sensitivity(Sensitivity.PUBLIC)
-  @ApiProperty({ enum: ['backup', 'manifests', 'images', 'k3s', 'verify'] })
+  @ApiProperty({
+    enum: ['backup', 'manifests', 'images', 'k3s', 'certificates', 'verify'],
+  })
   key: string;
 
   @Sensitivity(Sensitivity.PUBLIC)

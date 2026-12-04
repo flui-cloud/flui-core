@@ -42,7 +42,12 @@ export const UPGRADE_STEPS = [
   {
     step: OperationStep.PLATFORM_UPDATE_K3S,
     description: PHASE_TITLE.k3s,
-    weight: 35,
+    weight: 30,
+  },
+  {
+    step: OperationStep.PLATFORM_UPDATE_CERTIFICATES,
+    description: PHASE_TITLE.certificates,
+    weight: 5,
   },
   {
     step: OperationStep.PLATFORM_UPDATE_VERIFY,
@@ -376,6 +381,7 @@ export function metadataFor(
   const manifests = phase('manifests');
   const images = phase('images');
   const k3s = phase('k3s');
+  const certificates = phase('certificates');
 
   const states: UpgradePhaseState[] = PHASE_ORDER.map((key) => ({
     key,
@@ -409,6 +415,13 @@ export function metadataFor(
     status: c.upToDate ? 'done' : 'pending',
   }));
   if (!k3s.willRun) state('k3s').status = 'skipped';
+  state('certificates').clusters = (certificates.clusters ?? []).map((c) => ({
+    clusterId: c.clusterId,
+    clusterName: c.clusterName,
+    clusterType: c.clusterType,
+    status: c.upToDate ? 'done' : 'pending',
+  }));
+  if (!certificates.willRun) state('certificates').status = 'skipped';
 
   return {
     schema: 2,

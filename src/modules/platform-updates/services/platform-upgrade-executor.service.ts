@@ -18,6 +18,8 @@ import { K3sUpgradeService } from './k3s-upgrade.service';
 import { DeclaredImageService } from './declared-image.service';
 import { PlatformUpgradeChecksService } from './platform-upgrade-checks.service';
 import { PlatformUpgradeRecordsService } from './platform-upgrade-records.service';
+import { MasterAccessService } from './master-access.service';
+import { CertificateStackService } from './certificate-stack.service';
 import { PlatformComponentKey } from '../constants/platform-update-components';
 import {
   PlatformUpgradeMetadata,
@@ -27,11 +29,15 @@ import {
 import {
   PHASE_ORDER,
   approvalCovers,
+  k3sOrder,
   phaseBudgetMs,
   writableFiles,
 } from '../utils/platform-upgrade.util';
+import { UPGRADE_STEPS } from '../utils/upgrade-plan.util';
+import { describeChange } from '../utils/certificate-stack.util';
 import {
   PHASE_STEP,
+  addMissingPhases,
   controlImagesToDeclare,
   failedMetadata,
   isOverdue,
@@ -95,6 +101,8 @@ export class PlatformUpgradeExecutorService {
     private readonly k3s: K3sUpgradeService,
     private readonly declaredImages: DeclaredImageService,
     private readonly verification: PlatformUpgradeChecksService,
+    private readonly masters: MasterAccessService,
+    private readonly certificates: CertificateStackService,
     private readonly apiSizing?: PlatformApiSizingScheduler,
   ) {}
 
@@ -112,9 +120,13 @@ export class PlatformUpgradeExecutorService {
     const start = await this.records.load(operationId);
     if (!start) return;
     if (!this.mayWalk(start.operation.status, start.metadata)) return;
-    await this.records.mutate(operationId, (_m, op) => {
+    await this.records.mutate(operationId, (m, op) => {
       op.status = OperationStatus.IN_PROGRESS;
       op.startedAt = op.startedAt ?? new Date(this.now());
+      if (addMissingPhases(m)) {
+        m.operationSteps = UPGRADE_STEPS;
+        op.totalSteps = UPGRADE_STEPS.length;
+      }
     });
 
     for (const key of PHASE_ORDER) {
@@ -191,6 +203,8 @@ export class PlatformUpgradeExecutorService {
         return this.imagesPhase(operationId);
       case 'k3s':
         return this.k3sPhase(operationId);
+      case 'certificates':
+        return this.certificatesPhase(operationId);
       case 'verify':
         return this.verify(operationId);
     }
@@ -427,6 +441,63 @@ export class PlatformUpgradeExecutorService {
       } catch (error) {
         throw new PhaseFailure(
           'k3s',
+          `${cluster.clusterName}: ${(error as Error).message}`,
+          cluster.clusterId,
+        );
+      }
+    }
+    return 'done';
+  }
+
+  /**
+   * Runs the release's cert-manager module on every cluster that is behind,
+   * workload clusters first. An update planned by an API that did not have this
+   * phase lists its clusters here, when it reaches it.
+   */
+  private async certificatesPhase(operationId: string): Promise<Outcome> {
+    let { metadata } = (await this.records.load(operationId))!;
+    if (!phaseOf(metadata, 'certificates').clusters) {
+      const clusters = k3sOrder(await this.masters.updatableClusters());
+      const deadline =
+        this.now() +
+        phaseBudgetMs('certificates', {
+          clusters: clusters.length,
+        });
+      await this.records.mutate(operationId, (m) => {
+        const p = phaseOf(m, 'certificates');
+        p.clusters = clusters.map((c) => ({
+          clusterId: c.id,
+          clusterName: c.name,
+          clusterType: c.clusterType,
+          status: 'pending' as const,
+        }));
+        p.deadlineAt = new Date(deadline).toISOString();
+      });
+      ({ metadata } = (await this.records.load(operationId))!);
+    }
+    for (const cluster of phaseOf(metadata, 'certificates').clusters ?? []) {
+      if (cluster.status === 'done' || cluster.status === 'skipped') continue;
+      const mark = (patch: Partial<UpgradePhaseCluster>) =>
+        this.records.markCluster(
+          operationId,
+          'certificates',
+          cluster.clusterId,
+          patch,
+        );
+      await mark({ status: 'running' });
+      try {
+        const moved = await this.certificates.run(
+          cluster.clusterId,
+          metadata.bootstrapRef,
+        );
+        await mark(
+          moved
+            ? { status: 'done', changes: moved.map(describeChange) }
+            : { status: 'skipped' },
+        );
+      } catch (error) {
+        throw new PhaseFailure(
+          'certificates',
           `${cluster.clusterName}: ${(error as Error).message}`,
           cluster.clusterId,
         );

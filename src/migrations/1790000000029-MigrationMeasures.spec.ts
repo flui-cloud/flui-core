@@ -61,6 +61,7 @@ describe('MigrationMeasures1790000000029', () => {
       'AccessRequests1790000000055',
       'NodeRebootRound1790000000056',
       'StatusReportDestination1790000000057',
+      'CertificateStackUpgrade1790000000058',
     ]);
   });
 });

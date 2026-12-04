@@ -11,6 +11,7 @@ export type UpgradePhaseKey =
   | 'manifests'
   | 'images'
   | 'k3s'
+  | 'certificates'
   | 'verify';
 
 export type UpgradePhaseStatus =
@@ -44,6 +45,8 @@ export interface UpgradePlanCluster {
   leftAlone?: number;
   /** K3s: minor versions passed through, in order. */
   steps?: string[];
+  /** Certificates: what moves on this cluster, one line per part. */
+  changes?: string[];
   fromVersion?: string | null;
   nodes?: Array<{
     name: string;
@@ -108,6 +111,8 @@ export interface UpgradePhaseCluster {
   /** K3s: how many minor steps and nodes the plan counted, for the deadline. */
   stepCount?: number;
   nodeCount?: number;
+  /** Certificates: what moved on this cluster. */
+  changes?: string[];
   error?: string;
 }
 

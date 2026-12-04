@@ -7,7 +7,12 @@ import {
   UpgradePhaseKey,
   UpgradePhaseState,
 } from '../interfaces/platform-upgrade.interface';
-import { BudgetContext, failureGuidance } from './platform-upgrade.util';
+import {
+  BudgetContext,
+  PHASE_ORDER,
+  PHASE_TITLE,
+  failureGuidance,
+} from './platform-upgrade.util';
 import { splitImageRef } from './declared-image.util';
 
 export const PHASE_STEP: Record<
@@ -26,12 +31,35 @@ export const PHASE_STEP: Record<
     progress: 35,
   },
   k3s: { step: OperationStep.PLATFORM_UPDATE_K3S, index: 3, progress: 65 },
+  certificates: {
+    step: OperationStep.PLATFORM_UPDATE_CERTIFICATES,
+    index: 4,
+    progress: 80,
+  },
   verify: {
     step: OperationStep.PLATFORM_UPDATE_VERIFY,
-    index: 4,
+    index: 5,
     progress: 90,
   },
 };
+
+/**
+ * An update planned by an API that did not know every phase of this one gets
+ * the missing ones, pending, where they belong. Returns whether any was added.
+ */
+export function addMissingPhases(metadata: PlatformUpgradeMetadata): boolean {
+  const known = new Set(metadata.phases.map((p) => p.key));
+  if (PHASE_ORDER.every((key) => known.has(key))) return false;
+  metadata.phases = PHASE_ORDER.map(
+    (key) =>
+      metadata.phases.find((p) => p.key === key) ?? {
+        key,
+        title: PHASE_TITLE[key],
+        status: 'pending',
+      },
+  );
+  return true;
+}
 
 export function phaseOf(
   metadata: PlatformUpgradeMetadata,

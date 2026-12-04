@@ -114,6 +114,7 @@ import { SshCaRotation1790000000054 } from './1790000000054-SshCaRotation';
 import { AccessRequests1790000000055 } from './1790000000055-AccessRequests';
 import { NodeRebootRound1790000000056 } from './1790000000056-NodeRebootRound';
 import { StatusReportDestination1790000000057 } from './1790000000057-StatusReportDestination';
+import { CertificateStackUpgrade1790000000058 } from './1790000000058-CertificateStackUpgrade';
 
 // Explicit array, not a dist glob: nest build webpack-bundles to one file,
 // so a `dist/migrations/*.js` glob resolves to nothing at runtime.
@@ -235,4 +236,5 @@ export const migrations = [
   AccessRequests1790000000055,
   NodeRebootRound1790000000056,
   StatusReportDestination1790000000057,
+  CertificateStackUpgrade1790000000058,
 ];

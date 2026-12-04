@@ -334,6 +334,7 @@ export enum OperationStep {
   PLATFORM_UPDATE_BACKUP = 'platform_update_backup',
   PLATFORM_UPDATE_MANIFESTS = 'platform_update_manifests',
   PLATFORM_UPDATE_K3S = 'platform_update_k3s',
+  PLATFORM_UPDATE_CERTIFICATES = 'platform_update_certificates',
   // Highly available Postgres
   DB_HA_PREPARE = 'db_ha_prepare',
   DB_HA_COPY = 'db_ha_copy',

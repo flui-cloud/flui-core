@@ -13,6 +13,7 @@ export interface UpgradePlanClusterView {
   files?: Array<{ name: string; action: string }>;
   leftAlone?: number;
   steps?: string[];
+  changes?: string[];
   fromVersion?: string | null;
   upToDate: boolean;
   blockers: string[];
@@ -58,6 +59,7 @@ export interface UpgradePhaseClusterView {
   steps?: string[];
   stepIndex?: number;
   nodes?: UpgradeNodeView[];
+  changes?: string[];
   error?: string;
 }
 
@@ -131,6 +133,11 @@ function clusterLines(
       ...(cluster.files ?? []).map((f) =>
         chalk.dim(`        ${f.action.padEnd(8)} ${f.name}`),
       ),
+    );
+  } else if (phase.key === 'certificates') {
+    out.push(
+      `      ${name}  ${cluster.upToDate ? chalk.green('already in line') : ''}`.trimEnd(),
+      ...(cluster.changes ?? []).map((c) => chalk.dim(`        ${c}`)),
     );
   }
   for (const b of cluster.blockers) out.push(chalk.red(`        ✗ ${b}`));
@@ -240,6 +247,7 @@ function operationClusterLines(c: UpgradePhaseClusterView): string[] {
     `     ${c.clusterName.padEnd(34)} ${tone(c.status)}${currentStep(c)}`,
     ...(c.nodes ?? []).map(nodeLine),
   ];
+  out.push(...(c.changes ?? []).map((line) => chalk.dim(`       ${line}`)));
   if (c.error) out.push(chalk.red(`       ${c.error}`));
   return out;
 }

@@ -24,6 +24,7 @@ export const PHASE_ORDER: UpgradePhaseKey[] = [
   'manifests',
   'images',
   'k3s',
+  'certificates',
   'verify',
 ];
 
@@ -32,6 +33,7 @@ export const PHASE_TITLE: Record<UpgradePhaseKey, string> = {
   manifests: 'Bring the system manifests forward',
   images: 'Roll out the platform components',
   k3s: 'Upgrade K3s',
+  certificates: 'Update cert-manager and its DNS webhooks',
   verify: 'Verify',
 };
 
@@ -194,6 +196,8 @@ export function failureGuidance(
       return `Roll the components back from Updates, or bring the declared images in line with \`flui env reconcile-images\`, then resume.${RESTORE(ctx)}`;
     case 'k3s':
       return `K3s is never downgraded. Fix the node named above so it is Ready again, then resume the update.${RESTORE(ctx)}`;
+    case 'certificates':
+      return `cert-manager is never downgraded, and the certificates already issued keep being served. Fix what the error names on that cluster and resume: the update carries on from the version it reached.${RESTORE(ctx)}`;
     case 'verify':
       return `Everything was applied, but a check did not pass. Look at what failed and resume to check again.${RESTORE(ctx)}`;
   }
@@ -233,6 +237,8 @@ export function phaseBudgetMs(
         0,
       );
     }
+    case 'certificates':
+      return 45 * MINUTE * Math.max(1, ctx.clusters ?? 1);
     case 'verify':
       return 10 * MINUTE;
   }

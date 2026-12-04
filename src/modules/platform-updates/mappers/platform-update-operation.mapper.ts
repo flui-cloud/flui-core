@@ -35,6 +35,7 @@ function phasesOf(metadata: PlatformUpgradeMetadata): PlatformUpdatePhaseDto[] {
               status: c.status,
               ...(c.planId ? { planId: c.planId } : {}),
               ...(c.wrote ? { wrote: c.wrote } : {}),
+              ...(c.changes ? { changes: c.changes } : {}),
               ...(c.error ? { error: c.error } : {}),
               ...(upgrade
                 ? {

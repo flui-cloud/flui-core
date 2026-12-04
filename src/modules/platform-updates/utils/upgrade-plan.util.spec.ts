@@ -1,3 +1,4 @@
+import { NO_CERTIFICATES_PHASE } from './certificate-phase.util';
 import {
   NO_K3S_PHASE,
   VERIFY_PHASE,
@@ -225,6 +226,7 @@ describe('planning a platform update', () => {
           manifestPhaseFor([]),
           imagePhaseFor({ components: [] } as never, {}),
           NO_K3S_PHASE,
+          NO_CERTIFICATES_PHASE,
           VERIFY_PHASE,
         ],
         advisories: [],
@@ -240,6 +242,7 @@ describe('planning a platform update', () => {
       ['manifests', 'skipped'],
       ['images', 'skipped'],
       ['k3s', 'skipped'],
+      ['certificates', 'skipped'],
       ['verify', 'pending'],
     ]);
   });
