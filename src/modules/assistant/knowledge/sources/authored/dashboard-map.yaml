@@ -2037,6 +2037,32 @@ entries:
       ]
     notes: 'Create, edit and delete need access to the projects section (canManage). A project name links to Workloads > Projects filtered to that project. Delete is disabled with the hint "Holds applications" while the project still has workloads, and asks for confirmation.'
 
+  - id: mgmt-security
+    kind: page
+    menu: ['Administration', 'Security']
+    route: /management/security
+    title: 'Security'
+    shows: 'Where the installation stands on security, one state per block (OK, Attention, Action needed, Not set up) with a line of reason. Exposure lists the images that run with an exploited or critical vulnerability and who the fix waits on. Granted permanently lists what your agents may do without asking. Access to nodes and data sums up sign-ins to the nodes, access requests waiting and temporary grants. Sign-ins to nodes lists sign-ins without a Flui certificate in the last 7 days, addresses nobody marked as known and failed sign-ins piling up. Nodes lists security updates, pending reboots against the maintenance window and K3s against the release. Runtime detection is not set up.'
+    actions:
+      [
+        'Check now (re-reads the vulnerability file)',
+        'Refresh',
+        'Revoke a permanent grant (with a confirmation step)',
+        'Mark as known (a sign-in address)',
+      ]
+    cli: ['flui env security']
+    mcp: ['security_overview']
+    sources:
+      [
+        'flui-dashboard/src/app/features/components/security/security.component.html:2',
+        'flui-dashboard/src/app/features/components/security/security.component.html:104',
+        'flui-dashboard/src/app/features/components/security/security.component.html:244',
+        'flui-dashboard/src/app/features/components/security/security.component.html:280',
+        'flui-dashboard/src/app/features/components/security/security.component.html:368',
+        'flui-dashboard/src/app/features/components/security/security.component.html:377',
+      ]
+    notes: 'Exposure, Nodes and Runtime detection need the infrastructure section; the grants, access and sign-in blocks need the access section, and a block you may not see is left out. Revoke and Mark as known need full access to the access section and are refused to agents. Marking an address known closes the alert it raised. Check now re-reads the published vulnerability file; it does not scan the images again.'
+
   - id: mgmt-updates
     kind: page
     menu: ['Administration', 'Updates']
