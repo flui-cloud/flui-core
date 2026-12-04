@@ -462,6 +462,8 @@ export interface K3sClusterUpgradeState {
   stepStartedAt?: string;
   unreachableSince?: string | null;
   nodes: K3sNodeUpgradeState[];
+  /** The nodes open to new pods before the upgrade began, to reopen after it. */
+  schedulableBefore?: string[];
   error?: string;
   updatedAt: string;
 }

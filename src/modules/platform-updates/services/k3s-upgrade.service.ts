@@ -35,6 +35,7 @@ import {
   K3sUpgradePlan,
 } from '../interfaces/k3s-upgrade.interface';
 import { kubernetesK3sClusterPort } from '../utils/k3s-cluster-port.util';
+import { nodesToReopen } from '../utils/k3s-reopen.util';
 import {
   K3sClusterReading,
   allNodesAt,
@@ -46,6 +47,7 @@ import {
 const POLL_MS = 10_000;
 /** A one-server cluster is unreachable while K3s restarts; minutes, not seconds, is the alarm. */
 const UNREACHABLE_LIMIT_MS = 10 * 60_000;
+const JOBS_SETTLE_MS = 3 * 60_000;
 
 const nowIso = (ms: number) => new Date(ms).toISOString();
 
@@ -208,11 +210,31 @@ export class K3sUpgradeService {
     while (state.stepIndex < state.steps.length) {
       state = await this.runStep(operationId, cluster, port, state);
     }
+    await this.reopen(port, state, cluster.name);
     await this.removePlans(port);
     state = { ...state, status: 'done', updatedAt: nowIso(this.now()) };
     await this.save(operationId, state);
     this.logger.log(`K3s on ${cluster.name} is at ${targetVersion}`);
     return state;
+  }
+
+  /** Lets the upgrade jobs finish, then reopens what they left cordoned. */
+  private async reopen(
+    port: K3sClusterPort,
+    state: K3sClusterUpgradeState,
+    clusterName: string,
+  ): Promise<void> {
+    const until = this.now() + JOBS_SETTLE_MS;
+    const busy = async () =>
+      (await port.jobs().catch(() => [])).some((j) => j.active);
+    while (this.now() < until && (await busy())) await this.sleep(POLL_MS);
+    const nodes = await port.nodes();
+    for (const node of nodesToReopen(state.schedulableBefore, nodes)) {
+      await port.uncordon(node);
+      this.logger.log(
+        `Reopened ${node} on ${clusterName}: the upgrade left it cordoned.`,
+      );
+    }
   }
 
   private async runStep(

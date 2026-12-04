@@ -104,6 +104,7 @@ export function assessK3sCluster(
       role: n.server ? 'server' : 'agent',
       kubeletVersion: n.kubeletVersion,
       ready: n.ready,
+      schedulable: n.schedulable,
     })),
     controller,
     upToDate,
@@ -131,6 +132,9 @@ export function initialK3sState(
       version: n.kubeletVersion,
       status: 'pending',
     })),
+    schedulableBefore: plan.nodes
+      .filter((n) => n.schedulable !== false)
+      .map((n) => n.name),
     updatedAt,
   };
 }

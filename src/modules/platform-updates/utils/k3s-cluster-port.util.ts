@@ -32,6 +32,7 @@ export function kubernetesK3sClusterPort(
           ready: (n.status?.conditions ?? []).some(
             (c) => c.type === 'Ready' && c.status === 'True',
           ),
+          schedulable: n.spec?.unschedulable !== true,
         };
       });
     },
@@ -79,6 +80,7 @@ export function kubernetesK3sClusterPort(
         ready: (deployment?.status?.readyReplicas ?? 0) > 0,
       };
     },
+    uncordon: (node: string) => k8s.uncordonNode(kubeconfig, node),
     deletePlans: async () => {
       for (const name of [SERVER_PLAN, AGENT_PLAN]) {
         await k8s.deleteObject(

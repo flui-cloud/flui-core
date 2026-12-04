@@ -43,6 +43,10 @@ class SimCluster implements K3sClusterPort {
   failNode: string | null = null;
   stallNode: string | null = null;
   nodesSeen = 0;
+  /** Nodes cordoned now; the controller reopens each after its job unless `leavesCordoned`. */
+  cordoned = new Set<string>();
+  leavesCordoned = false;
+  reopened: string[] = [];
 
   constructor(
     readonly sim: SimNode[],
@@ -61,7 +65,13 @@ class SimCluster implements K3sClusterPort {
       server: n.server,
       kubeletVersion: n.version,
       ready: n.ready,
+      schedulable: !this.cordoned.has(n.name),
     }));
+  }
+
+  async uncordon(node: string): Promise<void> {
+    this.cordoned.delete(node);
+    this.reopened.push(node);
   }
 
   async jobs(): Promise<K3sJobView[]> {
@@ -112,9 +122,11 @@ class SimCluster implements K3sClusterPort {
     if (!busy || busy.name === this.failNode || busy.name === this.stallNode)
       return;
     busy.progress++;
+    if (busy.progress === 1) this.cordoned.add(busy.name);
     if (busy.progress >= 2) {
       busy.progress = 0;
       busy.version = this.planVersion as string;
+      if (!this.leavesCordoned) this.cordoned.delete(busy.name);
       if (busy.server) this.down = this.downTicks;
     }
   }
@@ -236,6 +248,29 @@ describe('planning a K3s upgrade', () => {
 });
 
 describe('running a K3s upgrade', () => {
+  it('reopens the nodes the upgrade left cordoned, and leaves a node cordoned before it as it was', async () => {
+    const sim = new SimCluster(nodes());
+    sim.leavesCordoned = true;
+    sim.cordoned.add('worker-2');
+    const { service, operation } = harness(sim);
+    await service.run('op-1', 'w-1', TARGET);
+
+    expect(sim.reopened).toEqual(['master-0', 'worker-1']);
+    expect([...sim.cordoned]).toEqual(['worker-2']);
+    expect(operation.metadata.k3sUpgrades['w-1'].schedulableBefore).toEqual([
+      'master-0',
+      'worker-1',
+    ]);
+  });
+
+  it('reopens nothing when the controller reopened every node itself', async () => {
+    const sim = new SimCluster(nodes());
+    const { service } = harness(sim);
+    await service.run('op-1', 'w-1', TARGET);
+    expect(sim.reopened).toEqual([]);
+    expect(sim.cordoned.size).toBe(0);
+  });
+
   it('moves one minor at a time, through the server restart, and records each step', async () => {
     const sim = new SimCluster(nodes());
     const { service, recorded, saves, operation } = harness(sim);

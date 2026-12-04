@@ -5,6 +5,8 @@ export interface K3sNodeView {
   server: boolean;
   kubeletVersion: string | null;
   ready: boolean;
+  /** False while the node is cordoned; absent when it was not read. */
+  schedulable?: boolean;
 }
 
 export interface K3sJobView {
@@ -25,6 +27,7 @@ export interface K3sClusterPort {
   controller(): Promise<{ installed: boolean; ready: boolean }>;
   applyPlans(plans: K3sPlan[]): Promise<void>;
   deletePlans(): Promise<void>;
+  uncordon(node: string): Promise<void>;
 }
 
 export interface K3sUpgradePlan {
@@ -41,6 +44,7 @@ export interface K3sUpgradePlan {
     role: 'server' | 'agent';
     kubeletVersion: string | null;
     ready: boolean;
+    schedulable?: boolean;
   }>;
   controller: { installed: boolean; ready: boolean };
   upToDate: boolean;

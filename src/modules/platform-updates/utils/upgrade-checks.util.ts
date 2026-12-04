@@ -46,26 +46,36 @@ export function sameImage(a: string, b: string): boolean {
 
 function nodesDetail(
   notReady: Array<{ name: string }>,
+  cordoned: Array<{ name: string }>,
   atTarget: boolean,
   k3sVersion: string | null | undefined,
 ): string | undefined {
   if (notReady.length) {
     return `not Ready: ${notReady.map((n) => n.name).join(', ')}`;
   }
+  if (cordoned.length) {
+    return `still cordoned after the upgrade: ${cordoned.map((n) => n.name).join(', ')}`;
+  }
   return atTarget ? undefined : `not all on ${k3sVersion}`;
 }
 
+/** `openBefore`: the nodes the K3s phase found open, which must be open again. */
 export function nodesCheck(
   clusterName: string,
   plan: Pick<K3sUpgradePlan, 'nodes' | 'upToDate'> | undefined,
   k3sVersion: string | null | undefined,
+  openBefore: string[] = [],
 ): UpgradeCheck {
-  const notReady = (plan?.nodes ?? []).filter((n) => !n.ready);
+  const nodes = plan?.nodes ?? [];
+  const notReady = nodes.filter((n) => !n.ready);
+  const cordoned = nodes.filter(
+    (n) => n.schedulable === false && openBefore.includes(n.name),
+  );
   const atTarget = k3sVersion ? !!plan?.upToDate : true;
   return {
     name: `Nodes of ${clusterName}`,
-    ok: notReady.length === 0 && atTarget,
-    detail: nodesDetail(notReady, atTarget, k3sVersion),
+    ok: notReady.length === 0 && cordoned.length === 0 && atTarget,
+    detail: nodesDetail(notReady, cordoned, atTarget, k3sVersion),
   };
 }
 

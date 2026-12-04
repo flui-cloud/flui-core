@@ -53,7 +53,14 @@ export class PlatformUpgradeChecksService {
           cluster.id,
           metadata.k3sVersion ?? undefined,
         );
-        out.push(nodesCheck(cluster.name, plan, metadata.k3sVersion));
+        out.push(
+          nodesCheck(
+            cluster.name,
+            plan,
+            metadata.k3sVersion,
+            metadata.k3sUpgrades?.[cluster.id]?.schedulableBefore,
+          ),
+        );
         const deployments = await this.portOf(cluster).deployments(
           systemNamespaces(control),
         );

@@ -42,6 +42,32 @@ describe('the checks that close an update', () => {
     expect(nodesCheck('c', { nodes: [], upToDate: false }, null).ok).toBe(true);
   });
 
+  it('fails the nodes check on a node found open that the upgrade left cordoned', () => {
+    const nodes = [
+      {
+        name: 'm',
+        role: 'server' as const,
+        kubeletVersion: 'v2',
+        ready: true,
+        schedulable: false,
+      },
+      {
+        name: 'w',
+        role: 'agent' as const,
+        kubeletVersion: 'v2',
+        ready: true,
+        schedulable: false,
+      },
+    ];
+    expect(
+      nodesCheck('c', { nodes, upToDate: true }, 'v2', ['m']),
+    ).toMatchObject({
+      ok: false,
+      detail: 'still cordoned after the upgrade: m',
+    });
+    expect(nodesCheck('c', { nodes, upToDate: true }, 'v2').ok).toBe(true);
+  });
+
   it('checks Traefik apart from the other system components', () => {
     const [traefik, others] = deploymentChecks('c', [
       { namespace: 'kube-system', name: 'traefik', available: true },
