@@ -34,17 +34,18 @@ export interface ReleaseManifest {
 }
 
 export const RELEASE: ReleaseManifest = {
-  version: '0.16.0-rc.6',
+  version: '0.16.0-rc.7',
   // A commit ref, not a tag: the manifests pinned by digest, nodes kept patched
   // with pods off the metadata service, the updated platform components, and
-  // cert-manager's DNS webhooks pinned by digest.
-  bootstrapRef: '0069be0',
+  // cert-manager with its DNS webhooks in a module the platform update runs on
+  // existing clusters.
+  bootstrapRef: '1fca929',
   images: {
     // Release tags: the tag build is what makes an image exist under the
-    // release's own name. Both repositories are tagged `v0.16.0-rc.6`, so a
+    // release's own name. Both repositories are tagged `v0.16.0-rc.7`, so a
     // rollout never waits on a pull that cannot succeed.
-    fluiApi: '0.16.0-rc.6',
-    fluiWeb: '0.16.0-rc.6',
+    fluiApi: '0.16.0-rc.7',
+    fluiWeb: '0.16.0-rc.7',
     // Pinned by its own version, not the platform's: 0.8.x is the sign-in
     // relay that asks the API and serves the trial notice page, which this
     // API's gateway and sandbox installs expect.
