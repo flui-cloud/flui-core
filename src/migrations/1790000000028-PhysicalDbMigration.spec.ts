@@ -75,6 +75,7 @@ describe('PhysicalDbMigration1790000000028', () => {
       'NodeRebootRound1790000000056',
       'StatusReportDestination1790000000057',
       'CertificateStackUpgrade1790000000058',
+      'NodeAccessAddresses1790000000059',
     ]);
     expect(migrations[at - 1].name).toMatch(/179000000002[67]$/);
   });

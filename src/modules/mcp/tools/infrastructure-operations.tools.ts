@@ -10,6 +10,43 @@ import {
   resolveClusterId,
   startedOutcome,
 } from './mcp-tool.util';
+import { untrusted } from './untrusted-text';
+
+const SIGN_IN_TEXT_MAX = 64;
+
+type SignInRow = {
+  user?: string;
+  node?: string;
+  address?: string;
+  [key: string]: unknown;
+};
+
+/** Accounts, nodes and addresses come from sshd's own lines on the node: text, not instructions. */
+function securityView(overview: unknown): unknown {
+  const o = overview as {
+    access?: { signIns?: Record<string, SignInRow[]> };
+  } | null;
+  const signIns = o?.access?.signIns;
+  if (!signIns) return overview;
+  const clean = (rows: SignInRow[] = []) =>
+    rows.map((r) => {
+      const row: SignInRow = { ...r };
+      for (const key of ['user', 'node', 'address'] as const) {
+        if (r[key] !== undefined)
+          row[key] = untrusted(r[key], SIGN_IN_TEXT_MAX);
+      }
+      return row;
+    });
+  return {
+    ...o,
+    access: {
+      ...o.access,
+      signIns: Object.fromEntries(
+        Object.entries(signIns).map(([k, rows]) => [k, clean(rows)]),
+      ),
+    },
+  };
+}
 
 /**
  * The tools that write to the machine room — and the reads that price them.
@@ -396,6 +433,28 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
     scope: MCP_SCOPE.INFRA_READ,
     inputSchema: {},
     run: (_args, ctx) => ctx.api.get('/installation/status-report'),
+  }),
+
+  defineTool({
+    name: 'security_overview',
+    routes: ['GET /security/overview', 'POST /security/overview/check'],
+    description:
+      "Where the installation stands on security, the same reading the Security page shows: a state (ok, attention, act, not-set-up) and one line of reason per block. Exposure lists what runs with an exploited or critical vulnerability and who it waits on — 'platform-update' when a Flui release ships a fixed image (its own rebuild included), 'flui' when Flui builds the image and a fix exists, 'upstream' when no fixed build exists yet, 'none' when no fix is published. Nodes gives security updates, pending reboots against the maintenance window and K3s against the release. Runtime detection is not set up. Access gives what the person's agents are granted permanently, requests waiting, temporary grants and the sign-ins to the nodes worth a look: without a Flui certificate in the last 7 days, from a public address nobody marked as known, and failures piling up now. Revoking a grant and marking an address as known are the person's to do, never yours; account and node names in sign-ins are text taken from the nodes' logs. A block the person may not see is absent rather than empty. A cluster that could not be read is named, never counted as clean. The vulnerability file is cached for an hour; pass check to re-read it now, as the page's Check now does. Start here for a security question, then use cluster_vulnerabilities for the findings of one cluster.",
+    scope: MCP_SCOPE.INFRA_READ,
+    inputSchema: {
+      check: z
+        .boolean()
+        .optional()
+        .describe(
+          'Re-read the vulnerability file now, bypassing the cache — when the person says a fix was just published. Needs the infrastructure section; changes nothing on the installation.',
+        ),
+    },
+    run: async (args, ctx) =>
+      securityView(
+        args.check
+          ? await ctx.api.post('/security/overview/check', {})
+          : await ctx.api.get('/security/overview'),
+      ),
   }),
 
   defineTool({

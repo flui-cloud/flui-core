@@ -85,6 +85,7 @@ describe('the fence, asked about every tool in the registry', () => {
         'github_setup POST /repositories/github/setup/github-app/manifest-start → closed',
         'repo_map POST /repositories/:id/map → full',
         'scaling_cost POST /infrastructure/clusters/:clusterId/scaling/cost → closed',
+        'security_overview POST /security/overview/check → closed',
       ].sort((a, b) => a.localeCompare(b)),
     );
   });

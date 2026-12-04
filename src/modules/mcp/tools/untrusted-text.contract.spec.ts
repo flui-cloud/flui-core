@@ -30,6 +30,7 @@ const UNTRUSTED_TEXT_TOOLS = [
   'migration_get',
   'app_alerts',
   'app_variables',
+  'security_overview',
 ];
 
 const CANARY = 'CANARY';
@@ -316,6 +317,46 @@ const CASES: Case[] = [
       operationType: 'INSTALL',
       status: 'FAILED',
       errorMessage: H,
+    },
+  },
+  {
+    name: 'security_overview',
+    tool: 'security_overview',
+    args: {},
+    answer: {
+      state: 'act',
+      checkedAt: '2026-12-04T17:00:00.000Z',
+      release: '0.16.0-rc.11',
+      access: {
+        state: 'act',
+        reason: '1 sign-in to the nodes without a Flui certificate',
+        signIns: {
+          withoutCertificate: [
+            {
+              cluster: 'control',
+              node: H,
+              user: H,
+              address: H,
+              at: '2026-12-04T16:13:30.000Z',
+              open: true,
+            },
+          ],
+          newAddresses: [
+            {
+              id: 'a1',
+              cluster: 'control',
+              node: H,
+              user: H,
+              address: '203.0.113.7',
+              firstSeenAt: '2026-12-04T16:00:00.000Z',
+              lastSeenAt: '2026-12-04T16:10:00.000Z',
+            },
+          ],
+          failedAttempts: [
+            { cluster: 'control', node: H, since: '2026-12-04T16:00:00.000Z' },
+          ],
+        },
+      },
     },
   },
   {

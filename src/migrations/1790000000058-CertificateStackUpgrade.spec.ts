@@ -14,11 +14,10 @@ describe('CertificateStackUpgrade1790000000058', () => {
     ]);
   });
 
-  it('runs last, right after the status report migration', () => {
+  it('runs right after the status report migration', () => {
     const at = migrations.indexOf(CertificateStackUpgrade1790000000058);
     expect(migrations[at - 1].name).toBe(
       'StatusReportDestination1790000000057',
     );
-    expect(at).toBe(migrations.length - 1);
   });
 });

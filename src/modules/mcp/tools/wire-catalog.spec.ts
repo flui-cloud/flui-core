@@ -272,6 +272,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   cluster_inventory: {},
   cluster_node_maintenance: {},
   installation_status_report: {},
+  security_overview: {},
   cluster_vulnerabilities: {},
   cluster_security_updates_set: { enabled: false },
   dns_issuer_list: {},
