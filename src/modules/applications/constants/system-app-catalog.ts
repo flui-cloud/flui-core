@@ -222,6 +222,11 @@ export const SYSTEM_APP_CATALOG: SystemAppDefinition[] = [
         name: 'loki-config',
         apiVersion: 'v1',
       },
+      {
+        kind: ApplicationResourceKind.CONFIG_MAP,
+        name: 'loki-rules',
+        apiVersion: 'v1',
+      },
     ],
     description: 'Loki log aggregation',
     imageSource: {
