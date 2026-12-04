@@ -15,6 +15,7 @@ import { CrashRecoveryService } from './crash-recovery.service';
 import { CrashDiagnosesRepository } from '../repositories/crash-diagnoses.repository';
 import { CrashDiagnosisEntity } from '../entities/crash-diagnosis.entity';
 import { DiagnosisSeverity } from '../enums/diagnosis-severity.enum';
+import { toCrashDiagnosisDto } from '../mappers/crash-diagnosis.mapper';
 
 interface GuardHandle {
   controller: AbortController;
@@ -134,7 +135,10 @@ export class DeploymentGuardService {
 
       handle.diagnosedPods.add(podName);
       const entity = await this.persistDiagnosis(app.id, diagnosis);
-      this.eventsGateway.emitCrashDiagnosis(app.id, entity);
+      this.eventsGateway.emitCrashDiagnosis(
+        app.id,
+        toCrashDiagnosisDto(entity),
+      );
       void this.crashRecoveryService
         .ensureWatching(app)
         .catch((err) =>

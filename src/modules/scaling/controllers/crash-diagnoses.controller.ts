@@ -18,7 +18,7 @@ import {
 } from '@nestjs/swagger';
 import { CrashDiagnosesRepository } from '../repositories/crash-diagnoses.repository';
 import { CrashDiagnosisDto } from '../dto/crash-diagnosis.dto';
-import { CrashDiagnosisEntity } from '../entities/crash-diagnosis.entity';
+import { toCrashDiagnosisDto } from '../mappers/crash-diagnosis.mapper';
 import { CrashDiagnosisStatusFilter } from '../enums/crash-diagnosis-status-filter.enum';
 import { AppAccessGuard } from '../../applications/guards/app-access.guard';
 import { AppManagementService } from '../../applications/services/app-management.service';
@@ -78,7 +78,7 @@ export class CrashDiagnosesController {
         offset: offset ?? 0,
       },
     );
-    return entries.map((e) => this.toDto(e));
+    return entries.map((e) => toCrashDiagnosisDto(e));
   }
 
   @Get(':diagnosisId')
@@ -93,7 +93,7 @@ export class CrashDiagnosesController {
     if (entry?.applicationId !== applicationId) {
       throw new NotFoundException(`Crash diagnosis ${id} not found`);
     }
-    return this.toDto(entry);
+    return toCrashDiagnosisDto(entry);
   }
 
   @Post(':diagnosisId/dismiss')
@@ -108,7 +108,7 @@ export class CrashDiagnosesController {
     }
     await this.crashDiagnosesRepository.markResolved(id);
     const updated = await this.crashDiagnosesRepository.findById(id);
-    return this.toDto(updated);
+    return toCrashDiagnosisDto(updated);
   }
 
   /**
@@ -147,24 +147,6 @@ export class CrashDiagnosesController {
     );
     await this.crashDiagnosesRepository.markResolved(id);
     const updated = await this.crashDiagnosesRepository.findById(id);
-    return this.toDto(updated);
-  }
-
-  private toDto(entity: CrashDiagnosisEntity): CrashDiagnosisDto {
-    return {
-      id: entity.id,
-      applicationId: entity.applicationId,
-      podName: entity.podName,
-      containerName: entity.containerName,
-      category: entity.category,
-      severity: entity.severity,
-      title: entity.title,
-      explanation: entity.explanation,
-      evidence: entity.evidence,
-      patternMatchedKey: entity.patternMatchedKey,
-      suggestedAction: entity.suggestedAction,
-      resolvedAt: entity.resolvedAt,
-      createdAt: entity.createdAt,
-    };
+    return toCrashDiagnosisDto(updated);
   }
 }

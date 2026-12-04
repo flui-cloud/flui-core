@@ -38,6 +38,7 @@ import {
   ReleaseStatusChangedDto,
 } from '../dto/application-events.dto';
 import { WS_CORS } from '../../../config/cors-origin.config';
+import { CrashDiagnosisDto } from '../../scaling/dto/crash-diagnosis.dto';
 import { AuditService } from '../../audit/audit.service';
 import { AuditOutcome } from '../../audit/entities/audit-event.entity';
 import { actorOf } from '../../auth/utils/actor.util';
@@ -66,6 +67,12 @@ import {
  * The HTTP route for the same data has asked `AppAccessGuard` all along; this
  * asks the service behind it, which is the same question one layer down.
  */
+/**
+ * The part of an application room that carries its data — build logs, crash
+ * evidence — joined only by whoever also holds `data:access` on it.
+ */
+export const dataRoom = (appId: string) => `application-data:${appId}`;
+
 @WebSocketGateway({
   cors: WS_CORS,
   namespace: '/applications',
@@ -125,6 +132,9 @@ export class ApplicationEventsGateway implements OnGatewayInit {
 
     const roomName = `application:${appId}`;
     client.join(roomName);
+    if (await this.mayReadApplicationData(appId, client)) {
+      client.join(dataRoom(appId));
+    }
     this.logger.log(`Client ${client.id} subscribed to application ${appId}`);
     client.emit('subscribed', { appId, room: roomName });
   }
@@ -145,6 +155,20 @@ export class ApplicationEventsGateway implements OnGatewayInit {
     // An application nobody has and one somebody else has get the same answer.
     if (!app) return false;
     return this.access.can(user, IAM_PERMISSION.APP_READ, app);
+  }
+
+  /** The same question the data routes of an application ask: `data:access` on it. */
+  private async mayReadApplicationData(
+    appId: string,
+    client: Socket,
+  ): Promise<boolean> {
+    const user = client.data.user as AuthenticatedUser | undefined;
+    if (!user) return false;
+    if (ceilingWithholds(user, IAM_PERMISSION.DATA_ACCESS)) return false;
+    if (carriesAdminReach(user)) return true;
+    const app = await this.applications.findOne({ where: { id: appId } });
+    if (!app) return false;
+    return this.access.can(user, IAM_PERMISSION.DATA_ACCESS, app);
   }
 
   private mayReadBuild(
@@ -188,6 +212,7 @@ export class ApplicationEventsGateway implements OnGatewayInit {
     const { appId } = data;
     const roomName = `application:${appId}`;
     client.leave(roomName);
+    client.leave(dataRoom(appId));
     this.logger.log(
       `Client ${client.id} unsubscribed from application ${appId}`,
     );
@@ -326,9 +351,10 @@ export class ApplicationEventsGateway implements OnGatewayInit {
 
   // ── Crash diagnosis events ────────────────────────────────────────────────
 
-  emitCrashDiagnosis(appId: string, diagnosis: unknown): void {
+  /** Evidence and logs of a crash: what the diagnosis routes open only with `data:access`. */
+  emitCrashDiagnosis(appId: string, diagnosis: CrashDiagnosisDto): void {
     this.server
-      .to(`application:${appId}`)
+      .to(dataRoom(appId))
       .emit('application:crash-diagnosis', diagnosis);
     this.logger.warn(`[${appId}] crash diagnosis emitted`);
   }
@@ -360,7 +386,7 @@ export class ApplicationEventsGateway implements OnGatewayInit {
   }
 
   emitBuildLog(appId: string | null, dto: BuildLogDto): void {
-    const room = this.buildRoom(appId, dto.buildId);
+    const room = appId ? dataRoom(appId) : `build:${dto.buildId}`;
     this.server.to(room).emit('application:build:log', dto);
   }
 

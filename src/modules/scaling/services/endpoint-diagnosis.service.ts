@@ -5,6 +5,7 @@ import { CrashDiagnosesRepository } from '../repositories/crash-diagnoses.reposi
 import { CrashCategory } from '../enums/crash-category.enum';
 import { DiagnosisSeverity } from '../enums/diagnosis-severity.enum';
 import { SuggestedActionType } from '../enums/suggested-action-type.enum';
+import { toCrashDiagnosisDto } from '../mappers/crash-diagnosis.mapper';
 
 /**
  * The one place a "public application, no endpoint" deploy failure becomes a
@@ -62,7 +63,7 @@ export class EndpointDiagnosisService {
       },
       podSnapshot: null,
     });
-    this.eventsGateway.emitCrashDiagnosis(app.id, entity);
+    this.eventsGateway.emitCrashDiagnosis(app.id, toCrashDiagnosisDto(entity));
   }
 
   /**

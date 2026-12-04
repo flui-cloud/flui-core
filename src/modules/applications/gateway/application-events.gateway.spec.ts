@@ -91,12 +91,25 @@ describe('subscribing to an application room', () => {
 
     await gateway.handleSubscribe({ appId: 'a1' }, client as never);
 
-    expect(client.joined).toEqual(['application:a1']);
+    expect(client.joined).toEqual(['application:a1', 'application-data:a1']);
     expect(access.can).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'owner' }),
       IAM_PERMISSION.APP_READ,
       { id: 'a1' },
     );
+  });
+
+  it('keeps a reader without data:access out of the room that carries logs and crash evidence', async () => {
+    const { gateway } = build({
+      app: { id: 'a1' },
+      mayRead: true,
+      withheld: [IAM_PERMISSION.DATA_ACCESS],
+    });
+    const client = socket(person('viewer'));
+
+    await gateway.handleSubscribe({ appId: 'a1' }, client as never);
+
+    expect(client.joined).toEqual(['application:a1']);
   });
 
   it('refuses a guest naming another guest’s application', async () => {
@@ -143,7 +156,7 @@ describe('subscribing to an application room', () => {
 
     await gateway.handleSubscribe({ appId: 'a1' }, client as never);
 
-    expect(client.joined).toEqual(['application:a1']);
+    expect(client.joined).toEqual(['application:a1', 'application-data:a1']);
     expect(access.can).not.toHaveBeenCalled();
   });
 
@@ -282,7 +295,7 @@ describe('an administrator’s agent key does not inherit the bypass', () => {
   it('admits the administrator when no ceiling is declared', async () => {
     const client = socket(person('admin', true));
     await gatewayFor(false).handleSubscribe({ appId: 'a1' }, client as never);
-    expect(client.joined).toEqual(['application:a1']);
+    expect(client.joined).toEqual(['application:a1', 'application-data:a1']);
   });
 
   it('refuses a read-only key on a write action it does not carry', async () => {
@@ -294,9 +307,10 @@ describe('an administrator’s agent key does not inherit the bypass', () => {
   });
 
   it('still joins a scoped key whose scopes carry the read and whose IAM says yes', async () => {
+    // `mcp:app:read` reached data before `data:access` existed, and keeps it.
     const client = socket(keyed(['mcp:app:read']));
     await gatewayFor(true).handleSubscribe({ appId: 'a1' }, client as never);
-    expect(client.joined).toEqual(['application:a1']);
+    expect(client.joined).toEqual(['application:a1', 'application-data:a1']);
   });
 
   it('refuses a key whose scopes do not carry app:read at all, before reading the row', async () => {
@@ -410,5 +424,42 @@ describe('subscribing to a build room is audited', () => {
     await gateway.handleBuildSubscribe({ buildId: 'b1' }, client as never);
 
     expect(client.joined).toEqual(['build:b1']);
+  });
+});
+
+describe('what reaches the data room of an application', () => {
+  const emitted = () => {
+    const sent: { room: string; event: string; payload: unknown }[] = [];
+    const gateway = new ApplicationEventsGateway(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    (gateway as unknown as { server: unknown }).server = {
+      to: (room: string) => ({
+        emit: (event: string, payload: unknown) =>
+          sent.push({ room, event, payload }),
+      }),
+    };
+    return { gateway, sent };
+  };
+
+  it('sends crash diagnoses and build logs only there, and build progress to every reader', () => {
+    const { gateway, sent } = emitted();
+
+    gateway.emitCrashDiagnosis('a1', { id: 'd1' } as never);
+    gateway.emitBuildLog('a1', { buildId: 'b1', line: 'npm ci' } as never);
+    gateway.emitBuildLog(null, { buildId: 'b2', line: 'npm ci' } as never);
+    gateway.emitBuildStarted('a1', { buildId: 'b1', branch: 'main' } as never);
+
+    expect(sent.map((s) => [s.room, s.event])).toEqual([
+      ['application-data:a1', 'application:crash-diagnosis'],
+      ['application-data:a1', 'application:build:log'],
+      ['build:b2', 'application:build:log'],
+      ['application:a1', 'application:build:started'],
+    ]);
   });
 });
