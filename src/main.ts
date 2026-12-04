@@ -160,8 +160,10 @@ async function bootstrap() {
 
   // On SIGTERM the copy lets go of what it holds — the scheduler lock, its
   // own volume pauses, its tunnels — so another copy takes over at once rather
-  // than when the process is killed.
-  app.enableShutdownHooks();
+  // than when the process is killed. Then it exits: node runs as PID 1 in the
+  // container, which ignores the SIGTERM Nest otherwise sends itself at the
+  // end, so the pod would linger for its whole grace period.
+  app.enableShutdownHooks([], { useProcessExit: true });
 
   const ioAdapter = new RedisIoAdapter(app);
   try {
