@@ -84,13 +84,16 @@ describe('TerminalGateway.handleConnect — whose server is it', () => {
         // What an attacker would put here once they hold one legitimate id.
         serverIp: '203.0.113.9',
         clusterId: 'cluster-of-somebody-else',
+        // A dashboard from before certificates were the only way in.
+        useBootstrapKey: true,
       } as never,
     );
 
     expect(createConnection).toHaveBeenCalledTimes(1);
     const options = createConnection.mock.calls[0][0];
     expect(options.serverIp).toBe('10.0.0.7');
-    expect(options.clusterId).toBe('cluster-a');
+    expect(options).not.toHaveProperty('clusterId');
+    expect(options).not.toHaveProperty('useBootstrapKey');
   });
 });
 

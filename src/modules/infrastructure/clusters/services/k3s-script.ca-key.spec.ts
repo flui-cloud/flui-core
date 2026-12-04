@@ -21,3 +21,18 @@ describe('the SSH CA key in a master boot script', () => {
     expect(script).toContain('CA-PUBLIC');
   });
 });
+
+describe('how a new node is first reached', () => {
+  it('trusts the CA before it downloads anything, and is given no plain key', async () => {
+    const service = new K3sScriptService();
+    for (const script of [
+      await service.generateMasterScript(base),
+      await service.generateWorkerScript({ ...base, masterIp: '10.0.0.2' }),
+    ]) {
+      const trust = script.indexOf('> /etc/ssh/trusted_user_ca_keys');
+      expect(trust).toBeGreaterThan(-1);
+      expect(trust).toBeLessThan(script.indexOf('curl -fsSL'));
+      expect(script).not.toContain('authorized_keys');
+    }
+  });
+});

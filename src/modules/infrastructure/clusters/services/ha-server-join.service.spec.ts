@@ -27,14 +27,22 @@ describe('HaServerJoinService', () => {
     const service = new HaServerJoinService(
       {
         prepareBootstrapKey: jest.fn(),
-        bootstrapPrivateKey: jest.fn().mockResolvedValue('priv'),
+        nodeCredentials: jest.fn(() => async () => ({
+          privateKey: 'ephemeral',
+          certificate: 'cert',
+        })),
+        execOnNode: (
+          host: string,
+          _access: unknown,
+          command: string,
+          timeoutMs: number,
+        ) => execCommand(host, 'root', 'ephemeral', command, timeoutMs),
         nodeSshHost: (_c: unknown, n: { serverName: string }) => n.serverName,
         clusterEncryptsSecrets: jest.fn().mockResolvedValue(true),
         ...orchestration,
       } as never,
       nodeRepository as never,
       { decrypt: () => 'K10token::server:x' } as never,
-      { execCommand } as never,
     );
     Object.assign(service, {
       logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },

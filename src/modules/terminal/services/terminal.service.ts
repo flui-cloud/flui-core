@@ -2,7 +2,6 @@ import { Injectable, Logger } from '@nestjs/common';
 import { TerminalConnectionManager } from './terminal-connection-manager.service';
 import { CertificateSignerService } from '../../access/services/certificate-signer.service';
 import { NativeSSHConnectionService } from './native-ssh-connection.service';
-import { AccessService } from '../../access/services/access.service';
 
 export interface CreateConnectionOptions {
   socketId: string;
@@ -11,10 +10,6 @@ export interface CreateConnectionOptions {
   tenantId?: string;
   rows?: number; // Terminal rows
   cols?: number; // Terminal columns
-  /** Use bootstrap key auth instead of ephemeral certificate (fallback when CA is not yet configured) */
-  useBootstrapKey?: boolean;
-  /** Required when useBootstrapKey is true — used to retrieve the cluster's bootstrap private key */
-  clusterId?: string;
   /** Who opens the shell, for the record of the certificate issued to it. */
   requestedBy?: { userId?: string; email?: string };
   onData: (data: string) => void;
@@ -30,7 +25,6 @@ export class TerminalService {
     private readonly connectionManager: TerminalConnectionManager,
     private readonly certificateSigner: CertificateSignerService,
     private readonly nativeSsh: NativeSSHConnectionService,
-    private readonly accessService: AccessService,
   ) {}
 
   /**
@@ -44,8 +38,6 @@ export class TerminalService {
       tenantId,
       rows,
       cols,
-      useBootstrapKey,
-      clusterId,
       requestedBy,
       onData,
       onError,
@@ -57,9 +49,6 @@ export class TerminalService {
     this.logger.log(`   Server IP: ${serverIp}`);
     this.logger.log(`   Tenant: ${tenantId || 'default'}`);
     this.logger.log(`   Terminal size: ${cols || 80}x${rows || 24}`);
-    this.logger.log(
-      `   Auth mode: ${useBootstrapKey ? 'bootstrap-key' : 'ephemeral-certificate'}`,
-    );
 
     try {
       // Check if connection already exists
@@ -67,39 +56,25 @@ export class TerminalService {
         throw new Error('Connection already exists for this socket');
       }
 
-      // 1. Resolve credentials based on auth mode
-      let credentials: { privateKey: string; certificate?: string };
-
-      if (useBootstrapKey && clusterId) {
-        this.logger.warn(
-          `⚠️  Bootstrap key auth for cluster ${clusterId} — CA may not be configured yet on this server`,
-        );
-        const privateKey =
-          await this.accessService.getBootstrapPrivateKeyForCluster(clusterId);
-        credentials = { privateKey };
-        this.logger.log(
-          `✅ Bootstrap private key retrieved for cluster ${clusterId}`,
-        );
-      } else {
-        this.logger.log(
-          `🔐 Generating ephemeral certificate for tenant ${tenantId || 'default'}...`,
-        );
-        const cert = await this.certificateSigner.generateEphemeralCertificate(
-          tenantId,
-          1800,
-          {
-            purpose: 'terminal',
-            target: serverIp,
-            userId: requestedBy?.userId,
-            email: requestedBy?.email,
-          },
-        );
-        credentials = {
-          privateKey: cert.privateKey,
-          certificate: cert.certificate,
-        };
-        this.logger.log(`✅ Ephemeral certificate generated successfully`);
-      }
+      // 1. An ephemeral certificate: the only way Flui reaches a node.
+      this.logger.log(
+        `🔐 Generating ephemeral certificate for tenant ${tenantId || 'default'}...`,
+      );
+      const cert = await this.certificateSigner.generateEphemeralCertificate(
+        tenantId,
+        1800,
+        {
+          purpose: 'terminal',
+          target: serverIp,
+          userId: requestedBy?.userId,
+          email: requestedBy?.email,
+        },
+      );
+      const credentials = {
+        privateKey: cert.privateKey,
+        certificate: cert.certificate,
+      };
+      this.logger.log(`✅ Ephemeral certificate generated successfully`);
 
       // 2. Validate server IP
       if (!serverIp || serverIp.trim() === '') {

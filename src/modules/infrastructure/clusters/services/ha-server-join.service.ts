@@ -8,7 +8,6 @@ import {
   NodeType,
 } from '../entities/cluster-node.entity';
 import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
-import { NativeSSHConnectionService } from '../../../terminal/services/native-ssh-connection.service';
 import { ClusterOrchestrationService } from './cluster-orchestration.service';
 import { HaCreationPlan, PlannedServer } from '../utils/ha-creation-plan.core';
 import {
@@ -96,7 +95,6 @@ export class HaServerJoinService {
     @InjectRepository(ClusterNodeEntity)
     private readonly nodeRepository: Repository<ClusterNodeEntity>,
     private readonly encryptionService: EncryptionService,
-    private readonly nativeSsh: NativeSSHConnectionService,
   ) {}
 
   /**
@@ -262,7 +260,6 @@ export class HaServerJoinService {
       sharedStorageMasterIp:
         cluster.sharedStorageEnabled === false ? null : cluster.masterPrivateIp,
     };
-    const privateKey = await this.orchestration.bootstrapPrivateKey(cluster);
     const waiting = (
       await this.nodeRepository.find({
         where: { clusterId: cluster.id, nodeType: NodeType.WORKER },
@@ -281,7 +278,7 @@ export class HaServerJoinService {
     for (const node of waiting) {
       await stop();
       try {
-        await this.handOverJoinDetails(cluster, node, privateKey, details);
+        await this.handOverJoinDetails(cluster, node, details);
         joined.push(
           await this.orchestration.awaitServerJoin(cluster, node, operationId),
         );
@@ -316,15 +313,14 @@ export class HaServerJoinService {
       ? this.orchestration.nodeSshHost(cluster, master)
       : null;
     if (!host) return 'timeout';
-    const privateKey = await this.orchestration.bootstrapPrivateKey(cluster);
+    const access = this.orchestration.nodeCredentials(host);
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       await stop();
       try {
-        const out = await this.nativeSsh.execCommand(
+        const out = await this.orchestration.execOnNode(
           host,
-          'root',
-          privateKey,
+          access,
           PLATFORM_INSTALL_STATE,
           15000,
         );
@@ -343,11 +339,11 @@ export class HaServerJoinService {
   private async handOverJoinDetails(
     cluster: ClusterEntity,
     node: ClusterNodeEntity,
-    bootstrapPrivateKey: string,
     details: JoinDetails,
   ): Promise<void> {
     const host = this.orchestration.nodeSshHost(cluster, node);
     if (!host) throw new Error(`${node.serverName} has no address to reach`);
+    const access = this.orchestration.nodeCredentials(host);
     const script = joinDetailsScript({
       ...details,
       secretsEncryption:
@@ -356,10 +352,9 @@ export class HaServerJoinService {
     let lastError = '';
     for (let attempt = 1; attempt <= HAND_OVER_ATTEMPTS; attempt++) {
       try {
-        const out = await this.nativeSsh.execCommand(
+        const out = await this.orchestration.execOnNode(
           host,
-          'root',
-          bootstrapPrivateKey,
+          access,
           script,
           20000,
         );

@@ -38,7 +38,12 @@ export interface EphemeralCertificate {
 
 /** Why a certificate is being issued, and for whom — what the audit record says. */
 export interface CertificateIssuance {
-  purpose: 'terminal' | 'test certificate' | 'host command' | 'node removal';
+  purpose:
+    | 'terminal'
+    | 'test certificate'
+    | 'host command'
+    | 'node removal'
+    | 'node creation';
   target?: string;
   userId?: string;
   email?: string;

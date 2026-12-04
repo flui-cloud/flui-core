@@ -34,10 +34,6 @@ interface ConnectPayload {
   tenantId?: string;
   rows?: number; // Terminal rows
   cols?: number; // Terminal columns
-  /** Use bootstrap key auth instead of ephemeral certificate (fallback when CA is not yet configured) */
-  useBootstrapKey?: boolean;
-  /** Required when useBootstrapKey is true */
-  clusterId?: string;
 }
 
 interface InputPayload {
@@ -120,16 +116,16 @@ export class TerminalGateway
     @ConnectedSocket() socket: Socket,
     @MessageBody() payload: ConnectPayload,
   ) {
-    const { serverId, rows, cols, useBootstrapKey } = payload;
+    const { serverId, rows, cols } = payload;
     const tenantId = payload.tenantId || socket.data.tenantId;
     const user = socket.data.user as AuthenticatedUser | undefined;
 
     // Resolved before anything is signed, and it answers two questions at once:
     // may this principal have a shell on that machine, and — since the address
     // and the cluster come back from Flui's own row — WHICH machine it will
-    // actually be. The `serverIp` and `clusterId` in the message are ignored
-    // from here on: honouring them would leave the door open behind any id the
-    // caller is entitled to.
+    // actually be. The `serverIp` in the message is ignored from here on:
+    // honouring it would leave the door open behind any id the caller is
+    // entitled to.
     const target = await this.targets.resolve(user, serverId);
     if (!target) {
       this.logger.warn(
@@ -143,7 +139,6 @@ export class TerminalGateway
       return;
     }
     const serverIp = target.serverIp;
-    const clusterId = target.clusterId;
 
     this.logger.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
     this.logger.log(`📥 Received terminal:connect event`);
@@ -167,8 +162,6 @@ export class TerminalGateway
         tenantId,
         rows,
         cols,
-        useBootstrapKey,
-        clusterId,
         requestedBy: { userId: user?.userId, email: user?.email },
         onData: (data: string) => {
           socket.emit('terminal:data', { data });

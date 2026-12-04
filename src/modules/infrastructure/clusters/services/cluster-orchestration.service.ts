@@ -42,6 +42,7 @@ import { LabelService } from '../../../common/services/label.service';
 import { AccessService } from 'src/modules/access/services/access.service';
 import { SSHKeyGeneratorService } from 'src/modules/access/services/ssh-key-generator.service';
 import { CAManagerService } from 'src/modules/access/services/ca-manager.service';
+import { CertificateSignerService } from 'src/modules/access/services/certificate-signer.service';
 import { SubnetsService } from '../../vnets/services/subnets.service';
 import { VNetsService } from '../../vnets/services/vnets.service';
 import { NativeSSHConnectionService } from 'src/modules/terminal/services/native-ssh-connection.service';
@@ -66,6 +67,10 @@ import {
 } from '../utils/install-log-target.util';
 import { managementNetworkOn } from '../../networking/management-network.state';
 import { PlannedServer } from '../utils/ha-creation-plan.core';
+import {
+  certificateLease,
+  NodeCredentials,
+} from '../utils/node-credentials.util';
 import {
   encryptsSecrets,
   NODE_ARGS_ANNOTATION,
@@ -117,6 +122,9 @@ interface WorkerNodeOptions {
   joinLater?: boolean;
 }
 
+/** Within the longest a certificate may live, which a CA rotation waits out. */
+const NODE_CERTIFICATE_SECONDS = 15 * 60;
+
 @Injectable()
 export class ClusterOrchestrationService {
   private readonly logger = new Logger(ClusterOrchestrationService.name);
@@ -149,6 +157,7 @@ export class ClusterOrchestrationService {
     private readonly managementAddress: ManagementAddressResolver,
     private readonly wgPeers: WireGuardPeerService,
     private readonly capabilitiesFactory: CapabilitiesProviderFactory,
+    private readonly certificateSigner: CertificateSignerService,
   ) {}
 
   /**
@@ -248,43 +257,28 @@ export class ClusterOrchestrationService {
         : undefined,
     };
 
-    // Bootstrap key for CA enrollment: used only for initial server access to
-    // install the CA public key.
     const bootstrapKey = await this.ensureBootstrapKey(cluster, 'master');
     const savedBootstrapKey = { id: bootstrapKey.id };
 
-    // Sync bootstrap key with provider — or inject via cloud-init if provider has no SSH registry
     const masterProviderService = this.providerFactory.getProvider(
       cluster.provider as CloudProvider,
     );
     const supportsSSHRegistry =
       typeof masterProviderService.createSSHKey === 'function';
 
-    // Inject the bootstrap key via cloud-init on EVERY provider — it appends to
-    // authorized_keys before the downstream script runs, so SSH access never
-    // depends on the provider's key registry landing correctly. Registry
-    // providers (Hetzner) ALSO get the key attached at boot (redundant, harmless):
-    // relying on the registry alone was fragile — a single hiccup left the master
-    // with no accepted key ("Permission denied (publickey)") while Scaleway's
-    // cloud-init path always worked.
+    // The key is registered with the provider where it keeps one: some hand a
+    // root password out without a key, and a rescue system takes it as the way
+    // in. It is never written to the node; Flui reaches it with certificates.
     let localSSHKeyIds: string[] = [];
-    const bootstrapPublicKeyForCloudInit: string = bootstrapKey.publicKey;
-
     if (supportsSSHRegistry) {
       localSSHKeyIds = [savedBootstrapKey.id];
       this.logger.log(
-        `Bootstrap key ${savedBootstrapKey.id} will be synced with ${cluster.provider} and also injected via cloud-init`,
-      );
-    } else {
-      this.logger.log(
-        `Provider ${cluster.provider} has no SSH key registry — bootstrap key injected via cloud-init only`,
+        `Bootstrap key ${savedBootstrapKey.id} will be registered with ${cluster.provider}`,
       );
     }
 
-    const finalMasterScript = await this.k3sScriptService.generateMasterScript({
-      ...masterConfig,
-      bootstrapPublicKey: bootstrapPublicKeyForCloudInit,
-    });
+    const finalMasterScript =
+      await this.k3sScriptService.generateMasterScript(masterConfig);
 
     // Generate labels for cluster master node
     const labels = this.labelService.generateServerLabels({
@@ -513,7 +507,7 @@ export class ClusterOrchestrationService {
     // No pre-wait: fetchKubeconfigFromMaster polls until the file exists, so the
     // kubeconfig appearing IS the readiness signal.
 
-    // Fetch kubeconfig from master via SSH using bootstrap key. The server host
+    // Fetch kubeconfig from master via SSH. The server host
     // baked into the kubeconfig is normally the master's private VNet IP, but a
     // workload that does NOT share a private network with the control cluster
     // (typical cross-provider case) is unreachable there — the API server must
@@ -521,13 +515,14 @@ export class ClusterOrchestrationService {
     // the control's public IP; see CrossProviderFirewallService).
     const serverIp = await this.resolveKubeconfigServerIp(cluster, node);
     this.logger.log(
-      `[createMasterNode] Fetching kubeconfig from master ${node.ipAddress} via SSH (bootstrap key id: ${savedBootstrapKey.id}); kubeconfig server=${serverIp}`,
+      `[createMasterNode] Fetching kubeconfig from master ${node.ipAddress} via SSH with a certificate; kubeconfig server=${serverIp}`,
     );
+    const masterAccess = this.nodeCredentials(node.ipAddress);
     let kubeconfig: string;
     try {
       kubeconfig = await this.fetchKubeconfigFromMaster(
         node.ipAddress,
-        bootstrapKey.privateKey,
+        masterAccess,
         serverIp,
         // Paced against how long a bootstrap actually takes, not against the
         // 15-min deadline: the deadline is the give-up point, and pacing to it
@@ -549,7 +544,7 @@ export class ClusterOrchestrationService {
             operationId,
             cluster.id,
             node.ipAddress,
-            bootstrapKey.privateKey,
+            masterAccess,
           ),
       );
     } catch (err) {
@@ -561,7 +556,7 @@ export class ClusterOrchestrationService {
         operationId,
         cluster.id,
         node.ipAddress,
-        bootstrapKey.privateKey,
+        masterAccess,
       );
       this.logger.error(
         `[createMasterNode] Failed to fetch kubeconfig from ${node.ipAddress}: ${err.message}`,
@@ -576,7 +571,7 @@ export class ClusterOrchestrationService {
       operationId,
       cluster.id,
       node.ipAddress,
-      bootstrapKey.privateKey,
+      masterAccess,
     );
     this.logger.log(
       `[createMasterNode] Kubeconfig fetched (${kubeconfig.length} bytes), encrypting and storing...`,
@@ -715,9 +710,32 @@ export class ClusterOrchestrationService {
     });
   }
 
-  /** The key every node of the cluster is first reached with over SSH. */
-  async bootstrapPrivateKey(cluster: ClusterEntity): Promise<string> {
-    return (await this.ensureBootstrapKey(cluster, 'worker')).privateKey;
+  /** How a node being created is reached over SSH, until it has joined. */
+  nodeCredentials(host: string): NodeCredentials {
+    return certificateLease(() =>
+      this.certificateSigner.generateEphemeralCertificate(
+        undefined,
+        NODE_CERTIFICATE_SECONDS,
+        { purpose: 'node creation', target: host },
+      ),
+    );
+  }
+
+  async execOnNode(
+    host: string,
+    credentials: NodeCredentials,
+    command: string,
+    timeoutMs: number,
+  ): Promise<string> {
+    const { privateKey, certificate } = await credentials();
+    return this.nativeSsh.execCommand(
+      host,
+      'root',
+      privateKey,
+      command,
+      timeoutMs,
+      { certificate },
+    );
   }
 
   async nextWorkerIndex(cluster: ClusterEntity): Promise<number> {
@@ -832,12 +850,10 @@ export class ClusterOrchestrationService {
       sharedStorage: workerSharedStorage,
     });
 
-    // Bootstrap key for CA enrollment: used only for initial server access to
-    // install the CA public key.
+    // Registered with the provider where it keeps keys, never written to the node.
     const bootstrapKey = await this.ensureBootstrapKey(cluster, 'worker');
     const savedBootstrapKey = { id: bootstrapKey.id };
 
-    // Sync bootstrap key with provider — or inject via cloud-init if provider has no SSH registry
     const workerProviderService = this.providerFactory.getProvider(
       cluster.provider as CloudProvider,
     );
@@ -846,44 +862,12 @@ export class ClusterOrchestrationService {
 
     // Pass local key ID — ServersService will resolve it to the provider key ID during sync
     let workerLocalSSHKeyIds: string[] = [];
-    let workerBootstrapPublicKeyForCloudInit: string | undefined;
-
     if (workerSupportsSSHRegistry) {
       workerLocalSSHKeyIds = [savedBootstrapKey.id];
       this.logger.log(
         `Bootstrap key ${savedBootstrapKey.id} will be synced with ${cluster.provider} by ServersService (worker ${serverName})`,
       );
-    } else {
-      this.logger.log(
-        `Provider ${cluster.provider} does not support SSH key registry — bootstrap key will be injected via cloud-init`,
-      );
-      workerBootstrapPublicKeyForCloudInit = bootstrapKey.publicKey;
     }
-
-    // Re-generate worker script with bootstrap key if needed (cloud-init injection)
-    const finalWorkerScript = workerBootstrapPublicKeyForCloudInit
-      ? await this.k3sScriptService.generateWorkerScript({
-          serverId: node.id,
-          hostFirewall,
-          ...overlayConfig,
-          clusterId: cluster.id,
-          clusterName: cluster.name,
-          k3sToken,
-          masterIp,
-          k3sRole,
-          joinLater,
-          secretsEncryption,
-          k3sVersion: cluster.k3sVersion,
-          instanceId: serverName,
-          instanceName: serverName,
-          provider: cluster.provider,
-          topology,
-          caPublicKey,
-          controlClusterIp,
-          bootstrapPublicKey: workerBootstrapPublicKeyForCloudInit,
-          sharedStorage: workerSharedStorage,
-        })
-      : workerScript;
 
     // Generate labels for cluster worker node
     const labels = this.labelService.generateServerLabels({
@@ -941,7 +925,7 @@ export class ClusterOrchestrationService {
         location,
         ssh_keys:
           workerLocalSSHKeyIds.length > 0 ? workerLocalSSHKeyIds : undefined,
-        user_data: finalWorkerScript,
+        user_data: workerScript,
         cluster_name: cluster.name,
         environment: 'production',
         uuid: serverUuid,
@@ -1039,7 +1023,7 @@ export class ClusterOrchestrationService {
     );
 
     return this.awaitJoin(cluster, node, k3sRole, operationId, {
-      tailWith: captureInstallLog ? bootstrapKey.privateKey : undefined,
+      tailLog: captureInstallLog,
     });
   }
 
@@ -1085,7 +1069,7 @@ export class ClusterOrchestrationService {
     node: ClusterNodeEntity,
     k3sRole: 'server' | 'agent',
     operationId: string,
-    { tailWith, timeoutMs }: { tailWith?: string; timeoutMs?: number } = {},
+    { tailLog, timeoutMs }: { tailLog?: boolean; timeoutMs?: number } = {},
   ): Promise<ClusterNodeEntity> {
     const serverName = node.serverName;
     await this.updateOperationProgress(
@@ -1094,9 +1078,11 @@ export class ClusterOrchestrationService {
       `Server ${serverName} is up; waiting for it to join the cluster...`,
     );
     const logHost = this.nodeSshHost(cluster, node);
+    const access =
+      tailLog && logHost ? this.nodeCredentials(logHost) : undefined;
     const tail =
-      tailWith && logHost
-        ? () => this.tailInstallLog(operationId, cluster.id, logHost, tailWith)
+      access && logHost
+        ? () => this.tailInstallLog(operationId, cluster.id, logHost, access)
         : undefined;
 
     let joinedLabels: Record<string, string> | undefined;
@@ -2100,13 +2086,11 @@ export class ClusterOrchestrationService {
   /** Measured on Hetzner hel1: cloud-init reaches k3s.yaml ~106s after the
    *  server answers. Only paces the progress bar — never gates the fetch. */
   private static readonly KUBECONFIG_TYPICAL_WAIT_MS = 110_000;
-  /** How long "permission denied" still reads as "too early" rather than
-   *  "wrong key". Only providers that register the key with the hypervisor have
-   *  it in place at first boot; where it arrives through cloud-init, sshd
-   *  answers before `authorized_keys` exists and refuses every caller until it
-   *  does. Seen on OVH, which registers no keypair at all (`resolveSSHKeys` is
-   *  absent there, and the sync logs an empty list of provider ids). */
-  private static readonly KUBECONFIG_KEY_GRACE_MS = 180_000;
+  /** How long "permission denied" still reads as "too early" rather than "this
+   *  node does not trust Flui's CA". The trust is the first thing the node's
+   *  boot script writes, but sshd answers before cloud-init reaches it and
+   *  refuses every certificate until then. */
+  private static readonly KUBECONFIG_TRUST_GRACE_MS = 180_000;
 
   /**
    * When a node stops installing for a reason it knows, it says so on its
@@ -2147,13 +2131,13 @@ export class ClusterOrchestrationService {
   }
 
   /**
-   * Fetch kubeconfig from master node via SSH using the bootstrap key.
+   * Fetch kubeconfig from master node via SSH.
    * Polls until k3s has written /etc/rancher/k3s/k3s.yaml, then replaces
    * 127.0.0.1 with the public IP.
    */
   private async fetchKubeconfigFromMaster(
     masterIp: string,
-    bootstrapPrivateKey: string,
+    access: NodeCredentials,
     serverIp: string,
     onWaiting?: (elapsedMs: number) => Promise<void>,
     onTailAttempt?: () => Promise<void>,
@@ -2174,10 +2158,9 @@ export class ClusterOrchestrationService {
         this.logger.log(
           `Fetching kubeconfig via SSH (attempt ${attempt}, ${Math.round(remainingMs / 1000)}s left)...`,
         );
-        const raw = await this.nativeSsh.execCommand(
+        const raw = await this.execOnNode(
           masterIp,
-          'root',
-          bootstrapPrivateKey,
+          access,
           'cat /etc/rancher/k3s/k3s.yaml',
           20000,
         );
@@ -2194,25 +2177,25 @@ export class ClusterOrchestrationService {
       } catch (err) {
         lastError = err.message;
 
-        // A key that stays rejected never becomes accepted by waiting, and
+        // A certificate that stays refused is never accepted by waiting, and
         // burning the deadline hides the cause behind what reads as a slow
         // boot. But for the first minutes it is not yet a verdict: see
-        // KUBECONFIG_KEY_GRACE_MS.
+        // KUBECONFIG_TRUST_GRACE_MS.
         const elapsedMs = Date.now() - started;
         if (/permission denied|denied \(publickey\)/i.test(lastError)) {
           if (
-            elapsedMs >= ClusterOrchestrationService.KUBECONFIG_KEY_GRACE_MS
+            elapsedMs >= ClusterOrchestrationService.KUBECONFIG_TRUST_GRACE_MS
           ) {
             throw new Error(
-              `Master kept rejecting the bootstrap key for ` +
-                `${Math.round(elapsedMs / 1000)}s — it is not the key installed ` +
-                `at first boot, so no amount of waiting will help: ${lastError}`,
+              `Master kept refusing Flui's certificate for ` +
+                `${Math.round(elapsedMs / 1000)}s — it does not trust Flui's SSH CA, ` +
+                `so no amount of waiting will help: ${lastError}`,
             );
           }
           this.logger.log(
-            `Master not accepting the bootstrap key yet ` +
-              `(${Math.round(elapsedMs / 1000)}s in) — cloud-init may still be ` +
-              `writing authorized_keys`,
+            `Master not accepting Flui's certificate yet ` +
+              `(${Math.round(elapsedMs / 1000)}s in) — its boot script may not ` +
+              `have trusted the CA yet`,
           );
         }
 
@@ -2244,9 +2227,9 @@ export class ClusterOrchestrationService {
   /**
    * Pulls whatever's new in a new node's cloud-init output since the last
    * tick and forwards it through InstallLogService (persists + relays over
-   * the `/infrastructure` gateway). Uses the bootstrap key — the CA-signed
-   * ephemeral cert isn't accepted yet this early in boot (TrustedUserCAKeys is
-   * only installed partway through the init script). Best-effort: a failure
+   * the `/infrastructure` gateway), reaching the node with a certificate: the
+   * boot script trusts Flui's CA before anything else, so only its first
+   * seconds go unread, and the byte offset catches them up. Best-effort: a failure
    * here is the same "not up yet" the wait it rides alongside just hit, so it
    * is swallowed and retried next tick rather than aborting the creation.
    *
@@ -2258,17 +2241,16 @@ export class ClusterOrchestrationService {
     operationId: string,
     resourceId: string,
     nodeIp: string,
-    bootstrapPrivateKey: string,
+    access: NodeCredentials,
   ): Promise<void> {
     try {
       const { byteOffset, truncated } =
         await this.installLogService.getOffset(operationId);
       if (truncated) return;
 
-      const chunk = await this.nativeSsh.execCommand(
+      const chunk = await this.execOnNode(
         nodeIp,
-        'root',
-        bootstrapPrivateKey,
+        access,
         `tail -c +${byteOffset + 1} ${ClusterOrchestrationService.INSTALL_LOG_SOURCE_FILE} 2>/dev/null || true`,
         10000,
       );

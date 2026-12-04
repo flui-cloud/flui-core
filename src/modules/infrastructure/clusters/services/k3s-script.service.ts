@@ -99,8 +99,6 @@ export interface K3sMasterConfig {
     subnetType: string;
     networkZone: string;
   };
-  // Bootstrap SSH public key for providers without SSH key registry (e.g. Scaleway)
-  bootstrapPublicKey?: string;
   // Per-cluster nip.io hostname token. When set, system FQDNs become
   // auth/api/app.${token}.${masterIp}.nip.io — gives each cluster a unique
   // Let's Encrypt domain set so repeated test creations don't burn the
@@ -206,8 +204,6 @@ export interface K3sWorkerConfig {
   };
   wgMode?: 'overlay' | 'mesh';
   wgPeers?: BootstrapPeer[];
-  // Bootstrap SSH public key for providers without SSH key registry (e.g. Scaleway)
-  bootstrapPublicKey?: string;
   /**
    * Flui shared storage configuration. When `enabled`, the worker installs
    * cachefilesd and mounts the master's NFS export. Workers do not have a
@@ -487,7 +483,6 @@ export class K3sScriptService {
           ),
           ...topologyEnv(config.topology),
         },
-        config.bootstrapPublicKey,
         config.hostFirewall,
       );
 
@@ -563,7 +558,6 @@ export class K3sScriptService {
           ),
           ...topologyEnv(config.topology),
         },
-        config.bootstrapPublicKey,
         config.hostFirewall,
       );
 
@@ -594,7 +588,6 @@ export class K3sScriptService {
   private generateBootstrapScript(
     type: 'master' | 'worker',
     vars: Record<string, string>,
-    bootstrapPublicKey?: string,
     hostFirewall?: HostFirewallBoot,
   ): string {
     const scriptName =
@@ -635,18 +628,14 @@ export class K3sScriptService {
       );
     }
 
-    // Bootstrap SSH key injection. Appended to authorized_keys for every provider
-    // so SSH access never depends solely on a provider key registry attaching it
-    // at boot (append, so it never clobbers a registry-injected key).
-    const escapedBootstrapKey = bootstrapPublicKey
-      ? bootstrapPublicKey.replaceAll("'", String.raw`'\''`)
-      : '';
-    const sshKeyBlock = bootstrapPublicKey
+    // Flui reaches a new node with certificates from the first minute: trusting
+    // the CA comes before anything is downloaded, and no plain key is written.
+    const caTrustBlock = vars.FLUI_CA_PUBLIC_KEY
       ? `
-mkdir -p /root/.ssh
-chmod 700 /root/.ssh
-echo '${escapedBootstrapKey}' >> /root/.ssh/authorized_keys
-chmod 600 /root/.ssh/authorized_keys
+printf '%s\\n' "$FLUI_CA_PUBLIC_KEY" > /etc/ssh/trusted_user_ca_keys
+chmod 644 /etc/ssh/trusted_user_ca_keys
+grep -qE '^[[:space:]]*TrustedUserCAKeys[[:space:]]' /etc/ssh/sshd_config || echo 'TrustedUserCAKeys /etc/ssh/trusted_user_ca_keys' >> /etc/ssh/sshd_config
+systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
 `
       : '';
 
@@ -661,10 +650,9 @@ chmod 600 /root/.ssh/authorized_keys
 # Flui.cloud Bootstrap Script (${type})
 # Downloads and executes ${scriptName} from GitHub
 set -euo pipefail
-${sshKeyBlock}
 # Configuration variables
 ${exports}
-${hostFirewallBlock}
+${caTrustBlock}${hostFirewallBlock}
 if [ -z "\${PRIVATE_IP:-}" ]; then
   PRIVATE_IP=$(ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -E '^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)' | head -1 || true)
 fi

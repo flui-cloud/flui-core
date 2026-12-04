@@ -48,8 +48,7 @@ export interface TerminalTarget {
  * 2. **The address comes back from the row, not from the message.** Honouring
  *    the client's `serverIp` would leave the whole hole open behind a valid id:
  *    name a machine you may reach, hand over any address you like, and the
- *    certificate is signed for that. The same goes for `clusterId`, which
- *    selects the bootstrap private key to unseal.
+ *    certificate is signed for that.
  *
  * 3. **A capped credential stays capped here too.** The ceiling is enforced by
  *    two HTTP guards and a socket meets neither, so an agent key scoped to

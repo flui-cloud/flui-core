@@ -1101,45 +1101,4 @@ export class AccessService {
     }
     return { id: keyEntity.id, publicKey: keyEntity.publicKey, privateKey };
   }
-
-  /**
-   * Retrieve and decrypt the bootstrap private key for a cluster.
-   * First checks cluster.bootstrapKeyId, then falls back to searching
-   * by cluster-id/purpose/node-type tags (master node bootstrap key).
-   * Used as a fallback SSH auth method when the CA is not yet configured on the server.
-   */
-  async getBootstrapPrivateKeyForCluster(clusterId: string): Promise<string> {
-    // First try: cluster-level bootstrapKeyId field
-    const cluster = await this.clusterRepository.findOneBy({ id: clusterId });
-    if (cluster?.bootstrapKeyId) {
-      const keyEntity = await this.repository.findKeyById(
-        cluster.bootstrapKeyId,
-      );
-      if (keyEntity) {
-        return this.privateKeyOf(keyEntity);
-      }
-    }
-
-    // Second try: find master node bootstrap key by tags
-    const keys = await this.repository.findAllKeys({
-      'cluster-id': clusterId,
-      purpose: 'bootstrap',
-      'node-type': 'master',
-    });
-
-    if (!keys.length) {
-      throw new NotFoundException(
-        `No bootstrap key found for cluster ${clusterId}`,
-      );
-    }
-
-    // Use the most recently created one
-    const sortedKeys = [...keys].sort(
-      (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
-    const latest = sortedKeys[0];
-
-    return this.privateKeyOf(latest);
-  }
 }

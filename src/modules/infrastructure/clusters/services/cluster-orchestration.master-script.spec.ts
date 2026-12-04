@@ -66,7 +66,7 @@ describe('the boot script a new master receives', () => {
     expect(loadCaKeyPair).toHaveBeenCalledWith(false);
   });
 
-  it('keeps the Flui network settings alongside the bootstrap key', async () => {
+  it('keeps the Flui network settings, and writes no plain key to the node', async () => {
     const control = {
       publicKey: 'k-control',
       address: '10.250.0.1',
@@ -90,8 +90,10 @@ describe('the boot script a new master receives', () => {
       wgControl: control,
       wgMode: 'overlay',
       wgPeers: peers,
-      bootstrapPublicKey: 'ssh-ed25519 AAAA',
     });
+    expect(generateMasterScript.mock.calls[0][0]).not.toHaveProperty(
+      'bootstrapPublicKey',
+    );
   });
 
   /** In a network Flui builds, the private address is the tunnel one and the boot script refuses to guess it. */
@@ -107,7 +109,6 @@ describe('the boot script a new master receives', () => {
     expect(generateMasterScript.mock.calls[0][0]).toMatchObject({
       wgMode: 'mesh',
       privateIp: '10.250.0.9',
-      bootstrapPublicKey: 'ssh-ed25519 AAAA',
     });
   });
 });

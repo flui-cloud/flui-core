@@ -307,16 +307,38 @@ describe('ClusterOrchestrationService — retry safety', () => {
   });
 
   describe('fetchKubeconfigFromMaster', () => {
+    const access = async () => ({
+      privateKey: 'EPHEMERAL',
+      certificate: 'CERT',
+    });
     const call = (service: ClusterOrchestrationService) =>
       (
         service as unknown as {
           fetchKubeconfigFromMaster: (
             ip: string,
-            key: string,
+            access: () => Promise<unknown>,
             serverIp: string,
           ) => Promise<string>;
         }
-      ).fetchKubeconfigFromMaster('10.0.0.1', 'PRIV', '10.0.0.1');
+      ).fetchKubeconfigFromMaster('10.0.0.1', access, '10.0.0.1');
+
+    it('reaches the master with a certificate, not a plain key', async () => {
+      const execCommand = jest
+        .fn()
+        .mockResolvedValue('apiVersion: v1\nserver: https://127.0.0.1:6443');
+      const service = build({ nativeSsh: { execCommand } });
+
+      await call(service);
+
+      expect(execCommand).toHaveBeenCalledWith(
+        '10.0.0.1',
+        'root',
+        'EPHEMERAL',
+        'cat /etc/rancher/k3s/k3s.yaml',
+        20000,
+        { certificate: 'CERT' },
+      );
+    });
 
     it('keeps polling while k3s has not written the file yet', async () => {
       const execCommand = jest
@@ -347,10 +369,9 @@ describe('ClusterOrchestrationService — retry safety', () => {
       return { sleep, restore: () => spy.mockRestore() };
     };
 
-    it('waits out an early refusal — cloud-init may not have written the key', async () => {
-      // On a provider that registers no keypair with the hypervisor (OVH),
-      // sshd answers before authorized_keys exists, so the first refusal means
-      // "too early", not "wrong key".
+    it('waits out an early refusal — the boot script may not trust the CA yet', async () => {
+      // sshd answers before cloud-init reaches the line that trusts Flui's CA,
+      // so the first refusal means "too early", not "untrusted".
       const { sleep, restore } = withClock();
       const execCommand = jest
         .fn()
@@ -383,10 +404,10 @@ describe('ClusterOrchestrationService — retry safety', () => {
 
       try {
         await expect(call(service)).rejects.toThrow(
-          /kept rejecting the bootstrap key/,
+          /does not trust Flui's SSH CA/,
         );
-        // Bounded: it must not burn the whole 15-minute deadline on a key that
-        // is genuinely wrong.
+        // Bounded: it must not burn the whole 15-minute deadline on a node that
+        // will never accept the certificate.
         expect(execCommand.mock.calls.length).toBeLessThan(15);
       } finally {
         restore();
