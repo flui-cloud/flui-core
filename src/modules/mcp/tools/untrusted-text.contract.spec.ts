@@ -322,7 +322,12 @@ const CASES: Case[] = [
     name: 'migration_get',
     tool: 'migration_get',
     args: { type: 'db', id: 'm1' },
-    answer: { id: 'm1', status: 'failed', errorMessage: H },
+    answer: {
+      id: 'm1',
+      status: 'failed',
+      errorMessage: H,
+      pooler: { paused: false, cut: [{ clientApp: H, heldMs: 6100 }] },
+    },
   },
   {
     name: 'app_alerts',

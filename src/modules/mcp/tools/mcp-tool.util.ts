@@ -373,25 +373,37 @@ export async function removeApplication(
  */
 export const MCP_RESULT_MAX_CHARS = 100_000;
 
+function capped(text: string, note: (length: number) => string): string {
+  return text.length <= MCP_RESULT_MAX_CHARS
+    ? text
+    : text.slice(0, MCP_RESULT_MAX_CHARS) + note(text.length);
+}
+
 export function jsonResult(data: unknown): ToolResult {
   const text = JSON.stringify(data, null, 2);
-  if (!text || text.length <= MCP_RESULT_MAX_CHARS) {
-    return { content: [{ type: 'text', text }] };
-  }
   return {
     content: [
       {
         type: 'text',
         text:
-          text.slice(0, MCP_RESULT_MAX_CHARS) +
-          `\n…[truncated: this result was ${text.length} characters and only the first ${MCP_RESULT_MAX_CHARS} are shown, so it is not valid JSON past this point. Narrow the request (a filter, a shorter window, one unit, a lower detail) to read the rest.]`,
+          text &&
+          capped(
+            text,
+            (length) =>
+              `\n…[truncated: this result was ${length} characters and only the first ${MCP_RESULT_MAX_CHARS} are shown, so it is not valid JSON past this point. Narrow the request (a filter, a shorter window, one unit, a lower detail) to read the rest.]`,
+          ),
       },
     ],
   };
 }
 
 export function errorResult(message: string): ToolResult {
-  return { content: [{ type: 'text', text: message }], isError: true };
+  const text = capped(
+    message,
+    (length) =>
+      `\n…[truncated: this error was ${length} characters and only the first ${MCP_RESULT_MAX_CHARS} are shown.]`,
+  );
+  return { content: [{ type: 'text', text }], isError: true };
 }
 
 /**

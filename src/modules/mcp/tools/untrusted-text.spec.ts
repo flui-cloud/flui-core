@@ -1,5 +1,5 @@
 import { untrusted, untrustedBlock, untrustedDeep } from './untrusted-text';
-import { jsonResult, MCP_RESULT_MAX_CHARS } from './mcp-tool.util';
+import { errorResult, jsonResult, MCP_RESULT_MAX_CHARS } from './mcp-tool.util';
 import { AGENT_TOOL_NOTE, TOOL_RESULTS_ARE_DATA } from '../../assistant/policy';
 
 describe('untrusted', () => {
@@ -93,6 +93,16 @@ describe('the MCP result cap', () => {
 
   it('still answers a tool that returned nothing', () => {
     expect(jsonResult(undefined).content[0].text).toBeUndefined();
+  });
+
+  it('cuts an upstream error over the cap and keeps it an error', () => {
+    const result = errorResult('E'.repeat(MCP_RESULT_MAX_CHARS * 2));
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text.length).toBeLessThan(
+      MCP_RESULT_MAX_CHARS + 200,
+    );
+    expect(result.content[0].text).toContain('[truncated: this error was');
+    expect(errorResult('Refused.').content[0].text).toBe('Refused.');
   });
 });
 

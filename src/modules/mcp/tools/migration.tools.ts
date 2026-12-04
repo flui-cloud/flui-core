@@ -26,6 +26,7 @@ import { untrusted, untrustedDeep } from './untrusted-text';
 const enc = encodeURIComponent;
 
 const MIGRATION_ERROR_MAX = 800;
+const CLIENT_APP_MAX = 128;
 const IMPORT_TEXT_MAX = 500;
 
 /** The collection route each migration type is served from. */
@@ -66,6 +67,20 @@ function optEnum<T extends Record<string, string>>(
   return hit as T[keyof T];
 }
 
+function poolerView(pooler: unknown): unknown {
+  const p = pooler as {
+    cut?: Array<{ clientApp: string | null; heldMs: number | null }>;
+  } | null;
+  if (!p?.cut) return pooler;
+  return {
+    ...p,
+    cut: p.cut.map((c) => ({
+      ...c,
+      clientApp: untrusted(c.clientApp, CLIENT_APP_MAX),
+    })),
+  };
+}
+
 /** Compact migration view — drops the heavy rewirePlan jsonb from full migrations. */
 function migView(data: unknown): unknown {
   const m = data as Record<string, unknown>;
@@ -87,7 +102,7 @@ function migView(data: unknown): unknown {
     kind: m.kind,
     link: m.link,
     fence: m.fence,
-    pooler: m.pooler,
+    pooler: poolerView(m.pooler),
     baseBackup: m.baseBackup,
     sourceWalCap: m.sourceWalCap,
     writePauseMs: m.writePauseMs,
