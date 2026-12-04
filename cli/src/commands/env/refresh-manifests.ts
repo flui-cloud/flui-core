@@ -33,6 +33,21 @@ interface Plan {
  *
  * This shows what a release would change and, by default, changes nothing.
  */
+/** The flags a plan was made with, which its apply must repeat to find the same plan. */
+export function planFlags(flags: {
+  only?: string[];
+  'allow-stateful-image-change'?: boolean;
+  'overwrite-modified'?: boolean;
+}): string {
+  return [
+    ...(flags.only ?? []).map((name) => ` --only ${name}`),
+    flags['allow-stateful-image-change']
+      ? ' --allow-stateful-image-change'
+      : '',
+    flags['overwrite-modified'] ? ' --overwrite-modified' : '',
+  ].join('');
+}
+
 function verbFor(action: Entry['action'], applied: boolean): string {
   if (applied) return chalk.green('wrote  ');
   return action === 'add' ? chalk.cyan('add    ') : chalk.yellow('replace');
@@ -114,13 +129,7 @@ export default class EnvRefreshManifests extends Command {
         this.log(JSON.stringify(result, null, 2));
         return;
       }
-      const carried = [
-        flags['allow-stateful-image-change']
-          ? ' --allow-stateful-image-change'
-          : '',
-        flags['overwrite-modified'] ? ' --overwrite-modified' : '',
-      ].join('');
-      this.render(result, flags.apply, carried);
+      this.render(result, flags.apply, planFlags(flags));
     } catch (error) {
       spinner.fail(
         flags.apply ? 'Could not apply' : 'Could not read the master',
