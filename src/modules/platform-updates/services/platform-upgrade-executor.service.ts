@@ -39,6 +39,7 @@ import { clustersToReach, reconnoitre } from '../utils/upgrade-census.util';
 import {
   PHASE_STEP,
   addMissingPhases,
+  progressAt,
   controlImagesToDeclare,
   failedMetadata,
   isOverdue,
@@ -259,7 +260,7 @@ export class PlatformUpgradeExecutorService {
       p.deadlineAt = new Date(at.getTime() + budget).toISOString();
       op.currentStep = PHASE_STEP[key].step;
       op.currentStepIndex = PHASE_STEP[key].index;
-      op.progress = PHASE_STEP[key].progress;
+      op.progress = progressAt(key, m);
     });
   }
 

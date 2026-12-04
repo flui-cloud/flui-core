@@ -1,5 +1,5 @@
 import { PlatformUpgradeMetadata } from '../interfaces/platform-upgrade.interface';
-import { addMissingPhases } from './upgrade-state.util';
+import { addMissingPhases, progressAt } from './upgrade-state.util';
 
 function meta(keys: string[]): PlatformUpgradeMetadata {
   return {
@@ -34,5 +34,38 @@ describe('addMissingPhases', () => {
     const before = JSON.stringify(m);
     expect(addMissingPhases(m)).toBe(false);
     expect(JSON.stringify(m)).toBe(before);
+  });
+});
+
+describe('progressAt', () => {
+  function plan(statuses: Record<string, string>): PlatformUpgradeMetadata {
+    return {
+      phases: [
+        'backup',
+        'manifests',
+        'images',
+        'k3s',
+        'certificates',
+        'verify',
+      ].map((key) => ({ key, title: key, status: statuses[key] ?? 'pending' })),
+    } as unknown as PlatformUpgradeMetadata;
+  }
+
+  it('counts only the phases that run, so a release that skips most of them does not stall at a fixed share', () => {
+    const m = plan({
+      backup: 'done',
+      manifests: 'skipped',
+      k3s: 'skipped',
+      certificates: 'skipped',
+    });
+    expect(progressAt('backup', m)).toBe(0);
+    expect(progressAt('images', m)).toBe(20);
+    expect(progressAt('verify', m)).toBe(80);
+  });
+
+  it('weighs every phase when none is skipped', () => {
+    const m = plan({});
+    expect(progressAt('images', m)).toBe(25);
+    expect(progressAt('verify', m)).toBe(90);
   });
 });

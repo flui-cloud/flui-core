@@ -14,34 +14,40 @@ import {
   failureGuidance,
 } from './platform-upgrade.util';
 import { splitImageRef } from './declared-image.util';
+import { UPGRADE_STEPS } from './upgrade-plan.util';
 
 export const PHASE_STEP: Record<
   UpgradePhaseKey,
-  { step: OperationStep; index: number; progress: number }
+  { step: OperationStep; index: number }
 > = {
-  backup: { step: OperationStep.PLATFORM_UPDATE_BACKUP, index: 0, progress: 5 },
-  manifests: {
-    step: OperationStep.PLATFORM_UPDATE_MANIFESTS,
-    index: 1,
-    progress: 15,
-  },
-  images: {
-    step: OperationStep.PLATFORM_UPDATE_COMPONENTS,
-    index: 2,
-    progress: 35,
-  },
-  k3s: { step: OperationStep.PLATFORM_UPDATE_K3S, index: 3, progress: 65 },
-  certificates: {
-    step: OperationStep.PLATFORM_UPDATE_CERTIFICATES,
-    index: 4,
-    progress: 80,
-  },
-  verify: {
-    step: OperationStep.PLATFORM_UPDATE_VERIFY,
-    index: 5,
-    progress: 90,
-  },
+  backup: { step: OperationStep.PLATFORM_UPDATE_BACKUP, index: 0 },
+  manifests: { step: OperationStep.PLATFORM_UPDATE_MANIFESTS, index: 1 },
+  images: { step: OperationStep.PLATFORM_UPDATE_COMPONENTS, index: 2 },
+  k3s: { step: OperationStep.PLATFORM_UPDATE_K3S, index: 3 },
+  certificates: { step: OperationStep.PLATFORM_UPDATE_CERTIFICATES, index: 4 },
+  verify: { step: OperationStep.PLATFORM_UPDATE_VERIFY, index: 5 },
 };
+
+/**
+ * How far an update is as it starts a phase: the weight of the phases behind
+ * it out of the weight of every phase that runs, so the phases a release skips
+ * neither count nor leave a gap.
+ */
+export function progressAt(
+  key: UpgradePhaseKey,
+  metadata: PlatformUpgradeMetadata,
+): number {
+  const weight = (k: UpgradePhaseKey) =>
+    UPGRADE_STEPS.find((s) => s.step === PHASE_STEP[k].step)?.weight ?? 0;
+  const running = metadata.phases.filter(
+    (p) => p.status !== 'skipped' || p.key === key,
+  );
+  const total = running.reduce((n, p) => n + weight(p.key), 0);
+  const before = running
+    .filter((p) => PHASE_ORDER.indexOf(p.key) < PHASE_ORDER.indexOf(key))
+    .reduce((n, p) => n + weight(p.key), 0);
+  return total > 0 ? Math.round((before * 100) / total) : 0;
+}
 
 /**
  * An update planned by an API that did not know every phase of this one gets
