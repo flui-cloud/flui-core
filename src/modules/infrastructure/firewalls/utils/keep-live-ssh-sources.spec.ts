@@ -1,4 +1,4 @@
-import { keepLiveSshSources } from './keep-live-ssh-sources';
+import { keepLiveSshSources, sshSourcesRemoved } from './keep-live-ssh-sources';
 
 const ssh = (
   sourceIps: string[],
@@ -40,5 +40,30 @@ describe('keepLiveSshSources', () => {
   it('never reopens a port 22 Flui closed on purpose (SSH through the control)', () => {
     const desired = [ssh(['5.6.7.8/32'], 'flui:xprovider:ssh-via-control')];
     expect(keepLiveSshSources(desired, [ssh(['0.0.0.0/0'])]).kept).toEqual([]);
+  });
+});
+
+describe('a removal asked for wins over the rescue of hand-added sources', () => {
+  it('does not put back a source this change takes out, and still keeps one added by hand', () => {
+    const before = [ssh(['79.22.54.60/32', '109.52.45.223/32'])];
+    const after = [ssh(['79.22.54.60/32'])];
+    const live = [ssh(['79.22.54.60/32', '109.52.45.223/32', '93.40.1.2/32'])];
+
+    const removed = sshSourcesRemoved(before, after);
+    expect(removed).toEqual(['109.52.45.223/32']);
+
+    const { rules, kept } = keepLiveSshSources(after, live, removed);
+    expect(kept).toEqual(['93.40.1.2/32']);
+    expect(rules[0].sourceIps).toEqual(['79.22.54.60/32', '93.40.1.2/32']);
+  });
+
+  it('names nothing when the change removes no source', () => {
+    expect(sshSourcesRemoved(null, [ssh(['1.1.1.1/32'])])).toEqual([]);
+    expect(
+      sshSourcesRemoved(
+        [ssh(['1.1.1.1/32'])],
+        [ssh(['1.1.1.1/32', '2.2.2.2/32'])],
+      ),
+    ).toEqual([]);
   });
 });

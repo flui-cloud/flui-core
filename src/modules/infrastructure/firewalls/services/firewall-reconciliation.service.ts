@@ -24,7 +24,10 @@ import { FirewallRuleDto } from '../../../providers/dto/firewall.dto';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import { SSH_VIA_CONTROL_RULE } from '../../../providers/core/firewall/nftables-ruleset';
 import { HostFirewallLayerService } from './host-firewall-layer.service';
-import { keepLiveSshSources } from '../utils/keep-live-ssh-sources';
+import {
+  keepLiveSshSources,
+  sshSourcesRemoved,
+} from '../utils/keep-live-ssh-sources';
 import { IFirewallProvider } from '../../../providers/interfaces/firewall-provider.interface';
 import {
   FirewallAttachment,
@@ -649,7 +652,11 @@ export class FirewallReconciliationService {
     const live = await provider
       .getFirewall(firewall.providerFirewallId)
       .catch(() => null);
-    const { rules: merged, kept } = keepLiveSshSources(rules, live?.rules);
+    const { rules: merged, kept } = keepLiveSshSources(
+      rules,
+      live?.rules,
+      sshSourcesRemoved(firewall.desiredRules, rules),
+    );
     if (kept.length === 0) return rules;
     this.logger.warn(
       `Firewall ${firewall.id}: SSH source(s) ${kept.join(', ')} are on the provider but not in Flui's rules — kept and added to them`,

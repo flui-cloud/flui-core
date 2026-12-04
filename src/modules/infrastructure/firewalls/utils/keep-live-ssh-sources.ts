@@ -10,19 +10,25 @@ const isSsh = (r: FirewallRuleDto): boolean =>
  * working from — and dropping it silently is how an operator gets locked out.
  * Rules Flui owns (`flui:`) are never widened, and when Flui's rules have no
  * public SSH rule of the operator's the port stays as Flui decided.
+ *
+ * `removed` names the sources this change takes out of Flui's own rules: they
+ * are still live only because the change has not reached the provider yet, and
+ * putting them back would make a removal impossible.
  */
 export function keepLiveSshSources(
   desired: FirewallRuleDto[],
   live: FirewallRuleDto[] | undefined,
+  removed: Iterable<string> = [],
 ): { rules: FirewallRuleDto[]; kept: string[] } {
   const operatorSsh = desired.findIndex(
     (r) => isSsh(r) && !r.description?.startsWith('flui:'),
   );
   if (operatorSsh === -1) return { rules: desired, kept: [] };
 
-  const known = new Set(
-    desired.filter(isSsh).flatMap((r) => r.sourceIps ?? []),
-  );
+  const known = new Set([
+    ...desired.filter(isSsh).flatMap((r) => r.sourceIps ?? []),
+    ...removed,
+  ]);
   const kept = [
     ...new Set(
       (live ?? [])
@@ -39,4 +45,15 @@ export function keepLiveSshSources(
       : r,
   );
   return { rules, kept };
+}
+
+/** The SSH sources `before` lets in and `after` no longer does. */
+export function sshSourcesRemoved(
+  before: FirewallRuleDto[] | null | undefined,
+  after: FirewallRuleDto[],
+): string[] {
+  const sources = (rules: FirewallRuleDto[]) =>
+    rules.filter(isSsh).flatMap((r) => r.sourceIps ?? []);
+  const still = new Set(sources(after));
+  return [...new Set(sources(before ?? []))].filter((ip) => !still.has(ip));
 }

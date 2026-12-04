@@ -409,3 +409,45 @@ describe('FirewallReconciliationService.verifyAttachment', () => {
     );
   });
 });
+
+describe('FirewallReconciliationService — an SSH source removed on purpose', () => {
+  const ssh = (sourceIps: string[]) => ({
+    description: 'SSH access for server management',
+    direction: 'in' as const,
+    protocol: 'tcp' as const,
+    port: '22',
+    sourceIps,
+  });
+
+  it('stays removed although the provider still has it, while one added by hand is kept', async () => {
+    const remembered = jest.fn();
+    const svc = new FirewallReconciliationService(
+      {
+        rememberSshSourcesKept: remembered,
+        canonicalizeRules: (r: unknown) => r,
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+    const provider = {
+      getFirewall: jest.fn(async () => ({
+        rules: [ssh(['79.22.54.60/32', '109.52.45.223/32', '93.40.1.2/32'])],
+      })),
+    };
+    const firewall = {
+      id: 'fw1',
+      providerFirewallId: 'hz-1',
+      desiredRules: [ssh(['79.22.54.60/32', '109.52.45.223/32'])],
+    };
+
+    const rules = await (svc as any).keepHandAddedSsh(provider, firewall, [
+      ssh(['79.22.54.60/32']),
+    ]);
+
+    expect(rules[0].sourceIps).toEqual(['79.22.54.60/32', '93.40.1.2/32']);
+    expect(remembered).toHaveBeenCalledWith('fw1', ['93.40.1.2/32']);
+  });
+});
