@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Sensitivity } from '../../../mask/decorators/sensitivity.decorator';
 
 export class ComponentImageTagsDto {
   @ApiProperty({ description: 'ghcr.io/flui-cloud/core image tag' })
@@ -56,4 +57,12 @@ export class VersionResponseDto {
     type: ManifestSpecDto,
   })
   manifestSpec!: ManifestSpecDto;
+
+  @Sensitivity(Sensitivity.NETWORK_IDENTIFIER, { screenOnly: true })
+  @ApiPropertyOptional({
+    description:
+      'The public address this installation is configured to answer on, so a client that reached it by another one can move there.',
+    example: 'https://api.example.com',
+  })
+  publicApiUrl?: string;
 }

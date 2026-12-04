@@ -12,6 +12,7 @@ import { printContextBanner } from '../../lib/context-banner';
 import { ConfigStorage } from '../../lib/config-storage';
 import { resolveClusterSshTarget } from '../../lib/cluster-ssh-target';
 import { buildNipBaseDomain } from '../../lib/nip-base-domain.util';
+import { httpAddressProbe, settleApiUrl } from '../../lib/api-address';
 
 export default class EnvStatus extends Command {
   static readonly description = 'Check control cluster status';
@@ -39,13 +40,7 @@ export default class EnvStatus extends Command {
 
       spinner.succeed('Cluster found');
 
-      if (cluster.masterIpAddress) {
-        const storage = new ConfigStorage();
-        const derived = `https://api.${buildNipBaseDomain(cluster.masterIpAddress, cluster.nipHostnameToken)}/api/v1`;
-        if (storage.getApiUrl() !== derived) {
-          storage.saveApiUrl(derived);
-        }
-      }
+      await this.settleProfileApiUrl(cluster);
 
       console.log(chalk.cyan('\n📋 Control Cluster Status\n'));
       console.log(`   ${chalk.bold('Name:')}       ${cluster.name}`);
@@ -226,6 +221,30 @@ export default class EnvStatus extends Command {
       spinner.warn('Could not fetch all endpoints');
     }
     return spinner;
+  }
+
+  /**
+   * Keeps the profile on the address the installation answers on. The nip
+   * address from the master's IP is only a fallback, for a profile whose own
+   * address no longer answers: it is never written over a custom domain.
+   */
+  private async settleProfileApiUrl(cluster: {
+    masterIpAddress?: string | null;
+    nipHostnameToken?: string | null;
+  }): Promise<void> {
+    const storage = new ConfigStorage();
+    const current = storage.getApiUrl();
+    const nip = cluster.masterIpAddress
+      ? `https://api.${buildNipBaseDomain(cluster.masterIpAddress, cluster.nipHostnameToken)}/api/v1`
+      : null;
+    const settled = await settleApiUrl(
+      [current, nip],
+      httpAddressProbe(storage.getApiKey()),
+    );
+    if (settled && settled !== current) {
+      storage.saveApiUrl(settled);
+      console.log(chalk.dim(`\n   Profile API address is now ${settled}`));
+    }
   }
 
   private formatStatus(status: string): string {
