@@ -25,6 +25,11 @@ const fakeRepo = (rows: Row[]) => {
       else rows.push(row);
       return row;
     },
+    delete: async (where: Record<string, unknown>) => {
+      for (const row of rows.filter((r) => matches(r, where))) {
+        rows.splice(rows.indexOf(row), 1);
+      }
+    },
     update: async (where: Record<string, unknown>, set: Partial<Row>) => {
       for (const row of rows.filter((r) => matches(r, where))) {
         Object.assign(row, set);
@@ -121,6 +126,68 @@ describe('SandboxTrialLedger.ensureFor', () => {
     expect(trial).toMatchObject({ userId: 'u1', emailKey: null, email: null });
   });
 
+  it('hands the invitation to a guest whose address arrived after sign-in', async () => {
+    const { ledger, repo } = build([
+      {
+        id: 'inv',
+        emailKey: 'ada@example.com',
+        email: 'ada@example.com',
+        userId: null,
+        cohort: SandboxTrialCohort.EARLY,
+        days: 90,
+        state: SandboxTrialState.INVITED,
+      },
+    ]);
+    const atSignIn = await ledger.ensureFor('u1', 'oidc-1@flui.invalid');
+    expect(atSignIn).toMatchObject({ emailKey: null, days: 30 });
+    expect(repo.rows).toHaveLength(2);
+
+    const later = await ledger.ensureFor('u1', 'ada@example.com');
+    expect(later).toMatchObject({
+      id: 'inv',
+      userId: 'u1',
+      cohort: SandboxTrialCohort.EARLY,
+      days: 90,
+      state: SandboxTrialState.WAITING,
+    });
+    expect(repo.rows).toHaveLength(1);
+  });
+
+  it('gives a trial made without an address that address once it is known', async () => {
+    const { ledger, repo } = build();
+    await ledger.ensureFor('u1', 'oidc-1@flui.invalid');
+    const later = await ledger.ensureFor('u1', 'Ada@example.com');
+    expect(later).toMatchObject({
+      userId: 'u1',
+      emailKey: 'ada@example.com',
+      email: 'Ada@example.com',
+      days: 30,
+    });
+    expect(repo.rows).toHaveLength(1);
+  });
+
+  it('keeps a started trial made without an address, and leaves the invitation alone', async () => {
+    const started = new Date('2026-12-01T00:00:00Z');
+    const { ledger, repo } = build([
+      {
+        id: 'mine',
+        emailKey: null,
+        userId: 'u1',
+        state: SandboxTrialState.ACTIVE,
+        startedAt: started,
+      },
+      {
+        id: 'inv',
+        emailKey: 'ada@example.com',
+        userId: null,
+        state: SandboxTrialState.INVITED,
+      },
+    ]);
+    const trial = await ledger.ensureFor('u1', 'ada@example.com');
+    expect(trial?.id).toBe('mine');
+    expect(repo.rows.find((r) => r.id === 'inv')?.userId).toBeNull();
+  });
+
   it('makes nothing when the installation runs the short demo clocks', async () => {
     const { ledger, repo } = build([], { SANDBOX_TRIAL_DAYS: '0' });
     expect(await ledger.ensureFor('u1', 'ada@example.com')).toBeNull();
@@ -156,6 +223,41 @@ describe('SandboxTrialLedger.sessionView', () => {
       state: SandboxTrialState.WAITING,
       daysLeft: 30,
       endsAt: null,
+    });
+  });
+
+  it('shows a guest the invitation once their address is known', async () => {
+    const { ledger } = build([
+      {
+        id: 'mine',
+        emailKey: null,
+        userId: 'u1',
+        days: 30,
+        cohort: SandboxTrialCohort.STANDARD,
+        state: SandboxTrialState.WAITING,
+        startedAt: null,
+        endsAt: null,
+        endedAt: null,
+        remindersSent: [],
+        endNoticeAt: null,
+      },
+      {
+        id: 'inv',
+        emailKey: 'ada@example.com',
+        userId: null,
+        days: 90,
+        cohort: SandboxTrialCohort.EARLY,
+        state: SandboxTrialState.INVITED,
+        startedAt: null,
+        endsAt: null,
+        endedAt: null,
+        remindersSent: [],
+        endNoticeAt: null,
+      },
+    ]);
+    expect(await ledger.sessionView('u1', 'ada@example.com')).toMatchObject({
+      cohort: SandboxTrialCohort.EARLY,
+      daysLeft: 90,
     });
   });
 

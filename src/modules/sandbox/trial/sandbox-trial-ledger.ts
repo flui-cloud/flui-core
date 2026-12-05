@@ -77,7 +77,7 @@ export class SandboxTrialLedger {
     const repo = manager?.getRepository(SandboxTrialEntity) ?? this.trials;
     for (let attempt = 0; attempt < 2; attempt++) {
       const mine = await repo.findOne({ where: { userId } });
-      if (mine) return mine;
+      if (mine) return this.keyed(repo, mine, userId, email);
       const key = trialEmailKey(email);
       const shared = key
         ? await repo.findOne({ where: { emailKey: key } })
@@ -118,6 +118,43 @@ export class SandboxTrialLedger {
     return null;
   }
 
+  /**
+   * A provider that sends no address at sign-in leaves the trial keyed by
+   * account only; the address arrives later with the profile. The trial then
+   * takes it, or gives way to the one already waiting for that address, an
+   * invitation most often, as long as its own clock has not started.
+   */
+  private async keyed(
+    repo: Repository<SandboxTrialEntity>,
+    mine: SandboxTrialEntity,
+    userId: string,
+    email: string | null,
+  ): Promise<SandboxTrialEntity> {
+    const key = trialEmailKey(email);
+    if (mine.emailKey || !key) return mine;
+    const shared = await repo.findOne({ where: { emailKey: key } });
+    if (!shared) {
+      mine.emailKey = key;
+      mine.email = email?.trim() ?? null;
+      return repo.save(mine);
+    }
+    if (mine.startedAt) {
+      this.logger.warn(
+        `Trial ${mine.id} of account ${userId} started before its address was known; trial ${shared.id} for that address is left as it is`,
+      );
+      return mine;
+    }
+    await repo.delete({ id: mine.id });
+    shared.userId = userId;
+    if (shared.state === SandboxTrialState.INVITED) {
+      shared.state = SandboxTrialState.WAITING;
+    }
+    this.logger.log(
+      `Trial ${shared.id} goes to account ${userId} now that its address is known; trial ${mine.id}, made before it was, is dropped`,
+    );
+    return repo.save(shared);
+  }
+
   /** The first deploy. Idempotent: a trial already running keeps its end. */
   async start(
     trial: SandboxTrialEntity,
@@ -138,10 +175,14 @@ export class SandboxTrialLedger {
   /** What a guest's own screens show: their trial, or the one they would get. */
   async sessionView(
     userId: string,
+    email: string | null = null,
     now = new Date(),
   ): Promise<TrialView | null> {
     if (!this.enabled) return null;
-    const trial = await this.forUser(userId);
+    const found = await this.forUser(userId);
+    const trial = found
+      ? await this.keyed(this.trials, found, userId, email)
+      : null;
     return trialView(
       trial ?? {
         state: SandboxTrialState.WAITING,

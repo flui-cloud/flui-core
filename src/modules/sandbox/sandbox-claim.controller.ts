@@ -77,7 +77,7 @@ export class SandboxClaimController {
     const visitor = guest.visitor === true;
     const trial =
       user?.userId && !visitor && this.trials
-        ? await this.trials.sessionView(user.userId)
+        ? await this.trials.sessionView(user.userId, user.email ?? null)
         : null;
     return { ...this.toSession(tenant, visitor), trial };
   }
