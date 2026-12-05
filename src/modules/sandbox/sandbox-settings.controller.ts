@@ -50,7 +50,7 @@ export class SandboxSettingsController {
   @ApiOperation({
     summary: 'Pause or resume new guest areas, or change how many may be held',
     description:
-      'In force on every replica within seconds, with no restart. Null returns a setting to the environment. Pausing turns nobody out: guests keep their areas until they end.',
+      'In force on every replica within seconds, with no restart. Null returns a setting to the environment. Pausing turns nobody out: guests keep their areas until they end, and people the owner invited can still take an area.',
   })
   @ApiResponse({ status: 200, type: SandboxSettingsDto })
   update(

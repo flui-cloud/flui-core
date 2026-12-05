@@ -25,7 +25,7 @@ describe('sandboxSettingsLines', () => {
     });
     expect(lines).toEqual([
       '   Demo       on',
-      '   New areas  paused: guests can look around, nobody new can deploy (set here)',
+      '   New areas  paused: guests can look around, only people you invited can deploy (set here)',
       '   Cluster    sbx-contabo (from the environment)',
       '   Areas      at most 0, every newcomer goes on the waiting list (set here); 0 held now',
     ]);

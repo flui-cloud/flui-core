@@ -19,7 +19,9 @@ function clusterWarning(s: SandboxSettings): string {
 export function sandboxSettingsLines(s: SandboxSettings): string[] {
   const door = s.acceptingClaims
     ? chalk.green('open: a guest’s first deploy takes an area')
-    : chalk.yellow('paused: guests can look around, nobody new can deploy');
+    : chalk.yellow(
+        'paused: guests can look around, only people you invited can deploy',
+      );
   const cluster = s.clusterId
     ? `${s.clusterName ?? s.clusterId}${clusterWarning(s)}`
     : chalk.red('none');

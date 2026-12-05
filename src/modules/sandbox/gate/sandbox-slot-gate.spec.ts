@@ -335,8 +335,9 @@ describe('SandboxSlotGateService with trials', () => {
   const withTrial = (
     trial: Record<string, unknown>,
     areas: Area[] = [area({ id: 'a1' })],
+    env: Record<string, string> = {},
   ) => {
-    const built = build(areas);
+    const built = build(areas, env);
     const started: unknown[] = [];
     (built.gate as unknown as { trials: unknown }).trials = {
       ensureFor: async () => trial,
@@ -362,6 +363,41 @@ describe('SandboxSlotGateService with trials', () => {
     const days = (taken.expiresAt!.getTime() - before) / DAY;
     expect(Math.round(days)).toBe(44);
     expect(started).toEqual([trial]);
+  });
+
+  it('lets someone the owner invited in while the demo is paused, and nobody else', async () => {
+    const paused = { SANDBOX_ACCEPTING_CLAIMS: 'false' };
+    const invited = {
+      state: 'waiting',
+      days: 90,
+      startedAt: null,
+      invitedAt: new Date(),
+    };
+    const { gate, areas } = withTrial(invited, [area({ id: 'a1' })], paused);
+    await gate.assertCanCreate('u1', 'c1', 'ada@example.com');
+    expect(areas[0].state).toBe(SandboxTenantState.CLAIMED);
+
+    const stranger = withTrial(
+      { state: 'waiting', days: 30, startedAt: null, invitedAt: null },
+      [area({ id: 'a2' })],
+      paused,
+    );
+    await expect(
+      stranger.gate.assertCanCreate('u2', 'c1', 'bob@example.com'),
+    ).rejects.toMatchObject({ response: { code: 'SANDBOX_CLOSED' } });
+    expect(stranger.areas[0].state).toBe(SandboxTenantState.READY);
+  });
+
+  it('keeps an invited guest within the number of areas while paused', async () => {
+    const { gate, areas } = withTrial(
+      { state: 'waiting', days: 90, startedAt: null, invitedAt: new Date() },
+      [area({ id: 'a1' })],
+      { SANDBOX_ACCEPTING_CLAIMS: 'false', SANDBOX_MAX_SLOTS: '0' },
+    );
+    await expect(
+      gate.assertCanCreate('u1', 'c1', 'ada@example.com'),
+    ).rejects.toMatchObject({ response: { code: 'SANDBOX_FULL' } });
+    expect(areas[0].state).toBe(SandboxTenantState.READY);
   });
 
   it('refuses a guest whose trial ended, even while they still hold their area', async () => {

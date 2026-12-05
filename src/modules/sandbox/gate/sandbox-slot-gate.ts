@@ -60,6 +60,8 @@ export const SANDBOX_EMAIL_REFUSED_CODE = 'SANDBOX_EMAIL_REFUSED';
 /**
  * The door to a guest's own area. Looking around costs nothing and needs no
  * area; the first thing a guest deploys takes one, if there is one to take.
+ * A paused demo still lets in the people the owner invited, within the
+ * number of areas.
  *
  * Kept in its own small module so that the creation path can ask it without
  * the applications module depending on the sandbox module, which depends on
@@ -102,7 +104,7 @@ export class SandboxSlotGateService implements SandboxSlotGate {
       return;
     }
 
-    if (!this.config.acceptingClaims) {
+    if (!this.config.acceptingClaims && !trial?.invitedAt) {
       throw new ForbiddenException({
         statusCode: 403,
         code: SANDBOX_CLOSED_CODE,
