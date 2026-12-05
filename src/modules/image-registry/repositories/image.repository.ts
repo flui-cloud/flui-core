@@ -49,7 +49,7 @@ export class ImageRepository {
   }
 
   async save(entity: Partial<ImageEntity>): Promise<ImageEntity> {
-    return this.repo.save(entity as ImageEntity);
+    return this.repo.save(this.repo.create(entity));
   }
 
   async update(id: string, data: Partial<ImageEntity>): Promise<void> {
