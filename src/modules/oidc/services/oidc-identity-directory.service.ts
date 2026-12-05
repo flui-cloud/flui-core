@@ -29,7 +29,10 @@ import {
   ClusterEntity,
   ClusterType,
 } from '../../infrastructure/clusters/entities/cluster.entity';
-import { OidcProviderAdminClient } from './oidc-provider-admin.service';
+import {
+  OidcProviderAdminClient,
+  resolveProviderPublicHost,
+} from './oidc-provider-admin.service';
 import { buildSystemNipHostname } from '../../dns/utils/nip-hostname.util';
 
 const FLUI_PROJECT_NAME = 'Flui';
@@ -325,6 +328,8 @@ export class OidcIdentityDirectory implements IIdentityDirectory {
         'OIDC provider PAT not available — bootstrap may not have completed',
       );
     }
+    const publicHost = resolveProviderPublicHost();
+    if (publicHost) return { pat, hostHeader: publicHost };
     const cluster = await this.clusterRepo.findOne({
       where: {
         clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),

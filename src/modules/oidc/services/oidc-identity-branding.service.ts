@@ -18,6 +18,7 @@ import {
 import {
   BrandingAssetKind,
   OidcProviderAdminClient,
+  resolveProviderPublicHost,
 } from './oidc-provider-admin.service';
 import { OidcLoginTextsClient } from './oidc-login-texts.client';
 import { LOGIN_TEXTS_REVISION } from './oidc-login-texts';
@@ -218,14 +219,8 @@ export class OidcIdentityBranding implements IIdentityBranding {
         'OIDC provider PAT not available — bootstrap may not have completed',
       );
     }
-    const issuerHost = (
-      process.env.OIDC_ISSUER ||
-      process.env.ZITADEL_ISSUER ||
-      ''
-    )
-      .replace(/^https?:\/\//, '')
-      .split('/')[0];
-    if (issuerHost) return { pat, hostHeader: issuerHost };
+    const publicHost = resolveProviderPublicHost();
+    if (publicHost) return { pat, hostHeader: publicHost };
     const cluster = await this.clusterRepo.findOne({
       where: {
         clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),

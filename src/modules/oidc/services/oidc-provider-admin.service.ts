@@ -15,6 +15,19 @@ export function resolveProviderBaseUrl(): string {
   );
 }
 
+/**
+ * The public host people reach the provider at. The provider builds the links
+ * in its emails from the Host of the request that triggered them.
+ */
+export function resolveProviderPublicHost(
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return (env.OIDC_ISSUER || env.ZITADEL_ISSUER || '')
+    .trim()
+    .replace(/^https?:\/\//, '')
+    .split('/')[0];
+}
+
 export function resolveProviderJwksUri(): string {
   return `${resolveProviderBaseUrl()}/oauth/v2/keys`;
 }
