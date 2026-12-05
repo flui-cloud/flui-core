@@ -9,8 +9,6 @@ visibility_notes:
     source: 'flui-dashboard/src/app/layout/console/console-nav.ts:92'
   - text: 'Image registry, SSH keys, Platform and GitHub app (fullAccessOnly) are hidden when the user has their section in read-only mode.'
     source: 'flui-dashboard/src/app/layout/console/console-nav.config.ts:112'
-  - text: 'On a demo instance, Topology, Image registry, Scaling, SSH keys, Platform, GitHub app and Updates appear only if the demo fence lets the guest make the first read that page needs, so the menu never leads into a refusal. Outside a demo every read is allowed.'
-    source: 'flui-dashboard/src/app/layout/console/console-nav.ts:94'
   - text: "Workloads > System apps is shown only after the user ticks 'Show system apps' in the user menu; the choice is remembered in the browser."
     source: 'flui-dashboard/src/app/layout/console/console-nav.config.ts:71'
   - text: 'Applications, Data stores, System apps and Projects show a count next to the label when it is not zero.'
@@ -23,7 +21,7 @@ visibility_notes:
     source: 'flui-dashboard/src/app/layout/console/console-nav.ts:74'
   - text: 'The help menu (question mark in the top bar) has How Flui is run, a link to the source code and the running Flui version.'
     source: 'flui-dashboard/src/app/layout/console/console-topbar.ts:74'
-  - text: 'The user menu (name in the top bar) has Account, Settings, Show system apps, Mask sensitive values and Log out; Account is hidden for anonymous demo visitors.'
+  - text: 'The user menu (name in the top bar) has Account, Settings, Show system apps, Mask sensitive values and Log out.'
     source: 'flui-dashboard/src/app/layout/console/console-topbar.ts:99'
   - text: 'Projects is managed from Workloads > Projects; the full project management page (/management/projects) is not in the menu and is reached from the Manage projects button there.'
     source: 'flui-dashboard/src/app/layout/console/console-nav.config.ts:64'
@@ -33,7 +31,7 @@ entries:
     menu: ['Overview']
     route: /dashboard
     title: 'Overview'
-    shows: 'The installation at a glance: a health strip, Open issues, Resource utilization, the Clusters table, Backups, Endpoints and certificates and Agents panels. On a fresh installation it leads with the DNS not configured first step; a demo guest sees a dedicated guest home instead.'
+    shows: 'The installation at a glance: a health strip, Open issues, Resource utilization, the Clusters table, Backups, Endpoints and certificates and Agents panels. On a fresh installation it leads with the DNS not configured first step.'
     actions:
       [
         'Pick the metrics window',
@@ -54,7 +52,7 @@ entries:
         'flui-dashboard/src/app/features/components/dashboard/dashboard-needs-you.component.ts:74',
         'flui-dashboard/src/app/features/components/dashboard/dashboard-certs.component.ts:65',
       ]
-    notes: 'Menu entry and page heading are "Overview" (route /dashboard). Deploy button only when the user can deploy; demo guests get guest-home.'
+    notes: 'Menu entry and page heading are "Overview" (route /dashboard). Deploy button only when the user can deploy.'
 
   - id: topology
     kind: page
@@ -164,7 +162,7 @@ entries:
         'flui-dashboard/src/app/features/components/cluster/cluster-overview-tab.component.html:258',
         'flui-dashboard/src/app/features/components/maintenance/cluster-maintenance-card.component.ts:31',
       ]
-    notes: 'Stop, Start and Actions are hidden in read-only mode; Delete cluster needs cluster:destroy and is disabled for the control cluster (CLI only); the maintenance window buttons need cluster:manage. For demo guests the sections whose first read is refused are hidden, the Firewall, Backups, Outbound ports, Variables, Platform components, Network, Auth proxy and Maintenance window panels are not shown, and Storage, Scaling, Firewall, DNS, Variables, Pricing and Auth proxy are look-only.'
+    notes: 'Stop, Start and Actions are hidden in read-only mode; Delete cluster needs cluster:destroy and is disabled for the control cluster (CLI only); the maintenance window buttons need cluster:manage.'
 
   - id: cluster-detail-monitoring
     kind: subpage
@@ -1157,7 +1155,7 @@ entries:
         'flui-dashboard/src/app/features/components/application/app-recap.component.ts:352',
         'flui-dashboard/src/app/features/components/application/app-delete-dialog.component.ts:234',
       ]
-    notes: 'The browser tab title is App Recap; the page heading is the bundle name. A single application, or a bundle with one component, is redirected to its application Overview. Opened from the workload lists, Projects, Topology and the guest home. Delete, backup buttons and connection details are hidden for read-only access, which shows an Open SQL console link instead.'
+    notes: 'The browser tab title is App Recap; the page heading is the bundle name. A single application, or a bundle with one component, is redirected to its application Overview. Opened from the workload lists, Projects and Topology. Delete, backup buttons and connection details are hidden for read-only access, which shows an Open SQL console link instead.'
   - id: database-console
     kind: subpage
     menu: null
@@ -1236,7 +1234,7 @@ entries:
         'flui-dashboard/src/app/features/components/catalog/catalog-list-table.ts:98',
         'flui-dashboard/src/app/features/components/catalog/catalog-scope.ts:13',
       ]
-    notes: 'The heading shows the app count. Opened from Applications, Data stores or System apps (?list=), it is scoped to that list and titled "Add an application", "Add a data store" or "Add a system app", without the system apps toggle. On a read-only demo, Install opens the install prompt instead of the wizard.'
+    notes: 'The heading shows the app count. Opened from Applications, Data stores or System apps (?list=), it is scoped to that list and titled "Add an application", "Add a data store" or "Add a system app", without the system apps toggle.'
 
   - id: deploy-catalog-app
     kind: subpage
@@ -1261,7 +1259,7 @@ entries:
         'flui-dashboard/src/app/features/components/catalog/catalog-detail-instances.ts:14',
         'flui-dashboard/src/app/features/components/catalog/catalog-detail-config.ts:19',
       ]
-    notes: 'The heading is the app''s name, with App catalog in the breadcrumb. Install opens the Deploy wizard for this app. On a demo trial an app outside the trial shows "Not part of the trial" and no Install button.'
+    notes: "The heading is the app's name, with App catalog in the breadcrumb. Install opens the Deploy wizard for this app."
 
   - id: deploy-repositories
     kind: page
@@ -1310,7 +1308,7 @@ entries:
         'flui-dashboard/src/app/features/components/application/repositories-ghcr-panel.ts:15',
         'flui-dashboard/src/app/features/components/application/repositories-deploy-store.ts:16',
       ]
-    notes: 'The table appears only once GitHub is connected. When GitHub is not set up, admins get Set up GitHub and other users are told to ask an administrator; when the live check fails, admins get Reconfigure GitHub; on a demo trial the panel shows "Not part of the trial". Deploy opens the Deploy wizard, or, when applications already build from the repository, a choice between Trigger new build and Deploy as a new application. Removing keeps the repository on GitHub; disconnecting removes every repository imported from it.'
+    notes: 'The table appears only once GitHub is connected. When GitHub is not set up, admins get Set up GitHub and other users are told to ask an administrator; when the live check fails, admins get Reconfigure GitHub. Deploy opens the Deploy wizard, or, when applications already build from the repository, a choice between Trigger new build and Deploy as a new application. Removing keeps the repository on GitHub; disconnecting removes every repository imported from it.'
 
   - id: deploy-repo-map
     kind: subpage
@@ -1620,7 +1618,7 @@ entries:
     menu: ['Operations', 'Live']
     route: /management/now
     title: 'Live'
-    shows: 'What runs out first under a crowd: firing alerts, a Requests at the door table per cluster (Req/s now and before, surges, Rate-limited and Server errors over 10 minutes), a Nodes table (CPU, memory, Link out · in, Month at this pace), Platform components with restarts in the last hour, and Image registry, last hour. On a demo installation a Demo panel shows spaces in use, ready, waiting and turned away.'
+    shows: 'What runs out first under a crowd: firing alerts, a Requests at the door table per cluster (Req/s now and before, surges, Rate-limited and Server errors over 10 minutes), a Nodes table (CPU, memory, Link out · in, Month at this pace), Platform components with restarts in the last hour, and Image registry, last hour.'
     actions: ['Pause or resume the live refresh']
     cli: ['flui now']
     mcp: ['installation_now']
@@ -1669,7 +1667,7 @@ entries:
         'flui-dashboard/src/app/features/components/provider/provider-configuration-wizard.component.ts:212',
         'flui-dashboard/src/app/features/components/provider/providers-management.component.ts:125',
       ]
-    notes: 'The heading shows the number of available providers, e.g. "Providers (N)". A ?configure=<provider> query parameter opens the connect wizard directly. A demo guest walks every wizard step but nothing is validated or stored. The CLI stores provider tokens through config set; the MCP tool only asks a person to supply the credential.'
+    notes: 'The heading shows the number of available providers, e.g. "Providers (N)". A ?configure=<provider> query parameter opens the connect wizard directly. The CLI stores provider tokens through config set; the MCP tool only asks a person to supply the credential.'
 
   - id: mgmt-provider-manage
     kind: subpage
@@ -1737,7 +1735,7 @@ entries:
         'flui-dashboard/src/app/features/components/backup/backup-overview/backup-overview-guide.ts:58',
         'flui-dashboard/src/app/features/components/backup/backup-overview/backup-overview.component.ts:68',
       ]
-    notes: "/management/backup redirects to /management/backup/overview. When the platform backup is not set up, the Flui itself panel points to flui backup platform init and flui backup enable platform. Database backups are turned on from the database's own Backup tab. A demo guest sees an example world without the Clusters table, the decision list or the Flui itself panel. Write controls follow the backup section's read-only gate."
+    notes: "/management/backup redirects to /management/backup/overview. When the platform backup is not set up, the Flui itself panel points to flui backup platform init and flui backup enable platform. Database backups are turned on from the database's own Backup tab. Write controls follow the backup section's read-only gate."
 
   - id: mgmt-backup-sections
     kind: subpage
@@ -2156,7 +2154,7 @@ entries:
     menu: ['Administration', 'Settings']
     route: /settings
     title: 'Settings'
-    shows: 'Your settings in tabs: Profile, Security (Change password), Agent keys (issue a key and Keys you have issued), Auth proxy (protect internal apps with OIDC-based access per cluster), LLM connections (bring your own key for an OpenAI-compatible model, with Usage in the last 7 days) and Demo sign-in (GitHub or Google sign-in for demo guests, with Visitors).'
+    shows: 'Your settings in tabs: Profile, Security (Change password), Agent keys (issue a key and Keys you have issued), Auth proxy (protect internal apps with OIDC-based access per cluster) and LLM connections (bring your own key for an OpenAI-compatible model, with Usage in the last 7 days).'
     actions:
       [
         'Edit your profile',
@@ -2165,20 +2163,8 @@ entries:
         'Add connection, Validate or remove an LLM connection',
       ]
     cli:
-      [
-        'flui auth api-keys',
-        'flui auth revoke-api-key',
-        'flui inference usage',
-        'flui sandbox sign-in list',
-        'flui sandbox sign-in connect',
-        'flui sandbox visitors',
-      ]
-    mcp:
-      [
-        'api_key_request',
-        'inference_connection_request',
-        'sign_in_provider_request',
-      ]
+      ['flui auth api-keys', 'flui auth revoke-api-key', 'flui inference usage']
+    mcp: ['api_key_request', 'inference_connection_request']
     sources:
       [
         'flui-dashboard/src/app/app.routes.ts:150',
@@ -2190,7 +2176,7 @@ entries:
         'flui-dashboard/src/app/features/components/settings/inference-usage.component.ts:27',
         'flui-dashboard/src/app/layout/console/console-topbar.ts:101',
       ]
-    notes: 'Also reachable from the user menu. Security shows only with local sign-in, Auth proxy only for admins, Demo sign-in only on a demo installation for people with sandbox:operate. The Auth proxy and Demo sign-in tabs were not read in depth.'
+    notes: 'Also reachable from the user menu. Security shows only with local sign-in, Auth proxy only for admins. The Auth proxy tab was not read in depth.'
 
   - id: user-account
     kind: page
@@ -2226,4 +2212,4 @@ entries:
         'flui-dashboard/src/app/features/components/account/account-security.component.html:216',
         'flui-dashboard/src/app/features/components/account/account-security.component.html:266',
       ]
-    notes: 'Hidden from the user menu for demo visitors (console-topbar.ts:98); a visitor opening it sees "This demo is read-only". With local sign-in the page shows the Profile information and Change password panels from Settings instead. flui account password, totp, remove-passkey and unlink only point to this page.'
+    notes: 'With local sign-in the page shows the Profile information and Change password panels from Settings instead. flui account password, totp, remove-passkey and unlink only point to this page.'

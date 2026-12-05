@@ -64,6 +64,13 @@ function cliVersion(): string {
   return pkg.version;
 }
 
+// Running a public demo and its guests is the Flui team's own business, not
+// something the documentation every installation ships describes.
+const UNDOCUMENTED_TOPICS = new Set(['sandbox']);
+
+const documented = (id: string): boolean =>
+  !UNDOCUMENTED_TOPICS.has(id.split(':')[0]);
+
 function topicOf(id: string): string {
   return id.includes(':') ? id.split(':')[0] : '(root)';
 }
@@ -116,7 +123,7 @@ function main(): void {
   const manifest = buildManifest();
   const version = cliVersion();
   const commands = Object.values(manifest.commands)
-    .filter((c) => !c.hidden)
+    .filter((c) => !c.hidden && documented(c.id))
     .sort((a, b) => a.id.localeCompare(b.id));
 
   const byTopic = new Map<string, ManifestCommand[]>();

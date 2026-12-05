@@ -165,13 +165,6 @@ and point to the page that explains it.
   endpoint you connect, such as OpenAI or Mistral.
   <!-- docs: concepts/23-inference-and-byo-llm.md:22-31,47-50 -->
 
-## The public demo
-
-- **A visitor can look at everything the demo shows, ask the assistant
-  and connect an agent that only reads.** Deploying, installing from the
-  catalog, connecting GitHub or keeping a space needs signing in.
-  <!-- docs: tasks/look-around-the-demo.mdx:53-68 -->
-
 ## License
 
 - Flui is open source under **AGPL-3.0**. Commercial use is allowed; if
