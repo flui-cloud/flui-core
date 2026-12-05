@@ -2914,6 +2914,7 @@ export class KubernetesService {
   ): Promise<string> {
     const { coreApi } = this.getKubeClient(kubeconfigContent);
     const namespace = 'kube-system';
+    await this.clearFinishedProbes(coreApi, namespace).catch(() => undefined);
     const podName = `flui-node-probe-${randomBytes(4).toString('hex')}`;
     await coreApi.createNamespacedPod({
       namespace,
@@ -2976,6 +2977,38 @@ export class KubernetesService {
         .deleteNamespacedPod({ name: podName, namespace })
         .catch(() => undefined);
     }
+  }
+
+  /**
+   * A bare pod has no time-to-live, so a probe whose own clean-up never ran (the
+   * API restarted, or the delete failed) stays as a finished pod for good. Each
+   * new probe clears the finished ones older than a few minutes.
+   */
+  private async clearFinishedProbes(
+    coreApi: k8s.CoreV1Api,
+    namespace: string,
+    now = Date.now(),
+  ): Promise<number> {
+    const list = await coreApi.listNamespacedPod({
+      namespace,
+      labelSelector: 'flui.cloud/node-probe=true',
+    });
+    const before = now - 10 * 60_000;
+    let cleared = 0;
+    for (const pod of list.items ?? []) {
+      const name = pod.metadata?.name;
+      const phase = pod.status?.phase;
+      const created = pod.metadata?.creationTimestamp
+        ? new Date(pod.metadata.creationTimestamp).getTime()
+        : now;
+      if (!name || created > before) continue;
+      if (phase !== 'Succeeded' && phase !== 'Failed') continue;
+      await coreApi
+        .deleteNamespacedPod({ name, namespace })
+        .then(() => (cleared += 1))
+        .catch(() => undefined);
+    }
+    return cleared;
   }
 
   /** Every object of a kind in every namespace; empty when the kind is not installed. */
