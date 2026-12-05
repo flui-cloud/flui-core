@@ -20,6 +20,7 @@ import { PlatformUpgradeChecksService } from './platform-upgrade-checks.service'
 import { PlatformUpgradeRecordsService } from './platform-upgrade-records.service';
 import { MasterAccessService } from './master-access.service';
 import { CertificateStackService } from './certificate-stack.service';
+import { DeclaredAddressesService } from '../web-config/declared-addresses.service';
 import { PlatformComponentKey } from '../constants/platform-update-components';
 import {
   PlatformUpgradeMetadata,
@@ -105,6 +106,7 @@ export class PlatformUpgradeExecutorService {
     private readonly verification: PlatformUpgradeChecksService,
     private readonly masters: MasterAccessService,
     private readonly certificates: CertificateStackService,
+    private readonly addresses: DeclaredAddressesService,
     private readonly apiSizing?: PlatformApiSizingScheduler,
   ) {}
 
@@ -469,6 +471,7 @@ export class PlatformUpgradeExecutorService {
         const ready = await this.awaitController(cluster.clusterId, target);
         if (ready && cluster.clusterType === 'control') {
           await this.declareControlImages(operationId);
+          await this.declareControlAddresses(cluster.clusterId);
         }
         if (ready) await this.k3s.run(operationId, cluster.clusterId, target);
         await this.records.markCluster(operationId, 'k3s', cluster.clusterId, {
@@ -555,6 +558,19 @@ export class PlatformUpgradeExecutorService {
           `${component.name} ${component.targetVersion} could not be declared on the control master, so restarting K3s there would bring back the image it declares now: ${result.reason ?? 'unknown reason'}.`,
         );
       }
+    }
+  }
+
+  /**
+   * A domain moved by an older Flui changed only the cluster, and restarting
+   * K3s on the control would hand the dashboard the installation's addresses.
+   */
+  private async declareControlAddresses(clusterId: string): Promise<void> {
+    const result = await this.addresses.pin(clusterId);
+    if (!result.pinned) {
+      throw new Error(
+        `The addresses this installation serves could not be written on the control master, so restarting K3s there would bring back the ones it was installed with: ${result.reason ?? 'unknown reason'}.`,
+      );
     }
   }
 

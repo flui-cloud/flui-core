@@ -182,3 +182,54 @@ describe('DashboardConfigService', () => {
     expect(master.read).not.toHaveBeenCalled();
   });
 });
+
+describe('DashboardConfigService.declareLive', () => {
+  const moved = { ...INSTALLED };
+  MOVED(moved);
+
+  it('writes the configuration the dashboard runs with into the master file, exactly as it stands', async () => {
+    const { service, kubernetes, master } = setup({ live: moved });
+
+    expect(await service.declareLive('kc', 'cluster-1')).toEqual({
+      declared: 'written',
+    });
+    expect(kubernetes.patchConfigMapData).not.toHaveBeenCalled();
+    const [, , , files] = master.write.mock.calls[0] as unknown as [
+      string,
+      string,
+      string,
+      Array<{ name: string; content: string }>,
+    ];
+    expect(
+      (loadYaml(files[0].content) as { data: Record<string, string> }).data[
+        'config.json'
+      ],
+    ).toBe(serializeWebConfig({ ...moved, apiUrl: 'old' }));
+  });
+
+  it('writes nothing when the file already holds it, and has nothing to say without a configuration', async () => {
+    const same = setup();
+    same.master.read.mockResolvedValue(
+      new Map([
+        [
+          WEB_CONFIG_FILE,
+          {
+            sha: 'abc',
+            content: withWebConfig(
+              MASTER_FILE,
+              serializeWebConfig({ ...INSTALLED, apiUrl: 'old' }),
+            ) as string,
+          },
+        ],
+      ]),
+    );
+    expect(await same.service.declareLive('kc', 'cluster-1')).toEqual({
+      declared: 'already',
+    });
+    expect(same.master.write).not.toHaveBeenCalled();
+
+    const none = setup({ live: null });
+    expect(await none.service.declareLive('kc', 'cluster-1')).toBeNull();
+    expect(none.master.read).not.toHaveBeenCalled();
+  });
+});

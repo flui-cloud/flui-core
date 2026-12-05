@@ -88,13 +88,7 @@ export class DashboardConfigService {
     clusterId: string,
     change: (config: WebConfig) => void,
   ): Promise<WebConfigUpdate | null> {
-    const live = await this.kubernetesService.getResource(
-      kubeconfig,
-      'ConfigMap',
-      WEB_CONFIG_MAP,
-      WEB_CONFIG_NAMESPACE,
-    );
-    const body = live?.body ?? live;
+    const body = await this.liveConfigMap(kubeconfig);
     if (!body) return null;
 
     const config = parseWebConfig(body.data?.[CONFIG_KEY]);
@@ -109,6 +103,32 @@ export class DashboardConfigService {
       { [CONFIG_KEY]: json },
     );
     return { config, ...(await this.declare(clusterId, json)) };
+  }
+
+  /**
+   * Writes the configuration the dashboard runs with into the master file,
+   * exactly as it stands and without touching the cluster. Null when the
+   * cluster has no dashboard configuration.
+   */
+  async declareLive(
+    kubeconfig: string,
+    clusterId: string,
+  ): Promise<Omit<WebConfigUpdate, 'config'> | null> {
+    const json = (await this.liveConfigMap(kubeconfig))?.data?.[CONFIG_KEY];
+    if (!json) return null;
+    return this.declare(clusterId, json);
+  }
+
+  private async liveConfigMap(
+    kubeconfig: string,
+  ): Promise<{ data?: Record<string, string> } | null> {
+    const live = await this.kubernetesService.getResource(
+      kubeconfig,
+      'ConfigMap',
+      WEB_CONFIG_MAP,
+      WEB_CONFIG_NAMESPACE,
+    );
+    return live?.body ?? live ?? null;
   }
 
   private async declare(

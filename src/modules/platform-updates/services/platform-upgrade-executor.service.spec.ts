@@ -125,6 +125,7 @@ interface Setup {
   certificatesFailOn?: string;
   certificatesUnsupported?: boolean;
   goneClusters?: string[];
+  addressesFail?: boolean;
 }
 
 function build(setup: Setup = {}) {
@@ -212,6 +213,19 @@ function build(setup: Setup = {}) {
           : { pinned: true, outcome: 'already', files: ['09-flui-api.yaml'] },
       ),
     ),
+  };
+  const addresses = {
+    pin: jest.fn((clusterId: string) => {
+      calls.push(`addresses:${clusterId}`);
+      return Promise.resolve(
+        setup.addressesFail
+          ? {
+              pinned: false,
+              reason: '12-flui-web-config.yaml: the lock is held',
+            }
+          : { pinned: true },
+      );
+    }),
   };
   const policies = {
     findOne: jest.fn(() =>
@@ -366,6 +380,7 @@ function build(setup: Setup = {}) {
     checks,
     masters as never,
     certificates as never,
+    addresses as never,
     apiSizing as never,
   );
   service.sleep = () => Promise.resolve();
@@ -396,6 +411,7 @@ function build(setup: Setup = {}) {
     certificates,
     masters,
     clusters,
+    addresses,
   };
 }
 
@@ -415,6 +431,7 @@ describe('PlatformUpgradeExecutorService', () => {
       'image:fluiWeb',
       'k3s:w1',
       `declare:web:${TARGET}`,
+      'addresses:ctl',
       'k3s:ctl',
       `declare:web:${TARGET}`,
     ]);
@@ -689,6 +706,7 @@ describe('PlatformUpgradeExecutorService', () => {
       'k3s:w1',
       `declare:api:${TARGET}`,
       `declare:web:${TARGET}`,
+      'addresses:ctl',
       'k3s:ctl',
       `declare:api:${TARGET}`,
       `declare:web:${TARGET}`,
@@ -732,6 +750,7 @@ describe('PlatformUpgradeExecutorService', () => {
     expect(calls).toEqual([
       'k3s:w1',
       `declare:web:${TARGET}`,
+      'addresses:ctl',
       'k3s:ctl',
       `declare:web:${TARGET}`,
     ]);
@@ -835,6 +854,39 @@ describe('PlatformUpgradeExecutorService', () => {
     expect(row().status).toBe(OperationStatus.FAILED);
     expect(row().metadata.failedPhase).toBe('k3s');
     expect(row().metadata.error).toMatch(/could not be read back/);
+  });
+
+  it('writes the addresses the control serves on its master before K3s restarts it, and only there', async () => {
+    const { service, calls, addresses } = build({
+      meta: metadata({
+        statuses: { backup: 'done', manifests: 'done', images: 'done' },
+      }),
+    });
+    await service.execute('op-1');
+    expect(addresses.pin).toHaveBeenCalledTimes(1);
+    expect(addresses.pin).toHaveBeenCalledWith('ctl');
+    expect(calls.indexOf('addresses:ctl')).toBeGreaterThan(
+      calls.indexOf('k3s:w1'),
+    );
+    expect(calls.indexOf('addresses:ctl')).toBeLessThan(
+      calls.indexOf('k3s:ctl'),
+    );
+  });
+
+  it('refuses to restart the control when its addresses cannot be written on the master', async () => {
+    const { service, calls, row } = build({
+      meta: metadata({
+        statuses: { backup: 'done', manifests: 'done', images: 'done' },
+      }),
+      addressesFail: true,
+    });
+    await service.execute('op-1');
+    expect(calls).not.toContain('k3s:ctl');
+    expect(row().status).toBe(OperationStatus.FAILED);
+    expect(row().metadata.failedPhase).toBe('k3s');
+    expect(row().metadata.error).toMatch(
+      /installed with: 12-flui-web-config\.yaml: the lock is held/,
+    );
   });
 
   it('checks the API the cluster runs and the one the master declares, not this process', async () => {

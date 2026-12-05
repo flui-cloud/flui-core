@@ -40,6 +40,7 @@ import { PlatformUpgradeExecutorService } from './services/platform-upgrade-exec
 import { PlatformUpgradeChecksService } from './services/platform-upgrade-checks.service';
 import { PlatformUpgradeRecordsService } from './services/platform-upgrade-records.service';
 import { DeclaredImageScheduler } from './schedulers/declared-image.scheduler';
+import { DashboardConfigModule } from './web-config/dashboard-config.module';
 
 @Module({
   imports: [
@@ -56,6 +57,7 @@ import { DeclaredImageScheduler } from './schedulers/declared-image.scheduler';
     EncryptionModule,
     BackupsModule,
     AuditModule,
+    DashboardConfigModule,
   ],
   controllers: [
     PlatformUpdatesController,
