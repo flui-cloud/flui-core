@@ -1,4 +1,5 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Post, Req } from '@nestjs/common';
+import { Request } from 'express';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
@@ -11,15 +12,25 @@ import {
 } from '../interfaces/install-values.interface';
 import {
   ApplyInstallValuesDto,
+  ConfirmInstallValuesDto,
   PlanInstallValuesDto,
 } from '../dto/install-values.dto';
+import {
+  ConfirmValuesResult,
+  ConfirmedValuesService,
+} from '../services/confirmed-values.service';
+import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
+import { actorFromRequest } from '../../auth/utils/actor.util';
 
 @ApiTags('Platform Updates')
 @ApiBearerAuth()
 @Controller('platform/updates/manifests/values')
 @RequireSection(SECTION.INFRASTRUCTURE)
 export class InstallValuesController {
-  constructor(private readonly installValues: InstallValuesService) {}
+  constructor(
+    private readonly installValues: InstallValuesService,
+    private readonly confirmedValues: ConfirmedValuesService,
+  ) {}
 
   @Post('plan')
   @RequirePermission(IAM_PERMISSION.PLATFORM_UPDATE)
@@ -42,5 +53,30 @@ export class InstallValuesController {
   })
   apply(@Body() body: ApplyInstallValuesDto): Promise<InstallValuesResult> {
     return this.installValues.apply(body.planId, body.clusterId);
+  }
+
+  @Post('confirm')
+  @RequirePermission(IAM_PERMISSION.PLATFORM_UPDATE)
+  @ApiOperation({
+    summary: 'Record values a person vouches for that no file proves',
+    description:
+      'For a value every manifest naming it was changed away from, such as the domain an installation was created with. Only a variable this release uses, never a secret, never over a value the installer or a proof recorded. Without `apply`, writes nothing and shows what Flui sees on the cluster for each name. Recorded apart from proven values, and in the audit log.',
+  })
+  confirm(
+    @Req() req: Request,
+    @Body() body: ConfirmInstallValuesDto,
+  ): Promise<ConfirmValuesResult> {
+    const user = req.user as AuthenticatedUser | undefined;
+    const actor = actorFromRequest(req as never);
+    return this.confirmedValues.confirm(
+      body.values,
+      { clusterId: body.clusterId, apply: body.apply === true },
+      {
+        userId: user?.userId,
+        email: user?.email,
+        actorKind: actor.kind,
+        actorKeyId: actor.keyId ?? null,
+      },
+    );
   }
 }

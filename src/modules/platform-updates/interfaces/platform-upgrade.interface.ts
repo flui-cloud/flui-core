@@ -144,6 +144,11 @@ export interface PlatformUpgradeMetadata
   phases: UpgradePhaseState[];
   failedPhase?: UpgradePhaseKey;
   guidance?: string;
+  /**
+   * Changed manifests on the control master that stopped the update because
+   * they declare another build, to be replaced from the CLI.
+   */
+  replaceable?: string[];
   k3sUpgrades?: Record<string, K3sClusterUpgradeState>;
 }
 

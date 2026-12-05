@@ -27,6 +27,11 @@ export interface InstallRecord {
   secretRefs: Record<string, string[]>;
   transforms: InstallTransforms;
   rendered: Record<string, string>;
+  /**
+   * Values a person confirmed because no file on the master proves them.
+   * Trusted as they are, never replaced by a reconstruction.
+   */
+  confirmed: string[];
 }
 
 const nonEmpty = (v: string | undefined): string | null =>
@@ -102,7 +107,27 @@ export function parseInstallRecord(
         : {}),
     },
     rendered: stringRecord(parseJson(data['rendered.json'], {})),
+    confirmed: stringList(parseJson(data['confirmed.json'], [])),
   };
+}
+
+/**
+ * The proven values, with each value a person confirmed filling the gap no
+ * file on the master could close. A proven value always wins.
+ */
+export function withConfirmed(
+  record: Pick<InstallRecord, 'values' | 'confirmed'>,
+  proven: { values: Record<string, string>; unproven: Record<string, string> },
+): { values: Record<string, string>; unproven: Record<string, string> } {
+  const values = { ...proven.values };
+  const unproven = { ...proven.unproven };
+  for (const name of record.confirmed) {
+    const value = record.values?.[name];
+    if (value === undefined || values[name] !== undefined) continue;
+    values[name] = value;
+    delete unproven[name];
+  }
+  return { values, unproven };
 }
 
 /** `manifests/SECRETS`: variable → every `namespace/secret/key` it lives at. */

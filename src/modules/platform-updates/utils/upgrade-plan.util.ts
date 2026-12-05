@@ -18,6 +18,7 @@ import {
   PHASE_ORDER,
   PHASE_TITLE,
   k3sOrder,
+  replaceCommands,
   writableFiles,
 } from './platform-upgrade.util';
 
@@ -180,6 +181,20 @@ export function leftAloneAdvisories(
       title: `${e.name} on ${cluster.name} is left alone`,
       detail: `It would change the image of a component that keeps data (${(e.statefulImageChanges ?? []).map((c) => c.workload).join(', ')}). Read the release notes and refresh it on its own.`,
     }));
+}
+
+/**
+ * Changed manifests on the control master that declare a Flui component the
+ * update moves: K3s cannot be restarted there while they name another build,
+ * so the update does not start until they are replaced.
+ */
+export function changedComponentBlocker(
+  cluster: ClusterRef,
+  names: string[],
+  missingValues: string[],
+): string {
+  const they = names.length === 1 ? 'It declares' : 'They declare';
+  return `${names.join(', ')} on ${cluster.name}: changed on the master, and no release ships what is there now. ${they} a Flui component, so the update could not restart K3s there. ${replaceCommands(names, missingValues)} Then plan the update again.`;
 }
 
 /**

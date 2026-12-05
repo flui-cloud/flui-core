@@ -213,6 +213,7 @@ describe('DeclaredImageService over a master that declares an unpublished build'
     const result = await service.pin(RELEASED);
     expect(result.outcome).toBe('failed');
     expect(result.reason).toContain('no published release reproduces');
+    expect(result.leftAlone).toEqual(['09-flui-api.yaml']);
     expect(master.write).not.toHaveBeenCalled();
   });
 });

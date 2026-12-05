@@ -243,6 +243,68 @@ export class InstallStateService {
   }
 
   /**
+   * Records values a person confirmed, and names them in `confirmed.json` so
+   * they stay apart from what the installer or a proof vouched for. Only a
+   * value the record lacks, or one confirmed earlier, may be written.
+   */
+  async confirmValues(
+    kubeconfig: string,
+    values: Record<string, string>,
+  ): Promise<void> {
+    const existing = await this.kubernetesService.readObject(
+      kubeconfig,
+      'v1',
+      'ConfigMap',
+      INSTALL_VALUES_NAME,
+      INSTALL_VALUES_NAMESPACE,
+    );
+    const record = parseInstallRecord(
+      existing?.data,
+      existing?.metadata?.labels,
+    );
+    const resourceVersion = existing?.metadata?.resourceVersion;
+    if (!record?.values || !resourceVersion) {
+      throw new ConflictException(
+        'This installation keeps no record of its values to confirm one in; nothing was written.',
+      );
+    }
+    const vouched = Object.keys(values).filter(
+      (k) => record.values?.[k] !== undefined && !record.confirmed.includes(k),
+    );
+    if (vouched.length > 0) {
+      throw new ConflictException(
+        `${vouched.join(', ')} ${vouched.length === 1 ? 'is' : 'are'} already recorded and not replaced; nothing was written.`,
+      );
+    }
+    const confirmed = [
+      ...new Set([...record.confirmed, ...Object.keys(values)]),
+    ].sort((a, b) => a.localeCompare(b));
+    try {
+      await this.kubernetesService.mergePatchObject(kubeconfig, {
+        apiVersion: 'v1',
+        kind: 'ConfigMap',
+        metadata: {
+          name: INSTALL_VALUES_NAME,
+          namespace: INSTALL_VALUES_NAMESPACE,
+          resourceVersion,
+        },
+        data: {
+          'values.json': JSON.stringify({ ...record.values, ...values }),
+          'confirmed.json': JSON.stringify(confirmed),
+        },
+      });
+    } catch (error) {
+      const failed = error as { code?: number; statusCode?: number };
+      if ((failed?.code ?? failed?.statusCode) === 409) {
+        throw new ConflictException(
+          'The record changed while confirming; run it again.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
    * Adds values an existing record lacks, never replacing one it holds, and
    * names them in an annotation so what the installer vouched for stays
    * distinguishable. The patch carries the version that was read, so a record

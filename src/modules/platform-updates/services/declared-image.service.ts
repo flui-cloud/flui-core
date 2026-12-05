@@ -44,6 +44,8 @@ export interface DeclaredImageResult {
   /** The manifest files that declare this image. */
   files: string[];
   reason?: string;
+  /** Changed copies that may declare it, neither read nor rewritten. */
+  leftAlone?: string[];
 }
 
 function unreproducedRefusal(
@@ -63,14 +65,22 @@ function sortDeclaringFiles(
   templates: ProvenRead['templates'],
   imageRef: string,
   bare: string,
-): { toWrite: FileToWrite[]; declaredIn: string[]; refusals: string[] } {
+): {
+  toWrite: FileToWrite[];
+  declaredIn: string[];
+  refusals: string[];
+  leftAlone: string[];
+} {
   const toWrite: FileToWrite[] = [];
   const declaredIn: string[] = [];
   const refusals: string[] = [];
+  const leftAlone: string[] = [];
   for (const [name, file] of files) {
     if (file.carriesSecret) continue;
     if (file.content === undefined) {
-      refusals.push(...unreproducedRefusal(name, bare, templates.get(name)));
+      const refused = unreproducedRefusal(name, bare, templates.get(name));
+      if (refused.length > 0) leftAlone.push(name);
+      refusals.push(...refused);
       continue;
     }
     const outcome = pinImageIn(file.content, imageRef);
@@ -88,7 +98,7 @@ function sortDeclaringFiles(
       });
     }
   }
-  return { toWrite, declaredIn, refusals };
+  return { toWrite, declaredIn, refusals, leftAlone };
 }
 
 /**
@@ -203,7 +213,7 @@ export class DeclaredImageService {
     const read = await this.installValues.readProven(access, {
       images: [imageRef, ...images],
     });
-    const { toWrite, declaredIn, refusals } = sortDeclaringFiles(
+    const { toWrite, declaredIn, refusals, leftAlone } = sortDeclaringFiles(
       read.files,
       read.templates,
       imageRef,
@@ -217,6 +227,7 @@ export class DeclaredImageService {
           outcome: 'failed',
           files: [],
           reason: `left alone — ${refusals.join('; ')}`,
+          ...(leftAlone.length > 0 ? { leftAlone } : {}),
         },
       };
     }

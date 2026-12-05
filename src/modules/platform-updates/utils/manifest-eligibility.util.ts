@@ -107,6 +107,10 @@ export interface Judgement {
   createsSecrets?: string[];
   /** Keys a Secret would be copied from but its source does not hold. */
   missingSecretKeys?: string[];
+  /** Left alone because somebody changed the master's copy. */
+  modified?: boolean;
+  /** Values the file needs that this installation has no record of. */
+  missingValues?: string[];
 }
 
 /** The file as it would be written: the template with the candidate's values. */
@@ -172,7 +176,20 @@ function judgeContent(candidate: Candidate, options: JudgeOptions): Judgement {
   const placeholders = candidate.raw ? [] : placeholdersIn(release);
   if (placeholders.length > 0) {
     const refusal = valuesRefusal(candidate, placeholders);
-    if (refusal) return { name, action: 'skip', placeholders, reason: refusal };
+    if (refusal) {
+      const missing = placeholders.filter(
+        (p) =>
+          !candidate.secretVariables?.has(p) &&
+          candidate.values?.[p] === undefined,
+      );
+      return {
+        name,
+        action: 'skip',
+        placeholders,
+        reason: refusal,
+        ...(missing.length > 0 ? { missingValues: missing } : {}),
+      };
+    }
   }
   const extras: Pick<Judgement, 'renderedWith'> =
     placeholders.length > 0 ? { renderedWith: placeholders } : {};
@@ -344,6 +361,7 @@ function judgeWithheld(
     return {
       name,
       action: 'skip',
+      modified: true,
       reason:
         'modified on this master: no release this installation may come from reproduces its copy. Pass --overwrite-modified to replace it anyway.',
     };

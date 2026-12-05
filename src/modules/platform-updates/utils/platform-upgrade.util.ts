@@ -164,6 +164,8 @@ export interface GuidanceContext {
   backupJobId?: string;
   planId?: string;
   clusterName?: string;
+  /** Changed manifests a resume may replace with the release's copy. */
+  replaceable?: string[];
 }
 
 const RESTORE = (ctx: GuidanceContext): string => {
@@ -180,11 +182,37 @@ const backupCopyNote = (ctx: GuidanceContext): string => {
   return ` A copy of every file replaced${where} is on its master in flui-refresh-backup/${ctx.planId}.`;
 };
 
+/**
+ * The CLI commands that bring changed component manifests back to a release.
+ * `missingValues` undefined means nobody looked, so the hint stays general.
+ */
+export function replaceCommands(
+  names: string[],
+  missingValues?: string[],
+): string {
+  const only = names.map((n) => `--only ${n}`).join(' ');
+  const them = names.length === 1 ? 'it' : 'them';
+  const sets = (missingValues ?? []).map((v) => `--set ${v}=<value>`);
+  const confirm =
+    sets.length > 0
+      ? `confirm what Flui has no record of with flui env install-values ${sets.join(' ')} (its dry run shows what it sees on the cluster), then `
+      : '';
+  const unknown =
+    missingValues === undefined
+      ? ' If the dry run says a value has no record, confirm it first with flui env install-values --set <NAME>=<value>.'
+      : '';
+  return `From the CLI, ${confirm}replace ${them} with this release's copy: flui env refresh-manifests ${only} --overwrite-modified, then the --apply it prints. What is there now is kept on the master.${unknown}`;
+}
+
+const replaceGuidance = (files: string[], ctx: GuidanceContext): string =>
+  `Nothing was restarted. ${files.join(', ')}: changed on the control master, and no release ships what is there now. ${replaceCommands(files)} Then resume the update.${RESTORE(ctx)}`;
+
 /** Fixed text saying what a person can do after a failed phase. */
 export function failureGuidance(
   phase: UpgradePhaseKey,
   ctx: GuidanceContext,
 ): string {
+  if (ctx.replaceable?.length) return replaceGuidance(ctx.replaceable, ctx);
   switch (phase) {
     case 'backup':
       return 'Nothing was changed. Fix the platform backup in Backups and resume, or start the update again and acknowledge going without one.';
@@ -195,7 +223,7 @@ export function failureGuidance(
     case 'images':
       return `Roll the components back from Updates, or bring the declared images in line with \`flui env reconcile-images\`, then resume.${RESTORE(ctx)}`;
     case 'k3s':
-      return `K3s is never downgraded. Fix the node named above so it is Ready again, then resume the update.${RESTORE(ctx)}`;
+      return `K3s is never downgraded. Fix what the error names, then resume the update: it carries on from the version each node reached.${RESTORE(ctx)}`;
     case 'certificates':
       return `cert-manager is never downgraded, and the certificates already issued keep being served. Fix what the error names on that cluster and resume: the update carries on from the version it reached.${RESTORE(ctx)}`;
     case 'verify':

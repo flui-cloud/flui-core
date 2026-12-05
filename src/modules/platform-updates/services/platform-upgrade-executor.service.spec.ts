@@ -126,6 +126,8 @@ interface Setup {
   certificatesUnsupported?: boolean;
   goneClusters?: string[];
   addressesFail?: boolean;
+  /** The declarations stop on changed copies of the component manifests. */
+  pinLeftAlone?: boolean;
 }
 
 function build(setup: Setup = {}) {
@@ -195,6 +197,18 @@ function build(setup: Setup = {}) {
   const declaredImages = {
     pin: jest.fn((image: string) => {
       calls.push(`declare:${image}`);
+      if (setup.pinLeftAlone) {
+        const file = image.startsWith('api:')
+          ? '09-flui-api.yaml'
+          : '10-flui-web.yaml';
+        return Promise.resolve({
+          pinned: false,
+          outcome: 'failed',
+          files: [],
+          reason: `left alone — ${file}: may declare it, but no published release reproduces its copy`,
+          leftAlone: [file],
+        });
+      }
       return Promise.resolve(
         setup.pinFails
           ? {
@@ -887,6 +901,28 @@ describe('PlatformUpgradeExecutorService', () => {
     expect(row().metadata.error).toMatch(
       /installed with: 12-flui-web-config\.yaml: the lock is held/,
     );
+  });
+
+  it('stops before restarting the control on changed component manifests, and names the CLI commands that replace them', async () => {
+    const { service, calls, row } = build({
+      meta: metadata({
+        apiMoves: true,
+        statuses: { backup: 'done', manifests: 'done', images: 'done' },
+      }),
+      pinLeftAlone: true,
+    });
+    await service.execute('op-1');
+    expect(calls).toContain(`declare:web:${TARGET}`);
+    expect(calls).not.toContain('k3s:ctl');
+    const meta = row().metadata;
+    expect(row().status).toBe(OperationStatus.FAILED);
+    expect(meta.failedPhase).toBe('k3s');
+    expect(meta.replaceable).toEqual(['09-flui-api.yaml', '10-flui-web.yaml']);
+    expect(meta.guidance).toContain(
+      'flui env refresh-manifests --only 09-flui-api.yaml --only 10-flui-web.yaml --overwrite-modified',
+    );
+    expect(meta.guidance).toContain('Then resume the update.');
+    expect(meta.guidance).not.toMatch(/Ready again/);
   });
 
   it('checks the API the cluster runs and the one the master declares, not this process', async () => {

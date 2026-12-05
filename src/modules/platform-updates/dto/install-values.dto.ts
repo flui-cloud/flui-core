@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
+import {
+  IsBoolean,
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+} from 'class-validator';
 import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
 export class PlanInstallValuesDto {
@@ -20,4 +27,24 @@ export class ApplyInstallValuesDto extends PlanInstallValuesDto {
   @IsString()
   @IsNotEmpty()
   planId: string;
+}
+
+export class ConfirmInstallValuesDto extends PlanInstallValuesDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    description:
+      'Name → value, for values no file on the master proves, such as the domain the installation was created with.',
+    example: { FLUI_BASE_DOMAIN: 'cloud.example.com' },
+  })
+  @IsObject()
+  values: Record<string, string>;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    description:
+      'Record them. Without it, only shows what would be recorded, what is refused and what Flui sees on the cluster.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  apply?: boolean;
 }

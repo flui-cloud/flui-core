@@ -81,6 +81,12 @@ interface Opts {
   certificatesUnsupported?: boolean;
   certificatesUnreadableOn?: string;
   skipped?: { version: string; migrations: number }[];
+  /** A cluster whose master holds a changed copy of the API manifest. */
+  changedApiOn?: string;
+  /** The declaration of the API image could not read that copy. */
+  unreadable?: boolean;
+  /** Rebuilding it needs a value the installation has no record of. */
+  missingDomain?: boolean;
 }
 
 function build(opts: Opts = {}) {
@@ -109,37 +115,60 @@ function build(opts: Opts = {}) {
     }),
   };
   const manifests = {
-    plan: jest.fn(({ clusterId }: { clusterId: string }) =>
-      Promise.resolve({
-        ref: 'ref-99',
-        planId: `${opts.manifestPlanId ?? 'mp'}-${clusterId}`,
-        clusterId,
-        entries: [
-          { name: '00-a.yaml', action: 'replace', releaseSha: 's1' },
-          ...(clusterId === opts.controllerMissingOn
-            ? [
-                {
-                  name: '02-system-upgrade-controller.yaml',
-                  action: 'add',
-                  releaseSha: 's2',
-                },
-              ]
-            : []),
-          { name: '09-x.yaml', action: 'skip', reason: 'secret' },
-          ...(clusterId === opts.missingKeyOn
-            ? [
-                {
-                  name: '04d-alertmanager.yaml',
-                  action: 'skip',
-                  reason: 'reads the Secret',
-                  missingSecretKeys: [
-                    'flui-system/flui-secrets/ALERTS_WEBHOOK_TOKEN',
-                  ],
-                },
-              ]
-            : []),
-        ],
-      }),
+    plan: jest.fn(
+      ({ clusterId, only }: { clusterId: string; only?: string[] }) =>
+        Promise.resolve({
+          ref: 'ref-99',
+          planId: `${opts.manifestPlanId ?? 'mp'}-${clusterId}`,
+          clusterId,
+          entries: only
+            ? only.map((name) =>
+                opts.missingDomain
+                  ? {
+                      name,
+                      action: 'skip',
+                      reason: 'needs FLUI_BASE_DOMAIN',
+                      missingValues: ['FLUI_BASE_DOMAIN'],
+                    }
+                  : { name, action: 'replace', releaseSha: 's9' },
+              )
+            : [
+                { name: '00-a.yaml', action: 'replace', releaseSha: 's1' },
+                ...(clusterId === opts.changedApiOn
+                  ? [
+                      {
+                        name: '09-flui-api.yaml',
+                        action: 'skip',
+                        modified: true,
+                        declaresComponent: true,
+                        reason: 'modified on this master',
+                      },
+                    ]
+                  : []),
+                ...(clusterId === opts.controllerMissingOn
+                  ? [
+                      {
+                        name: '02-system-upgrade-controller.yaml',
+                        action: 'add',
+                        releaseSha: 's2',
+                      },
+                    ]
+                  : []),
+                { name: '09-x.yaml', action: 'skip', reason: 'secret' },
+                ...(clusterId === opts.missingKeyOn
+                  ? [
+                      {
+                        name: '04d-alertmanager.yaml',
+                        action: 'skip',
+                        reason: 'reads the Secret',
+                        missingSecretKeys: [
+                          'flui-system/flui-secrets/ALERTS_WEBHOOK_TOKEN',
+                        ],
+                      },
+                    ]
+                  : []),
+              ],
+        }),
     ),
   };
   const k3s = {
@@ -246,6 +275,20 @@ function build(opts: Opts = {}) {
     ),
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
+  const declaredImages = {
+    check: jest.fn((imageRef: string) =>
+      Promise.resolve(
+        opts.unreadable && imageRef.includes('/core:')
+          ? {
+              pinned: false,
+              outcome: 'failed',
+              files: [],
+              leftAlone: ['09-flui-api.yaml'],
+            }
+          : { pinned: true, outcome: 'already', files: [] },
+      ),
+    ),
+  };
   const service = new PlatformUpgradeService(
     platformUpdates as never,
     releases as never,
@@ -258,8 +301,17 @@ function build(opts: Opts = {}) {
     queue as never,
     audit as never,
     certificates as never,
+    declaredImages as never,
   );
-  return { service, manifests, queue, audit, saved, operations };
+  return {
+    service,
+    manifests,
+    queue,
+    audit,
+    saved,
+    operations,
+    declaredImages,
+  };
 }
 
 const actor = { userId: 'u1', email: 'op@example.com', actorKind: 'user' };
@@ -343,6 +395,53 @@ describe('PlatformUpgradeService.plan', () => {
       ref: 'ref-99',
       clusterId: 'ctl',
     });
+  });
+
+  it('does not start an update the K3s phase would stop on, and names the CLI commands that unblock it', async () => {
+    const { service, manifests } = build({
+      changedApiOn: 'ctl',
+      unreadable: true,
+    });
+    const plan = await service.plan(TARGET);
+    expect(plan.applicable).toBe(false);
+    const blocker = plan.blockers.find((b) =>
+      b.message.includes('09-flui-api.yaml on control'),
+    );
+    expect(blocker?.overridable).toBeFalsy();
+    expect(blocker?.message).toContain(
+      'flui env refresh-manifests --only 09-flui-api.yaml --overwrite-modified',
+    );
+    expect(blocker?.message).not.toContain('install-values');
+    expect(manifests.plan).toHaveBeenCalledWith({
+      ref: 'ref-99',
+      clusterId: 'ctl',
+      only: ['09-flui-api.yaml'],
+      allowOverwriteModified: true,
+    });
+  });
+
+  it('asks to confirm a value the installation has no record of before replacing', async () => {
+    const plan = await build({
+      changedApiOn: 'ctl',
+      unreadable: true,
+      missingDomain: true,
+    }).service.plan(TARGET);
+    expect(plan.blockers.map((b) => b.message).join(' ')).toContain(
+      'flui env install-values --set FLUI_BASE_DOMAIN=<value>',
+    );
+  });
+
+  it('leaves the update alone when the changed copy can still be read for the new image', async () => {
+    const { service, declaredImages } = build({ changedApiOn: 'ctl' });
+    const plan = await service.plan(TARGET);
+    expect(declaredImages.check).toHaveBeenCalled();
+    expect(plan.applicable).toBe(true);
+  });
+
+  it('looks no further when no changed copy declares a Flui component', async () => {
+    const { service, declaredImages } = build();
+    await service.plan(TARGET);
+    expect(declaredImages.check).not.toHaveBeenCalled();
   });
 
   it('gives the same plan id twice for the same state, and a new one when a cluster plan moves', async () => {

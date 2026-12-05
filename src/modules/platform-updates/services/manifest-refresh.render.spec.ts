@@ -632,6 +632,30 @@ ifTemplates('a refresh that renders templated files', () => {
     ).toBe('replace');
   });
 
+  it('says when a changed copy declares a Flui component', async () => {
+    const web = renderManifestFile(
+      '10-flui-web.yaml',
+      read('control/10-flui-web.yaml') as string,
+      TRUTH,
+      { ingressTls: TLS },
+    );
+    const { service } = setup({
+      record: true,
+      onDisk: { '10-flui-web.yaml': `${web}# tuned by hand\n` },
+    });
+    const plan = await service.plan({});
+    expect(
+      plan.entries.find((e) => e.name === '10-flui-web.yaml'),
+    ).toMatchObject({
+      action: 'skip',
+      modified: true,
+      declaresComponent: true,
+    });
+
+    const vmalert = plan.entries.find((e) => e.name === '04c-vmalert.yaml');
+    expect(vmalert?.declaresComponent).toBeUndefined();
+  });
+
   it('never reads back a file an earlier release rendered a password into', async () => {
     const oldApi = (read('control/09-flui-api.yaml') as string).replace(
       /\n$/,

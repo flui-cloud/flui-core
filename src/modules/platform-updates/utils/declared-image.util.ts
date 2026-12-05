@@ -1,3 +1,5 @@
+import { pinnedTagForRepository } from '../../../config/release.config';
+
 /**
  * Rewriting the image a manifest on the master declares, one line at a time.
  *
@@ -38,6 +40,17 @@ export function bareRepository(repository: string): string {
 }
 
 const IMAGE_LINE = /^(\s*(?:-\s+)?image:\s*)(['"]?)([^'"\s#]+)\2(\s*(?:#.*)?)$/;
+
+/** Whether a manifest declares the image of a component this release pins. */
+export function declaresComponentImage(content: string): boolean {
+  return content.split('\n').some((line) => {
+    const image = IMAGE_LINE.exec(line)?.[3];
+    const ref = image ? splitImageRef(image) : null;
+    return (
+      !!ref && pinnedTagForRepository(bareRepository(ref.repository)) !== null
+    );
+  });
+}
 
 export interface PinOutcome {
   content: string;

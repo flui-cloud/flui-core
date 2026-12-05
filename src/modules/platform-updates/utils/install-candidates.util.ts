@@ -103,6 +103,19 @@ export function candidateValues(
       .replace(/^api\./, '')
       .split('/', 1)[0];
 
+  const baseDomains = [
+    stripApi(apiConfig.API_BASE_URL),
+    stripApi(env.API_BASE_URL),
+    ...routeHosts
+      .filter((h) => h.startsWith('api.'))
+      .map((h) => h.slice('api.'.length)),
+    ...ips.flatMap((ip) =>
+      token
+        ? [`${token}.${dashed(ip)}.nip.io`, `${dashed(ip)}.nip.io`]
+        : [`${dashed(ip)}.nip.io`],
+    ),
+  ];
+
   const out: Record<string, Array<string | null | undefined>> = {
     CLUSTER_ID: [cluster.id, env.CLUSTER_ID],
     CLUSTER_NAME: [cluster.name, env.CLUSTER_NAME],
@@ -123,20 +136,16 @@ export function candidateValues(
       env.FLUI_BOOTSTRAP_NODE_PRIVATE_IP,
     ],
     NIP_HOSTNAME_TOKEN: ['', token],
-    FLUI_BASE_DOMAIN: [
-      stripApi(apiConfig.API_BASE_URL),
-      stripApi(env.API_BASE_URL),
-      ...routeHosts
-        .filter((h) => h.startsWith('api.'))
-        .map((h) => h.slice('api.'.length)),
-      ...ips.flatMap((ip) =>
-        token
-          ? [`${token}.${dashed(ip)}.nip.io`, `${dashed(ip)}.nip.io`]
-          : [`${dashed(ip)}.nip.io`],
-      ),
-    ],
+    FLUI_BASE_DOMAIN: baseDomains,
     AUTH_MODE: [apiConfig.AUTH_MODE, env.AUTH_MODE, 'local', 'oidc'],
-    OIDC_ISSUER: ['', apiConfig.OIDC_ISSUER, env.OIDC_ISSUER],
+    // The installer names the identity provider auth.<base domain>; a domain
+    // moved later leaves that address only in the files it rendered.
+    OIDC_ISSUER: [
+      '',
+      apiConfig.OIDC_ISSUER,
+      env.OIDC_ISSUER,
+      ...baseDomains.map((d) => (d ? `https://auth.${d}` : null)),
+    ],
     OIDC_JWKS_URI: ['', apiConfig.OIDC_JWKS_URI, env.OIDC_JWKS_URI],
     OIDC_AUDIENCE: [
       '',

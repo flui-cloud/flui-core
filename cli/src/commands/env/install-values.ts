@@ -8,6 +8,12 @@ import {
 } from '../../lib/control-plane-api';
 import { printContextBanner } from '../../lib/context-banner';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
+import {
+  ConfirmView,
+  parseSetFlags,
+  renderConfirm,
+  seenLines,
+} from '../../lib/install-values-view';
 
 interface FileProof {
   name: string;
@@ -25,6 +31,7 @@ interface ValuesPlan {
   files: FileProof[];
   values: Record<string, string>;
   unproven: Record<string, string>;
+  seen?: Record<string, string[]>;
   willWrite: boolean;
   adds?: string[];
   reason?: string;
@@ -45,6 +52,7 @@ export default class EnvInstallValues extends Command {
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> --cluster my-workload',
     '<%= config.bin %> <%= command.id %> --apply --plan 3f9c2a1',
+    '<%= config.bin %> <%= command.id %> --set FLUI_BASE_DOMAIN=cloud.example.com',
   ];
 
   static readonly flags = {
@@ -53,15 +61,27 @@ export default class EnvInstallValues extends Command {
     }),
     apply: Flags.boolean({
       default: false,
-      description: 'Record the proven values. Needs --plan from a dry run.',
+      description:
+        'Record the proven values. Needs --plan from a dry run, or --set.',
     }),
     plan: Flags.string({ description: 'The plan id a dry run printed.' }),
+    set: Flags.string({
+      multiple: true,
+      exclusive: ['plan'],
+      description:
+        'NAME=value: a value no file on the master proves, such as the domain the installation was created with. Shows what would be recorded beside what Flui sees on the cluster; with --apply, records it as confirmed by you.',
+    }),
     json: Flags.boolean({ default: false }),
   };
 
   async run(): Promise<void> {
     const { flags } = await this.parse(EnvInstallValues);
     if (!flags.json) printContextBanner();
+
+    if (flags.set?.length) {
+      await this.confirm(flags.set, flags.apply, flags.json, flags.cluster);
+      return;
+    }
 
     if (flags.apply && !flags.plan) {
       this.log('');
@@ -103,6 +123,47 @@ export default class EnvInstallValues extends Command {
       spinner?.fail(
         flags.apply ? 'Could not record' : 'Could not read the master',
       );
+      printControlPlaneError(error);
+      this.exit(1);
+    } finally {
+      await closeNestApp();
+    }
+  }
+
+  private async confirm(
+    sets: string[],
+    apply: boolean,
+    json: boolean,
+    cluster?: string,
+  ): Promise<void> {
+    const { values, errors } = parseSetFlags(sets);
+    if (errors.length > 0) {
+      this.log(`\n   ${chalk.yellow(errors.join('; '))}\n`);
+      this.exit(1);
+      return;
+    }
+    const spinner = json
+      ? null
+      : ora(apply ? 'Recording...' : 'Reading the record...').start();
+    try {
+      const clusterId = cluster
+        ? (await resolveClusterRef(cluster)).id
+        : undefined;
+      const { api } = await openControlPlane(await getNestApp());
+      const result = await api.post<ConfirmView>(
+        '/platform/updates/manifests/values/confirm',
+        { ...(clusterId ? { clusterId } : {}), values, apply },
+        { timeoutMs: 300_000 },
+      );
+      spinner?.stop();
+      if (json) {
+        this.log(JSON.stringify(result, null, 2));
+        return;
+      }
+      for (const line of renderConfirm(result, sets, cluster)) this.log(line);
+      if (Object.keys(result.refused).length > 0) this.exit(1);
+    } catch (error) {
+      spinner?.fail(apply ? 'Could not record' : 'Could not read the record');
       printControlPlaneError(error);
       this.exit(1);
     } finally {
@@ -185,6 +246,7 @@ export default class EnvInstallValues extends Command {
       this.log(chalk.dim('   not proven'));
       for (const [name, why] of missing) {
         this.log(`     ${chalk.dim(name.padEnd(28))} ${chalk.dim(why)}`);
+        for (const line of seenLines(plan.seen?.[name])) this.log(line);
       }
     }
   }

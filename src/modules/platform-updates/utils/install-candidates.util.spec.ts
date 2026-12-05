@@ -64,6 +64,32 @@ describe('where install values may come from', () => {
     expect(remoteWriteOf(null)).toBeNull();
   });
 
+  it('offers the sign-in address the installer derives from each base domain', () => {
+    const candidates = candidateValues({
+      cluster,
+      kind: 'control',
+      env: {},
+      apiConfig: {
+        API_BASE_URL: 'https://api.moved.example.com',
+        OIDC_ISSUER: 'https://auth.moved.example.com',
+      },
+      webConfig: {},
+      routeHosts: ['api.panda.1-2-3-4.nip.io'],
+      remoteWrites: [],
+      running: {},
+      secretVariables: new Set(),
+    });
+    expect(candidates.FLUI_BASE_DOMAIN).toEqual(
+      expect.arrayContaining(['moved.example.com', 'panda.1-2-3-4.nip.io']),
+    );
+    expect(candidates.OIDC_ISSUER).toEqual(
+      expect.arrayContaining([
+        'https://auth.moved.example.com',
+        'https://auth.panda.1-2-3-4.nip.io',
+      ]),
+    );
+  });
+
   it('takes a web config that does not parse as empty', () => {
     expect(parseWebConfig('{"a":1}')).toEqual({ a: 1 });
     expect(parseWebConfig('{')).toEqual({});

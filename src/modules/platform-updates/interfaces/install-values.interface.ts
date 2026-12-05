@@ -51,6 +51,8 @@ export interface InstallValuesPlan {
   files: Array<Omit<FileProof, 'values'>>;
   values: Record<string, string>;
   unproven: Record<string, string>;
+  /** What Flui sees on the cluster for each unproven value, to confirm one. */
+  seen: Record<string, string[]>;
   ingressTlsFiles: string[];
   willWrite: boolean;
   /** Values an existing record lacks and this reconstruction proved. */

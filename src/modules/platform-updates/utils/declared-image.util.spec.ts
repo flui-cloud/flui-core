@@ -1,5 +1,6 @@
 import {
   bareRepository,
+  declaresComponentImage,
   hasSettled,
   pinImageIn,
   splitImageRef,
@@ -196,6 +197,29 @@ describe('deciding a rollout has arrived', () => {
   it('refuses a Deployment scaled to zero, which runs no image at all', () => {
     expect(
       hasSettled({ metadata: { generation: 1 }, spec: { replicas: 0 } }),
+    ).toBe(false);
+  });
+});
+
+describe('declaresComponentImage', () => {
+  it('recognises the API and the dashboard by repository, wherever they are pulled from', () => {
+    expect(
+      declaresComponentImage(
+        '      containers:\n        - name: api\n          image: ghcr.io/flui-cloud/core:${FLUI_API_IMAGE_TAG}\n',
+      ),
+    ).toBe(true);
+    expect(
+      declaresComponentImage(
+        '          image: "registry.local:5000/flui-cloud/dashboard:548d34f"\n',
+      ),
+    ).toBe(true);
+  });
+
+  it('ignores every other image', () => {
+    expect(
+      declaresComponentImage(
+        '          image: busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec\n          image: grafana/grafana:12.0.0\n',
+      ),
     ).toBe(false);
   });
 });

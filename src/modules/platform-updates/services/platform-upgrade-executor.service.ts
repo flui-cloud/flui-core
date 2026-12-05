@@ -59,10 +59,24 @@ class PhaseFailure extends Error {
     readonly phase: UpgradePhaseKey,
     message: string,
     readonly clusterId?: string,
+    readonly replaceable?: string[],
   ) {
     super(message);
   }
 }
+
+/** Changed manifests on the control master that only the CLI may replace. */
+class ReplaceableManifests extends Error {
+  constructor(
+    message: string,
+    readonly files: string[],
+  ) {
+    super(message);
+  }
+}
+
+const replaceableOf = (error: unknown): string[] | undefined =>
+  error instanceof ReplaceableManifests ? error.files : undefined;
 
 type Outcome = 'done' | 'parked';
 
@@ -149,7 +163,12 @@ export class PlatformUpgradeExecutorService {
         const failure =
           error instanceof PhaseFailure
             ? error
-            : new PhaseFailure(key, (error as Error).message);
+            : new PhaseFailure(
+                key,
+                (error as Error).message,
+                undefined,
+                replaceableOf(error),
+              );
         await this.fail(operationId, failure);
         return;
       }
@@ -482,6 +501,7 @@ export class PlatformUpgradeExecutorService {
           'k3s',
           `${cluster.clusterName}: ${(error as Error).message}`,
           cluster.clusterId,
+          replaceableOf(error),
         );
       }
     }
@@ -549,16 +569,26 @@ export class PlatformUpgradeExecutorService {
   private async declareControlImages(operationId: string): Promise<void> {
     const { metadata } = (await this.records.load(operationId))!;
     const { moved, previous } = controlImagesToDeclare(metadata);
+    const refused: Array<{ message: string; leftAlone?: string[] }> = [];
     for (const component of moved) {
       const result = await this.declaredImages.pin(component.imageRef, {
         images: previous,
       });
       if (!result.pinned) {
-        throw new Error(
-          `${component.name} ${component.targetVersion} could not be declared on the control master, so restarting K3s there would bring back the image it declares now: ${result.reason ?? 'unknown reason'}.`,
-        );
+        refused.push({
+          message: `${component.name} ${component.targetVersion} could not be declared on the control master, so restarting K3s there would bring back the image it declares now: ${result.reason ?? 'unknown reason'}.`,
+          leftAlone: result.leftAlone,
+        });
       }
     }
+    if (refused.length === 0) return;
+    const message = refused.map((r) => r.message).join(' ');
+    if (refused.every((r) => r.leftAlone?.length)) {
+      throw new ReplaceableManifests(message, [
+        ...new Set(refused.flatMap((r) => r.leftAlone ?? [])),
+      ]);
+    }
+    throw new Error(message);
   }
 
   /**
@@ -635,6 +665,7 @@ export class PlatformUpgradeExecutorService {
         this.runningVersion,
         now,
         failure.clusterId,
+        failure.replaceable,
       );
       Object.assign(m, next);
       op.status = OperationStatus.FAILED;

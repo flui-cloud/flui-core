@@ -7,6 +7,7 @@ import {
   manifestOrder,
   nonImageReasons,
   phaseBudgetMs,
+  replaceCommands,
   upgradeDigest,
 } from './platform-upgrade.util';
 import {
@@ -224,6 +225,37 @@ describe('guidance when a phase fails', () => {
     const text = failureGuidance('k3s', { migrationsRan: false });
     expect(text).toMatch(/never downgrade/i);
     expect(text).toMatch(/resume/i);
+  });
+
+  it('sends a person to the node only when the node is what failed', () => {
+    expect(failureGuidance('k3s', { migrationsRan: false })).not.toMatch(
+      /node named above/,
+    );
+  });
+
+  it('names the CLI commands that replace the changed manifests an update stopped on, whatever the phase', () => {
+    for (const phase of ['k3s', 'verify'] as const) {
+      const text = failureGuidance(phase, {
+        migrationsRan: true,
+        replaceable: ['09-flui-api.yaml', '10-flui-web.yaml'],
+      });
+      expect(text).toContain('Nothing was restarted.');
+      expect(text).toContain(
+        'flui env refresh-manifests --only 09-flui-api.yaml --only 10-flui-web.yaml --overwrite-modified',
+      );
+      expect(text).toContain('flui env install-values --set <NAME>=<value>');
+      expect(text).toContain('Then resume the update.');
+      expect(text).toContain('cannot be undone');
+    }
+  });
+
+  it('asks to confirm only the values it found missing, and no value when none is', () => {
+    expect(
+      replaceCommands(['09-flui-api.yaml'], ['FLUI_BASE_DOMAIN']),
+    ).toContain('flui env install-values --set FLUI_BASE_DOMAIN=<value>');
+    expect(replaceCommands(['09-flui-api.yaml'], [])).not.toContain(
+      'install-values',
+    );
   });
 });
 

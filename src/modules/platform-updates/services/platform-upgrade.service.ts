@@ -25,6 +25,7 @@ import { K3sUpgradeService } from './k3s-upgrade.service';
 import { PlatformUpdateRunnerService } from './platform-update-runner.service';
 import { MasterAccessService } from './master-access.service';
 import { CertificateStackService } from './certificate-stack.service';
+import { DeclaredImageService } from './declared-image.service';
 import {
   PLATFORM_UPDATE_QUEUE,
   PlatformUpdateJobData,
@@ -62,6 +63,7 @@ import {
   backupPhaseFor,
   imagePhaseFor,
   k3sPhaseFor,
+  changedComponentBlocker,
   leftAloneAdvisories,
   missingValuesAdvisory,
   manifestClusterFor,
@@ -113,6 +115,7 @@ export class PlatformUpgradeService {
     private readonly queue: Queue<PlatformUpdateJobData>,
     private readonly audit: AuditService,
     private readonly certificates: CertificateStackService,
+    private readonly declaredImages: DeclaredImageService,
   ) {}
 
   async plan(targetVersion?: string): Promise<PlatformUpgradePlan> {
@@ -139,6 +142,7 @@ export class PlatformUpgradeService {
       clusters,
       bootstrapRef,
       advisories,
+      status,
     );
     const images = await this.imagePhase(status);
     const k3s = await this.k3sPhase(k3sVersion, manifests);
@@ -363,6 +367,7 @@ export class PlatformUpgradeService {
     clusters: ClusterRef[],
     ref: string,
     advisories: UpgradePlanAdvisory[],
+    status: Awaited<ReturnType<PlatformUpdatesService['getStatus']>>,
   ): Promise<UpgradePlanPhase> {
     const out: UpgradePlanCluster[] = [];
     for (const cluster of manifestOrder(clusters)) {
@@ -371,12 +376,63 @@ export class PlatformUpgradeService {
         advisories.push(...leftAloneAdvisories(cluster, plan.entries));
         const missing = missingValuesAdvisory(cluster, plan);
         if (missing) advisories.push(missing);
-        out.push(manifestClusterFor(cluster, plan));
+        const planned = manifestClusterFor(cluster, plan);
+        const changed = await this.changedComponentManifests(
+          cluster,
+          ref,
+          plan.entries,
+          status,
+        );
+        out.push(
+          changed
+            ? { ...planned, blockers: [...planned.blockers, changed] }
+            : planned,
+        );
       } catch (error) {
         out.push(unreadableManifestCluster(cluster, (error as Error).message));
       }
     }
     return manifestPhaseFor(out);
+  }
+
+  /**
+   * The changed manifests on the control master the K3s phase could not
+   * declare the new images in, as a blocker naming the CLI commands that
+   * replace them. Only looked for when the refresh saw a changed copy of a
+   * file that declares a Flui component.
+   */
+  private async changedComponentManifests(
+    cluster: ClusterRef,
+    ref: string,
+    entries: Array<{ name: string; declaresComponent?: boolean }>,
+    status: Awaited<ReturnType<PlatformUpdatesService['getStatus']>>,
+  ): Promise<string | null> {
+    if (cluster.clusterType !== 'control') return null;
+    if (!entries.some((e) => e.declaresComponent)) return null;
+    const refs = await this.platformUpdates.imageRefsFor(
+      status.components.filter((c) => c.changed),
+    );
+    const leftAlone = new Set<string>();
+    for (const imageRef of Object.values(refs)) {
+      const declared = await this.declaredImages.check(imageRef);
+      for (const name of declared.leftAlone ?? []) leftAlone.add(name);
+    }
+    const names = [...leftAlone].sort((a, b) => a.localeCompare(b));
+    if (names.length === 0) return null;
+    const probe = await this.manifests.plan({
+      ref,
+      clusterId: cluster.id,
+      only: names,
+      allowOverwriteModified: true,
+    });
+    const missing = [
+      ...new Set(
+        probe.entries
+          .filter((e) => names.includes(e.name))
+          .flatMap((e) => e.missingValues ?? []),
+      ),
+    ];
+    return changedComponentBlocker(cluster, names, missing);
   }
 
   private async imagePhase(

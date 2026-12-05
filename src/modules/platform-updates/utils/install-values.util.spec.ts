@@ -8,6 +8,7 @@ import {
   proveInstallValues,
   secretBearingFiles,
   tagForSlot,
+  withConfirmed,
 } from './install-values.util';
 import { sha256 } from './manifest-eligibility.util';
 import { renderManifestFile } from './manifest-render.util';
@@ -69,6 +70,45 @@ describe('reading the record the installer leaves', () => {
     ];
     expect(secretBearingFiles(files, null)).toEqual(['a.yaml']);
     expect(secretBearingFiles(files, new Set(['Z']))).toEqual([]);
+  });
+});
+
+describe('values a person confirmed', () => {
+  it('reads which values were confirmed, and none from a record without the key', () => {
+    expect(
+      parseInstallRecord({
+        schema: '1',
+        'values.json': '{"FLUI_BASE_DOMAIN":"x.example.com"}',
+        'confirmed.json': '["FLUI_BASE_DOMAIN"]',
+      })?.confirmed,
+    ).toEqual(['FLUI_BASE_DOMAIN']);
+    expect(parseInstallRecord({ schema: '1' })?.confirmed).toEqual([]);
+  });
+
+  it('fills the gap no file closes, and never overrides a proven value', () => {
+    const record = {
+      values: { FLUI_BASE_DOMAIN: 'confirmed.example.com', AUTH_MODE: 'oidc' },
+      confirmed: ['FLUI_BASE_DOMAIN', 'AUTH_MODE'],
+    };
+    expect(
+      withConfirmed(record, {
+        values: { AUTH_MODE: 'local' },
+        unproven: { FLUI_BASE_DOMAIN: '09-flui-api.yaml: no candidate value' },
+      }),
+    ).toEqual({
+      values: { AUTH_MODE: 'local', FLUI_BASE_DOMAIN: 'confirmed.example.com' },
+      unproven: {},
+    });
+  });
+
+  it('trusts nothing it was not told was confirmed', () => {
+    const unproven = { FLUI_BASE_DOMAIN: 'no candidate value' };
+    expect(
+      withConfirmed(
+        { values: { FLUI_BASE_DOMAIN: 'x.example.com' }, confirmed: [] },
+        { values: {}, unproven },
+      ),
+    ).toEqual({ values: {}, unproven });
   });
 });
 

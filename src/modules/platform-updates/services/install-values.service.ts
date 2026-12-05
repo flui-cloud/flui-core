@@ -20,8 +20,10 @@ import {
   proofDigest,
   proveInstallValues,
   secretBearingFiles,
+  withConfirmed,
 } from '../utils/install-values.util';
 import { placeholdersIn } from '../utils/manifest-render.util';
+import { seenFor } from '../utils/confirmed-values.util';
 import {
   contextDigest,
   mostProvenRef,
@@ -178,7 +180,10 @@ export class InstallValuesService {
       secretVariables,
     });
 
-    const { values, unproven } = pinRunningTags(proof, slots, running);
+    const { values, unproven } = withConfirmed(
+      record,
+      pinRunningTags(proof, slots, running),
+    );
     const transforms = provenTransforms(
       record.transforms.ingressTls || proof.ingressTlsFiles.length === 0
         ? record.transforms
@@ -406,6 +411,7 @@ export class InstallValuesService {
         files: proof.files.map(({ values: _values, ...rest }) => rest),
         values: { ...proof.values, ...flags },
         unproven: proof.unproven,
+        seen: seenFor(Object.keys(proof.unproven), candidates),
         ingressTlsFiles: proof.ingressTlsFiles,
         willWrite: record ? adds.length > 0 : proven.length > 0,
         adds,

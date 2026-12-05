@@ -25,6 +25,7 @@ import { CertificateStackService } from './services/certificate-stack.service';
 import { ApiCopiesService } from './services/api-copies.service';
 import { InstallStateService } from './services/install-state.service';
 import { InstallSourcesService } from './services/install-sources.service';
+import { ConfirmedValuesService } from './services/confirmed-values.service';
 import { InstallValuesController } from './controllers/install-values.controller';
 import { K3sUpgradeService } from './services/k3s-upgrade.service';
 import { K3sUpgradeController } from './controllers/k3s-upgrade.controller';
@@ -78,6 +79,7 @@ import { DashboardConfigModule } from './web-config/dashboard-config.module';
     ApiCopiesService,
     InstallStateService,
     InstallSourcesService,
+    ConfirmedValuesService,
     K3sUpgradeService,
     PlatformUpdateRunnerService,
     PlatformUpdateResumeService,

@@ -29,6 +29,7 @@ import {
 } from '../utils/manifest-documents.util';
 import { holdBackUnmetDependencies } from '../utils/manifest-dependencies.util';
 import { ManifestRolloutGuard, RolloutWait } from './manifest-rollout.guard';
+import { declaresComponentImage } from '../utils/declared-image.util';
 
 /** Byte order, not locale order: the plan digest must not depend on the machine. */
 const byName = (a: string, b: string): number => {
@@ -37,6 +38,8 @@ const byName = (a: string, b: string): number => {
 };
 
 export interface RefreshEntry extends Judgement {
+  /** A changed copy whose release declares a Flui component's image. */
+  declaresComponent?: boolean;
   currentSha?: string;
   releaseSha?: string;
 }
@@ -422,6 +425,9 @@ export class ManifestRefreshService {
     return {
       entry: {
         ...verdict,
+        ...(verdict.modified && declaresComponentImage(file.template)
+          ? { declaresComponent: true }
+          : {}),
         currentSha: held?.sha,
         releaseSha: sha256(writes ? content : file.template),
       },

@@ -100,6 +100,7 @@ export function failedMetadata(
   runningVersion: string,
   now: Date,
   clusterId?: string,
+  replaceable?: string[],
 ): PlatformUpgradeMetadata {
   const phase = phaseOf(metadata, key);
   const cluster = clusterId
@@ -110,12 +111,14 @@ export function failedMetadata(
     backupJobId: phaseOf(metadata, 'backup').backupJobId,
     planId: cluster?.planId,
     clusterName: cluster?.clusterName,
+    replaceable,
   });
   return {
     ...metadata,
     awaitingSelfRestart: false,
     failedPhase: key,
     guidance,
+    replaceable: replaceable?.length ? replaceable : undefined,
     error: message,
     components:
       key === 'images'
@@ -175,6 +178,7 @@ export function resumedMetadata(
     ...metadata,
     failedPhase: undefined,
     guidance: undefined,
+    replaceable: undefined,
     error: undefined,
     components: metadata.components.map((c) =>
       c.status === 'failed' ? { ...c, status: 'pending' as const } : c,
