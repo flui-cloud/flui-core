@@ -1,4 +1,5 @@
 import { buildQueueScaledObject } from '../../messaging/keda/keda.manifest';
+import { isOwnFluiImageRef } from '../../flui-registry/registry-image';
 import {
   EGRESS_BANDWIDTH_ANNOTATION,
   guestEgressBandwidth,
@@ -534,7 +535,12 @@ export class ApplicationManifestGeneratorService {
     const imageRef =
       override || (isGitBuild ? app.imageRef : config.imageRef || app.imageRef);
 
-    if (isGitBuild && source?.subPath && imageRef) {
+    // On the instance's own registry the repository is the application's id,
+    // never `{repo}/{subPath}`: the GHCR naming this guard knows does not apply.
+    const ownRegistryImage =
+      !!app.imageRegistryHost &&
+      isOwnFluiImageRef(imageRef, app.imageRegistryHost, app.id);
+    if (isGitBuild && source?.subPath && imageRef && !ownRegistryImage) {
       const segment = `/${source.subPath.toLowerCase()}:`;
       if (!imageRef.toLowerCase().includes(segment)) {
         throw new Error(
