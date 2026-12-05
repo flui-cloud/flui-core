@@ -38,6 +38,38 @@ export interface StatusReport {
   sshCa: {
     rotation: string | null;
   };
+  /** Added in place: a centre reading an older report finds the block absent. */
+  vulnerabilities?: VulnerabilityLine;
+  certificates?: CertificateLine;
+  backups?: BackupLine;
+}
+
+/**
+ * Running images only, counted the way the security page counts them:
+ * `exploited` is findings known to be exploited in the wild, and
+ * `criticalWithFix` critical findings an update would remove.
+ */
+export interface VulnerabilityLine {
+  state: string;
+  findingsAt: string | null;
+  exploited: number;
+  criticalWithFix: number;
+  notAssessed: number;
+}
+
+export interface CertificateLine {
+  endingWithin14Days: number;
+  endingWithin3Days: number;
+  notIssued: number;
+}
+
+export interface BackupLine {
+  platform: {
+    configured: boolean;
+    lastSuccessAt: string | null;
+    fresh: boolean;
+  };
+  failedLast24h: number;
 }
 
 export interface StatusReportInputs {
@@ -53,6 +85,9 @@ export interface StatusReportInputs {
   pendingRequests: number;
   temporaryGrants: number;
   rotationPhase: string | null;
+  vulnerabilities?: VulnerabilityLine | null;
+  certificates?: CertificateLine | null;
+  backups?: BackupLine | null;
 }
 
 export function buildStatusReport(inputs: StatusReportInputs): StatusReport {
@@ -91,6 +126,11 @@ export function buildStatusReport(inputs: StatusReportInputs): StatusReport {
       temporaryGrants: inputs.temporaryGrants,
     },
     sshCa: { rotation: inputs.rotationPhase },
+    ...(inputs.vulnerabilities
+      ? { vulnerabilities: inputs.vulnerabilities }
+      : {}),
+    ...(inputs.certificates ? { certificates: inputs.certificates } : {}),
+    ...(inputs.backups ? { backups: inputs.backups } : {}),
   };
 }
 
@@ -126,5 +166,28 @@ export function reportText(report: StatusReport): string {
   }
   if (report.sshCa.rotation)
     lines.push(`SSH CA rotation: ${report.sshCa.rotation}.`);
+  const v = report.vulnerabilities;
+  if (v && (v.exploited || v.criticalWithFix)) {
+    lines.push(
+      `Running images: ${v.exploited} finding(s) known to be exploited, ${v.criticalWithFix} critical with a fix available.`,
+    );
+  }
+  const c = report.certificates;
+  if (c && (c.endingWithin14Days || c.notIssued)) {
+    lines.push(
+      `Certificates: ${c.endingWithin14Days} ending within 14 days (${c.endingWithin3Days} within 3), ${c.notIssued} not issued.`,
+    );
+  }
+  const b = report.backups;
+  if (b && !b.platform.configured) {
+    lines.push('No platform backup is configured.');
+  } else if (b && !b.platform.fresh) {
+    lines.push(
+      `The last platform backup (${b.platform.lastSuccessAt ?? 'never'}) is older than its schedule promises.`,
+    );
+  }
+  if (b?.failedLast24h) {
+    lines.push(`${b.failedLast24h} backup(s) failed in the last 24 hours.`);
+  }
   return lines.join('\n');
 }

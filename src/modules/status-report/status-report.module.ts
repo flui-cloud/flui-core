@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { BackupJobEntity } from '../backups/entities/backup-job.entity';
+import { BackupPolicyEntity } from '../backups/entities/backup-policy.entity';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
 import { InfrastructureOperationEntity } from '../infrastructure/servers/entities/infrastructure-operations.entity';
@@ -25,6 +27,8 @@ import { AuditModule } from '../audit/audit.module';
       IamRoleBindingEntity,
       UserEntity,
       StatusReportDestinationEntity,
+      BackupPolicyEntity,
+      BackupJobEntity,
     ]),
     PlatformUpdatesModule,
     EncryptionModule,

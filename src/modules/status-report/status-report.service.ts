@@ -4,6 +4,11 @@ import { ModuleRef } from '@nestjs/core';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThan, Not, Repository } from 'typeorm';
+import { BackupJobEntity } from '../backups/entities/backup-job.entity';
+import { BackupPolicyEntity } from '../backups/entities/backup-policy.entity';
+import { BackupEngineClass } from '../backups/enums/backup-engine-class.enum';
+import { BackupJobStatus } from '../backups/enums/backup-job.enum';
+import { isPlatformBackupFresh } from '../backups/schedulers/master-heartbeat.scheduler';
 import { RELEASE } from '../../config/release.config';
 import {
   ClusterEntity,
@@ -21,7 +26,10 @@ import { IamRoleBindingEntity } from '../iam/entities/iam-role-binding.entity';
 import { UserEntity } from '../auth/entities/user.entity';
 import { PlatformUpdatesService } from '../platform-updates/services/platform-updates.service';
 import {
+  BackupLine,
+  CertificateLine,
   StatusReport,
+  VulnerabilityLine,
   buildStatusReport,
   reportText,
 } from './status-report.core';
@@ -47,6 +55,12 @@ export class StatusReportService {
     private readonly updates: PlatformUpdatesService,
     private readonly config: ConfigService,
     @Optional() private readonly moduleRef?: ModuleRef,
+    @Optional()
+    @InjectRepository(BackupPolicyEntity)
+    private readonly backupPolicies?: Repository<BackupPolicyEntity>,
+    @Optional()
+    @InjectRepository(BackupJobEntity)
+    private readonly backupJobs?: Repository<BackupJobEntity>,
   ) {}
 
   async report(now = new Date()): Promise<StatusReport> {
@@ -77,14 +91,18 @@ export class StatusReportService {
       }),
       this.updates.getStatus().catch(() => null),
     ]);
-    const [waitingReboot, updatesOff] = await Promise.all([
-      this.countByCluster(
-        'count by (cluster_id) (flui_node_reboot_required == 1)',
-      ),
-      this.countByCluster(
-        'count by (cluster_id) (flui_node_security_updates_enabled == 0)',
-      ),
-    ]);
+    const [waitingReboot, updatesOff, vulnerabilities, certificates, backups] =
+      await Promise.all([
+        this.countByCluster(
+          'count by (cluster_id) (flui_node_reboot_required == 1)',
+        ),
+        this.countByCluster(
+          'count by (cluster_id) (flui_node_security_updates_enabled == 0)',
+        ),
+        this.vulnerabilities(now),
+        this.certificates(),
+        this.backups(now),
+      ]);
     return buildStatusReport({
       now,
       version: status?.installedVersion ?? RELEASE.version,
@@ -105,7 +123,107 @@ export class StatusReportService {
       rotationPhase:
         (rotation?.metadata as { rotation?: { phase?: string } })?.rotation
           ?.phase ?? null,
+      vulnerabilities,
+      certificates,
+      backups,
     });
+  }
+
+  /** The exposure block of the security page, read as the installation, never as a person. */
+  private async vulnerabilities(now: Date): Promise<VulnerabilityLine | null> {
+    try {
+      const { SecurityOverviewService } = await import(
+        '../security/security-overview.service'
+      );
+      const security = this.moduleRef?.get(SecurityOverviewService, {
+        strict: false,
+      });
+      if (!security) return null;
+      const overview = await security.overview(
+        '',
+        { infrastructure: true, access: false, canRevoke: false },
+        false,
+        now,
+      );
+      const exposure = overview.exposure;
+      if (!exposure) return null;
+      return {
+        state: exposure.state,
+        findingsAt: exposure.findingsAt,
+        exploited: exposure.exploited,
+        criticalWithFix: exposure.criticalWithFix,
+        notAssessed: exposure.notAssessed,
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Vulnerabilities left out of the report: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
+  }
+
+  private async certificates(): Promise<CertificateLine | null> {
+    const count = async (query: string): Promise<number | null> => {
+      const result = await this.metrics.queryInstant(query).catch(() => null);
+      if (!result) return null;
+      return Number.parseFloat(result.data?.result?.[0]?.value?.[1] ?? '0');
+    };
+    const [within14, within3, notIssued] = await Promise.all([
+      count('count(flui:certificate_seconds_left < 14 * 86400)'),
+      count('count(flui:certificate_seconds_left < 3 * 86400)'),
+      count(
+        'count(max by (cluster_id, exported_namespace, name) (certmanager_certificate_ready_status{condition="False"}) == 1)',
+      ),
+    ]);
+    if (within14 === null && within3 === null && notIssued === null) {
+      return null;
+    }
+    return {
+      endingWithin14Days: within14 ?? 0,
+      endingWithin3Days: within3 ?? 0,
+      notIssued: notIssued ?? 0,
+    };
+  }
+
+  private async backups(now: Date): Promise<BackupLine | null> {
+    if (!this.backupPolicies || !this.backupJobs) return null;
+    try {
+      const platform = await this.backupPolicies.find({
+        where: { engineClass: BackupEngineClass.PLATFORM },
+      });
+      const ids = platform.map((p) => p.id);
+      const [last, failedLast24h] = await Promise.all([
+        ids.length
+          ? this.backupJobs.findOne({
+              where: { policyId: In(ids), status: BackupJobStatus.COMPLETED },
+              order: { finishedAt: 'DESC' },
+            })
+          : null,
+        this.backupJobs.count({
+          where: {
+            status: BackupJobStatus.FAILED,
+            createdAt: MoreThan(new Date(now.getTime() - 86_400_000)),
+          },
+        }),
+      ]);
+      const lastAt = last?.finishedAt ?? null;
+      return {
+        platform: {
+          configured: platform.length > 0,
+          lastSuccessAt: lastAt ? new Date(lastAt).toISOString() : null,
+          fresh: platform.some(
+            (p) =>
+              p.enabled && isPlatformBackupFresh(lastAt, p.cronSchedule, now),
+          ),
+        },
+        failedLast24h,
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Backups left out of the report: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
   }
 
   /** Every Monday morning, by default, the people who run the installation read where it stands. */
