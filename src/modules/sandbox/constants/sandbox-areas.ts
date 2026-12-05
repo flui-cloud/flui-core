@@ -18,8 +18,13 @@ import { SandboxLevel } from './sandbox-fence-core';
 export interface SandboxArea {
   key: string;
   area: string;
+  /** What a visitor without an account gets. */
   level: SandboxLevel;
   why: string;
+  /** What a signed-in guest gets, when it is not the visitor's. */
+  guestLevel?: SandboxLevel;
+  /** Why, in the guest's terms, when it differs from `why`. */
+  guestWhy?: string;
 }
 
 export const SANDBOX_AREAS: SandboxArea[] = [
@@ -45,6 +50,9 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     area: 'The applications Flui runs here',
     level: 'read-only',
     why: SHOWCASE_BANNER,
+    guestLevel: 'closed',
+    guestWhy:
+      'The showcase is for visitors looking around. In your trial, what you see is your own.',
   },
   {
     key: 'catalog',
@@ -63,6 +71,9 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     area: 'The cluster you are on',
     level: 'read-only',
     why: 'You can see how many nodes there are and how they are doing. It is shared, so changing one changes it for every guest on it.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'The cluster is shared with other guests, so its machines, load and versions belong to the installation. Your space shows what you use of it.',
   },
   {
     key: 'certificates',
@@ -75,54 +86,81 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     area: 'Cloud providers, servers and networks',
     level: 'stand-in',
     why: 'An example account: every provider Flui supports, one connected with its servers and network. Walk through connecting any of them; nothing is sent.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'The provider accounts, servers and networks belong to the installation.',
   },
   {
     key: 'firewall',
     area: 'Firewalls',
     level: 'stand-in',
     why: 'One rule on a shared machine is a rule for everybody on it, so these are example rules on example machines.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'Firewall rules protect the whole installation, and the other guests on it.',
   },
   {
     key: 'storage',
     area: 'Cluster storage',
     level: 'stand-in',
     why: 'The real volume holds every guest\u2019s data, so this is an example cluster\u2019s: its disk, the claims on it and one left behind by a deleted application.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'The cluster\u2019s disks hold every guest\u2019s data. Your own volumes are on your applications\u2019 pages.',
   },
   {
     key: 'pricing',
     area: 'What a cluster costs',
     level: 'stand-in',
     why: 'The real bill is the operator\u2019s. This is an example month for the example machines and a volume, priced the way Flui prices your own.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'The bill is the installation\u2019s. Your space shows what you use.',
   },
   {
     key: 'scaling',
     area: 'Scaling',
     level: 'stand-in',
     why: 'Adding and removing nodes is the instance\u2019s decision, so this is an example group with its own limits, costs and history of decisions.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'Adding and removing machines is the installation\u2019s decision, taken for every guest at once.',
   },
   {
     key: 'topology',
     area: 'Topology',
     level: 'stand-in',
     why: 'The real map is the operator\u2019s whole fleet, so this is an example company\u2019s: five clusters, their servers and the apps on them, changing live.',
+    guestLevel: 'full',
+    guestWhy:
+      'Your applications and how they connect. The machines under them belong to the installation.',
   },
   {
     key: 'dns-zones',
     area: 'DNS zones and custom domains',
     level: 'stand-in',
     why: 'The zone belongs to the instance, not to a tenancy. This is an example one — your applications still get a real name with a real certificate.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'The zones belong to the installation. Your applications still get a real name with a real certificate.',
   },
   {
     key: 'backups',
     area: 'Backups, snapshots and restores',
     level: 'stand-in',
     why: 'Everything here is deleted in 24 hours by design, so there is nothing to protect. These are example schedules and runs.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'Backups are kept in the installation\u2019s own storage, for everybody on it.',
   },
   {
     key: 'access',
     area: 'Access — users, roles and grants',
     level: 'stand-in',
     why: 'The real list here is the other guests and the operator, which is nobody\u2019s business but theirs. This is an example organisation, so you can see how access is actually handed out.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'The people and roles here are the installation\u2019s and the other guests\u2019.',
   },
   {
     key: 'keys',
@@ -155,6 +193,9 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     area: 'Cluster-wide variables and secrets',
     level: 'stand-in',
     why: "The real ones belong to the platform, not to a tenancy, so this shows an example organisation's sets: values for ordinary settings, only the names of sensitive ones. Your application's own variables are yours to edit.",
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'These are the platform\u2019s own settings. Your applications\u2019 variables are on their pages.',
   },
   {
     // Two different things under one word, and the copy used to name only the
@@ -173,18 +214,27 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     area: 'Migrations between clusters',
     level: 'read-only',
     why: 'Moving a workload to another cluster needs a second cluster of your own, which a trial does not have. What is recorded here is shown as it is.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'Moving your applications to a Flui of your own is on its way; a trial has one space to move from.',
   },
   {
     key: 'mail',
     area: 'Mail',
     level: 'stand-in',
     why: 'The real one shows recipients \u2014 other people\u2019s addresses. This is an example account with its own traffic, domain proofs and bounces.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'Mail goes out from the installation\u2019s own accounts, to other people\u2019s addresses.',
   },
   {
     key: 'models',
     area: 'Inference providers and models',
     level: 'stand-in',
     why: 'Which models the platform talks to, on an example account. No key value is ever shown.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'The models are the installation\u2019s. The assistant is yours to use, on a share of them.',
   },
   {
     // Bounded rather than switched off: asking costs inference the instance
@@ -210,5 +260,60 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     area: 'Credentials, kubeconfig and secret values',
     level: 'closed',
     why: 'No value is ever shown here, not even an invented one.',
+  },
+  // Sections the fence opens to nobody in the sandbox. Listed so that a signed-in
+  // guest is told why, in the same words on the screen, the CLI and an agent.
+  {
+    key: 'live',
+    area: 'The installation right now',
+    level: 'closed',
+    why: 'Nodes, requests and alerts of the whole installation.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'This reads the whole installation at once: its machines, every guest\u2019s traffic and its alerts. Your applications\u2019 own pages show theirs.',
+  },
+  {
+    key: 'security',
+    area: 'Security of the installation',
+    level: 'closed',
+    why: 'Open ports, nodes and vulnerabilities of the whole installation.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'It lists the installation\u2019s open ports, machines and vulnerabilities, which nobody outside should read.',
+  },
+  {
+    key: 'updates',
+    area: 'Updates of the platform',
+    level: 'closed',
+    why: 'Updating the platform is the operator\u2019s.',
+    guestLevel: 'not-in-trial',
+    guestWhy: 'Updating Flui itself is done by whoever runs the installation.',
+  },
+  {
+    key: 'costs',
+    area: 'What the installation costs',
+    level: 'closed',
+    why: 'The bill is the operator\u2019s.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'The bill is the installation\u2019s. Your space shows what you use.',
+  },
+  {
+    key: 'system-apps',
+    area: 'The platform\u2019s own applications',
+    level: 'closed',
+    why: 'They run the installation itself.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'These run the installation itself, on a cluster guests do not use.',
+  },
+  {
+    key: 'image-registry',
+    area: 'The image registry',
+    level: 'closed',
+    why: 'It holds every image built on the installation.',
+    guestLevel: 'not-in-trial',
+    guestWhy:
+      'It holds the images of every application on the installation. Your applications\u2019 versions are on their pages.',
   },
 ];

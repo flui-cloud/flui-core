@@ -39,19 +39,22 @@ export const SANDBOX_ALLOW_EXAMPLE: SandboxAllowRule[] = [
     level: 'stand-in',
     why: 'See what a fleet of machines looks like.',
   },
-  // Answered by the topology controller itself from the example world, so the
-  // response still passes through mask mode; the instance's own map never
-  // reaches a guest.
+  // Answered by the topology controller itself, so the response still passes
+  // through mask mode: the example world to a visitor, and to a signed-in
+  // guest their own applications without the machines under them. The
+  // instance's whole map reaches neither.
   {
     verbs: ['GET'],
     pattern: '/topology',
     level: 'stand-in',
+    guest: 'full',
     why: 'See a whole fleet at a glance: services, servers and where each replica runs.',
   },
   {
     verbs: ['GET'],
     pattern: '/topology/stream',
     level: 'stand-in',
+    guest: 'full',
     why: 'Watch the example fleet change live.',
   },
   {

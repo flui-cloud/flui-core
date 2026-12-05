@@ -2,10 +2,12 @@ import { SandboxScope, findSandboxProjection } from './sandbox-projection';
 
 const scope = (over: Partial<SandboxScope> = {}): SandboxScope => ({
   userId: 'guest-1',
+  visitor: true,
   clusterId: 'own-cluster',
   projectIds: new Set<string>(),
   applicationIds: new Set<string>(),
   showcaseApplicationIds: new Set<string>(),
+  space: null,
   ...over,
 });
 
@@ -73,6 +75,32 @@ describe('sandbox response projection', () => {
         slug: 'live-activity',
       });
       expect(components[1]).toEqual(own);
+    });
+
+    it('lists a signed-in guest\u2019s own applications only, and no group without one', () => {
+      const guest = scope({
+        visitor: false,
+        applicationIds: new Set(['mine']),
+      });
+      expect(
+        project(
+          'GET',
+          '/clusters/own-cluster/applications',
+          [theirs, own],
+          guest,
+        ),
+      ).toEqual([own]);
+      const groups = project(
+        'GET',
+        '/clusters/own-cluster/applications/grouped',
+        [
+          { id: 'g1', name: 'Live activity', components: [theirs] },
+          { id: 'g2', name: 'Mine', components: [own, theirs] },
+        ],
+        guest,
+      ) as Array<{ id: string; components: unknown[] }>;
+      expect(groups.map((g) => g.id)).toEqual(['g2']);
+      expect(groups[0].components).toEqual([own]);
     });
   });
 
@@ -460,6 +488,58 @@ describe('sandbox response projection', () => {
     });
   });
 
+  describe('room for an install', () => {
+    const cluster = {
+      canDeploy: true,
+      reason: null,
+      profile: 'small',
+      required: { cpu: '500m', memory: '512Mi' },
+      available: { cpu: '7200m', memory: '28000Mi' },
+      total: { cpu: '8000m', memory: '31000Mi' },
+      used: { cpu: '800m', memory: '3000Mi' },
+      autoscalingEnabled: true,
+      actuation: 'automatic',
+      reasonMessage: null,
+      placement: null,
+    };
+    const path = '/infrastructure/clusters/own-cluster/resource-availability';
+
+    it('answers a visitor as the route does', () => {
+      expect(project('GET', path, cluster, scope())).toEqual(cluster);
+    });
+
+    it('answers a signed-in guest from their own space, never the machines', () => {
+      const space = {
+        cpu: { hard: '1', used: '700m' },
+        memory: { hard: '1Gi', used: '512Mi' },
+      };
+      const fits = project(
+        'GET',
+        path,
+        { ...cluster, required: { cpu: '250m', memory: '256Mi' } },
+        scope({ visitor: false, space }),
+      ) as Record<string, unknown>;
+      expect(fits).toMatchObject({
+        canDeploy: true,
+        total: { cpu: '1000m', memory: '1024Mi' },
+        used: { cpu: '700m', memory: '512Mi' },
+        available: { cpu: '300m', memory: '512Mi' },
+        autoscalingEnabled: false,
+      });
+      expect(JSON.stringify(fits)).not.toContain('31000');
+
+      const full = project(
+        'GET',
+        path,
+        cluster,
+        scope({ visitor: false, space }),
+      ) as Record<string, unknown>;
+      expect(full.canDeploy).toBe(false);
+      expect(full.reason).toBe('insufficient_resources');
+      expect(full.reasonMessage).toContain('Your space has 300m');
+    });
+  });
+
   describe('endpoints on the cluster', () => {
     const endpoints = [
       { id: 'e1', applicationId: 'mine', fqdn: 'mine.example' },
@@ -479,6 +559,21 @@ describe('sandbox response projection', () => {
         { clusterId: 'own-cluster' },
       ) as Array<{ id: string }>;
       expect(out.map((e) => e.id)).toEqual(['e1', 'e2']);
+    });
+
+    it('shows a signed-in guest their own endpoints only', () => {
+      const out = project(
+        'GET',
+        '/clusters/own-cluster/endpoints',
+        endpoints,
+        scope({
+          visitor: false,
+          applicationIds: new Set(['mine']),
+          showcaseApplicationIds: new Set(['showcase-app']),
+        }),
+        { clusterId: 'own-cluster' },
+      ) as Array<{ id: string }>;
+      expect(out.map((e) => e.id)).toEqual(['e1']);
     });
   });
 

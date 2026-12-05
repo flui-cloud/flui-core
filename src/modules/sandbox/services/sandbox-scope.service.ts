@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, IsNull, Raw, Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
@@ -12,6 +12,7 @@ import {
 } from '../constants/sandbox-projection';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { SHOWCASE_TAG } from '../../iam/constants/iam-showcase';
+import { SANDBOX_SPACE, SandboxSpaceReader } from './sandbox-space.reader';
 
 /**
  * Where a projection's idea of "yours" comes from.
@@ -29,31 +30,45 @@ export class SandboxScopeService {
     @InjectRepository(ApplicationEntity)
     private readonly applications: Repository<ApplicationEntity>,
     @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
+    @Optional()
+    @Inject(SANDBOX_SPACE)
+    private readonly spaces?: SandboxSpaceReader,
   ) {}
 
   async resolve(
     userId: string,
     needs: readonly SandboxScopeField[],
+    visitor = true,
   ): Promise<SandboxScope> {
-    const [clusterId, projectIds, applicationIds, showcaseApplicationIds] =
-      await Promise.all([
-        needs.includes('clusterId') ? this.clusterIdFor(userId) : null,
-        needs.includes('projectIds')
-          ? this.projectIdsFor(userId)
-          : new Set<string>(),
-        needs.includes('applicationIds')
-          ? this.applicationIdsFor(userId)
-          : new Set<string>(),
-        needs.includes('showcaseApplicationIds')
-          ? this.showcaseApplicationIds()
-          : new Set<string>(),
-      ]);
-    return {
-      userId,
+    const [
       clusterId,
       projectIds,
       applicationIds,
       showcaseApplicationIds,
+      space,
+    ] = await Promise.all([
+      needs.includes('clusterId') ? this.clusterIdFor(userId) : null,
+      needs.includes('projectIds')
+        ? this.projectIdsFor(userId, visitor)
+        : new Set<string>(),
+      needs.includes('applicationIds')
+        ? this.applicationIdsFor(userId)
+        : new Set<string>(),
+      needs.includes('showcaseApplicationIds')
+        ? this.showcaseApplicationIds()
+        : new Set<string>(),
+      needs.includes('space') && this.spaces
+        ? this.spaces.quotaFor(userId)
+        : null,
+    ]);
+    return {
+      userId,
+      visitor,
+      clusterId,
+      projectIds,
+      applicationIds,
+      showcaseApplicationIds,
+      space,
     };
   }
 
@@ -89,28 +104,39 @@ export class SandboxScopeService {
   }
 
   /**
-   * The guest's own projects and the ones the showcase lives in: the guest
-   * already sees those applications, and a list that hides where they are
-   * reads as "no projects" next to them.
+   * A visitor sees the projects the showcase lives in: they already see those
+   * applications, and a list that hides where they are reads as "no projects"
+   * next to them. A signed-in guest sees their own: the ones holding their
+   * applications, and their space's project before their first deploy lands.
    */
-  private async projectIdsFor(userId: string): Promise<Set<string>> {
-    const rows = await this.applications.find({
-      where: [
-        { userId, projectId: Not(IsNull()), deletedAt: IsNull() },
-        {
-          projectId: Not(IsNull()),
-          deletedAt: IsNull(),
-          tags: Raw((tags) => `${tags} @> :showcase::jsonb`, {
-            showcase: JSON.stringify([SHOWCASE_TAG]),
+  private async projectIdsFor(
+    userId: string,
+    visitor: boolean,
+  ): Promise<Set<string>> {
+    const own = { userId, projectId: Not(IsNull()), deletedAt: IsNull() };
+    const showcase = {
+      projectId: Not(IsNull()),
+      deletedAt: IsNull(),
+      tags: Raw((tags) => `${tags} @> :showcase::jsonb`, {
+        showcase: JSON.stringify([SHOWCASE_TAG]),
+      }),
+    };
+    const [rows, area] = await Promise.all([
+      this.applications.find({
+        where: visitor ? [own, showcase] : [own],
+        select: { id: true, projectId: true },
+      }),
+      visitor
+        ? null
+        : this.tenants.findOne({
+            where: { userId, state: SandboxTenantState.CLAIMED },
+            select: { id: true, projectId: true },
           }),
-        },
-      ],
-      select: { id: true, projectId: true },
-    });
+    ]);
     return new Set(
-      rows
-        .map((row) => row.projectId)
-        .filter((id): id is string => typeof id === 'string'),
+      [...rows.map((row) => row.projectId), area?.projectId].filter(
+        (id): id is string => typeof id === 'string',
+      ),
     );
   }
 }

@@ -61,6 +61,8 @@ import { SandboxCapacityService } from './services/sandbox-capacity.service';
 import { SandboxEntryService } from './services/sandbox-entry.service';
 import { SandboxQuotaService } from './services/sandbox-quota.service';
 import { SandboxScopeService } from './services/sandbox-scope.service';
+import { SandboxSpaceService } from './services/sandbox-space.service';
+import { SANDBOX_SPACE } from './services/sandbox-space.reader';
 import { SandboxPrepullService } from './services/sandbox-prepull.service';
 import { SandboxNoticeService } from './services/sandbox-notice.service';
 import { SandboxCpuAlertService } from './services/sandbox-cpu-alert.service';
@@ -148,6 +150,8 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
   providers: [
     { provide: SANDBOX_CONFIG, useFactory: () => loadSandboxConfig() },
     SandboxSettingsService,
+    SandboxSpaceService,
+    { provide: SANDBOX_SPACE, useExisting: SandboxSpaceService },
     SandboxFenceGuard,
     SandboxScopeService,
     // Registered here rather than in AppModule: a global interceptor is built in

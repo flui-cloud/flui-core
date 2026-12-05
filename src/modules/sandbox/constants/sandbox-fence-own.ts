@@ -283,6 +283,11 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     why: 'Read your own area: how long you have left.',
   },
   {
+    verbs: ['GET'],
+    pattern: '/sandbox/space',
+    why: 'Read your own space: what it may use, what it uses, and where it runs.',
+  },
+  {
     verbs: ['POST'],
     pattern: '/sandbox/keep',
     why: 'Keep the applications in your own area for longer.',

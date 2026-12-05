@@ -48,7 +48,7 @@ describe('SandboxGuestEnrolmentService', () => {
     expect(saved).toEqual([]);
   });
 
-  it('makes a new person on a demo instance a guest, fenced to what they own, by id', async () => {
+  it('makes a new person on a demo instance a guest, fenced to what they own, by id, without the showcase', async () => {
     const { service, saved } = build([]);
 
     expect(await service.enrol(person)).toBe(true);
@@ -58,7 +58,6 @@ describe('SandboxGuestEnrolmentService', () => {
         role: 'sandbox',
         selector: { owner: 'u1' },
       }),
-      expect.objectContaining({ principalRef: 'u1', role: 'showcase_viewer' }),
     ]);
   });
 
@@ -110,7 +109,7 @@ describe('SandboxGuestEnrolmentService', () => {
     };
 
     expect(await service.enrol(person, manager as never)).toBe(true);
-    expect(inTx).toHaveLength(2);
+    expect(inTx).toHaveLength(1);
     expect(saved).toHaveLength(0);
   });
 

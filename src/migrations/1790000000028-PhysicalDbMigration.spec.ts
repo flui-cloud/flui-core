@@ -78,6 +78,7 @@ describe('PhysicalDbMigration1790000000028', () => {
       'NodeAccessAddresses1790000000059',
       'SandboxTrials1790000000060',
       'SandboxSettings1790000000061',
+      'GuestsLeaveShowcase1790000000062',
     ]);
     expect(migrations[at - 1].name).toMatch(/179000000002[67]$/);
   });

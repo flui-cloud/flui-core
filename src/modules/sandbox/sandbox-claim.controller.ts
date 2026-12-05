@@ -10,6 +10,11 @@ import {
   Req,
 } from '@nestjs/common';
 import { SandboxTrialLedger } from './trial/sandbox-trial-ledger';
+import {
+  SANDBOX_SPACE,
+  SandboxSpaceReader,
+} from './services/sandbox-space.reader';
+import { SandboxSpaceDto } from './dto/sandbox-space.dto';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
@@ -39,6 +44,9 @@ export class SandboxClaimController {
     @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
     @Inject(SANDBOX_ACTIVITY) private readonly activity: SandboxActivity,
     @Optional() private readonly trials?: SandboxTrialLedger,
+    @Optional()
+    @Inject(SANDBOX_SPACE)
+    private readonly space?: SandboxSpaceReader,
   ) {}
 
   /**
@@ -80,6 +88,20 @@ export class SandboxClaimController {
         ? await this.trials.sessionView(user.userId, user.email ?? null)
         : null;
     return { ...this.toSession(tenant, visitor), trial };
+  }
+
+  @Get('space')
+  @ApiOperation({
+    summary:
+      'The caller\u2019s own space in the demo: what it may use, what it uses, and where it runs',
+    description:
+      'Answers 200 with an empty body to anyone who is not a demo guest. Where it runs is told by provider and region only; the cluster\u2019s machines and load are the installation\u2019s.',
+  })
+  @ApiResponse({ status: 200, type: SandboxSpaceDto })
+  async spaceOf(@Req() req: Request): Promise<SandboxSpaceDto | null> {
+    const guest = (req as Request & SandboxGuestRequest)[SANDBOX_GUEST_REQUEST];
+    if (guest === undefined || !this.space) return null;
+    return this.space.view(guest.userId);
   }
 
   private toSession(

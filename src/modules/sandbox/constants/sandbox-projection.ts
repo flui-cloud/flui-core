@@ -1,4 +1,10 @@
 import { HttpVerb, routeMatches } from './sandbox-fence';
+import {
+  SandboxSpaceQuota,
+  spaceAvailability,
+} from './sandbox-space-availability';
+
+export type { SandboxSpaceQuota } from './sandbox-space-availability';
 
 /**
  * The second half of the fence: what a guest sees *of* a response the fence has
@@ -20,6 +26,11 @@ import { HttpVerb, routeMatches } from './sandbox-fence';
 /** Everything a projection is allowed to know about the caller. */
 export interface SandboxScope {
   userId: string;
+  /**
+   * A visitor without an account is shown the showcase; a signed-in guest is
+   * shown their own things and nothing that is somebody else's.
+   */
+  visitor: boolean;
   /** The single cluster this tenancy lives on, from its own row. */
   clusterId: string | null;
   /** Projects holding at least one application the guest owns. */
@@ -28,6 +39,8 @@ export interface SandboxScope {
   applicationIds: ReadonlySet<string>;
   /** The applications in the showcase, which every guest is shown on purpose. */
   showcaseApplicationIds: ReadonlySet<string>;
+  /** The guest's own space: what it may use and what it uses. */
+  space: SandboxSpaceQuota | null;
 }
 
 /** Which parts of the scope a rule reads. The interceptor loads no more. */
@@ -35,7 +48,8 @@ export type SandboxScopeField =
   | 'clusterId'
   | 'projectIds'
   | 'applicationIds'
-  | 'showcaseApplicationIds';
+  | 'showcaseApplicationIds'
+  | 'space';
 
 /** The route's own parameters, so a rule can pin a request to the guest's cluster. */
 export type SandboxRouteParams = Record<string, string | undefined>;
@@ -143,6 +157,16 @@ const ENDPOINT_FIELDS = [
  * off. Their own applications come back untouched: a namespace derived from
  * their address is theirs to see.
  */
+const isOwn = (app: Record<string, unknown>, scope: SandboxScope): boolean =>
+  typeof app.id === 'string' && scope.applicationIds.has(app.id);
+
+/** A signed-in guest's lists hold their own applications only. */
+const shownTo = (
+  apps: Record<string, unknown>[],
+  scope: SandboxScope,
+): Record<string, unknown>[] =>
+  scope.visitor ? apps : apps.filter((app) => isOwn(app, scope));
+
 function strangersApplication(
   app: Record<string, unknown>,
   scope: SandboxScope,
@@ -226,6 +250,14 @@ export function guestRuntimeView(body: unknown): unknown {
 
 export const SANDBOX_PROJECTIONS: SandboxProjectionRule[] = [
   {
+    verbs: ['GET'],
+    pattern: '/infrastructure/clusters/:clusterId/resource-availability',
+    needs: ['space'],
+    why: "A signed-in guest is answered from their own space's quota, not from the cluster's machines.",
+    project: (body, scope) =>
+      scope.visitor ? body : spaceAvailability(body, scope.space),
+  },
+  {
     // The showcase is somebody else's application, shown on purpose — but where
     // it runs and who owns it are not part of the showing. `GET /showcase`
     // already carries neither, deliberately; the workload list reached the same
@@ -236,7 +268,9 @@ export const SANDBOX_PROJECTIONS: SandboxProjectionRule[] = [
     needs: ['applicationIds'],
     why: "Where an application runs and who owns it, only for the guest's own.",
     project: (body, scope) =>
-      asArray(body).map((app) => strangersApplication(app, scope)),
+      shownTo(asArray(body), scope).map((app) =>
+        strangersApplication(app, scope),
+      ),
   },
   {
     // Same rule, one level down: here the applications are the components of a
@@ -247,14 +281,20 @@ export const SANDBOX_PROJECTIONS: SandboxProjectionRule[] = [
     needs: ['applicationIds'],
     why: "Where an application runs and who owns it, only for the guest's own.",
     project: (body, scope) =>
-      asArray(body).map((group) => ({
-        ...group,
-        components: Array.isArray(group.components)
-          ? (group.components as Record<string, unknown>[]).map((component) =>
-              strangersApplication(component, scope),
-            )
-          : group.components,
-      })),
+      asArray(body)
+        .map((group) => ({
+          ...group,
+          components: Array.isArray(group.components)
+            ? shownTo(group.components as Record<string, unknown>[], scope).map(
+                (component) => strangersApplication(component, scope),
+              )
+            : group.components,
+        }))
+        .filter(
+          (group) =>
+            scope.visitor ||
+            (Array.isArray(group.components) && group.components.length > 0),
+        ),
   },
   {
     verbs: ['GET'],
@@ -343,14 +383,15 @@ export const SANDBOX_PROJECTIONS: SandboxProjectionRule[] = [
     verbs: ['GET'],
     pattern: '/clusters/:clusterId/endpoints',
     needs: ['applicationIds', 'showcaseApplicationIds'],
-    why: "Only the endpoints of the guest's own applications and of the showcase.",
+    why: "Only the endpoints of the guest's own applications, and of the showcase for a visitor.",
     project: (body, scope) =>
       asArray(body)
         .filter(
           (endpoint) =>
             typeof endpoint.applicationId === 'string' &&
             (scope.applicationIds.has(endpoint.applicationId) ||
-              scope.showcaseApplicationIds.has(endpoint.applicationId)),
+              (scope.visitor &&
+                scope.showcaseApplicationIds.has(endpoint.applicationId))),
         )
         .map((endpoint) => pick(endpoint, ENDPOINT_FIELDS)),
   },

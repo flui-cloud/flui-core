@@ -15,11 +15,14 @@ import {
   PolicyEngine,
 } from '../../iam/interfaces/policy-engine.interface';
 import {
+  isNotInTrialArea,
   isReadOnlyArea,
   isSandboxAllowed,
   isVisitorWritable,
   sandboxLevelOf,
   SANDBOX_FORBIDDEN_MESSAGE,
+  SANDBOX_NOT_IN_TRIAL_CODE,
+  SANDBOX_NOT_IN_TRIAL_MESSAGE,
   SANDBOX_READ_ONLY_WRITE_CODE,
   SANDBOX_READ_ONLY_WRITE_MESSAGE,
 } from '../constants/sandbox-fence';
@@ -184,6 +187,13 @@ export class SandboxFenceGuard implements CanActivate {
 
     const route = pattern !== undefined;
     if (isSandboxAllowed(req.method, path, route)) {
+      const level = sandboxLevelOf(
+        req.method,
+        path,
+        route,
+        visitor ? 'visitor' : 'guest',
+      );
+      if (level === 'not-in-trial') throw notInTrial(req.method, path);
       if (
         visitor &&
         !READS.has(req.method) &&
@@ -207,12 +217,16 @@ export class SandboxFenceGuard implements CanActivate {
       ) {
         await this.assertTrialOpen(user.userId);
       }
-      req[SANDBOX_FENCE_ADMITTED] = sandboxLevelOf(req.method, path, route);
+      req[SANDBOX_FENCE_ADMITTED] = level;
       // A read is not activity: an open tab polls, a person acts.
       if (!READS.has(req.method)) {
         void this.activity?.touch(user.userId).catch(() => undefined);
       }
       return true;
+    }
+
+    if (!visitor && isNotInTrialArea(path, route)) {
+      throw notInTrial(req.method, path);
     }
 
     // A write on a section the guest can see, filled with examples, is still
@@ -248,6 +262,15 @@ export class SandboxFenceGuard implements CanActivate {
       route: `${req.method} ${path}`,
     });
   }
+}
+
+function notInTrial(verb: string, path: string): ForbiddenException {
+  return new ForbiddenException({
+    statusCode: 403,
+    code: SANDBOX_NOT_IN_TRIAL_CODE,
+    message: SANDBOX_NOT_IN_TRIAL_MESSAGE,
+    route: `${verb} ${path}`,
+  });
 }
 
 /** Routes are declared without the global API prefix. */

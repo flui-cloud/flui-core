@@ -3,7 +3,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { IamRoleBindingEntity } from '../../iam/entities/iam-role-binding.entity';
 import { IAM_ROLE } from '../../iam/constants/iam-roles';
-import { SHOWCASE_GRANT } from '../../iam/constants/iam-showcase';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { USER_KIND, UserKind } from '../../auth/entities/user.entity';
 import { SandboxVisitorEntity } from '../entities/sandbox-visitor.entity';
@@ -48,7 +47,7 @@ export interface SandboxGuestEnrolment {
 
 /**
  * On a demo instance, a person signing in for the first time becomes a guest:
- * they see the showcase, and what they create is theirs alone. Somebody the
+ * what they create is theirs alone, and the showcase stays the visitors'. Somebody the
  * operator already invited (a grant to their address, or a role from the
  * identity provider) is not a guest and is left as they are.
  */
@@ -93,14 +92,6 @@ export class SandboxGuestEnrolmentService implements SandboxGuestEnrolment {
         scopeType: 'selector',
         scopeRef: null,
         selector: { owner: person.userId },
-      }),
-      bindings.create({
-        principalType: 'user',
-        principalRef: person.userId,
-        role: SHOWCASE_GRANT.role,
-        scopeType: 'selector',
-        scopeRef: null,
-        selector: SHOWCASE_GRANT.selector,
       }),
     ]);
     accessGrantsChanged();

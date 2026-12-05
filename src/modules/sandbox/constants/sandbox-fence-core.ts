@@ -18,7 +18,12 @@ export type HttpVerb = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
  * visitor who reads "Databases disabled" concludes Flui cannot do databases,
  * when in their own space it can.
  */
-export type SandboxLevel = 'full' | 'read-only' | 'stand-in' | 'closed';
+export type SandboxLevel =
+  | 'full'
+  | 'read-only'
+  | 'stand-in'
+  | 'not-in-trial'
+  | 'closed';
 
 export interface SandboxAllowRule {
   verbs: HttpVerb[];
@@ -32,7 +37,32 @@ export interface SandboxAllowRule {
    * theirs; every other write answers that signing in is needed.
    */
   visitor?: boolean;
+  /**
+   * The level a signed-in guest gets, when it is not the visitor's. A visitor
+   * has nothing of their own, so the example world and the shared cluster are
+   * what there is to look at; a guest has their own space, and what belongs to
+   * the installation or to other guests is not in their trial.
+   */
+  guest?: SandboxLevel;
 }
+
+/** The example world is a visitor's; a guest is told the section is not in the trial. */
+export function guestLevelOf(rule: SandboxAllowRule): SandboxLevel {
+  if (rule.guest) return rule.guest;
+  if (rule.level === 'stand-in') return 'not-in-trial';
+  return rule.level ?? 'full';
+}
+
+/** Who is asking: a visitor without an account, or a signed-in guest. */
+export type SandboxCaller = 'visitor' | 'guest';
+
+export const LEVEL_FOR: Record<
+  SandboxCaller,
+  (rule: SandboxAllowRule) => SandboxLevel
+> = {
+  visitor: (rule) => rule.level ?? 'full',
+  guest: guestLevelOf,
+};
 
 const SEGMENTS = (path: string): string[] =>
   path.split('/').filter((s) => s.length > 0);

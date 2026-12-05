@@ -3117,6 +3117,8 @@ const MASK_EXEMPT: string[] = [
   'SandboxAllowedDto.visitor', // modules/sandbox/dto/sandbox-limits.dto.ts
   'SandboxAllowedDto.why', // modules/sandbox/dto/sandbox-limits.dto.ts
   'SandboxAreaDto.area', // modules/sandbox/dto/sandbox-limits.dto.ts
+  'SandboxAreaDto.guestLevel', // modules/sandbox/dto/sandbox-limits.dto.ts
+  'SandboxAreaDto.guestWhy', // modules/sandbox/dto/sandbox-limits.dto.ts
   'SandboxAreaDto.key', // modules/sandbox/dto/sandbox-limits.dto.ts
   'SandboxAreaDto.level', // modules/sandbox/dto/sandbox-limits.dto.ts
   'SandboxAreaDto.why', // modules/sandbox/dto/sandbox-limits.dto.ts

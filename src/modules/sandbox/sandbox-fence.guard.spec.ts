@@ -20,7 +20,11 @@ import { APP_GUARD } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { SandboxFenceGuard } from './guards/sandbox-fence.guard';
-import { SANDBOX_FORBIDDEN_MESSAGE } from './constants/sandbox-fence';
+import {
+  SANDBOX_FORBIDDEN_MESSAGE,
+  SANDBOX_NOT_IN_TRIAL_CODE,
+  SANDBOX_NOT_IN_TRIAL_MESSAGE,
+} from './constants/sandbox-fence';
 import { POLICY_ENGINE } from '../iam/interfaces/policy-engine.interface';
 import { PrincipalAccess } from '../iam/interfaces/iam.types';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
@@ -164,6 +168,17 @@ describe('SandboxFenceGuard over HTTP', () => {
     resolved = access({ isSandbox: true });
   };
 
+  const visitor = () => {
+    principal = {
+      userId: 'visitor-1',
+      email: 'visitor-1@flui.invalid',
+      roles: {},
+      role: IdentityRole.USER,
+      isAdmin: false,
+    };
+    resolved = access({ isSandbox: true, isVisitor: true });
+  };
+
   const ordinaryUser = () => {
     principal = {
       userId: 'u-1',
@@ -225,6 +240,7 @@ describe('SandboxFenceGuard over HTTP', () => {
      * write is still refused.
      */
     it('reads platform variables from the example world, never the handler', async () => {
+      visitor();
       const res = await http()
         .get('/variables/clusters/c1/namespaces/flui-system')
         .expect(200);
@@ -242,11 +258,36 @@ describe('SandboxFenceGuard over HTTP', () => {
     });
 
     /**
+     * The example world is a visitor's. A signed-in guest has a space of their
+     * own, and a section that runs the installation is not in their trial:
+     * said so on a read and on a write alike, never filled with examples.
+     */
+    it('tells a signed-in guest the installation\u2019s sections are not in the trial', async () => {
+      for (const path of [
+        '/variables/clusters/c1/namespaces/flui-system',
+        '/infrastructure/clusters/c1',
+        '/infrastructure/clusters/c1/nodes',
+        '/infrastructure/clusters/example-cluster-1/nodes',
+      ]) {
+        const res = await http().get(path).expect(403);
+        expect(res.body.code).toBe(SANDBOX_NOT_IN_TRIAL_CODE);
+        expect(res.body.message).toBe(SANDBOX_NOT_IN_TRIAL_MESSAGE);
+      }
+      const write = await http()
+        .put('/variables/clusters/c1/namespaces/flui-system/flui-secrets')
+        .expect(403);
+      expect(write.body.code).toBe(SANDBOX_NOT_IN_TRIAL_CODE);
+      await http().get('/infrastructure/clusters').expect(200);
+      await http().get('/applications/app-1/logs').expect(200);
+    });
+
+    /**
      * The example cluster is the one other id a guest may name, and only on a
      * route the example world answers: the scaling group's page reads its
      * machines. Anywhere else the id is refused like any cluster not its own.
      */
     it('names the example cluster only where the example world answers', async () => {
+      visitor();
       const res = await http()
         .get('/infrastructure/clusters/example-cluster-1/nodes')
         .expect(200);

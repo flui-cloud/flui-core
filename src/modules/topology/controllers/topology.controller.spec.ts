@@ -38,11 +38,11 @@ function make() {
 const user = { userId: 'u1' };
 
 describe('TopologyController', () => {
-  it('answers a guest from the example world and never reads the real one', async () => {
+  it('answers a visitor from the example world and never reads the real one', async () => {
     const { controller, events, scope } = make();
     const out = await controller.getTopology({
       user,
-      [SANDBOX_GUEST_REQUEST]: { userId: 'u1' },
+      [SANDBOX_GUEST_REQUEST]: { userId: 'u1', visitor: true },
     } as never);
     expect(out.version).toBe('2');
     expect(out.dashboardUrl).toBe('https://dashboard.example.com');
@@ -69,9 +69,12 @@ describe('TopologyController', () => {
     expect(scope.scope).toHaveBeenCalledWith(user, { real: true }, true);
   });
 
-  it('shows a guest the example platform apps only on request', async () => {
+  it('shows a visitor the example platform apps only on request', async () => {
     const { controller } = make();
-    const guest = { user, [SANDBOX_GUEST_REQUEST]: { userId: 'u1' } } as never;
+    const guest = {
+      user,
+      [SANDBOX_GUEST_REQUEST]: { userId: 'u1', visitor: true },
+    } as never;
     const plain = await controller.getTopology(guest);
     const all = await controller.getTopology(guest, '1');
     expect(plain.apps.some((a) => a.kind === 'system')).toBe(false);
@@ -79,12 +82,46 @@ describe('TopologyController', () => {
     expect(all.apps.length).toBeGreaterThan(plain.apps.length);
   });
 
-  it('streams the example world to a guest, as type and data', async () => {
+  it('shows a signed-in guest their own map from the real one, never the platform apps', async () => {
+    const { controller, events, scope } = make();
+    scope.scope.mockResolvedValueOnce({
+      version: '2',
+      generatedAt: 'now',
+      clusters: [{ id: 'c1', name: 'demo-cluster-2', counts: {} }],
+      servers: [{ id: 'n1', clusterId: 'c1' }],
+      stacks: [],
+      apps: [
+        {
+          id: 'a1',
+          clusterId: 'c1',
+          replicaCount: 1,
+          primaryServerId: 'n1',
+          replicas: [{ serverId: 'n1', count: 1 }],
+          ramRequestMB: 64,
+        },
+      ],
+      links: [],
+      clusterLinks: [],
+      projects: [],
+      stats: { droppedApps: 4 },
+    } as never);
+    const out = await controller.getTopology(
+      { user, [SANDBOX_GUEST_REQUEST]: { userId: 'u1' } } as never,
+      '1',
+    );
+    expect(events.snapshot).toHaveBeenCalled();
+    expect(scope.scope).toHaveBeenCalledWith(user, { real: true }, false);
+    expect(out.servers).toEqual([]);
+    expect(out.clusters[0].displayName).toBe('Your space');
+    expect(JSON.stringify(out)).not.toContain('n1');
+  });
+
+  it('streams the example world to a visitor, as type and data', async () => {
     const { controller, scope } = make();
     jest.useFakeTimers();
     const first = firstValueFrom(
       controller
-        .stream({ user, [SANDBOX_GUEST_REQUEST]: {} } as never)
+        .stream({ user, [SANDBOX_GUEST_REQUEST]: { visitor: true } } as never)
         .pipe(take(1)),
     );
     jest.advanceTimersByTime(30_000);

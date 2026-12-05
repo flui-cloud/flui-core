@@ -25,6 +25,14 @@ export class SandboxAllowedDto {
  * One part of the product and how much of it a guest gets. The interface reads
  * this to caption a section; it is never the text of an error.
  */
+const SANDBOX_LEVELS = [
+  'full',
+  'read-only',
+  'stand-in',
+  'not-in-trial',
+  'closed',
+];
+
 export class SandboxAreaDto {
   @ApiProperty({ example: 'cluster' })
   key: string;
@@ -34,12 +42,28 @@ export class SandboxAreaDto {
 
   @ApiProperty({
     example: 'read-only',
-    enum: ['full', 'read-only', 'stand-in', 'closed'],
+    enum: SANDBOX_LEVELS,
+    description: 'What a visitor without an account gets.',
   })
   level: string;
 
   @ApiProperty({ example: 'It is shared with every other guest on it.' })
   why: string;
+
+  @ApiProperty({
+    required: false,
+    example: 'not-in-trial',
+    enum: SANDBOX_LEVELS,
+    description:
+      'What a signed-in guest gets, when it is not the visitor\u2019s.',
+  })
+  guestLevel?: string;
+
+  @ApiProperty({
+    required: false,
+    description: 'Why, in the guest\u2019s terms, when it differs from `why`.',
+  })
+  guestWhy?: string;
 }
 
 export class SandboxQuotaDto {

@@ -112,10 +112,7 @@ describe('flipVisitorToPerson', () => {
         oidcSub: 'idp-v1',
       }),
     );
-    expect(bindings.map((b) => b.role).sort()).toEqual([
-      'sandbox',
-      'showcase_viewer',
-    ]);
+    expect(bindings.map((b) => b.role)).toEqual(['sandbox']);
     expect(calls).toContainEqual([
       'visitors',
       'update',

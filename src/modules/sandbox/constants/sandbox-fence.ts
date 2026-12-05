@@ -19,18 +19,23 @@ import {
   HttpVerb,
   SandboxAllowRule,
   SandboxLevel,
+  LEVEL_FOR,
+  SandboxCaller,
+  guestLevelOf,
   routeMatches,
 } from './sandbox-fence-core';
 import { SANDBOX_ALLOW_OWN } from './sandbox-fence-own';
 import { SANDBOX_ALLOW_SHOWN } from './sandbox-fence-shown';
 import { SANDBOX_ALLOW_EXAMPLE } from './sandbox-fence-example';
+import { INSTALL_FLUI_URL } from './sandbox-visitor';
 
 export type {
   HttpVerb,
   SandboxAllowRule,
+  SandboxCaller,
   SandboxLevel,
 } from './sandbox-fence-core';
-export { routeMatches } from './sandbox-fence-core';
+export { guestLevelOf, routeMatches } from './sandbox-fence-core';
 export type { SandboxArea } from './sandbox-areas';
 export { SANDBOX_AREAS } from './sandbox-areas';
 
@@ -56,14 +61,18 @@ export function isSandboxAllowed(
   return matching(verb, path, route).length > 0;
 }
 
-/** The level a guest gets on a route, for the declaration on the response. */
+/**
+ * The level the caller gets on a route, for the declaration on the response.
+ * A visitor's level is the one each rule states.
+ */
 export function sandboxLevelOf(
   verb: string,
   path: string,
   route = false,
+  caller: SandboxCaller = 'visitor',
 ): SandboxLevel {
   const rule = matching(verb, path, route)[0];
-  return rule ? (rule.level ?? 'full') : 'closed';
+  return rule ? LEVEL_FOR[caller](rule) : 'closed';
 }
 
 /** Whether a visitor who has not signed in may make this write: a rule admitting it says so. */
@@ -73,6 +82,18 @@ export function isVisitorWritable(
   route = false,
 ): boolean {
   return matching(verb, path, route).some((rule) => rule.visitor === true);
+}
+
+/**
+ * Whether this path belongs to a section a signed-in guest is told is not in
+ * the trial, whatever the verb: a write there gets the same answer as a read.
+ */
+export function isNotInTrialArea(path: string, route = false): boolean {
+  return SANDBOX_ALLOWLIST.some(
+    (rule) =>
+      guestLevelOf(rule) === 'not-in-trial' &&
+      routeMatches(rule.pattern, path, route),
+  );
 }
 
 /**
@@ -103,3 +124,12 @@ export const SANDBOX_FORBIDDEN_MESSAGE =
 
 export const SANDBOX_READ_ONLY_WRITE_MESSAGE =
   'You can look at this section here, but not change it. Your own applications and databases are real and yours to change.';
+
+export const SANDBOX_NOT_IN_TRIAL_CODE = 'SANDBOX_NOT_IN_TRIAL';
+
+/**
+ * Said to a signed-in guest about a part of Flui that runs the installation
+ * itself, shared with other guests. Not an error and not a fault: a limit of
+ * the trial, with the way past it.
+ */
+export const SANDBOX_NOT_IN_TRIAL_MESSAGE = `Not available in the free trial: this part of Flui runs the installation itself, which other guests share. Your own applications and databases are yours to use. To have all of it, install Flui on your own server: ${INSTALL_FLUI_URL}`;

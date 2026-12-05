@@ -18,16 +18,24 @@ export const SANDBOX_ALLOW_SHOWN: SandboxAllowRule[] = [
   // that proves the thing is real — a cluster with nodes that are actually up,
   // and a certificate that was actually issued. Every one of these answers for
   // the whole instance, so every one carries a projection.
+  //
+  // That proof is for a visitor. A signed-in guest runs real work beside other
+  // guests', and the cluster's own readings (its nodes, how busy it is, what it
+  // runs on) describe the installation and them; the guest keeps what bears on
+  // their own applications: where they may reach, the zone they are published
+  // under and the issuers of their certificates.
   {
     verbs: ['GET'],
     pattern: '/infrastructure/clusters/:id',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'Look at the cluster your applications run on.',
   },
   {
     verbs: ['GET'],
     pattern: '/infrastructure/clusters/:id/nodes',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See how many machines are under you and whether they are healthy.',
   },
   {
@@ -49,30 +57,35 @@ export const SANDBOX_ALLOW_SHOWN: SandboxAllowRule[] = [
     verbs: ['GET'],
     pattern: '/observability/clusters/:clusterId/health',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See whether the cluster you are on is healthy.',
   },
   {
     verbs: ['GET'],
     pattern: '/infrastructure/clusters/:id/autoscale/status',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See how busy the cluster you are on is, and whether anything is waiting for room.',
   },
   {
     verbs: ['GET'],
     pattern: '/fleet/metrics',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See the cluster you are on on the home, with the same charts an operator has.',
   },
   {
     verbs: ['GET'],
     pattern: '/observability/clusters/:clusterId/metrics',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See how the cluster you are on is doing.',
   },
   {
     verbs: ['GET'],
     pattern: '/observability/clusters/:clusterId/metrics/history',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See how the cluster you are on has been doing.',
   },
   {
@@ -85,6 +98,7 @@ export const SANDBOX_ALLOW_SHOWN: SandboxAllowRule[] = [
     verbs: ['GET'],
     pattern: '/clusters/:clusterId/dns-zone/system-status',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See that the instance really does terminate TLS.',
   },
   {
@@ -112,6 +126,7 @@ export const SANDBOX_ALLOW_SHOWN: SandboxAllowRule[] = [
     verbs: ['GET'],
     pattern: '/showcase',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See what Flui itself runs on this instance, and how long it has been up.',
   },
   {
@@ -133,18 +148,21 @@ export const SANDBOX_ALLOW_SHOWN: SandboxAllowRule[] = [
     verbs: ['GET'],
     pattern: '/app-migrations',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See migrations across clusters, as they are recorded.',
   },
   {
     verbs: ['GET'],
     pattern: '/db-migrations',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See managed-database migrations, as they are recorded.',
   },
   {
     verbs: ['GET'],
     pattern: '/full-migrations',
     level: 'read-only',
+    guest: 'not-in-trial',
     why: 'See whole-application migrations, as they are recorded.',
   },
   // Read-only, and real: both answer the same thing to everybody. `info` is the

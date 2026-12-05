@@ -17,6 +17,7 @@ import {
   INSTALL_FLUI_URL,
   SANDBOX_SIGN_IN_REQUIRED_CODE,
 } from '../../sandbox/constants/sandbox-visitor';
+import { SANDBOX_NOT_IN_TRIAL_CODE } from '../../sandbox/constants/sandbox-fence';
 import {
   AGENT_SURFACE_HEADER,
   AgentSurface,
@@ -144,6 +145,9 @@ export class McpApiError extends Error {
     }
     if (this.code === SANDBOX_SIGN_IN_REQUIRED_CODE) {
       return `Read-only demo (HTTP 401) on ${where}: ${this.detail} NOTHING was changed and your credential is fine: the person you act for is looking around a read-only demo, where changes are not possible. Tell them so, and that they can install Flui on their own server for the full experience: ${INSTALL_FLUI_URL}. Reading keeps working. Do NOT retry this call.`;
+    }
+    if (this.code === SANDBOX_NOT_IN_TRIAL_CODE) {
+      return `Not in the free trial (HTTP 403) on ${where}. This part of Flui runs the installation itself, which other guests share, so the person you act for cannot reach it in their trial and nobody here can grant it. Their own applications and databases keep working. Do NOT retry and do NOT ask for access. Tell them so, and that on their own Flui server they have all of it: ${INSTALL_FLUI_URL}.`;
     }
     switch (true) {
       case this.status === 401:

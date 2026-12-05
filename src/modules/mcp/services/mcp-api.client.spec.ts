@@ -223,6 +223,19 @@ describe('McpApiClient — the caller carries the caller credential', () => {
       expect(message).not.toMatch(/fresh credential/);
     });
 
+    it('tells a guest\u2019s agent a section is not in the trial, not to ask for access', () => {
+      const message = err(
+        403,
+        'Not available in the free trial',
+        'SANDBOX_NOT_IN_TRIAL',
+      ).agentMessage;
+
+      expect(message).toContain('Not in the free trial (HTTP 403)');
+      expect(message).toContain('Do NOT retry and do NOT ask for access');
+      expect(message).toContain(INSTALL_FLUI_URL);
+      expect(message).not.toContain('has to be granted');
+    });
+
     it('tells a 404 apart from a refusal: look it up, do not retry the id', () => {
       const message = err(404, 'Application not found').agentMessage;
       expect(message).toContain('Not found (HTTP 404)');

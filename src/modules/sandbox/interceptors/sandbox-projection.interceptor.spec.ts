@@ -60,19 +60,24 @@ describe('SandboxProjectionInterceptor', () => {
   // The declaration is the whole point of the level system: nothing downstream
   // should have to guess how much of an area it is looking at.
   it.each([
-    ['/api/v1/catalog', 'full'],
-    ['/api/v1/infrastructure/clusters/:id/nodes', 'read-only'],
-  ])('declares the level of %s as %s', async (path, level) => {
-    const req = {
-      method: 'GET',
-      path,
-      route: { path },
-      params: {},
-      [SANDBOX_GUEST_REQUEST]: { userId: 'guest-1' },
-    };
-    await firstValueFrom(interceptor.intercept(context(req), handler([])));
-    expect(headers['X-Flui-Sandbox-Level']).toBe(level);
-  });
+    ['/api/v1/catalog', true, 'full'],
+    ['/api/v1/infrastructure/clusters/:id/nodes', true, 'read-only'],
+    ['/api/v1/catalog', false, 'full'],
+    ['/api/v1/infrastructure/clusters/:id/nodes', false, 'not-in-trial'],
+  ])(
+    'declares the level of %s (visitor: %s) as %s',
+    async (path, visitor, level) => {
+      const req = {
+        method: 'GET',
+        path,
+        route: { path },
+        params: {},
+        [SANDBOX_GUEST_REQUEST]: { userId: 'guest-1', visitor },
+      };
+      await firstValueFrom(interceptor.intercept(context(req), handler([])));
+      expect(headers['X-Flui-Sandbox-Level']).toBe(level);
+    },
+  );
 
   // The half that cannot be proven from a guest's session: everyone else must
   // read the API exactly as they did before the fence gained a second half.

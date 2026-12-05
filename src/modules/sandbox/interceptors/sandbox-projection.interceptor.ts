@@ -53,7 +53,10 @@ export class SandboxProjectionInterceptor implements NestInterceptor {
     const params = req.params as Record<string, string | undefined>;
     // Served instead of the handler, never alongside it: the real one would
     // reach the instance's own provider, which is exactly what this replaces.
-    const standIn = findSandboxStandIn(req.method, path, route, params);
+    const visitor = guest.visitor === true;
+    const standIn = visitor
+      ? findSandboxStandIn(req.method, path, route, params)
+      : null;
 
     // A route shown for real on the guest's own cluster can answer from the
     // example world when it names the example cluster; the header says which.
@@ -62,7 +65,14 @@ export class SandboxProjectionInterceptor implements NestInterceptor {
     if (!response.headersSent) {
       response.setHeader(
         SANDBOX_LEVEL_HEADER,
-        standIn ? 'stand-in' : sandboxLevelOf(req.method, path, route),
+        standIn
+          ? 'stand-in'
+          : sandboxLevelOf(
+              req.method,
+              path,
+              route,
+              visitor ? 'visitor' : 'guest',
+            ),
       );
     }
 
@@ -81,7 +91,7 @@ export class SandboxProjectionInterceptor implements NestInterceptor {
         switchMap((body) =>
           from(
             this.scopes
-              .resolve(guest.userId, rule.needs)
+              .resolve(guest.userId, rule.needs, visitor)
               .then((scope) =>
                 rule.project(body, scope, req.params as SandboxRouteParams),
               ),

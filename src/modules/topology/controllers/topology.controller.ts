@@ -28,6 +28,7 @@ import { RequirePermission } from '../../iam/decorators/require-permission.decor
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { SANDBOX_GUEST_REQUEST } from '../../sandbox/guards/sandbox-fence.guard';
+import { guestChange, guestTopology } from '../services/topology-guest.util';
 import {
   exampleTopology,
   exampleTopologyStream,
@@ -35,8 +36,15 @@ import {
 
 interface TopologyRequest {
   user: AuthenticatedUser;
-  [SANDBOX_GUEST_REQUEST]?: unknown;
+  [SANDBOX_GUEST_REQUEST]?: { visitor?: boolean };
 }
+
+/** A visitor is shown the example organisation; a signed-in guest, their own map. */
+const askedBy = (req: TopologyRequest): 'visitor' | 'guest' | null => {
+  const guest = req[SANDBOX_GUEST_REQUEST];
+  if (!guest) return null;
+  return guest.visitor === true ? 'visitor' : 'guest';
+};
 
 @ApiTags('Topology')
 @ApiBearerAuth()
@@ -69,9 +77,19 @@ export class TopologyController {
   ): Promise<TopologyResponseDto> {
     const includeSystem = isOn(system);
     const dashboardUrl = this.topologyService.dashboardUrl();
-    // A guest sees the example organisation, answered here rather than by the
+    // A visitor sees the example organisation, answered here rather than by the
     // fence's stand-in so the response still passes through mask mode.
-    if (req[SANDBOX_GUEST_REQUEST]) {
+    const caller = askedBy(req);
+    if (caller === 'guest') {
+      const snapshot = await this.eventsService.snapshot();
+      return {
+        ...guestTopology(
+          await this.scopeService.scope(req.user, snapshot, false),
+        ),
+        dashboardUrl,
+      };
+    }
+    if (caller === 'visitor') {
       const world = exampleTopology(Date.now());
       return {
         ...applyScope(world, exampleScope(world, includeSystem)),
@@ -110,8 +128,23 @@ export class TopologyController {
   ): Observable<TopologyStreamMessageDto> {
     const includeSystem = isOn(system);
     const example = exampleScope(exampleTopology(Date.now()), includeSystem);
+    const caller = askedBy(req);
+    if (caller === 'guest') {
+      return this.scopeService
+        .scopeStream(
+          req.user,
+          this.eventsService.changes$,
+          () => this.eventsService.snapshot(),
+          false,
+        )
+        .pipe(
+          map(guestChange),
+          filter((change): change is TopologyChange => change !== null),
+          map((change) => ({ type: change.event, data: change.data })),
+        );
+    }
     const changes =
-      req[SANDBOX_GUEST_REQUEST] || this.topologyService.isMockMode()
+      caller === 'visitor' || this.topologyService.isMockMode()
         ? exampleTopologyStream().pipe(
             map((change) =>
               change.event === TopologyEventType.HEARTBEAT
