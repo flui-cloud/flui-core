@@ -63,6 +63,10 @@ export class ClusterValidationService {
       };
     }
 
+    // Nothing is bought on a server the operator owns, so there is no
+    // inventory where a leftover could collide with the name.
+    if (provider === CloudProvider.BYOS) return { available: true };
+
     try {
       const servers = await this.listServersForAvailabilityCheck(provider);
       const masterName = `${name}-master`;
@@ -129,11 +133,10 @@ export class ClusterValidationService {
     }
 
     // Validate node size
-    const warning = await this.validateNodeSize(
-      dto.provider,
-      dto.region,
-      dto.nodeSize,
-    );
+    const warning =
+      dto.provider === CloudProvider.BYOS
+        ? null
+        : await this.validateNodeSize(dto.provider, dto.region, dto.nodeSize);
 
     // Node bounds, whenever either is given. They are not behind a flag: the
     // flag never decided whether they were enforced, only whether they were

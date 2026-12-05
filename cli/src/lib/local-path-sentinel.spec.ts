@@ -303,6 +303,10 @@ const LOCAL_PATH: Record<string, LocalPathEntry> = {
   'commands/dev/tunnel.ts': {
     why: 'Opens SSH tunnels and binds ports on localhost.',
   },
+  'commands/cluster/create.ts': {
+    viaApi: true,
+    why: 'Creates the cluster through POST /infrastructure/clusters; for a server the operator owns it then runs the install command the API issued over SSH, with the operator’s own key.',
+  },
   'commands/node/connect.ts': {
     viaApi: true,
     why: 'Registers the worker through POST :id/byos-nodes (best-effort, in the creator service); the k3s join itself runs over SSH with the operator’s own key.',
@@ -375,13 +379,13 @@ describe('the local path is a list somebody wrote down', () => {
    * asking the closed door for that service is the net loss. Two more have no
    * route at all.
    */
-  it('has eighteen of the forty-six deciding over HTTP', () => {
+  it('has nineteen of the forty-seven deciding over HTTP', () => {
     const viaApi = Object.entries(LOCAL_PATH)
       .filter(([, entry]) => entry.viaApi)
       .map(([file]) => file);
     expect({ total: measured.length, viaApi: viaApi.length }).toEqual({
-      total: 46,
-      viaApi: 18,
+      total: 47,
+      viaApi: 19,
     });
   });
 });
@@ -476,12 +480,14 @@ describe('what the local path still resolves out of its own container', () => {
  * story — it used to reach `kubectl uncordon` over SSH, and the route it now
  * calls is the narrow version of the same act.
  *
- * Three converted commands keep a session, and none of them keeps it to decide:
+ * Four converted commands keep a session, and none of them keeps it to decide:
  * each has already asked the API which resource it may touch, and uses the
  * session as a pipe.
  */
 describe('a converted command does not keep a shell to decide with', () => {
   const SSH_AFTER_THE_DECISION: Record<string, string> = {
+    'commands/cluster/create.ts':
+      'Runs on the operator’s server the install command the API issued for the cluster it created.',
     'commands/db/credentials.ts':
       'Reads the in-cluster Secret of a database the API already resolved and authorised.',
     'commands/db/tunnel.ts':

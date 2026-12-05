@@ -209,6 +209,59 @@ describe('ClusterCreationService.createCluster — provider policies', () => {
     expect(firewallIntegration.createAndReconcileFirewall).toHaveBeenCalled();
   });
 
+  describe('a workload cluster on a server the operator owns', () => {
+    const ownedCaps = {
+      vnetRequired: true,
+      crossClusterAllowed: true,
+      supportsFluiManagedVNet: true,
+      firewall: { backend: 'host-nftables' },
+    };
+    const byosDto = {
+      name: 'edge',
+      provider: CloudProvider.BYOS,
+      region: 'byos',
+      nodeSize: 'byos',
+      workerCount: 0,
+      metadata: { byos: { host: '203.0.113.10' } },
+    };
+
+    it('passes the network check on the network Flui builds for it, under a cloud control', async () => {
+      const { service, byosVNet, firewallIntegration, clusterRepo } = build({
+        capabilities: ownedCaps,
+        observabilityCluster: { provider: CloudProvider.HETZNER },
+      });
+
+      await service.createCluster(byosDto as never);
+
+      expect(byosVNet.ensureClusterVNet).toHaveBeenCalled();
+      expect(
+        firewallIntegration.createAndReconcileFirewall,
+      ).not.toHaveBeenCalled();
+      expect(clusterRepo.create).toHaveBeenCalledWith(
+        expect.objectContaining({ sharedStorageEnabled: false }),
+      );
+    });
+
+    it.each([
+      ['without the server', { metadata: {} }, 'BYOS_HOST_REQUIRED'],
+      [
+        'on an SSH port the API does not reach',
+        { metadata: { byos: { host: '203.0.113.10', port: 2222 } } },
+        'BYOS_SSH_PORT_UNSUPPORTED',
+      ],
+      ['with workers to buy', { workerCount: 2 }, 'BYOS_WORKERS_NOT_BOUGHT'],
+    ])('refuses it %s, before creating anything', async (_l, patch, code) => {
+      const { service, clusterRepo } = build({
+        capabilities: ownedCaps,
+        observabilityCluster: { provider: CloudProvider.HETZNER },
+      });
+      await expect(
+        service.createCluster({ ...byosDto, ...patch } as never),
+      ).rejects.toMatchObject({ response: { code } });
+      expect(clusterRepo.save).not.toHaveBeenCalled();
+    });
+  });
+
   describe('a network chosen for a cross-provider workload must reach its region', () => {
     const scalewayTopology = {
       scope: 'regional',

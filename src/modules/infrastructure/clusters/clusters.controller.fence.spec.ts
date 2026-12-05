@@ -26,6 +26,7 @@ import { ClusterCapacityService } from './services/cluster-capacity.service';
 import { ClusterNodeScalingService } from './services/cluster-node-scaling.service';
 import { OrphanVolumesService } from './services/orphan-volumes.service';
 import { ByosNodeJoinService } from './services/byos-node-join.service';
+import { ByosMasterInstallService } from './services/byos-master-install.service';
 import { ByosVNetService } from './services/byos-vnet.service';
 import { ApiServerSanService } from '../networking/services/api-server-san.service';
 import { FleetHistoryService } from './services/fleet-history.service';
@@ -234,6 +235,7 @@ describe('clusters controller — the fence around the cluster key', () => {
           useValue: { scan: async () => [] },
         },
         { provide: ByosNodeJoinService, useValue: {} },
+        { provide: ByosMasterInstallService, useValue: {} },
         { provide: ByosVNetService, useValue: {} },
         { provide: ApiServerSanService, useValue: {} },
         {

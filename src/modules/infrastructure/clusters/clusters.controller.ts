@@ -96,8 +96,10 @@ import {
   IssueJoinTokenDto,
   IssuedJoinTokenResponseDto,
   CompleteJoinDto,
+  ByosMasterInstallCommandDto,
 } from './dto/join-token.dto';
 import { ByosNodeJoinService } from './services/byos-node-join.service';
+import { ByosMasterInstallService } from './services/byos-master-install.service';
 import { ByosVNetService } from './services/byos-vnet.service';
 import { Public } from '../../auth/decorators/public.decorator';
 import { ClusterStorageStatusDto } from './dto/cluster-storage.dto';
@@ -189,6 +191,7 @@ export class ClustersController {
     private readonly clusterNodeScalingService: ClusterNodeScalingService,
     private readonly orphanVolumesService: OrphanVolumesService,
     private readonly byosNodeJoinService: ByosNodeJoinService,
+    private readonly byosMasterInstall: ByosMasterInstallService,
     private readonly byosVNetService: ByosVNetService,
     private readonly apiServerSanService: ApiServerSanService,
     private readonly fleetHistoryService: FleetHistoryService,
@@ -620,6 +623,53 @@ export class ClustersController {
         operation.metadata as { managementAddress?: string } | undefined
       )?.managementAddress,
     };
+  }
+
+  @Post(':id/byos-master/install-command')
+  @DataDoor()
+  @RequireSection('infrastructure')
+  @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @ApiOperation({
+    summary:
+      'The command that installs the first machine of a cluster on your own server',
+    description:
+      'For a workload cluster on a server you already own, while it is being created. ' +
+      'Returns a one-liner to run as root on that server: it fetches, with a single-use ' +
+      'token valid for an hour, the same bootstrap a cloud server receives, and installs ' +
+      'in the background. No SSH key or password is ever given to Flui; once the machine ' +
+      'trusts the installation CA, Flui reaches it with its own certificates. Each call ' +
+      'issues a new token.',
+  })
+  @ApiParam({ name: 'id', description: 'Cluster ID (BYOS, workload)' })
+  @ApiResponse({ status: 201, type: ByosMasterInstallCommandDto })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Not a BYOS workload cluster, already installed, or the API has no public address',
+  })
+  async byosMasterInstallCommand(
+    @Param('id') clusterId: string,
+  ): Promise<ByosMasterInstallCommandDto> {
+    return this.byosMasterInstall.issue(clusterId);
+  }
+
+  @Public()
+  @Get(':id/byos-master/:token')
+  @Header('Content-Type', 'text/plain; charset=utf-8')
+  @ApiOperation({
+    summary: 'Fetch the install script of a BYOS master (single-use token)',
+    description:
+      'Authenticated by the token in the path. Answers 409, without consuming the ' +
+      'token, while the creation has not prepared the bootstrap yet; the command ' +
+      'retries. Intended for `curl … | sudo bash`.',
+  })
+  @ApiParam({ name: 'id', description: 'Cluster ID' })
+  @ApiParam({ name: 'token', description: 'Install token' })
+  async byosMasterScript(
+    @Param('id') clusterId: string,
+    @Param('token') token: string,
+  ): Promise<string> {
+    return this.byosMasterInstall.script(clusterId, token);
   }
 
   @Post(':id/join-tokens')

@@ -60,6 +60,8 @@ import { VNetSubnetEntity } from '../../vnets/entities/vnet-subnet.entity';
 import { BillingIntervalsService } from './billing-intervals.service';
 import { VolumeBillableKind } from '../entities/volume-billable-interval.entity';
 import { NodePriceService } from './node-price.service';
+import { ByosMasterInstallService } from './byos-master-install.service';
+import { BYOS_INSTALL_LOG } from '../utils/byos-install.util';
 import * as crypto from 'node:crypto';
 import {
   apiRunsInCluster,
@@ -158,6 +160,7 @@ export class ClusterOrchestrationService {
     private readonly wgPeers: WireGuardPeerService,
     private readonly capabilitiesFactory: CapabilitiesProviderFactory,
     private readonly certificateSigner: CertificateSignerService,
+    private readonly byosMasterInstall: ByosMasterInstallService,
   ) {}
 
   /**
@@ -256,6 +259,16 @@ export class ClusterOrchestrationService {
           }
         : undefined,
     };
+
+    if (cluster.provider === CloudProvider.BYOS) {
+      return this.installByosMaster(
+        cluster,
+        node,
+        masterConfig,
+        overlay.address,
+        operationId,
+      );
+    }
 
     const bootstrapKey = await this.ensureBootstrapKey(cluster, 'master');
     const savedBootstrapKey = { id: bootstrapKey.id };
@@ -498,6 +511,19 @@ export class ClusterOrchestrationService {
       );
     }
 
+    return this.finishMaster(cluster, node, operationId);
+  }
+
+  /** From a master machine that exists to a cluster with its kubeconfig: the same for a bought server and one the operator owns. */
+  private async finishMaster(
+    cluster: ClusterEntity,
+    node: ClusterNodeEntity,
+    operationId: string,
+  ): Promise<ClusterNodeEntity> {
+    const installLog =
+      cluster.provider === CloudProvider.BYOS
+        ? BYOS_INSTALL_LOG
+        : ClusterOrchestrationService.INSTALL_LOG_SOURCE_FILE;
     await this.updateOperationProgress(
       operationId,
       30,
@@ -545,6 +571,7 @@ export class ClusterOrchestrationService {
             cluster.id,
             node.ipAddress,
             masterAccess,
+            installLog,
           ),
       );
     } catch (err) {
@@ -557,6 +584,7 @@ export class ClusterOrchestrationService {
         cluster.id,
         node.ipAddress,
         masterAccess,
+        installLog,
       );
       this.logger.error(
         `[createMasterNode] Failed to fetch kubeconfig from ${node.ipAddress}: ${err.message}`,
@@ -572,6 +600,7 @@ export class ClusterOrchestrationService {
       cluster.id,
       node.ipAddress,
       masterAccess,
+      installLog,
     );
     this.logger.log(
       `[createMasterNode] Kubeconfig fetched (${kubeconfig.length} bytes), encrypting and storing...`,
@@ -587,16 +616,123 @@ export class ClusterOrchestrationService {
       `[createMasterNode] Cluster updated: masterIp=${cluster.masterIpAddress} masterPrivateIp=${cluster.masterPrivateIp ?? 'none'} masterNodeId=${cluster.masterNodeId}`,
     );
 
+    if (cluster.provider === CloudProvider.BYOS) {
+      await this.byosMasterInstall.forget(node);
+    }
+
     // Mark node as ready
     node.status = NodeStatus.READY;
     await this.nodeRepository.save(node);
 
     await this.updateOperationProgress(operationId, 100, 'Master node ready');
     this.logger.log(
-      `[createMasterNode] ✅ Master node ${serverName} fully ready`,
+      `[createMasterNode] ✅ Master node ${node.serverName} fully ready`,
     );
 
     return node;
+  }
+
+  /**
+   * The master of a cluster on the operator's own machine: nothing is bought,
+   * and once it trusts Flui's CA everything continues as for any master.
+   */
+  private async installByosMaster(
+    cluster: ClusterEntity,
+    node: ClusterNodeEntity,
+    masterConfig: K3sMasterConfig,
+    overlayAddress: string | undefined,
+    operationId: string,
+  ): Promise<ClusterNodeEntity> {
+    const byos = (cluster.metadata as { byos?: { host?: string } } | null)
+      ?.byos;
+    const host = byos?.host?.trim();
+    if (!host) {
+      throw new Error(
+        `Cluster ${cluster.name} names no machine to install on (metadata.byos.host).`,
+      );
+    }
+
+    node.providerResourceId = host;
+    node.ipAddress = host;
+    node.privateIp = overlayAddress ?? null;
+    node.status = NodeStatus.JOINING;
+    node.serverType = null;
+    node.hourlyPriceEur = null;
+    node.metadata = {
+      ...node.metadata,
+      externallyManaged: true,
+      byos: { host, port: 22, user: 'root' },
+    };
+    if (cluster.metadata?.vnetConfig) {
+      node.subnetId = cluster.metadata.vnetConfig.subnetId ?? null;
+      node.metadata = {
+        ...node.metadata,
+        vnetAttachment: {
+          vnetId: cluster.metadata.vnetConfig.vnetId,
+          subnetId: cluster.metadata.vnetConfig.subnetId,
+          privateIp: node.privateIp,
+          attachedAt: new Date().toISOString(),
+          source: 'create-time',
+        },
+      };
+    }
+    await this.nodeRepository.save(node);
+
+    await this.byosMasterInstall.prepare(
+      node,
+      await this.k3sScriptService.generateMasterScript(masterConfig),
+    );
+    await this.awaitByosInstallFetched(cluster, node, host, operationId);
+
+    const current =
+      (await this.nodeRepository.findOne({ where: { id: node.id } })) ?? node;
+    await this.billingIntervals.openNodeInterval({
+      clusterId: cluster.id,
+      nodeId: current.id,
+      serverName: current.serverName,
+      providerResourceId: host,
+      provider: cluster.provider,
+      region: cluster.region,
+      serverType: cluster.nodeSize,
+      nodeType: current.nodeType,
+    });
+    return this.finishMaster(cluster, current, operationId);
+  }
+
+  /** How long the operator has to run the install command once the cluster is created. */
+  private static readonly BYOS_INSTALL_WAIT_MS = 40 * 60 * 1000;
+  private static readonly BYOS_INSTALL_POLL_MS = 5000;
+
+  private async awaitByosInstallFetched(
+    cluster: ClusterEntity,
+    node: ClusterNodeEntity,
+    host: string,
+    operationId: string,
+  ): Promise<void> {
+    const deadline =
+      Date.now() + ClusterOrchestrationService.BYOS_INSTALL_WAIT_MS;
+    await this.updateOperationProgress(
+      operationId,
+      10,
+      `Waiting for the install command to run on ${host} ` +
+        `(\`flui cluster install-command ${cluster.name}\` prints it)`,
+    );
+    while (Date.now() < deadline) {
+      if (await this.byosMasterInstall.fetched(node.id)) {
+        await this.updateOperationProgress(
+          operationId,
+          30,
+          `${host} is installing`,
+        );
+        return;
+      }
+      await this.sleep(ClusterOrchestrationService.BYOS_INSTALL_POLL_MS);
+    }
+    throw new Error(
+      `Nobody ran the install command on ${host} within ` +
+        `${ClusterOrchestrationService.BYOS_INSTALL_WAIT_MS / 60000} minutes. ` +
+        `Delete the cluster and create it again when the machine is ready.`,
+    );
   }
 
   /**
@@ -675,6 +811,62 @@ export class ClusterOrchestrationService {
     }
 
     return workers;
+  }
+
+  /**
+   * The bootstrap of a machine the operator joins to a cluster on their own
+   * servers, so it joins the cluster's network the way a bought worker does.
+   */
+  async prepareByosWorker(
+    cluster: ClusterEntity,
+    serverName: string,
+  ): Promise<{ node: ClusterNodeEntity; script: string }> {
+    const masterIp = cluster.masterPrivateIp || cluster.masterIpAddress;
+    if (!masterIp) {
+      throw new Error(`Cluster ${cluster.name} has no master to join yet`);
+    }
+    const node = await this.ensureNodeRecord(
+      cluster,
+      serverName,
+      NodeType.WORKER,
+      { externallyManaged: true },
+      null,
+      null,
+    );
+    const controlClusterIp = await this.resolveWorkerObservabilityIp(cluster);
+    const overlay = await this.overlayPlanFor(cluster, node.id);
+    const script = await this.k3sScriptService.generateWorkerScript({
+      serverId: node.id,
+      hostFirewall: await this.hostFirewallAtBoot(cluster, [
+        masterIp,
+        controlClusterIp,
+      ]),
+      wgAddress: overlay.address,
+      wgControl: overlay.control,
+      wgMode: overlay.mode,
+      wgPeers: overlay.peers,
+      privateIp: overlay.mode === 'mesh' ? overlay.address : undefined,
+      clusterId: cluster.id,
+      clusterName: cluster.name,
+      k3sToken: this.encryptionService.decrypt(cluster.k3sTokenEncrypted),
+      masterIp,
+      k3sRole: k3sRoleOf(null),
+      joinLater: false,
+      secretsEncryption: false,
+      k3sVersion: cluster.k3sVersion,
+      instanceId: serverName,
+      instanceName: serverName,
+      provider: cluster.provider,
+      topology: null,
+      caPublicKey: await this.caManager.nodeTrustKeys(),
+      controlClusterIp,
+    });
+    node.privateIp = overlay.address ?? node.privateIp ?? null;
+    node.serverType = null;
+    node.hourlyPriceEur = null;
+    node.status = NodeStatus.JOINING;
+    await this.nodeRepository.save(node);
+    return { node, script };
   }
 
   /** Mints the cluster's bootstrap key once, before several nodes are bought at the same time. */
@@ -2103,6 +2295,13 @@ export class ClusterOrchestrationService {
     node: ClusterNodeEntity,
     err: Error,
   ): Promise<Error> {
+    if (
+      !this.providerFactory
+        .getSupportedProviders()
+        .includes(cluster.provider as CloudProvider)
+    ) {
+      return err;
+    }
     const provider = this.providerFactory.getProvider(
       cluster.provider as CloudProvider,
     ) as {
@@ -2242,6 +2441,7 @@ export class ClusterOrchestrationService {
     resourceId: string,
     nodeIp: string,
     access: NodeCredentials,
+    source: string = ClusterOrchestrationService.INSTALL_LOG_SOURCE_FILE,
   ): Promise<void> {
     try {
       const { byteOffset, truncated } =
@@ -2251,7 +2451,7 @@ export class ClusterOrchestrationService {
       const chunk = await this.execOnNode(
         nodeIp,
         access,
-        `tail -c +${byteOffset + 1} ${ClusterOrchestrationService.INSTALL_LOG_SOURCE_FILE} 2>/dev/null || true`,
+        `tail -c +${byteOffset + 1} ${source} 2>/dev/null || true`,
         10000,
       );
       if (chunk) {
@@ -2259,7 +2459,7 @@ export class ClusterOrchestrationService {
           operationId,
           resourceId,
           chunk,
-          ClusterOrchestrationService.INSTALL_LOG_SOURCE_FILE,
+          source,
         );
       }
     } catch (err) {

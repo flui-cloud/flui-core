@@ -12,11 +12,19 @@ export class IssueJoinTokenDto {
 
   @ApiPropertyOptional({
     description:
-      'CIDR of the private network the nodes share (the host firewall must allow it for node-to-node k3s traffic). Defaults to the /24 of the master IP.',
+      'CIDR of the private network the nodes share (the host firewall must allow it for node-to-node k3s traffic). Defaults to the network Flui built for the cluster; without one, to the /24 of a private master address, never of a public one.',
   })
   @IsOptional()
   @IsString()
   nodeNetwork?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Address of the machine that will join, where Flui reaches it over SSH afterwards. Defaults to the address it reports.',
+  })
+  @IsOptional()
+  @IsString()
+  host?: string;
 }
 
 export class IssuedJoinTokenResponseDto {
@@ -51,4 +59,25 @@ export class CompleteJoinDto {
   @IsOptional()
   @IsString()
   privateIp?: string;
+}
+
+export class ByosMasterInstallCommandDto {
+  @ApiProperty({
+    description:
+      'One-liner to run as root on the server; it retries while the creation prepares the install',
+  })
+  command: string;
+
+  @ApiProperty({ description: 'Token expiry (ISO 8601)' })
+  expiresAt: string;
+
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'The server the cluster was created for',
+  })
+  host: string | null;
+
+  @ApiProperty({ description: 'Name the machine is registered under' })
+  serverName: string;
 }

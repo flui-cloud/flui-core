@@ -12,18 +12,31 @@ import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
 import { ClusterStatus } from 'src/modules/infrastructure/clusters/entities/cluster.entity';
 import { printContextBanner } from '../../lib/context-banner';
 import { warnAboutHostArchitecture } from '../../lib/server-architecture-view';
+import { listClusters, ClusterSummary } from '../../lib/cluster-listing';
+import { ApiClient } from '../../lib/api-client';
+import { ConfigStorage } from '../../lib/config-storage';
+import { runOnOwnedHost } from '../../lib/owned-host-install';
+
+const JOIN_WAIT_MS = 20 * 60 * 1000;
+const JOIN_POLL_MS = 10_000;
 
 export default class NodeConnect extends Command {
   static readonly description =
-    'BYOS: join an existing Linux host to the cluster as a worker node (over SSH, no provisioning).';
+    'BYOS: join a Linux server you already own to a cluster on your own servers, as a worker (over SSH, no provisioning). Without --cluster it joins the control cluster; with --cluster, any cluster on your own servers, through the API, with a single-use install command run over your SSH access.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> --host 203.0.113.10',
+    '<%= config.bin %> <%= command.id %> --cluster edge --host 203.0.113.11',
     '<%= config.bin %> <%= command.id %> --host 10.0.0.12 --master-ip 10.0.0.11 --node-network 10.0.0.0/24',
     '<%= config.bin %> <%= command.id %> --host localhost --port 2223 --ssh-key ~/.flui/byos-local/operator_key --master-ip 10.89.0.2',
   ];
 
   static readonly flags = {
+    cluster: Flags.string({
+      char: 'c',
+      description:
+        'Name or ID of the cluster on your own servers to join. Default: the control cluster.',
+    }),
     host: Flags.string({
       description: 'IP or DNS of the existing host to join as a worker',
       required: true,
@@ -104,6 +117,17 @@ export default class NodeConnect extends Command {
 
   async run(): Promise<void> {
     const { flags } = await this.parse(NodeConnect);
+    if (flags.cluster) {
+      const target = await this.clusterNamed(flags.cluster);
+      if (
+        !['control', 'observability'].includes(
+          String(target.clusterType).toLowerCase(),
+        )
+      ) {
+        await this.joinThroughApi(target, flags);
+        return;
+      }
+    }
     const host = flags.host;
     const port = flags.port ?? 22;
     const user = flags.user ?? 'root';
@@ -233,5 +257,109 @@ export default class NodeConnect extends Command {
     } finally {
       await closeNestApp();
     }
+  }
+
+  private async clusterNamed(ref: string): Promise<ClusterSummary> {
+    const { clusters, apiError } = await listClusters();
+    const needle = ref.toLowerCase();
+    const match = clusters.find(
+      (c) => c.id === ref || c.name.toLowerCase() === needle,
+    );
+    if (!match) {
+      const why = apiError ? ` (the API could not be listed: ${apiError})` : '';
+      this.error(`Cluster "${ref}" not found${why}.`, { exit: 1 });
+    }
+    return match;
+  }
+
+  /**
+   * A cluster that lives only in the API's database: the API issues a
+   * single-use command, this machine runs it on the server with the
+   * operator's SSH access, and the server joins on its own.
+   */
+  private async joinThroughApi(
+    target: ClusterSummary,
+    flags: {
+      host: string;
+      port: number;
+      user: string;
+      'ssh-key'?: string;
+      'master-ip'?: string;
+      'node-network'?: string;
+    },
+  ): Promise<void> {
+    if (String(target.provider).toLowerCase() !== CloudProvider.BYOS) {
+      this.error(
+        `${target.name} runs on ${target.provider}: its machines change through its scaling group (\`flui scaling floor\`).`,
+        { exit: 1 },
+      );
+    }
+    if (flags.port !== 22) {
+      this.error(
+        'Flui reaches the machines of a workload cluster on SSH port 22.',
+        { exit: 1 },
+      );
+    }
+
+    const storage = new ConfigStorage();
+    const api = new ApiClient({
+      baseUrl: storage.getApiUrlOrThrow(),
+      apiKey: storage.getApiKeyOrThrow(),
+    });
+    printContextBanner({ cluster: { provider: 'byos', region: flags.host } });
+
+    const issued = await api.post<{
+      command: string;
+      serverName: string;
+      nodeNetwork?: string;
+    }>(`/infrastructure/clusters/${target.id}/join-tokens`, {
+      host: flags.host,
+      ...(flags['node-network'] ? { nodeNetwork: flags['node-network'] } : {}),
+      ...(flags['master-ip'] ? { masterIp: flags['master-ip'] } : {}),
+    });
+    console.log(
+      chalk.cyan(
+        `\n🔗 Joining ${flags.host} to ${target.name} as ${issued.serverName}\n`,
+      ),
+    );
+
+    try {
+      await getNestApp().then((app) =>
+        runOnOwnedHost(app.get(CliSshService), {
+          host: flags.host,
+          user: flags.user,
+          explicitKeyPath: flags['ssh-key'],
+          command: issued.command,
+          log: (m) => console.log(chalk.dim(`   ${m}`)),
+        }),
+      );
+    } catch (error: any) {
+      console.log(chalk.red(`\n❌ ${error.message}\n`));
+      console.log(
+        `   Run it yourself on ${flags.host} as root within 30 minutes:\n\n     ${chalk.cyan(issued.command)}\n`,
+      );
+      this.exit(1);
+    } finally {
+      await closeNestApp();
+    }
+
+    const spinner = ora(`Waiting for ${issued.serverName} to join...`).start();
+    const started = Date.now();
+    while (Date.now() - started < JOIN_WAIT_MS) {
+      await new Promise((r) => setTimeout(r, JOIN_POLL_MS));
+      const nodes = await api
+        .get<
+          Array<{ serverName: string; status: string }>
+        >(`/infrastructure/clusters/${target.id}/nodes`)
+        .catch(() => []);
+      const node = nodes.find((n) => n.serverName === issued.serverName);
+      if (String(node?.status).toLowerCase() === 'ready') {
+        spinner.succeed(`${issued.serverName} joined ${target.name}`);
+        return;
+      }
+    }
+    spinner.warn(
+      `${issued.serverName} has not reported back yet. On the server: tail -f /var/log/flui-install.log`,
+    );
   }
 }

@@ -62,8 +62,12 @@ const promString = (s: string) =>
  * for it, one at a time, inside the cluster's maintenance window.
  *
  * A cluster without a maintenance window is patched but never rebooted by
- * Flui; its nodes show as waiting for a reboot until someone sets one. A
- * cluster on servers the customer brings is left to the customer.
+ * Flui; its nodes show as waiting for a reboot until someone sets one. On
+ * servers the customer brings the same holds: the baseline is the state
+ * Flui's own install already left them in, and the switch and the window stay
+ * the customer's choice. A cluster whose kubeconfig Flui does not hold (a
+ * control cluster installed from a laptop) is skipped, since the plans run
+ * through it.
  */
 @Injectable()
 export class NodeMaintenanceService {
@@ -99,8 +103,7 @@ export class NodeMaintenanceService {
         relations: ['nodes'],
       });
       for (const cluster of clusters) {
-        if (!cluster.kubeconfigEncrypted || cluster.provider === 'byos')
-          continue;
+        if (!cluster.kubeconfigEncrypted) continue;
         try {
           await this.reconcile(cluster, new Date());
         } catch (error) {
@@ -291,7 +294,7 @@ export class NodeMaintenanceService {
       byServer('node_boot_time_seconds'),
     ]);
     const kube: Record<string, { marked: boolean; schedulable: boolean }> = {};
-    if (cluster.kubeconfigEncrypted && cluster.provider !== 'byos') {
+    if (cluster.kubeconfigEncrypted) {
       const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted);
       const nodes = await this.kube.listNodes(kubeconfig).catch(() => []);
       for (const n of nodes) {
@@ -331,9 +334,9 @@ export class NodeMaintenanceService {
   ): Promise<NodeMaintenanceView> {
     const cluster = await this.clusters.findOne({ where: { id: clusterId } });
     if (!cluster) throw new NotFoundException(`Cluster ${clusterId} not found`);
-    if (cluster.provider === 'byos') {
+    if (!cluster.kubeconfigEncrypted) {
       throw new BadRequestException(
-        'Servers you bring keep their own update settings: Flui does not change them.',
+        `Flui does not hold the kubeconfig of ${cluster.name}, so it cannot reach its nodes to change their updates.`,
       );
     }
     cluster.metadata = {

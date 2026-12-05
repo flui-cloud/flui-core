@@ -953,6 +953,10 @@ const MASK_EXEMPT: string[] = [
   'BuildStartedDto.commitSha', // modules/applications/dto/application-events.dto.ts
   'BuildStartedDto.operationId', // modules/applications/dto/application-events.dto.ts
   'BuildStartedDto.timestamp', // modules/applications/dto/application-events.dto.ts
+  'ByosMasterInstallCommandDto.command', // modules/infrastructure/clusters/dto/join-token.dto.ts
+  'ByosMasterInstallCommandDto.expiresAt', // modules/infrastructure/clusters/dto/join-token.dto.ts
+  'ByosMasterInstallCommandDto.host', // modules/infrastructure/clusters/dto/join-token.dto.ts
+  'ByosMasterInstallCommandDto.serverName', // modules/infrastructure/clusters/dto/join-token.dto.ts
   'ByosNodeSshTargetDto.host', // modules/infrastructure/clusters/dto/register-byos-node.dto.ts
   'ByosNodeSshTargetDto.port', // modules/infrastructure/clusters/dto/register-byos-node.dto.ts
   'ByosNodeSshTargetDto.user', // modules/infrastructure/clusters/dto/register-byos-node.dto.ts
@@ -2222,6 +2226,7 @@ const MASK_EXEMPT: string[] = [
   'IssuedJoinTokenResponseDto.nodeNetwork', // modules/infrastructure/clusters/dto/join-token.dto.ts
   'IssuedJoinTokenResponseDto.serverName', // modules/infrastructure/clusters/dto/join-token.dto.ts
   'IssuedJoinTokenResponseDto.token', // modules/infrastructure/clusters/dto/join-token.dto.ts
+  'IssueJoinTokenDto.host', // modules/infrastructure/clusters/dto/join-token.dto.ts
   'IssueJoinTokenDto.masterIp', // modules/infrastructure/clusters/dto/join-token.dto.ts
   'IssueJoinTokenDto.nodeNetwork', // modules/infrastructure/clusters/dto/join-token.dto.ts
   'KafkaAssistDto.conversation', // modules/database-console/dto/kafka-console.dto.ts

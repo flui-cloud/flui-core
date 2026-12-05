@@ -72,6 +72,7 @@ import { ClusterSshCleanupService } from './services/cluster-ssh-cleanup.service
 import { NodeAccessRecoveryService } from './services/node-access-recovery.service';
 import { K3sScriptService } from './services/k3s-script.service';
 import { ByosNodeJoinService } from './services/byos-node-join.service';
+import { ByosMasterInstallService } from './services/byos-master-install.service';
 import { ByosNodeRemovalService } from './services/byos-node-removal.service';
 import { ByosVNetService } from './services/byos-vnet.service';
 import { EncryptionModule } from 'src/modules/shared/encryption/encryption.module';
@@ -262,6 +263,7 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
     OrphanVolumesService,
     K3sScriptService,
     ByosNodeJoinService,
+    ByosMasterInstallService,
     ByosNodeRemovalService,
     ByosVNetService,
 

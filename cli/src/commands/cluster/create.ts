@@ -5,86 +5,40 @@ import { ApiClient } from '../../lib/api-client';
 import { ConfigStorage } from '../../lib/config-storage';
 import { listClusters } from '../../lib/cluster-listing';
 import { getRecommendedServerType } from '../../config/defaults';
+import {
+  HaPlanRefused,
+  fetchHaPlan,
+  haRequest,
+  nodeLines,
+  sizesOf,
+} from '../../lib/cluster-ha-plan';
+import { installOnOwnedHost } from '../../lib/owned-host-install-command';
+import { closeNestApp, getNestApp } from '../../lib/nest-app';
+import { CliSshService } from '../../services/cli-ssh.service';
+
+const BYOS = 'byos';
 
 const POLL_INTERVAL_MS = 5000;
 // The API waits for the install to end too, and gives a creation up to an hour.
 const MAX_WAIT_MS = 3_600_000;
-
-/** The sizes asked for, in order; the node size alone when none were. */
-function sizesOf(raw: string | undefined, nodeSize: string): string[] {
-  const sizes = (raw ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return sizes.length ? sizes : [nodeSize];
-}
-
-function nodeLines(plan: HaPlan | null, workerCount: number): string[] {
-  if (!plan) return [`  ${chalk.bold('Worker nodes:')} ${workerCount}`];
-  const width = Math.max(
-    6,
-    ...plan.servers.map((s) => s.zone.length),
-    ...plan.later.map((zone) => zone.length),
-  );
-  return [
-    `  ${chalk.bold('Availability:')} three locations (${plan.region})`,
-    ...plan.servers.map((s) => {
-      const role = s.role === 'data' ? 'copies of data' : 'votes';
-      const first = s.first ? ', starts the cluster' : '';
-      return `                ${s.zone.padEnd(width)} ${s.shape.padEnd(8)} ${role}${first}`;
-    }),
-    ...plan.later.map(
-      (zone) =>
-        `                ${zone.padEnd(width)} ${chalk.yellow('none available now: add it later')}`,
-    ),
-    ...(plan.measured === false
-      ? [
-          chalk.dim(
-            '                The provider declares these as close zones of one region; Flui has not measured them yet.',
-          ),
-        ]
-      : []),
-  ];
-}
-
-function haRequest(
-  ha: boolean,
-  sizes: string[],
-  completeLater: boolean,
-): Record<string, unknown> {
-  if (!ha) return {};
-  return {
-    highAvailability: 'three-locations',
-    shapes: sizes,
-    ...(completeLater ? { completeLater: true } : {}),
-  };
-}
-
-interface HaPlan {
-  region: string;
-  measured?: boolean;
-  servers: Array<{
-    zone: string;
-    shape: string;
-    role: 'data' | 'vote';
-    first: boolean;
-  }>;
-  later: string[];
-}
 
 export default class ClusterCreate extends Command {
   static readonly description =
     "Create a workload cluster. Defaults to the control cluster's provider " +
     'and region, and attaches to its environment VNet automatically when the ' +
     'provider needs one. Pass --provider to place it elsewhere: the API allows ' +
-    'that only when the control cluster permits cross-provider workloads.';
+    'that only when the control cluster permits cross-provider workloads. ' +
+    'With --provider byos --host, the cluster is installed on a server you ' +
+    'already own: Flui issues an install command and runs it there with your ' +
+    'SSH access, which never leaves this machine.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> my-workload',
     '<%= config.bin %> <%= command.id %> my-workload --node-size d2-4 --worker-count 2',
     '<%= config.bin %> <%= command.id %> my-workload --no-wait',
     '<%= config.bin %> <%= command.id %> edge --provider hetzner --region hel1',
-    '<%= config.bin %> <%= command.id %> edge --provider byos --flui-network',
+    '<%= config.bin %> <%= command.id %> edge --provider byos --host 203.0.113.10',
+    '<%= config.bin %> <%= command.id %> edge --provider byos --host 203.0.113.10 --print-command',
     '<%= config.bin %> <%= command.id %> edge --vnet 3f2a… --subnet 9c1b…',
     '<%= config.bin %> <%= command.id %> ha-hz --ha --region fsn1 --sizes cpx22,cx23',
   ];
@@ -114,6 +68,24 @@ export default class ClusterCreate extends Command {
         "Provider for the workload cluster. Defaults to the control cluster's " +
         'own. A different one is only accepted when the control cluster permits ' +
         'cross-provider workloads (the API refuses it otherwise).',
+    }),
+    host: Flags.string({
+      description:
+        'With --provider byos: address of the server you own that becomes the cluster. It must run Ubuntu 22.04 or 24.04, with nothing of a cluster on it, and be reachable on SSH port 22.',
+    }),
+    user: Flags.string({
+      description:
+        'With --provider byos: SSH user on --host, root or one with sudo.',
+      default: 'root',
+    }),
+    'ssh-key': Flags.string({
+      description:
+        'With --provider byos: private key that already opens --host. Without it, a key that already works is found, or one is authorized with the host password, asked once and never stored (or FLUI_SSH_PASSWORD).',
+    }),
+    'print-command': Flags.boolean({
+      description:
+        'With --provider byos: print the install command to run on the server yourself, instead of running it over SSH.',
+      default: false,
     }),
     'flui-network': Flags.boolean({
       description:
@@ -200,42 +172,6 @@ export default class ClusterCreate extends Command {
     }
   }
 
-  private async haPlan(
-    apiClient: ApiClient,
-    ha: boolean,
-    query: {
-      provider: string;
-      region: string;
-      shapes: string[];
-      completeLater: boolean;
-    },
-  ): Promise<HaPlan | null> {
-    if (!ha) return null;
-    const params = new URLSearchParams({
-      provider: query.provider,
-      region: query.region,
-      shapes: query.shapes.join(','),
-      completeLater: String(query.completeLater),
-    });
-    const plan = await apiClient.get<
-      HaPlan & {
-        layoutAvailable: boolean;
-        possible: boolean;
-        refusal: string | null;
-      }
-    >(`/infrastructure/clusters/high-availability/plan?${params}`);
-    if (!plan.possible) {
-      this.error(
-        plan.refusal ??
-          'This cluster cannot be created across three locations.',
-        {
-          exit: 1,
-        },
-      );
-    }
-    return plan;
-  }
-
   async run(): Promise<void> {
     const { args, flags } = await this.parse(ClusterCreate);
 
@@ -274,6 +210,7 @@ export default class ClusterCreate extends Command {
     if (
       flags.provider &&
       flags.provider !== control.provider &&
+      flags.provider !== BYOS &&
       !flags.region
     ) {
       this.warn(
@@ -298,8 +235,11 @@ export default class ClusterCreate extends Command {
       );
     }
 
-    const nodeSize =
-      flags['node-size'] ?? getRecommendedServerType(provider, region);
+    const ownedHost = provider === BYOS;
+    if (ownedHost) this.checkOwnedHostFlags(flags);
+    const nodeSize = ownedHost
+      ? BYOS
+      : (flags['node-size'] ?? getRecommendedServerType(provider, region));
 
     const fluiNetwork = flags['flui-network'] || !!flags['network-cidr'];
     if (fluiNetwork && flags.vnet) {
@@ -317,24 +257,34 @@ export default class ClusterCreate extends Command {
 
     await this.ensureNameFree(apiClient, args.name, provider);
 
-    const haPlan = await this.haPlan(apiClient, flags.ha, {
+    const haPlan = await fetchHaPlan(apiClient, flags.ha, {
       provider,
       region,
       shapes: sizes,
       completeLater: flags['complete-later'],
+    }).catch((error: unknown) => {
+      if (error instanceof HaPlanRefused)
+        this.error(error.message, { exit: 1 });
+      throw error;
     });
 
     console.log('');
     console.log(`  ${chalk.bold('Name:')}         ${args.name}`);
     console.log(`  ${chalk.bold('Provider:')}     ${provider}`);
-    console.log(
-      `  ${chalk.bold('Region:')}       ${region || '(provider default)'}`,
-    );
-    console.log(`  ${chalk.bold('Node size:')}    ${sizes.join(', ')}`);
+    if (!ownedHost) {
+      console.log(
+        `  ${chalk.bold('Region:')}       ${region || '(provider default)'}`,
+      );
+    }
+    if (ownedHost) {
+      console.log(`  ${chalk.bold('Server:')}       ${flags.host} (yours)`);
+    } else {
+      console.log(`  ${chalk.bold('Node size:')}    ${sizes.join(', ')}`);
+    }
     for (const line of nodeLines(haPlan, flags['worker-count'])) {
       console.log(line);
     }
-    if (fluiNetwork) {
+    if (fluiNetwork || ownedHost) {
       console.log(
         `  ${chalk.bold('Network:')}      built by Flui ` +
           `(${flags['network-cidr'] ?? 'default range'})`,
@@ -357,8 +307,19 @@ export default class ClusterCreate extends Command {
       }>('/infrastructure/clusters', {
         name: args.name,
         provider,
-        region,
+        region: ownedHost ? BYOS : region,
         nodeSize: sizes[0],
+        ...(ownedHost
+          ? {
+              sharedStorageEnabled: false,
+              metadata: {
+                byos: {
+                  host: flags.host,
+                  ...(flags.user === 'root' ? {} : { user: flags.user }),
+                },
+              },
+            }
+          : {}),
         workerCount: flags['worker-count'],
         ...haRequest(flags.ha, sizes, flags['complete-later']),
         ...(fluiNetwork
@@ -394,6 +355,25 @@ export default class ClusterCreate extends Command {
       this.exit(1);
     }
 
+    if (ownedHost) {
+      const ran = await installOnOwnedHost(
+        apiClient,
+        clusterId,
+        {
+          host: flags.host!,
+          user: flags.user,
+          sshKey: flags['ssh-key'],
+          printOnly: flags['print-command'] || flags['no-wait'],
+          name: args.name,
+        },
+        async () => {
+          const app = await getNestApp();
+          return { ssh: app.get(CliSshService), close: closeNestApp };
+        },
+      );
+      if (!ran) return;
+    }
+
     if (flags['no-wait']) {
       console.log(
         chalk.dim(
@@ -404,6 +384,32 @@ export default class ClusterCreate extends Command {
     }
 
     await this.waitForCreation(apiClient, operationId, args.name, MAX_WAIT_MS);
+  }
+
+  private checkOwnedHostFlags(flags: {
+    host?: string;
+    ha: boolean;
+    'worker-count': number;
+    vnet?: string;
+  }): void {
+    if (!flags.host) {
+      this.error(
+        'A cluster on your own server needs the server: pass --host <address>.',
+        { exit: 1 },
+      );
+    }
+    if (flags.ha || flags['worker-count'] > 0) {
+      this.error(
+        'A cluster on your own servers starts with one machine. Add the others with `flui node connect --cluster <name> --host <address>` once it is ready.',
+        { exit: 1 },
+      );
+    }
+    if (flags.vnet) {
+      this.error(
+        'A cluster on your own servers is on the network Flui builds for it; --vnet does not apply.',
+        { exit: 1 },
+      );
+    }
   }
 
   private async waitForCreation(

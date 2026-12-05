@@ -207,11 +207,20 @@ describe('node maintenance on a cluster', () => {
     expect(applied).toHaveLength(1);
   });
 
-  it('leaves clusters on servers the customer brings to the customer', async () => {
+  it('keeps servers the customer brings at the baseline Flui installed them with', async () => {
     const { service, cluster, kube } = setup({});
     cluster.provider = 'byos';
     await service.tick();
-    expect(kube.applyManifest).not.toHaveBeenCalled();
+    expect(kube.applyManifest).toHaveBeenCalled();
+  });
+
+  it('skips a cluster whose kubeconfig Flui does not hold', async () => {
+    const { service, cluster, kube } = setup({});
+    cluster.provider = 'byos';
+    (cluster as { kubeconfigEncrypted?: string | null }).kubeconfigEncrypted =
+      null;
+    await service.tick();
+    expect(kube.readObject).not.toHaveBeenCalled();
   });
 
   it('can be turned off', async () => {

@@ -205,3 +205,27 @@ describe('ClusterValidationService node size', () => {
     await expect(validate('DEV1-M')).resolves.toBeNull();
   });
 });
+
+describe('ClusterValidationService — a server the operator owns', () => {
+  it('asks no provider for sizes or for leftover servers, since nothing is bought', async () => {
+    const getNodeSizes = jest.fn();
+    const providerFactory = { getProvider: jest.fn() };
+    const service = new ClusterValidationService(
+      { findOne: jest.fn().mockResolvedValue(null) } as never,
+      { getNodeSizes } as never,
+      providerFactory as never,
+      { get: jest.fn(), set: jest.fn() } as never,
+    );
+
+    await expect(
+      service.validateCreateClusterRequest({
+        name: 'edge',
+        provider: CloudProvider.BYOS,
+        region: 'byos',
+        nodeSize: 'byos',
+      } as never),
+    ).resolves.toBeNull();
+    expect(getNodeSizes).not.toHaveBeenCalled();
+    expect(providerFactory.getProvider).not.toHaveBeenCalled();
+  });
+});

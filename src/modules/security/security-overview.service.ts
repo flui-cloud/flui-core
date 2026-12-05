@@ -189,7 +189,7 @@ export class SecurityOverviewService {
     cluster: ClusterEntity,
   ): Promise<Map<string, string>> {
     const out = new Map<string, string>();
-    if (!cluster.kubeconfigEncrypted || cluster.provider === 'byos') return out;
+    if (!cluster.kubeconfigEncrypted) return out;
     try {
       const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted);
       for (const node of await this.kube.listNodes(kubeconfig)) {

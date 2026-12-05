@@ -24,11 +24,18 @@ import {
 } from '../../../providers/core/firewall/nftables-ruleset';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import { getScriptsBaseUrl } from '../../../../config/bootstrap.config';
-import { buildSystemNipHostname } from '../../../dns/utils/nip-hostname.util';
 import { SharedStorageExportReconciler } from './shared-storage-export.reconciler';
 import { K3S_DEFAULT_VERSION } from '../constants';
 import { k3sArtifactEnv } from '../../../../config/k3s-artifacts.config';
 import { ARM_SERVER_WARNING } from '../../../providers/core/catalogue/server-architecture';
+import { VNetSubnetEntity } from '../../vnets/entities/vnet-subnet.entity';
+import { VNetImplementation } from '../../vnets/entities/vnet.entity';
+import { ClusterOrchestrationService } from './cluster-orchestration.service';
+import {
+  byosInstallBaseUrl,
+  byosNodeNetwork,
+  renderDetachedInstall,
+} from '../utils/byos-install.util';
 
 const TOKEN_TTL_MS = 30 * 60 * 1000;
 const RULESET_PATH = '/etc/flui/flui-firewall.nft';
@@ -39,6 +46,7 @@ interface JoinToken {
   serverName: string;
   nodeNetwork?: string;
   masterIp: string;
+  host?: string;
   acmeStaging: boolean;
   useLatest: boolean;
   createdAt: number;
@@ -68,11 +76,16 @@ export class ByosNodeJoinService {
     private readonly firewallReconciliation: FirewallReconciliationService,
     @Optional()
     private readonly sharedStorageExport?: SharedStorageExportReconciler,
+    @Optional()
+    @InjectRepository(VNetSubnetEntity)
+    private readonly subnets?: Repository<VNetSubnetEntity>,
+    @Optional()
+    private readonly orchestration?: ClusterOrchestrationService,
   ) {}
 
   async issueToken(
     clusterId: string,
-    input: { nodeNetwork?: string; masterIp?: string },
+    input: { nodeNetwork?: string; masterIp?: string; host?: string },
   ): Promise<IssuedJoinToken> {
     const cluster = await this.loadByosCluster(clusterId);
 
@@ -82,7 +95,9 @@ export class ByosNodeJoinService {
         'No master address available — pass masterIp (the address the new node uses to reach the master k3s API).',
       );
     }
-    const nodeNetwork = input.nodeNetwork || this.toSlash24(masterIp);
+    const nodeNetwork =
+      input.nodeNetwork ||
+      byosNodeNetwork(await this.fluiNetworkOf(cluster), masterIp);
     const serverName = this.allocateWorkerName(cluster);
 
     const raw = randomBytes(24).toString('base64url');
@@ -93,6 +108,7 @@ export class ByosNodeJoinService {
       serverName,
       nodeNetwork,
       masterIp,
+      ...(input.host?.trim() ? { host: input.host.trim() } : {}),
       acmeStaging: !!(cluster.metadata as any)?.acmeStaging,
       useLatest: !!(cluster.metadata as any)?.useLatest,
       createdAt: now,
@@ -144,6 +160,24 @@ export class ByosNodeJoinService {
     meta.joinTokens[index] = { ...token, usedAt: Date.now() };
     cluster.metadata = meta;
     await this.clusterRepository.save(cluster);
+
+    if (this.orchestration && (await this.joinsFluiNetwork(cluster))) {
+      const { node, script } = await this.orchestration.prepareByosWorker(
+        cluster,
+        token.serverName,
+      );
+      return renderDetachedInstall({
+        script,
+        unit: 'flui-join',
+        role: 'worker',
+        complete: {
+          url: this.joinUrl(cluster, token.masterIp, rawToken, 'complete'),
+          serverName: token.serverName,
+          privateIp: node.privateIp ?? null,
+          insecure: token.acmeStaging,
+        },
+      });
+    }
 
     const k3sToken = this.encryptionService.decrypt(cluster.k3sTokenEncrypted);
     const caPublicKey = await this.caManager.nodeTrustKeys();
@@ -197,14 +231,13 @@ export class ByosNodeJoinService {
       throw new UnauthorizedException('Join token expired');
     }
 
+    const reachAt = token.host || body.privateIp;
     const node = await this.clusterOperations.registerByosNode(clusterId, {
       serverName: body.serverName || token.serverName,
       nodeType: 'worker',
       privateIp: body.privateIp,
-      ipAddress: body.privateIp,
-      byos: body.privateIp
-        ? { host: body.privateIp, port: 22, user: 'root' }
-        : undefined,
+      ipAddress: reachAt,
+      byos: reachAt ? { host: reachAt, port: 22, user: 'root' } : undefined,
     });
 
     await this.tryReconcileFirewall(
@@ -254,9 +287,23 @@ export class ByosNodeJoinService {
     return `${cluster.name}-worker-${workers + pending + 1}`;
   }
 
-  private toSlash24(ip: string): string | undefined {
-    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.\d{1,3}$/.exec(ip.trim());
-    return m ? `${m[1]}.${m[2]}.${m[3]}.0/24` : undefined;
+  private async fluiNetworkOf(cluster: ClusterEntity): Promise<string | null> {
+    const subnetId = (
+      cluster.metadata as { vnetConfig?: { subnetId?: string } } | null
+    )?.vnetConfig?.subnetId;
+    if (!subnetId || !this.subnets) return null;
+    const subnet = await this.subnets
+      .findOne({ where: { id: subnetId }, relations: ['vnet'] })
+      .catch(() => null);
+    return subnet?.vnet?.implementation === VNetImplementation.WIREGUARD
+      ? (subnet.ipRange ?? null)
+      : null;
+  }
+
+  /** A workload on the network Flui built joins it like a bought worker; a control on its own server keeps the plain join. */
+  private async joinsFluiNetwork(cluster: ClusterEntity): Promise<boolean> {
+    if (isControlClusterType(cluster.clusterType)) return false;
+    return !!(await this.fluiNetworkOf(cluster));
   }
 
   private async tryReconcileFirewall(
@@ -279,10 +326,10 @@ export class ByosNodeJoinService {
     rawToken: string,
     suffix: '' | 'complete',
   ): string {
-    const override = process.env.FLUI_PUBLIC_JOIN_BASE_URL;
-    const base =
-      override?.replace(/\/$/, '') ||
-      `https://${buildSystemNipHostname('api', masterIp, cluster.nipHostnameToken)}`;
+    const base = byosInstallBaseUrl(process.env, {
+      masterIp,
+      nipHostnameToken: cluster.nipHostnameToken,
+    });
     const path = `/api/v1/infrastructure/clusters/${cluster.id}/join/${rawToken}`;
     return suffix ? `${base}${path}/${suffix}` : `${base}${path}`;
   }
@@ -294,7 +341,10 @@ export class ByosNodeJoinService {
   ): string {
     const url = this.joinUrl(cluster, masterIp, rawToken, '');
     const insecure = (cluster.metadata as any)?.acmeStaging ? '-k ' : '';
-    const resolve = url.includes('.nip.io')
+    const ownNip =
+      new URL(url).host.endsWith('.nip.io') &&
+      url.includes(masterIp.replaceAll('.', '-'));
+    const resolve = ownNip
       ? `--resolve "${new URL(url).host}:443:${masterIp}" `
       : '';
     return `curl ${insecure}-fsSL ${resolve}"${url}" | sudo bash`;

@@ -159,7 +159,8 @@ export class ClusterCreationService {
           `Cross-provider cluster ${dto.name} (${dto.provider}) has no VNet supplied; deferring to provider policy`,
         );
       }
-      hasUsableSubnet = !!dto.vnetConfig;
+      hasUsableSubnet =
+        !!dto.vnetConfig || this.buildsItsOwnNetwork(dto.provider);
     } else {
       metadata.vnetConfig = {
         vnetId: envSubnet.vnetId,
@@ -172,6 +173,7 @@ export class ClusterCreationService {
       hasUsableSubnet = true;
     }
 
+    assertOwnedHost(dto, clusterType);
     await this.enforceProviderPolicies(dto, clusterType, hasUsableSubnet);
     const haPlan = (await this.haPlans?.plan(dto)) ?? null;
     const ha = haCreationFacts(haPlan);
@@ -221,7 +223,9 @@ export class ClusterCreationService {
       // The architecture works on both OBSERVABILITY and WORKLOAD clusters;
       // the cluster-type discriminator is only for the future split where
       // observability gets its own dedicated topology.
-      sharedStorageEnabled: dto.sharedStorageEnabled !== false,
+      sharedStorageEnabled:
+        dto.provider !== CloudProvider.BYOS &&
+        dto.sharedStorageEnabled !== false,
       sharedStorageVolumeSizeGb: dto.sharedStorageVolumeSizeGb ?? 20,
       metadata: { ...metadata, ...ha.clusterMetadata },
     });
@@ -612,6 +616,44 @@ export class ClusterCreationService {
           ? (this.managementAddress.publicAddressOf(control) ?? null)
           : null,
       },
+    });
+  }
+}
+
+/**
+ * A workload cluster on a server the operator owns names the server, and
+ * starts with that one machine: there is nothing to buy workers from, and the
+ * API reaches the node on port 22 with its own certificates once the install
+ * command has run there.
+ */
+export function assertOwnedHost(
+  dto: CreateClusterDto,
+  clusterType: ClusterType,
+): void {
+  if (dto.provider !== CloudProvider.BYOS) return;
+  if (clusterType !== ClusterType.WORKLOAD) return;
+  const byos = (dto.metadata as { byos?: { host?: unknown; port?: unknown } })
+    ?.byos;
+  const host = typeof byos?.host === 'string' ? byos.host.trim() : '';
+  if (!host || /\s/.test(host)) {
+    throw new BadRequestException({
+      code: 'BYOS_HOST_REQUIRED',
+      message:
+        'A cluster on your own server needs the address of that server (metadata.byos.host).',
+    });
+  }
+  if (byos?.port !== undefined && Number(byos.port) !== 22) {
+    throw new BadRequestException({
+      code: 'BYOS_SSH_PORT_UNSUPPORTED',
+      message:
+        'Flui reaches the machines of a workload cluster on SSH port 22. Another port is supported only for a control cluster created with `flui env create --host`.',
+    });
+  }
+  if ((dto.workerCount ?? 0) > 0) {
+    throw new BadRequestException({
+      code: 'BYOS_WORKERS_NOT_BOUGHT',
+      message:
+        'A cluster on your own servers starts with one machine. Add the others with `flui node connect --cluster <name> --host <address>` once it is ready.',
     });
   }
 }
