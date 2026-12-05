@@ -441,6 +441,20 @@ describe('a tenant on an installation with more than one cluster', () => {
     ]);
   });
 
+  it('narrows instead for a guest when locating it throws, keeping only the platform’s practice', async () => {
+    const { service, placements } = build(
+      rows,
+      { ...tenantAccess('guest-1'), isSandbox: true },
+      [],
+    );
+    (placements.placementsOf as jest.Mock).mockRejectedValue(
+      new Error('inventory down'),
+    );
+    expect((await service.list(principal('guest-1'))).map((e) => e.id)).toEqual(
+      ['platform'],
+    );
+  });
+
   it('does not go looking for a reader it would answer without', async () => {
     const { service, placements } = build(rows, operatorAccess(), [
       { clusterId: 'c1' },

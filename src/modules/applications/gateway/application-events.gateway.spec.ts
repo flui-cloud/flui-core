@@ -49,6 +49,7 @@ describe('subscribing to an application room', () => {
     operation?: { userId?: string | null } | null;
     sections?: { key: string; level: string }[];
     withheld?: string[];
+    guest?: boolean;
   }) => {
     const applications = {
       findOne: jest.fn().mockResolvedValue(opts.app ?? null),
@@ -67,6 +68,7 @@ describe('subscribing to an application room', () => {
       findOne: jest.fn().mockResolvedValue(opts.operation ?? null),
     };
     const policy = {
+      resolveAccess: jest.fn().mockResolvedValue({ isSandbox: !!opts.guest }),
       resolveSectionAccess: jest.fn().mockResolvedValue(opts.sections ?? []),
       check: jest.fn((_p: unknown, action: string) =>
         Promise.resolve(!(opts.withheld ?? []).includes(action)),
@@ -97,6 +99,20 @@ describe('subscribing to an application room', () => {
       IAM_PERMISSION.APP_READ,
       { id: 'a1' },
     );
+  });
+
+  it('puts a guest in the room told only what a guest may know', async () => {
+    const { gateway } = build({
+      app: { id: 'a1' },
+      mayRead: true,
+      guest: true,
+      withheld: [IAM_PERMISSION.DATA_ACCESS],
+    });
+    const client = socket(person('visitor'));
+
+    await gateway.handleSubscribe({ appId: 'a1' }, client as never);
+
+    expect(client.joined).toEqual(['application:a1', 'application-guests:a1']);
   });
 
   it('keeps a reader without data:access out of the room that carries logs and crash evidence', async () => {
@@ -284,7 +300,10 @@ describe('an administrator’s agent key does not inherit the bypass', () => {
       { can: jest.fn().mockResolvedValue(mayRead) } as never,
       { findOne: jest.fn() } as never,
       { findOne: jest.fn() } as never,
-      { resolveSectionAccess: jest.fn().mockResolvedValue([]) } as never,
+      {
+        resolveAccess: jest.fn().mockResolvedValue({ isSandbox: false }),
+        resolveSectionAccess: jest.fn().mockResolvedValue([]),
+      } as never,
     );
 
   const keyed = (scopes: string[]): AuthenticatedUser => ({
@@ -321,7 +340,10 @@ describe('an administrator’s agent key does not inherit the bypass', () => {
       { can: jest.fn().mockResolvedValue(true) } as never,
       { findOne: jest.fn() } as never,
       { findOne: jest.fn() } as never,
-      { resolveSectionAccess: jest.fn().mockResolvedValue([]) } as never,
+      {
+        resolveAccess: jest.fn().mockResolvedValue({ isSandbox: false }),
+        resolveSectionAccess: jest.fn().mockResolvedValue([]),
+      } as never,
     );
     const client = socket(keyed(['mcp:mail:read']));
 
@@ -438,11 +460,17 @@ describe('what reaches the data room of an application', () => {
       {} as never,
       {} as never,
     );
+    const target = (room: string, except?: string) => ({
+      except: (other: string) => target(room, other),
+      emit: (event: string, payload: unknown) =>
+        sent.push({
+          room: except ? `${room} except ${except}` : room,
+          event,
+          payload,
+        }),
+    });
     (gateway as unknown as { server: unknown }).server = {
-      to: (room: string) => ({
-        emit: (event: string, payload: unknown) =>
-          sent.push({ room, event, payload }),
-      }),
+      to: (room: string) => target(room),
     };
     return { gateway, sent };
   };
@@ -461,5 +489,31 @@ describe('what reaches the data room of an application', () => {
       ['build:b2', 'application:build:log'],
       ['application:a1', 'application:build:started'],
     ]);
+  });
+
+  it('tells guests of a rollout without the namespace and the nodes, and everybody else in full', () => {
+    const { gateway, sent } = emitted();
+    const snapshot = {
+      namespace: 'user-operator',
+      pods: [{ name: 'web-1', node: 'worker-3', phase: 'Running' }],
+    };
+
+    gateway.emitRolloutCompleted('a1', {
+      appId: 'a1',
+      runtimeSnapshot: snapshot,
+    } as never);
+
+    expect(sent.map((s) => s.room)).toEqual([
+      'application:a1 except application-guests:a1',
+      'application-guests:a1',
+    ]);
+    expect(
+      (sent[0].payload as { runtimeSnapshot: unknown }).runtimeSnapshot,
+    ).toEqual(snapshot);
+    expect(
+      (sent[1].payload as { runtimeSnapshot: unknown }).runtimeSnapshot,
+    ).toEqual({
+      pods: [{ name: 'web-1', phase: 'Running' }],
+    });
   });
 });

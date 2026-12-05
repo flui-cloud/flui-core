@@ -179,6 +179,51 @@ function ownFleet(body: unknown, scope: SandboxScope): unknown {
   };
 }
 
+const PLACEMENT_KEYS = ['nodeName', 'hostIP', 'podIP'] as const;
+
+/** A pod without the machine it runs on: on a shared cluster that is the operator's business. */
+const withoutPlacement = (pod: unknown): unknown => {
+  const o = asObject(pod);
+  if (!o) return pod;
+  const rest = { ...o };
+  for (const key of PLACEMENT_KEYS) delete rest[key];
+  return rest;
+};
+
+/** An event or a revision without who acted, when the application is not the guest's. */
+const withoutActor = (row: unknown): unknown => {
+  const o = asObject(row);
+  if (!o) return row;
+  const { actor: _actor, deployedBy: _by, ...rest } = o;
+  return rest;
+};
+
+const ownsApp = (scope: SandboxScope, params: SandboxRouteParams): boolean => {
+  const app = params.id ?? params.appId;
+  return !!app && scope.applicationIds.has(app);
+};
+
+/**
+ * An application's runtime as a guest sees it, over HTTP and on the socket
+ * alike: without its namespace and without the node each pod runs on.
+ */
+export function guestRuntimeView(body: unknown): unknown {
+  const runtime = asObject(body);
+  if (!runtime) return body;
+  const { namespace: _ns, ...rest } = runtime;
+  return Array.isArray(rest.pods)
+    ? {
+        ...rest,
+        pods: rest.pods.map((pod) => {
+          const o = asObject(pod);
+          if (!o) return pod;
+          const { node: _node, ...podRest } = o;
+          return podRest;
+        }),
+      }
+    : rest;
+}
+
 export const SANDBOX_PROJECTIONS: SandboxProjectionRule[] = [
   {
     // The showcase is somebody else's application, shown on purpose — but where
@@ -421,6 +466,82 @@ export const SANDBOX_PROJECTIONS: SandboxProjectionRule[] = [
     needs: ['clusterId'],
     why: 'The home tiles, for the cluster the tenancy runs on and no other.',
     project: (body, scope) => ownFleet(body, scope),
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/applications/:id/debug/pods',
+    needs: [],
+    why: 'Which node a pod runs on, and its addresses, belong to the operator of a shared cluster.',
+    project: (body) =>
+      Array.isArray(body) ? body.map(withoutPlacement) : withoutPlacement(body),
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/applications/:id/debug/pod/:podName',
+    needs: [],
+    why: 'Which node a pod runs on, and its addresses, belong to the operator of a shared cluster.',
+    project: (body) => withoutPlacement(body),
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/applications/:id/runtime',
+    needs: [],
+    why: 'The namespace and the node names behind an application stay with the operator.',
+    project: (body) => guestRuntimeView(body),
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/observability/applications/:id/metrics',
+    needs: ['applicationIds'],
+    why: "Where an application runs, only for the guest's own.",
+    project: (body, scope, params) => {
+      const metrics = asObject(body);
+      if (!metrics || ownsApp(scope, params)) return body;
+      const { namespace: _ns, ...rest } = metrics;
+      return rest;
+    },
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/applications/:id/events',
+    needs: ['applicationIds'],
+    why: "Who acted on an application someone else runs — the operator's own address — is not a guest's to read.",
+    project: (body, scope, params) => {
+      const page = asObject(body);
+      if (!page || ownsApp(scope, params) || !Array.isArray(page.events))
+        return body;
+      return { ...page, events: page.events.map(withoutActor) };
+    },
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/applications/:id/revisions',
+    needs: ['applicationIds'],
+    why: 'Who deployed an application someone else runs is not a guest’s to read.',
+    project: (body, scope, params) =>
+      ownsApp(scope, params) || !Array.isArray(body)
+        ? body
+        : body.map(withoutActor),
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/applications/:id/revisions/:revisionId',
+    needs: ['applicationIds'],
+    why: 'Who deployed an application someone else runs is not a guest’s to read.',
+    project: (body, scope, params) =>
+      ownsApp(scope, params) ? body : withoutActor(body),
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/catalog/installs/:id',
+    needs: ['clusterId'],
+    why: 'An install names the cluster it runs on only when that is the tenancy’s own.',
+    project: (body, scope) => {
+      const install = asObject(body);
+      if (!install || install.clusterId === scope.clusterId) return body;
+      const { clusterId: _cluster, ...rest } = install;
+      return rest;
+    },
   },
 ];
 

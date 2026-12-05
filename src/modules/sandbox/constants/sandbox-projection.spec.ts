@@ -680,3 +680,113 @@ describe('sandbox response projection', () => {
     });
   });
 });
+
+describe('what a guest reads about pods and the people behind an application', () => {
+  const pod = {
+    name: 'web-1',
+    nodeName: 'worker-3',
+    hostIP: '10.0.0.4',
+    podIP: '10.42.1.9',
+    phase: 'Running',
+  };
+
+  it('takes the node and the addresses off a pod, even the guest’s own', () => {
+    const own = scope({ applicationIds: new Set(['mine']) });
+    expect(
+      project('GET', '/applications/mine/debug/pods', [pod], own, {
+        id: 'mine',
+      }),
+    ).toEqual([{ name: 'web-1', phase: 'Running' }]);
+    expect(
+      project('GET', '/applications/mine/debug/pod/web-1', pod, own, {
+        id: 'mine',
+        podName: 'web-1',
+      }),
+    ).toEqual({ name: 'web-1', phase: 'Running' });
+  });
+
+  it('takes the namespace and the node names off the runtime view', () => {
+    expect(
+      project(
+        'GET',
+        '/applications/mine/runtime',
+        {
+          namespace: 'user-guest-1',
+          pods: [{ name: 'web-1', node: 'worker-3', phase: 'Running' }],
+        },
+        scope(),
+        { appId: 'mine' },
+      ),
+    ).toEqual({ pods: [{ name: 'web-1', phase: 'Running' }] });
+  });
+
+  it('drops who acted on an application someone else runs, and keeps it on the guest’s own', () => {
+    const events = {
+      events: [
+        { type: 'deploy', actor: { id: 'u1', name: 'operator@example.com' } },
+      ],
+      total: 1,
+    };
+    expect(
+      project('GET', '/applications/showcase-1/events', events, scope(), {
+        id: 'showcase-1',
+      }),
+    ).toEqual({ events: [{ type: 'deploy' }], total: 1 });
+    const own = scope({ applicationIds: new Set(['mine']) });
+    expect(
+      project('GET', '/applications/mine/events', events, own, { id: 'mine' }),
+    ).toEqual(events);
+    expect(
+      project(
+        'GET',
+        '/applications/showcase-1/revisions',
+        [
+          {
+            id: 'r1',
+            deployedBy: 'u1',
+            actor: { name: 'operator@example.com' },
+          },
+        ],
+        scope(),
+        { id: 'showcase-1' },
+      ),
+    ).toEqual([{ id: 'r1' }]);
+  });
+
+  it('hides where somebody else’s application runs in its metrics, and an install’s foreign cluster', () => {
+    expect(
+      project(
+        'GET',
+        '/observability/applications/showcase-1/metrics',
+        { namespace: 'user-operator', cpu: 1 },
+        scope(),
+        { appId: 'showcase-1' },
+      ),
+    ).toEqual({ cpu: 1 });
+    expect(
+      project(
+        'GET',
+        '/observability/applications/mine/metrics',
+        { namespace: 'user-guest-1', cpu: 1 },
+        scope({ applicationIds: new Set(['mine']) }),
+        { appId: 'mine' },
+      ),
+    ).toEqual({ namespace: 'user-guest-1', cpu: 1 });
+    expect(
+      project(
+        'GET',
+        '/catalog/installs/i1',
+        { id: 'i1', clusterId: 'other' },
+        scope(),
+      ),
+    ).toEqual({ id: 'i1' });
+    expect(
+      project(
+        'GET',
+        '/catalog/installs/i1',
+        { id: 'i1', clusterId: 'own-cluster' },
+        scope(),
+      ),
+    ).toEqual({ id: 'i1', clusterId: 'own-cluster' });
+  });
+});

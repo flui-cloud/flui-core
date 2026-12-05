@@ -254,7 +254,9 @@ export class OperatingContextService {
    * that axis open — {@link needsPlacements} is the whole of that condition, so
    * the ordinary reader still costs exactly one query. A failure here is `null`
    * and never an empty list: an inventory that cannot be read must widen the
-   * answer back to what it was, not quietly withhold the local practice.
+   * answer back to what it was, not quietly withhold the local practice. A
+   * guest is the exception: widening would hand it the practice of clusters it
+   * shares nothing with, so for a guest the failure narrows instead.
    */
   private async whereTheirWorkSits(
     access: PrincipalAccess,
@@ -268,7 +270,7 @@ export class OperatingContextService {
       return await this.placements.placementsOf(access, CONTEXT_READ);
     } catch (e) {
       this.logger.warn(`could not locate the reader's resources: ${e}`);
-      return null;
+      return access.isSandbox ? [] : null;
     }
   }
 

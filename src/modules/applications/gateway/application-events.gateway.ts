@@ -39,6 +39,8 @@ import {
 } from '../dto/application-events.dto';
 import { WS_CORS } from '../../../config/cors-origin.config';
 import { CrashDiagnosisDto } from '../../scaling/dto/crash-diagnosis.dto';
+import { guestRuntimeView } from '../../sandbox/constants/sandbox-projection';
+import { principalFromUser } from '../../iam/interfaces/iam.types';
 import { AuditService } from '../../audit/audit.service';
 import { AuditOutcome } from '../../audit/entities/audit-event.entity';
 import { actorOf } from '../../auth/utils/actor.util';
@@ -72,6 +74,9 @@ import {
  * evidence — joined only by whoever also holds `data:access` on it.
  */
 export const dataRoom = (appId: string) => `application-data:${appId}`;
+
+/** The guests and visitors in an application room, told what a guest may know. */
+export const guestRoom = (appId: string) => `application-guests:${appId}`;
 
 @WebSocketGateway({
   cors: WS_CORS,
@@ -135,6 +140,7 @@ export class ApplicationEventsGateway implements OnGatewayInit {
     if (await this.mayReadApplicationData(appId, client)) {
       client.join(dataRoom(appId));
     }
+    if (await this.isGuest(client)) client.join(guestRoom(appId));
     this.logger.log(`Client ${client.id} subscribed to application ${appId}`);
     client.emit('subscribed', { appId, room: roomName });
   }
@@ -155,6 +161,21 @@ export class ApplicationEventsGateway implements OnGatewayInit {
     // An application nobody has and one somebody else has get the same answer.
     if (!app) return false;
     return this.access.can(user, IAM_PERMISSION.APP_READ, app);
+  }
+
+  /**
+   * A guest of a shared cluster, or a visitor. A lookup that fails counts as
+   * one: the guest room is told less, never more.
+   */
+  private async isGuest(client: Socket): Promise<boolean> {
+    const user = client.data.user as AuthenticatedUser | undefined;
+    if (!user || carriesAdminReach(user)) return false;
+    try {
+      return (await this.policy.resolveAccess(principalFromUser(user)))
+        .isSandbox;
+    } catch {
+      return true;
+    }
   }
 
   /** The same question the data routes of an application ask: `data:access` on it. */
@@ -213,6 +234,7 @@ export class ApplicationEventsGateway implements OnGatewayInit {
     const roomName = `application:${appId}`;
     client.leave(roomName);
     client.leave(dataRoom(appId));
+    client.leave(guestRoom(appId));
     this.logger.log(
       `Client ${client.id} unsubscribed from application ${appId}`,
     );
@@ -298,7 +320,12 @@ export class ApplicationEventsGateway implements OnGatewayInit {
   emitRolloutCompleted(appId: string, dto: RolloutCompletedDto): void {
     this.server
       .to(`application:${appId}`)
+      .except(guestRoom(appId))
       .emit('application:rollout:completed', dto);
+    this.server.to(guestRoom(appId)).emit('application:rollout:completed', {
+      ...dto,
+      runtimeSnapshot: guestRuntimeView(dto.runtimeSnapshot),
+    });
     this.logger.log(
       `[${appId}] rollout completed (${dto.operation}) in ${dto.duration}ms`,
     );
