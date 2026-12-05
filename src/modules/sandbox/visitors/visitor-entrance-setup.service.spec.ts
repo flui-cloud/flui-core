@@ -1,6 +1,9 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
-import { VisitorEntranceSetupService } from './visitor-entrance-setup.service';
+import {
+  VisitorEntranceSetupService,
+  localCopyOfRemoteEntrance,
+} from './visitor-entrance-setup.service';
 import { loadVisitorConfig } from './visitor.config';
 
 describe('VisitorEntranceSetupService', () => {
@@ -11,6 +14,7 @@ describe('VisitorEntranceSetupService', () => {
     PUBLIC_API_URL: 'http://localhost:3000',
     ZITADEL_SERVICE_ACCOUNT_PAT: 'service-pat',
     OIDC_ISSUER: 'https://auth.example.test',
+    SANDBOX_VISITOR_ENTRANCE_FROM_LOCAL: 'true',
   };
 
   const build = (
@@ -114,5 +118,35 @@ describe('VisitorEntranceSetupService', () => {
       await build().service.setUp({ ...ENV, ZITADEL_SERVICE_ACCOUNT_PAT: '' }),
     ).toBe(false);
     expect(await build(ENV, null).service.setUp({ ...ENV })).toBe(false);
+  });
+
+  it('leaves a real installation’s entrance alone when a copy on this machine starts against its identity provider', async () => {
+    const env = { ...ENV, SANDBOX_VISITOR_ENTRANCE_FROM_LOCAL: '' };
+    const t = build(env);
+    expect(await t.service.setUp({ ...env })).toBe(false);
+    expect(t.loginClient.ensure).not.toHaveBeenCalled();
+    expect(t.admin.findProjectByName).not.toHaveBeenCalled();
+    expect(t.login.ensureTryApp).not.toHaveBeenCalled();
+  });
+
+  it('prepares it when the identity provider is on this machine too', async () => {
+    const env = {
+      ...ENV,
+      SANDBOX_VISITOR_ENTRANCE_FROM_LOCAL: '',
+      OIDC_ISSUER: 'http://localhost:8080',
+    };
+    expect(await build(env).service.setUp({ ...env })).toBe(true);
+  });
+});
+
+describe('localCopyOfRemoteEntrance', () => {
+  it.each([
+    ['http://localhost:3000', 'auth.example.test', true],
+    ['http://127.0.0.1:3000', 'auth.example.test', true],
+    ['http://localhost:3000', 'localhost:8080', false],
+    ['https://api.example.test', 'auth.example.test', false],
+    ['not a url', 'auth.example.test', false],
+  ])('%s with %s: %s', (apiBase, host, expected) => {
+    expect(localCopyOfRemoteEntrance(apiBase, host)).toBe(expected);
   });
 });

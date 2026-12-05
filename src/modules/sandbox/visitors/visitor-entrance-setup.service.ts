@@ -27,6 +27,41 @@ import {
 
 const FLUI_PROJECT_NAME = 'Flui';
 const LOCK_NAME = 'sandbox-visitor-entrance';
+export const ENTRANCE_FROM_LOCAL_ENV = 'SANDBOX_VISITOR_ENTRANCE_FROM_LOCAL';
+
+const isLoopbackHost = (host: string): boolean => {
+  const name = host
+    .replace(/:\d+$/, '')
+    .replace(/^\[|\]$/g, '')
+    .toLowerCase();
+  return (
+    name === 'localhost' ||
+    name.endsWith('.localhost') ||
+    name === '::1' ||
+    name === '0.0.0.0' ||
+    /^127\./.test(name)
+  );
+};
+
+/**
+ * A copy of the API answering only on its own machine, connected to an
+ * identity provider that is not: a development run pointed at a real
+ * installation. Preparing the entrance from there would send that
+ * installation's visitors to an address nobody else can reach, until its own
+ * API next starts.
+ */
+export function localCopyOfRemoteEntrance(
+  apiBase: string,
+  providerHost: string,
+): boolean {
+  let apiHost: string;
+  try {
+    apiHost = new URL(apiBase).host;
+  } catch {
+    return false;
+  }
+  return isLoopbackHost(apiHost) && !isLoopbackHost(providerHost);
+}
 
 /**
  * Prepares the identity provider for visitors on every start: the login-client
@@ -60,6 +95,15 @@ export class VisitorEntranceSetupService implements OnApplicationBootstrap {
     if (!conn) {
       this.logger.warn(
         'Visitors’ entrance not prepared: the identity provider is not reachable from here',
+      );
+      return false;
+    }
+    if (
+      localCopyOfRemoteEntrance(this.config.apiBase, conn.host) &&
+      env[ENTRANCE_FROM_LOCAL_ENV] !== 'true'
+    ) {
+      this.logger.warn(
+        `Visitors’ entrance left as it is: this API answers at ${this.config.apiBase}, which only this machine reaches, and ${conn.host} belongs to an installation whose own API prepares it. Set ${ENTRANCE_FROM_LOCAL_ENV}=true to take it over from here.`,
       );
       return false;
     }
