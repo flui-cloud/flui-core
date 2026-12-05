@@ -11,8 +11,8 @@ import { reachClauseOf, reachOf } from './operating-context.reach';
  * than describe the level in the abstract.
  */
 describe('the line that says who a note reaches', () => {
-  it('tells a platform practice it goes all the way down', () => {
-    const reach = reachOf({ scopeType: 'global' }, 'practice');
+  it('tells a platform practice it goes all the way down, to the guests on a demo', () => {
+    const reach = reachOf({ scopeType: 'global' }, 'practice', true);
     expect(reach).toMatchObject({
       audience: 'installation',
       descends: true,
@@ -20,6 +20,17 @@ describe('the line that says who a note reaches', () => {
     });
     expect(reach.sentence).toContain('every tenant');
     expect(reach.sentence).toContain('guests of the demonstration');
+  });
+
+  it('names no guests where the installation is not a demo', () => {
+    const reach = reachOf({ scopeType: 'global' }, 'practice', false);
+    expect(reach).toMatchObject({ descends: true, reachesGuests: false });
+    expect(reach.sentence).toContain('every tenant');
+    expect(reach.sentence).not.toContain('demonstration');
+    expect(
+      reachOf({ scopeType: 'cluster', scopeRef: 'prod' }, 'practice', false)
+        .reachesGuests,
+    ).toBe(false);
   });
 
   it('tells a platform reason it goes nowhere below the platform', () => {
@@ -96,7 +107,7 @@ describe('the line inside the sentence a person approves', () => {
   it('says who will read the note the body describes', () => {
     expect(
       reachClauseOf({ scopeType: 'global', nature: 'practice' }),
-    ).toContain('guests of the demonstration');
+    ).toContain('every tenant');
     expect(
       reachClauseOf({
         scopeType: 'cluster',

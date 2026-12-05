@@ -448,8 +448,8 @@ describe('operating context over HTTP', () => {
         .get('/operating-context/reach')
         .query({ scopeType: 'global', nature: 'practice' })
         .expect(200);
-      expect(res.body.reachesGuests).toBe(true);
-      expect(res.body.sentence).toContain('guests of the demonstration');
+      expect(res.body.reachesGuests).toBe(false);
+      expect(res.body.sentence).toContain('every tenant');
     });
 
     it('says the same thing about a note already written', async () => {

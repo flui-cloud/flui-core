@@ -17,7 +17,7 @@ export type ReachAudience = 'installation' | 'cluster' | 'selection';
  * what a note is — the *how it is done here* or the *why* — is declared by
  * whoever writes it, and rule 2 is what it means. The line exists because that
  * rule surprises people in one direction: a global practice descends to every
- * tenant and to the guests of the demonstration, on purpose, and somebody about
+ * tenant, and to the guests where the installation is a demo, on purpose, and somebody about
  * to write the first one should read that before they press save rather than
  * discover it afterwards.
  *
@@ -35,9 +35,9 @@ export interface EntryReach {
   /**
    * Is a guest of the demonstration among them?
    *
-   * True for a practice at a level a guest can act inside. A selection is not
-   * counted: whether it picks a guest out depends on the selector, and a line
-   * that guessed would be worse than one that says less.
+   * True on a demo installation for a practice at a level a guest can act
+   * inside. A selection is not counted: whether it picks a guest out depends on
+   * the selector, and a line that guessed would be worse than one that says less.
    */
   reachesGuests: boolean;
   sentence: string;
@@ -45,10 +45,19 @@ export interface EntryReach {
 
 const NAMED = (ref?: string | null): string => ref || 'this cluster';
 
+/** Only an installation that runs a public demo has guests to name. */
+const isDemoInstallation = (): boolean =>
+  process.env.SANDBOX_ENABLED === 'true';
+
+const GLOBAL_PRACTICE = (demo: boolean): string =>
+  demo
+    ? 'Everyone who works on this installation reads this: every tenant, and the ' +
+      'guests of the demonstration. It does not stop at the people who run the platform.'
+    : 'Everyone who works on this installation reads this: every tenant. It does ' +
+      'not stop at the people who run the platform.';
+
 const PRACTICE: Record<ContextScopeType, (ref?: string | null) => string> = {
-  global: () =>
-    'Everyone who works on this installation reads this: every tenant, and the ' +
-    'guests of the demonstration. It does not stop at the people who run the platform.',
+  global: () => GLOBAL_PRACTICE(false),
   cluster: (ref) =>
     `Everyone who works on cluster ${NAMED(ref)} reads this, down to a tenant ` +
     'who has a single application there.',
@@ -82,17 +91,24 @@ const AUDIENCE: Record<ContextScopeType, ReachAudience> = {
  * note exists, which is the half of the job that matters — a warning delivered
  * only on re-reading arrives after the mistake.
  */
-export function reachOf(scope: EntryScope, nature: EntryNature): EntryReach {
+export function reachOf(
+  scope: EntryScope,
+  nature: EntryNature,
+  demo = isDemoInstallation(),
+): EntryReach {
   const descends = nature === 'practice';
   const say = descends ? PRACTICE : RATIONALE;
+  const globalPractice = descends && scope.scopeType === 'global';
   return {
     audience: AUDIENCE[scope.scopeType],
     scopeType: scope.scopeType,
     scopeRef: scope.scopeRef ?? null,
     nature,
     descends,
-    reachesGuests: descends && scope.scopeType !== 'selector',
-    sentence: say[scope.scopeType](scope.scopeRef),
+    reachesGuests: demo && descends && scope.scopeType !== 'selector',
+    sentence: globalPractice
+      ? GLOBAL_PRACTICE(demo)
+      : say[scope.scopeType](scope.scopeRef),
   };
 }
 

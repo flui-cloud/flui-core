@@ -504,7 +504,8 @@ describe('the line that says who a note reaches', () => {
     const [got] = await service.list(principal('op'));
     expect(got.reaches).toMatchObject({
       audience: 'installation',
-      reachesGuests: true,
+      descends: true,
+      reachesGuests: false,
     });
   });
 
