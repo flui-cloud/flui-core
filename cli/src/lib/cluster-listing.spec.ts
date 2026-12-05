@@ -1,7 +1,8 @@
 const get = jest.fn();
+const localClusters: unknown[] = [];
 jest.mock('./repositories/cli-cluster.repository', () => ({
   CliClusterRepository: jest.fn().mockImplementation(() => ({
-    find: async () => [],
+    find: async () => localClusters,
   })),
 }));
 jest.mock('./config-storage', () => ({
@@ -23,7 +24,10 @@ import { listClusters } from './cluster-listing';
 import { resolveClusterRef } from './resolve-cluster';
 
 describe('listClusters', () => {
-  beforeEach(() => get.mockReset());
+  beforeEach(() => {
+    get.mockReset();
+    localClusters.length = 0;
+  });
 
   it('lets a visit that ended through, instead of reporting no clusters', async () => {
     get.mockRejectedValue(
@@ -42,5 +46,49 @@ describe('listClusters', () => {
       clusters: [],
       apiError: 'Invalid or revoked API key',
     });
+  });
+
+  it("keeps this machine's record of the control and adds the nodes only the API knows", async () => {
+    localClusters.push({
+      id: 'c1',
+      name: 'control-x',
+      clusterType: 'control',
+      masterIpAddress: '203.0.113.10',
+      nodes: [
+        {
+          nodeType: 'master',
+          serverName: 'control-x-master',
+          ipAddress: '203.0.113.10',
+        },
+      ],
+    });
+    get.mockResolvedValue([
+      {
+        id: 'c1',
+        name: 'control-x',
+        clusterType: 'control',
+        masterIpAddress: '198.51.100.99',
+        nodes: [
+          {
+            nodeType: 'master',
+            serverName: 'control-x-master',
+            ipAddress: '198.51.100.99',
+          },
+          {
+            nodeType: 'worker',
+            serverName: 'control-x-worker-2',
+            ipAddress: '203.0.113.11',
+          },
+        ],
+      },
+    ]);
+    const { clusters } = await listClusters();
+    expect(clusters).toHaveLength(1);
+    expect(clusters[0].masterIpAddress).toBe('203.0.113.10');
+    expect(clusters[0].nodes?.map((n) => n.serverName)).toEqual([
+      'control-x-master',
+      'control-x-worker-2',
+    ]);
+    expect(clusters[0].nodes?.[0].ipAddress).toBe('203.0.113.10');
   });
 });

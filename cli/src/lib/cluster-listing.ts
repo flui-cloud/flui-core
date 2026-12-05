@@ -56,9 +56,9 @@ export async function listClusters(): Promise<ClusterListing> {
 
     const byName = new Map(local.map((c) => [c.name.toLowerCase(), c]));
     for (const cluster of remote) {
-      if (!byName.has(cluster.name.toLowerCase())) {
-        byName.set(cluster.name.toLowerCase(), cluster);
-      }
+      const key = cluster.name.toLowerCase();
+      const known = byName.get(key);
+      byName.set(key, known ? withNodesOf(known, cluster) : cluster);
     }
     return { clusters: [...byName.values()] };
   } catch (error) {
@@ -76,4 +76,20 @@ function isVisitorRefusal(error: unknown): boolean {
     error instanceof ApiError &&
     visitorErrorMessage(errorCodeOf(error.details)) !== null
   );
+}
+
+/**
+ * This machine's record of a cluster keeps its own fields, and gains the nodes
+ * only the API knows: a worker the control bought after it was created.
+ */
+function withNodesOf(
+  local: ClusterSummary,
+  remote: ClusterSummary,
+): ClusterSummary {
+  const nodes = [...(local.nodes ?? [])];
+  const names = new Set(nodes.map((n) => n.serverName).filter(Boolean));
+  for (const node of remote.nodes ?? []) {
+    if (node.serverName && !names.has(node.serverName)) nodes.push(node);
+  }
+  return { ...local, nodes };
 }

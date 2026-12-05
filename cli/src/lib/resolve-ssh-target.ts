@@ -115,12 +115,18 @@ export async function resolveSshTarget(
       (!clusterName || c.name.toLowerCase() === clusterName.toLowerCase()),
   );
   if (localControl) {
-    const { ip, label } = resolveNodeIp(localControl, nodeName);
-    return {
-      target: resolveClusterSshTarget(localControl, ip),
-      clusterName: localControl.name,
-      nodeLabel: label,
-    };
+    try {
+      const { ip, label } = resolveNodeIp(localControl, nodeName);
+      return {
+        target: resolveClusterSshTarget(localControl, ip),
+        clusterName: localControl.name,
+        nodeLabel: label,
+      };
+    } catch (error) {
+      // The record only holds what this machine created: a worker the control
+      // gained later is known to the API alone.
+      if (nodeName === 'master') throw error;
+    }
   }
 
   const { clusters, apiError } = await listClusters();
