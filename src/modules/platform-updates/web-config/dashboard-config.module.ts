@@ -6,6 +6,7 @@ import { EncryptionModule } from '../../shared/encryption/encryption.module';
 import { ManifestMasterService } from '../services/manifest-master.service';
 import { MasterAccessService } from '../services/master-access.service';
 import { DashboardConfigService } from './dashboard-config.service';
+import { PlatformAddressService } from './platform-address.service';
 
 @Module({
   imports: [
@@ -15,9 +16,10 @@ import { DashboardConfigService } from './dashboard-config.service';
   ],
   providers: [
     DashboardConfigService,
+    PlatformAddressService,
     ManifestMasterService,
     MasterAccessService,
   ],
-  exports: [DashboardConfigService],
+  exports: [DashboardConfigService, PlatformAddressService],
 })
 export class DashboardConfigModule {}

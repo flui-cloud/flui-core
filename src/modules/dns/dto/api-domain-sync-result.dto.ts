@@ -1,4 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
 export class ApiDomainSyncResultDto {
   @ApiProperty({ description: 'FQDN resolved for flui-api' })
@@ -25,4 +26,18 @@ export class ApiDomainSyncResultDto {
     description: 'Whether the flui-api deployment restart was triggered',
   })
   deploymentRestarted: boolean;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    description:
+      'Whether the master file the cluster recreates its configuration from names the same addresses',
+  })
+  survivesRestart: boolean;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiPropertyOptional({
+    description:
+      'Why that file still holds the previous addresses, when it does',
+  })
+  survivesRestartReason?: string;
 }

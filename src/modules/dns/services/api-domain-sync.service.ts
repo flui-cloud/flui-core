@@ -15,6 +15,8 @@ import { SyncApiDomainDto } from '../dto/sync-api-domain.dto';
 import { ApiDomainSyncResultDto } from '../dto/api-domain-sync-result.dto';
 import { findPlatformEndpoint } from '../utils/platform-endpoint.util';
 
+import { PlatformAddressService } from '../../platform-updates/web-config/platform-address.service';
+
 @Injectable()
 export class ApiDomainSyncService {
   private readonly logger = new Logger(ApiDomainSyncService.name);
@@ -27,6 +29,7 @@ export class ApiDomainSyncService {
     private readonly kubernetesService: KubernetesService,
     private readonly encryptionService: EncryptionService,
     private readonly appManagementService: AppManagementService,
+    private readonly platformAddresses: PlatformAddressService,
   ) {}
 
   async syncApiDomain(
@@ -69,6 +72,12 @@ export class ApiDomainSyncService {
       webDomain,
       authDomain,
     });
+    const declared = await this.platformAddresses.declare(clusterId, {
+      API_BASE_URL: `https://${apiDomain}`,
+      WEBHOOK_BASE_URL: `https://${apiDomain}`,
+      FRONTEND_URL: `https://${webDomain}`,
+      ...(authDomain ? { OIDC_ISSUER: `https://${authDomain}` } : {}),
+    });
 
     // Restart flui-api to pick up the new environment values.
     // Uses AppManagementService to register the audit event and trigger the WebSocket rollout watcher.
@@ -83,6 +92,8 @@ export class ApiDomainSyncService {
       secretsPatched,
       configMapPatched,
       deploymentRestarted,
+      survivesRestart: declared.declared,
+      ...(declared.reason ? { survivesRestartReason: declared.reason } : {}),
     };
 
     const now = new Date();

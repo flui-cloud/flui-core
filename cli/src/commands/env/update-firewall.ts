@@ -14,6 +14,8 @@ import { IpDetectionService } from '../../lib/utils/ip-detection';
 import { CliFirewallRepository } from '../../lib/repositories/cli-firewall.repository';
 import { CONTROL_FIREWALL_RULES } from '../../lib/templates/firewall-rules';
 import { printContextBanner } from '../../lib/context-banner';
+import { ConfigStorage } from '../../lib/config-storage';
+import { publicAddressesOf } from '../../lib/public-addresses';
 import { ApiClient, ApiError } from '../../lib/api-client';
 import { openControlPlane } from '../../lib/control-plane-api';
 import {
@@ -555,15 +557,13 @@ export default class EnvUpdateFirewall extends Command {
     console.log('');
     console.log(chalk.bold('Exposed Services:'));
     console.log(`   SSH:         ${cluster.masterIpAddress}:22`);
-    const baseDomain = buildNipBaseDomain(
-      cluster.masterIpAddress,
-      cluster.nipHostnameToken,
+    const { api, dashboard } = publicAddressesOf(
+      new ConfigStorage(),
+      buildNipBaseDomain(cluster.masterIpAddress, cluster.nipHostnameToken),
     );
-    console.log(`   Flui API:    https://api.${baseDomain}`);
-    console.log(`   Dashboard:   https://app.${baseDomain}`);
-    console.log(
-      `   Grafana/Prometheus/Loki: cluster-internal (kubectl port-forward)`,
-    );
+    console.log(`   Flui API:    ${api}`);
+    console.log(`   Dashboard:   ${dashboard}`);
+    console.log(`   Metrics and logs: inside the cluster only`);
     console.log('');
   }
 }
