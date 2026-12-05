@@ -1,6 +1,6 @@
 {
   "operator": {
-    "get_started": "67bd9b32ce426932",
+    "get_started": "d8dbe8a3f068aee2",
     "operating_context_read": "f5703b930b08d4ee",
     "catalog_search": "ccd8d81bfec79e20",
     "catalog_get_app": "6eecea496f884cd8",
@@ -142,7 +142,7 @@
     "identity_console_status": "3a67054f84ede658"
   },
   "guest": {
-    "get_started": "67bd9b32ce426932",
+    "get_started": "d8dbe8a3f068aee2",
     "operating_context_read": "f5703b930b08d4ee",
     "catalog_search": "ccd8d81bfec79e20",
     "catalog_get_app": "6eecea496f884cd8",

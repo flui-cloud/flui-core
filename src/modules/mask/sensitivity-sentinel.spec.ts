@@ -2014,7 +2014,20 @@ const MASK_EXEMPT: string[] = [
   'StatusReportDestinationDto.token', // modules/status-report/status-report.dto.ts
   'SecurityUpdatesDto.enabled', // modules/node-maintenance/node-maintenance.dto.ts
   'StartCaRotationDto.publicKey', // modules/access/ca-rotation/ca-rotation.dto.ts
+  'SetSandboxClusterDto.clusterId', // modules/sandbox/dto/sandbox-settings.dto.ts
+  'SetSandboxClusterDto.force', // modules/sandbox/dto/sandbox-settings.dto.ts
+  'UpdateSandboxSettingsDto.acceptingClaims', // modules/sandbox/dto/sandbox-settings.dto.ts
+  'UpdateSandboxSettingsDto.maxSlots', // modules/sandbox/dto/sandbox-settings.dto.ts
   'PromoteCaRotationDto.privateKey', // modules/access/ca-rotation/ca-rotation.dto.ts
+  'InviteSandboxTrialDto.email', // modules/sandbox/dto/sandbox-trial.dto.ts
+  'InviteSandboxTrialDto.early', // modules/sandbox/dto/sandbox-trial.dto.ts
+  'InviteSandboxTrialDto.days', // modules/sandbox/dto/sandbox-trial.dto.ts
+  'InviteSandboxTrialDto.note', // modules/sandbox/dto/sandbox-trial.dto.ts
+  'ExtendSandboxTrialDto.days', // modules/sandbox/dto/sandbox-trial.dto.ts
+  'ExtendSandboxTrialDto.until', // modules/sandbox/dto/sandbox-trial.dto.ts
+  'ExtendSandboxTrialDto.note', // modules/sandbox/dto/sandbox-trial.dto.ts
+  'EndSandboxTrialDto.note', // modules/sandbox/dto/sandbox-trial.dto.ts
+  'SandboxSessionDto.trial', // modules/sandbox/dto/sandbox-session.dto.ts
   'GitHubSetupAppDto.appId', // modules/repositories/dto/github-oauth.dto.ts
   'GitHubSetupAppDto.appSlug', // modules/repositories/dto/github-oauth.dto.ts
   'GitHubSetupAppDto.callbackUrl', // modules/repositories/dto/github-oauth.dto.ts

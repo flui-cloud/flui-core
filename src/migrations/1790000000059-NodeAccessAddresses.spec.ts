@@ -18,11 +18,10 @@ describe('NodeAccessAddresses1790000000059', () => {
     );
   });
 
-  it('runs last, right after the certificates step migration', () => {
+  it('runs right after the certificates step migration', () => {
     const at = migrations.indexOf(NodeAccessAddresses1790000000059);
     expect(migrations[at - 1].name).toBe(
       'CertificateStackUpgrade1790000000058',
     );
-    expect(at).toBe(migrations.length - 1);
   });
 });

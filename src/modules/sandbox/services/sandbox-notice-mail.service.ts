@@ -2,10 +2,14 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MailSendService } from '../../mail/services/mail-send.service';
 
+function day(at: Date): string {
+  return at.toISOString().slice(0, 10);
+}
+
 /**
- * The two messages a demo guest receives: their applications are about to
- * go, and a space they waited for is theirs. Reported rather than thrown:
- * failing to mail must never stop the sweep that sends it.
+ * What a demo guest is mailed: their applications are about to go, a space
+ * they waited for is theirs, and where their trial stands. Reported rather
+ * than thrown: failing to mail must never stop the sweep that sends it.
  */
 @Injectable()
 export class SandboxNoticeMailService {
@@ -47,6 +51,61 @@ export class SandboxNoticeMailService {
       `A space in the demo is free and kept for you for ${input.hours} hours. ` +
         `Deploy something to take it:\n\n${input.dashboardUrl}\n\n` +
         `After that it goes to the next person waiting.\n`,
+    );
+  }
+
+  async trialInvitation(input: {
+    to: string;
+    days: number;
+    dashboardUrl: string;
+  }): Promise<boolean> {
+    return this.send(
+      input.to,
+      `You are invited to try Flui for ${input.days} days`,
+      `You have a ${input.days}-day trial of Flui. Sign in with this address ` +
+        `(${input.to}), through GitHub, Google or a password:\n\n` +
+        `${input.dashboardUrl}\n\n` +
+        `The ${input.days} days start when you deploy your first application, ` +
+        `not before. You can look around as long as you like first.\n`,
+    );
+  }
+
+  async trialReminder(input: {
+    to: string;
+    daysLeft: number;
+    endsAt: Date;
+    graceDays: number;
+    dashboardUrl: string;
+  }): Promise<boolean> {
+    const left = input.daysLeft === 1 ? 'one day' : `${input.daysLeft} days`;
+    return this.send(
+      input.to,
+      `Your Flui trial ends in ${left}`,
+      `Your trial ends on ${day(input.endsAt)}. Your applications are then ` +
+        `stopped, and kept for ${input.graceDays} more days so you can read ` +
+        `them, download their databases and copy their settings.\n\n` +
+        `${input.dashboardUrl}\n\n` +
+        `To keep running them, install Flui on your own server ` +
+        `(https://flui.cloud), or ask the team that runs this demo for more ` +
+        `time.\n`,
+    );
+  }
+
+  async trialEnded(input: {
+    to: string;
+    keptUntil: Date;
+    dashboardUrl: string;
+  }): Promise<boolean> {
+    return this.send(
+      input.to,
+      'Your Flui trial has ended',
+      `Your trial has ended and your applications are stopped. They stay ` +
+        `until ${day(input.keptUntil)}: until then you can sign in, read them, ` +
+        `download their databases and copy their settings. After that date ` +
+        `they are deleted.\n\n${input.dashboardUrl}\n\n` +
+        `Your source code stays in your own repository. To keep going, install ` +
+        `Flui on your own server (https://flui.cloud), or ask the team that ` +
+        `runs this demo for more time.\n`,
     );
   }
 

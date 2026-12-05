@@ -1,4 +1,12 @@
-import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
+import { SandboxTrialLedger } from '../trial/sandbox-trial-ledger';
+import { SandboxTrialState } from '../entities/sandbox-trial.entity';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { SandboxTenantEntity } from '../entities/sandbox-tenant.entity';
@@ -34,7 +42,10 @@ import { IamRoleBindingEntity } from '../../iam/entities/iam-role-binding.entity
 import { IAM_ROLE } from '../../iam/constants/iam-roles';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationDeployService } from '../../applications/services/application-deploy.service';
-import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
+import {
+  ClusterEntity,
+  ClusterStatus,
+} from '../../infrastructure/clusters/entities/cluster.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EgressPolicyService } from '../../infrastructure/egress/egress-policy.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
@@ -90,6 +101,7 @@ export class SandboxTenantService {
     private readonly githubTokens: GitHubTokensForgetService,
     private readonly registry: FluiRegistryPublisherService,
     private readonly trialNotice: SandboxNoticeService,
+    @Optional() private readonly trials?: SandboxTrialLedger,
   ) {}
 
   /**
@@ -205,6 +217,9 @@ export class SandboxTenantService {
    * cluster holding the pods.
    */
   async sweepExpiredWorkloads(now = new Date()): Promise<number> {
+    // A trial lasts weeks and its end stops the applications, through the
+    // trial pass; deleting them after a day without activity would break it.
+    if (this.config.trial.enabled) return 0;
     let removed = 0;
 
     for await (const area of this.claimedTenancies()) {
@@ -296,6 +311,8 @@ export class SandboxTenantService {
       if (seen > before) continue;
       const holding = await this.reserve.findActiveForUser(user.id);
       if (holding) continue;
+      const trial = await this.trials?.forUser(user.id);
+      if (trial?.state === SandboxTrialState.ACTIVE) continue;
 
       try {
         await this.userManagement.detachRoleBindings({
@@ -312,6 +329,7 @@ export class SandboxTenantService {
         }
         await this.projects.removePersonal(user.id);
         await this.users.delete({ id: user.id });
+        await this.trials?.detachUser(user.id);
         deleted += 1;
       } catch (error) {
         this.logger.warn(
@@ -371,12 +389,13 @@ export class SandboxTenantService {
     const cluster = await this.clusters.findOne({
       where: { id: tenant.clusterId },
     });
-    if (!cluster) {
-      // The cluster this tenancy lived on is no longer registered. Its namespace
-      // went with it, and no credential exists on this side that could delete
-      // one now — so there is nothing here to retry. Recorded rather than
-      // silent, because "we did not check" and "there was nothing" are
-      // different sentences and only one of them is true.
+    if (!cluster || cluster.status === ClusterStatus.DELETED) {
+      // The cluster this tenancy lived on is no longer registered, or was
+      // destroyed and only its row is kept. Its namespace went with it, and no
+      // credential exists on this side that could delete one now — so there is
+      // nothing here to retry. Recorded rather than silent, because "we did not
+      // check" and "there was nothing" are different sentences and only one of
+      // them is true.
       notes.push(
         `namespace: cluster ${tenant.clusterId} is no longer registered, nothing left to delete`,
       );

@@ -13,6 +13,13 @@ import { EgressModule } from '../infrastructure/egress/egress.module';
 import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { CatalogModule } from '../catalog/catalog.module';
 import { SandboxController } from './sandbox.controller';
+import { SandboxSettingsController } from './sandbox-settings.controller';
+import { SandboxTrialController } from './sandbox-trial.controller';
+import { SandboxTrialService } from './services/sandbox-trial.service';
+import { SandboxTrialEntity } from './entities/sandbox-trial.entity';
+import { SandboxSettingsEntity } from './entities/sandbox-settings.entity';
+import { SandboxSettingsService } from './services/sandbox-settings.service';
+import { SandboxTrialExtensionEntity } from './entities/sandbox-trial-extension.entity';
 import { SandboxClaimController } from './sandbox-claim.controller';
 import { SandboxVisitorTestController } from './sandbox-visitor-test.controller';
 import {
@@ -91,6 +98,9 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
       SandboxVisitorLoginClientEntity,
       SandboxVisitorUpgradeEntity,
       SandboxVisitorRefusalEntity,
+      SandboxTrialEntity,
+      SandboxTrialExtensionEntity,
+      SandboxSettingsEntity,
       UserEntity,
       ApiKeyEntity,
       IamRoleBindingEntity,
@@ -127,6 +137,8 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
   ],
   controllers: [
     SandboxController,
+    SandboxSettingsController,
+    SandboxTrialController,
     SandboxClaimController,
     SandboxVisitorController,
     SandboxVisitorUpgradeController,
@@ -135,6 +147,7 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
   ],
   providers: [
     { provide: SANDBOX_CONFIG, useFactory: () => loadSandboxConfig() },
+    SandboxSettingsService,
     SandboxFenceGuard,
     SandboxScopeService,
     // Registered here rather than in AppModule: a global interceptor is built in
@@ -153,6 +166,7 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
     SandboxWaitlistAlertService,
     SandboxReserveService,
     SandboxTenantService,
+    SandboxTrialService,
     SandboxSchedulerService,
     SandboxStorageQuotaService,
     SandboxVisitorTestService,

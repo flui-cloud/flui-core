@@ -253,6 +253,7 @@ describe('the ceiling and the routes say the same thing', () => {
     IAM_PERMISSION.IAM_MANAGE_USERS,
     IAM_PERMISSION.INTEGRATION_MANAGE,
     IAM_PERMISSION.SANDBOX_OPERATE,
+    IAM_PERMISSION.SANDBOX_TRIALS,
     IAM_PERMISSION.SHOWCASE_PUBLISH,
   ];
 
@@ -266,7 +267,7 @@ describe('the ceiling and the routes say the same thing', () => {
     expect(carriers).toEqual(['mcp:platform:update']);
   });
 
-  it('asks for no permission outside the declaration except the six named here', () => {
+  it('asks for no permission outside the declaration except the seven named here', () => {
     const outside = [
       ...new Set(
         ROUTES.map(ceilingPermission)

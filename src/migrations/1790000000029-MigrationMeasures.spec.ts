@@ -63,6 +63,8 @@ describe('MigrationMeasures1790000000029', () => {
       'StatusReportDestination1790000000057',
       'CertificateStackUpgrade1790000000058',
       'NodeAccessAddresses1790000000059',
+      'SandboxTrials1790000000060',
+      'SandboxSettings1790000000061',
     ]);
   });
 });

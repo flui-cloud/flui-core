@@ -35,6 +35,8 @@ import { CLUSTER_ID as EXAMPLE_CLUSTER_ID } from '../stand-in/sandbox-world-core
 import { ModuleRef } from '@nestjs/core';
 import { SandboxScopeService } from '../services/sandbox-scope.service';
 import { loadSandboxConfig } from '../sandbox.config';
+import { SandboxTrialLedger } from '../trial/sandbox-trial-ledger';
+import { SandboxTrialState } from '../entities/sandbox-trial.entity';
 
 export const SANDBOX_FORBIDDEN_CODE = 'SANDBOX_ROUTE_FORBIDDEN';
 
@@ -58,6 +60,12 @@ export const SANDBOX_GUEST_REQUEST = Symbol('sandboxGuest');
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export const SANDBOX_FENCE_ADMITTED = Symbol('sandboxFenceAdmitted');
+
+/**
+ * Writes that stay open after a trial ends. `/mcp` is a POST even for a read,
+ * and every call a tool makes comes back through this guard on its own route.
+ */
+const OPEN_AFTER_TRIAL = new Set(['/mcp']);
 
 export interface SandboxGuestRequest {
   [SANDBOX_GUEST_REQUEST]?: { userId: string; visitor?: boolean };
@@ -98,6 +106,23 @@ export class SandboxFenceGuard implements CanActivate {
     }
     if (!scope) return loadSandboxConfig().clusterId;
     return (await scope.resolve(userId, ['clusterId'])).clusterId;
+  }
+
+  /**
+   * After the end a guest keeps their space for the grace period to read it,
+   * download their databases and delete what they no longer want. Nothing
+   * else: starting a stopped application again would undo the end.
+   */
+  private async assertTrialOpen(userId: string): Promise<void> {
+    let ledger: SandboxTrialLedger | undefined;
+    try {
+      ledger = this.moduleRef?.get(SandboxTrialLedger, { strict: false });
+    } catch {
+      ledger = undefined;
+    }
+    if (!ledger?.enabled) return;
+    const trial = await ledger.forUser(userId);
+    if (trial?.state === SandboxTrialState.ENDED) throw ledger.ended(trial);
   }
 
   private async assertOwnCluster(
@@ -173,6 +198,14 @@ export class SandboxFenceGuard implements CanActivate {
           path,
           (req.params ?? {}) as Record<string, string | undefined>,
         );
+      }
+      if (
+        !visitor &&
+        !READS.has(req.method) &&
+        req.method !== 'DELETE' &&
+        !OPEN_AFTER_TRIAL.has(path)
+      ) {
+        await this.assertTrialOpen(user.userId);
       }
       req[SANDBOX_FENCE_ADMITTED] = sandboxLevelOf(req.method, path, route);
       // A read is not activity: an open tab polls, a person acts.

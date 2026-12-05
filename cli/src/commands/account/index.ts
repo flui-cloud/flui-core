@@ -1,6 +1,8 @@
 import { Command, Flags } from '@oclif/core';
 import { AccountClient, AccountOverview } from '../../lib/account-client';
 import { overviewLines } from '../../lib/account-view';
+import { SandboxClient } from '../../lib/sandbox-client';
+import { trialLine } from '../../lib/trial-notice';
 
 export default class Account extends Command {
   static readonly description =
@@ -23,11 +25,21 @@ export default class Account extends Command {
     const { flags } = await this.parse(Account);
     try {
       const view = await AccountClient.fromConfig(flags.profile).overview();
-      if (!this.jsonEnabled())
+      if (!this.jsonEnabled()) {
         for (const line of overviewLines(view)) this.log(line);
+        if (view.limits.guest) await this.trial(flags.profile);
+      }
       return view;
     } catch (e) {
       this.error(e instanceof Error ? e.message : String(e), { exit: 1 });
     }
+  }
+
+  private async trial(profile?: string): Promise<void> {
+    const session = await SandboxClient.fromConfig(profile)
+      .session()
+      .catch(() => null);
+    const line = trialLine(session?.trial);
+    if (line) this.log(['', line].join('\n'));
   }
 }

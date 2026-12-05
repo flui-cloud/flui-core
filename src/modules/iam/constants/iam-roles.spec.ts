@@ -152,12 +152,13 @@ describe('the owner role', () => {
    * traffic, so a maintainer gets them only through the `installation_keys`
    * role, given by an owner.
    */
-  it('keeps the two irreversible acts, unreleased work and the keys to itself', () => {
+  it('keeps the two irreversible acts, unreleased work, the keys and the guests’ trials to itself', () => {
     const onlyOwner = [
       IAM_PERMISSION.CLUSTER_DESTROY,
       IAM_PERMISSION.IAM_MANAGE_USERS,
       IAM_PERMISSION.PLATFORM_PREVIEW,
       IAM_PERMISSION.INSTALLATION_KEYS,
+      IAM_PERMISSION.SANDBOX_TRIALS,
     ];
     for (const permission of onlyOwner) {
       expect(OWNER.permissions).toContain(permission);

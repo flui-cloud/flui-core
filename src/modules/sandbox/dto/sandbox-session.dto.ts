@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { SandboxSessionTrialDto } from './sandbox-trial.dto';
 
 /**
  * What the door and the countdown need, and nothing else.
@@ -71,4 +72,12 @@ export class SandboxSessionDto {
       'Catalog entries a trial area may not install. The install is refused; the dashboard leaves them out.',
   })
   catalogExcluded: string[];
+
+  @ApiPropertyOptional({
+    type: SandboxSessionTrialDto,
+    nullable: true,
+    description:
+      'The guest’s trial: null for a visitor, and when the installation runs the short demo clocks instead of trials.',
+  })
+  trial?: SandboxSessionTrialDto | null;
 }

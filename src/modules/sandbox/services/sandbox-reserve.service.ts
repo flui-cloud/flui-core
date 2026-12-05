@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { LessThan, Repository } from 'typeorm';
+import { FindOptionsWhere, LessThan, Not, Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import {
   SandboxTenantEntity,
@@ -53,13 +53,23 @@ export class SandboxReserveService {
    * story the demo tells.
    */
   async findStale(limit = 20): Promise<SandboxTenantEntity[]> {
-    return this.tenants.find({
-      where: {
+    const where: FindOptionsWhere<SandboxTenantEntity>[] = [
+      {
         state: SandboxTenantState.READY,
         createdAt: LessThan(
           new Date(Date.now() - this.config.recycleUnclaimedMs),
         ),
       },
+    ];
+    // An area waiting on a cluster guests no longer use will never be taken.
+    if (this.config.clusterId) {
+      where.push({
+        state: SandboxTenantState.READY,
+        clusterId: Not(this.config.clusterId),
+      });
+    }
+    return this.tenants.find({
+      where,
       order: { createdAt: 'ASC' },
       take: limit,
     });
@@ -203,6 +213,10 @@ export class SandboxReserveService {
       lastError: message,
       reapAttempts: attempts,
     });
+  }
+
+  async setDeadline(id: string, expiresAt: Date): Promise<void> {
+    await this.tenants.update(id, { expiresAt });
   }
 
   async findActiveForUser(userId: string): Promise<SandboxTenantEntity | null> {

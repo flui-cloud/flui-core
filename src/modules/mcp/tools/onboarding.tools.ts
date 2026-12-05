@@ -33,9 +33,13 @@ export const ONBOARDING_TOOLS: ToolDef[] = [
     name: 'get_started',
     summary:
       'How this Flui instance is operated: deployment, secrets and approvals. Call it before acting.',
-    routes: ['GET /auth/agent-skill', 'POST /auth/agent-skill/check-in'],
+    routes: [
+      'GET /auth/agent-skill',
+      'POST /auth/agent-skill/check-in',
+      'GET /sandbox/session',
+    ],
     description:
-      "How to operate this Flui instance — call this first, before anything else. Returns the instructions that teach an agent how work is done here (deployment, secrets, the action-cycle pattern for anything that needs a person's say-so) and records that this credential has just read them, so whoever issued it can see the connection is alive.",
+      "How to operate this Flui instance — call this first, before anything else. Returns the instructions that teach an agent how work is done here (deployment, secrets, the action-cycle pattern for anything that needs a person's say-so) and records that this credential has just read them, so whoever issued it can see the connection is alive. On a demo, `trial` says when the person's trial ends.",
     scope: MCP_SCOPE.ONBOARDING_READ,
     inputSchema: {},
     run: async (_args, ctx) => {
@@ -53,7 +57,12 @@ export const ONBOARDING_TOOLS: ToolDef[] = [
       await ctx.api
         .post('/auth/agent-skill/check-in', { skillVersion: skill.version })
         .catch(() => undefined);
-      return skill;
+      // An agent asked "how long do I have" otherwise guesses: the demo's
+      // limits are nowhere else in what it reads.
+      const session = await ctx.api
+        .get<{ trial?: unknown } | null>('/sandbox/session')
+        .catch(() => null);
+      return session?.trial ? { ...skill, trial: session.trial } : skill;
     },
   }),
 ];

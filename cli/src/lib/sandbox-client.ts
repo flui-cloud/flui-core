@@ -49,6 +49,37 @@ export interface VisitorStats {
   };
 }
 
+export interface TrialView {
+  state: 'invited' | 'waiting' | 'active' | 'ended';
+  cohort: 'standard' | 'early';
+  days: number;
+  startedAt: string | null;
+  endsAt: string | null;
+  daysLeft: number;
+  graceEndsAt: string | null;
+}
+
+export interface SandboxTrial extends TrialView {
+  id: string;
+  email: string | null;
+  userId: string | null;
+  endedAt: string | null;
+  invitedAt: string | null;
+  note: string | null;
+  remindersSent: number[];
+  endNotice: 'sent' | 'pending' | 'unreachable' | null;
+  lastSeenAt: string | null;
+  area: string | null;
+  areaExpiresAt: string | null;
+  changes: number;
+}
+
+export interface SandboxSession {
+  hasArea: boolean;
+  visitor: boolean;
+  trial?: TrialView | null;
+}
+
 /**
  * The guest areas of a demo instance, from the operator's side.
  *
@@ -56,6 +87,19 @@ export interface VisitorStats {
  * skips the reaper — and the reaper is the only thing that also removes the
  * identity-provider account behind the area.
  */
+export interface SandboxSettings {
+  enabled: boolean;
+  acceptingClaims: boolean;
+  acceptingClaimsSource: 'set' | 'environment';
+  clusterId: string | null;
+  clusterName: string | null;
+  clusterSource: 'set' | 'environment';
+  maxSlots: number;
+  maxSlotsSource: 'set' | 'environment';
+  claimedAreas: number;
+  updatedAt: string | null;
+}
+
 export class SandboxClient {
   private readonly api: ApiClient;
 
@@ -63,11 +107,33 @@ export class SandboxClient {
     this.api = api;
   }
 
-  static fromConfig(): SandboxClient {
-    const cfg = new ConfigStorage();
+  static fromConfig(profile?: string): SandboxClient {
+    const cfg = new ConfigStorage(profile);
     const apiUrl = cfg.getApiUrlOrThrow();
     const apiKey = cfg.getApiKeyOrThrow();
     return new SandboxClient(new ApiClient({ baseUrl: apiUrl, apiKey }));
+  }
+
+  async settings(): Promise<SandboxSettings> {
+    return this.api.get<SandboxSettings>('/sandbox/settings');
+  }
+
+  /** Null hands a setting back to the environment. */
+  async updateSettings(change: {
+    acceptingClaims?: boolean | null;
+    maxSlots?: number | null;
+  }): Promise<SandboxSettings> {
+    return this.api.patch<SandboxSettings>('/sandbox/settings', change);
+  }
+
+  async setCluster(
+    clusterId: string | null,
+    force = false,
+  ): Promise<SandboxSettings> {
+    return this.api.put<SandboxSettings>('/sandbox/settings/cluster', {
+      clusterId,
+      ...(force ? { force: true } : {}),
+    });
   }
 
   async listTenancies(): Promise<SandboxTenancy[]> {
@@ -106,5 +172,41 @@ export class SandboxClient {
 
   async visitorStats(): Promise<VisitorStats> {
     return this.api.get<VisitorStats>('/sandbox/visitors/stats');
+  }
+
+  /** Null for anyone who is not a guest of the demo. */
+  async session(): Promise<SandboxSession | null> {
+    return this.api.get<SandboxSession | null>('/sandbox/session');
+  }
+
+  async listTrials(): Promise<SandboxTrial[]> {
+    return this.api.get<SandboxTrial[]>('/sandbox/trials');
+  }
+
+  async inviteTrial(input: {
+    email: string;
+    early?: boolean;
+    days?: number;
+    note?: string;
+  }): Promise<{ trial: SandboxTrial; mailed: boolean }> {
+    return this.api.post('/sandbox/trials/invitations', input);
+  }
+
+  /** `ref` is the address, the trial id or the user id. */
+  async extendTrial(
+    ref: string,
+    change: { days?: number; until?: string; note?: string },
+  ): Promise<SandboxTrial> {
+    return this.api.post<SandboxTrial>(
+      `/sandbox/trials/${encodeURIComponent(ref)}/extend`,
+      change,
+    );
+  }
+
+  async endTrial(ref: string, note?: string): Promise<SandboxTrial> {
+    return this.api.post<SandboxTrial>(
+      `/sandbox/trials/${encodeURIComponent(ref)}/end`,
+      note ? { note } : {},
+    );
   }
 }

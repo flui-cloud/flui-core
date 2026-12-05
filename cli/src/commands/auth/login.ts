@@ -5,6 +5,14 @@ import { execFile } from 'node:child_process';
 import chalk from 'chalk';
 import { ConfigStorage } from '../../lib/config-storage';
 import { ProfileManager } from '../../lib/profile-manager';
+import { ApiClient } from '../../lib/api-client';
+import { SandboxClient } from '../../lib/sandbox-client';
+import {
+  TRIAL_NOTICE_PREFERENCE,
+  trialLine,
+  trialNeedsNotice,
+  trialNoticeDue,
+} from '../../lib/trial-notice';
 import {
   NO_VISITOR_ENTRANCE,
   admitCliVisitor,
@@ -397,6 +405,33 @@ export default class AuthLogin extends Command {
         `To rotate: run 'flui login' again or 'flui auth generate-api-key'.`,
       ),
     );
+    await this.noticeTrial(storage, apiUrl, apiKey.key);
+  }
+
+  private async noticeTrial(
+    storage: ConfigStorage,
+    apiUrl: string,
+    key: string,
+  ): Promise<void> {
+    try {
+      const session = await new SandboxClient(
+        new ApiClient({ baseUrl: apiUrl, apiKey: key }),
+      ).session();
+      const trial = session?.trial;
+      if (!trialNeedsNotice(trial)) return;
+      const shown = storage.getPreference<string>(TRIAL_NOTICE_PREFERENCE);
+      if (!trialNoticeDue(shown)) return;
+      const line = trialLine(trial);
+      if (!line) return;
+      this.log('');
+      this.log(chalk.yellow(line));
+      storage.setPreference(
+        TRIAL_NOTICE_PREFERENCE,
+        new Date().toISOString().slice(0, 10),
+      );
+    } catch {
+      // A login that worked is not undone by a notice that could not be read.
+    }
   }
 
   private async fetchAuthConfig(apiUrl: string): Promise<AuthConfig> {

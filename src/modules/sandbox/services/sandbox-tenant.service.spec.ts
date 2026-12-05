@@ -22,8 +22,10 @@ import { loadSandboxConfig } from '../sandbox.config';
  * and still records what it could not finish.
  */
 
+// The short demo clocks: with trials on, the workload sweep stands down.
 const config = loadSandboxConfig({
   SANDBOX_ENABLED: 'true',
+  SANDBOX_TRIAL_DAYS: '0',
 } as NodeJS.ProcessEnv);
 
 const tenantRow: SandboxTenantEntity = {
@@ -47,6 +49,7 @@ const build = (
       | 'githubTokens'
       | 'endpoint'
       | 'clusterGone'
+      | 'clusterDestroyed'
       | 'noHeld',
       boolean
     >
@@ -184,7 +187,11 @@ const build = (
   };
   const clusters = {
     findOne: async () =>
-      breakages.clusterGone ? null : { id: 'c1', kubeconfigEncrypted: 'enc' },
+      breakages.clusterGone
+        ? null
+        : breakages.clusterDestroyed
+          ? { id: 'c1', kubeconfigEncrypted: 'enc', status: 'deleted' }
+          : { id: 'c1', kubeconfigEncrypted: 'enc' },
   };
   const appEndpoints = {
     listByNamespace: async () => {
@@ -468,6 +475,16 @@ describe('SandboxTenantService.reap', () => {
 describe('SandboxTenantService.reap, when the cluster is gone', () => {
   it('finishes instead of failing on a namespace nothing can reach', async () => {
     const { service, marks, calls } = build({ clusterGone: true });
+
+    await service.reap(tenantRow);
+
+    expect(calls).not.toContain('delete-ns');
+    expect(marks.map((m) => m.kind)).toContain('expired');
+    expect(marks.map((m) => m.kind)).not.toContain('failed');
+  });
+
+  it('finishes too when the cluster was destroyed and only its row remains', async () => {
+    const { service, marks, calls } = build({ clusterDestroyed: true });
 
     await service.reap(tenantRow);
 
@@ -810,5 +827,54 @@ describe('SandboxTenantService and idle guest accounts', () => {
     ]);
     expect(await service.deleteIdleGuestAccounts(NOW)).toBe(0);
     expect(calls.some((c) => c.startsWith('delete-'))).toBe(false);
+  });
+
+  const withTrials = (states: Record<string, string>) => {
+    const built = withGuests([
+      { id: 'running', lastSeenAt: daysAgo(40), createdAt: daysAgo(60) },
+      { id: 'over', lastSeenAt: daysAgo(40), createdAt: daysAgo(60) },
+    ]);
+    const detached: string[] = [];
+    (built.service as unknown as { trials: unknown }).trials = {
+      forUser: async (id: string) =>
+        states[id] ? { state: states[id] } : null,
+      detachUser: async (id: string) => {
+        detached.push(id);
+      },
+    };
+    return { ...built, detached };
+  };
+
+  it('keeps a guest whose trial is still running, however long since they were seen', async () => {
+    const { service, calls } = withTrials({
+      running: 'active',
+      over: 'ended',
+    });
+    expect(await service.deleteIdleGuestAccounts(NOW)).toBe(1);
+    expect(calls).toContain('delete-user:over');
+    expect(calls).not.toContain('delete-user:running');
+  });
+
+  it('leaves the trial behind when the account goes, so the same address finds it again', async () => {
+    const { service, detached } = withTrials({ over: 'ended' });
+    await service.deleteIdleGuestAccounts(NOW);
+    expect(detached.sort()).toEqual(['over', 'running']);
+  });
+});
+
+describe('SandboxTenantService.sweepExpiredWorkloads with trials on', () => {
+  it('deletes nothing: a trial’s applications live until the trial ends', async () => {
+    const built = build();
+    const internals = built.service as unknown as {
+      config: ReturnType<typeof loadSandboxConfig>;
+      reserve: { findClaimed: () => Promise<unknown[]> };
+    };
+    internals.config = loadSandboxConfig({
+      SANDBOX_ENABLED: 'true',
+    } as NodeJS.ProcessEnv);
+    internals.reserve.findClaimed = async () => {
+      throw new Error('the sweep should not even look');
+    };
+    expect(await built.service.sweepExpiredWorkloads()).toBe(0);
   });
 });

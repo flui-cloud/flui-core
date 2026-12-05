@@ -2,6 +2,7 @@ import {
   SandboxQuota,
   loadSandboxQuota,
 } from './constants/sandbox-quota.manifest';
+import { sandboxOverrides } from './sandbox-overrides';
 
 export const SANDBOX_CONFIG = 'SANDBOX_CONFIG';
 
@@ -86,6 +87,46 @@ export interface SandboxConfig {
   waitlistOfferMs: number;
   /** A guest account not seen for this long, and holding no area, is deleted. */
   accountIdleMs: number;
+  /** The trial each guest gets, counted from their first deploy. */
+  trial: SandboxTrialConfig;
+}
+
+export interface SandboxTrialConfig {
+  /**
+   * Off when `SANDBOX_TRIAL_DAYS=0`: the demo then runs on the short clocks
+   * above, where what a guest deploys lives a day.
+   */
+  enabled: boolean;
+  days: number;
+  earlyDays: number;
+  /** After the end, the area stays, its applications stopped, for this long. */
+  graceMs: number;
+  /** Days before the end at which the guest is mailed, largest first. */
+  reminderDays: number[];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export function loadTrialConfig(env: NodeJS.ProcessEnv): SandboxTrialConfig {
+  const days = Math.floor(numOrZero(env.SANDBOX_TRIAL_DAYS, 30));
+  return {
+    enabled: days > 0,
+    days,
+    earlyDays: Math.floor(num(env.SANDBOX_TRIAL_EARLY_DAYS, 90)),
+    graceMs: numOrZero(env.SANDBOX_TRIAL_GRACE_DAYS, 14) * DAY_MS,
+    reminderDays: reminderDays(env.SANDBOX_TRIAL_REMINDER_DAYS),
+  };
+}
+
+/** Unset keeps `7,1`; `none` sends no reminder before the end. */
+export function reminderDays(value: string | undefined): number[] {
+  if (value === undefined || value.trim() === '') return [7, 1];
+  if (value.trim().toLowerCase() === 'none') return [];
+  const days = value
+    .split(',')
+    .map((d) => Math.floor(Number(d.trim())))
+    .filter((d) => Number.isFinite(d) && d > 0);
+  return [...new Set(days)].sort((a, b) => b - a);
 }
 
 export type PodSecurityLevel = 'privileged' | 'baseline' | 'restricted';
@@ -118,17 +159,62 @@ const numOrZero = (raw: string | undefined, fallback: number): number => {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 };
 
+/** The environment's own values for the settings an owner can override. */
+export function sandboxEnvironmentSettings(
+  env: NodeJS.ProcessEnv = process.env,
+): { acceptingClaims: boolean; clusterId: string | null; maxSlots: number } {
+  return {
+    acceptingClaims: env.SANDBOX_ACCEPTING_CLAIMS !== 'false',
+    clusterId: env.SANDBOX_CLUSTER_ID ?? null,
+    // Zero is a real answer: no new areas, every newcomer on the waiting list.
+    maxSlots: Math.floor(numOrZero(env.SANDBOX_MAX_SLOTS, 20)),
+  };
+}
+
+/** Every read of these three goes through the stored override first. */
+function withOverrides(config: SandboxConfig): SandboxConfig {
+  const own = {
+    acceptingClaims: config.acceptingClaims,
+    clusterId: config.clusterId,
+    maxSlots: config.maxSlots,
+  };
+  return Object.defineProperties(config, {
+    acceptingClaims: {
+      enumerable: true,
+      get: () => sandboxOverrides().acceptingClaims ?? own.acceptingClaims,
+      set: (value: boolean) => {
+        own.acceptingClaims = value;
+      },
+    },
+    clusterId: {
+      enumerable: true,
+      get: () => sandboxOverrides().clusterId ?? own.clusterId,
+      set: (value: string | null) => {
+        own.clusterId = value;
+      },
+    },
+    maxSlots: {
+      enumerable: true,
+      get: () => sandboxOverrides().maxSlots ?? own.maxSlots,
+      set: (value: number) => {
+        own.maxSlots = value;
+      },
+    },
+  });
+}
+
 export function loadSandboxConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): SandboxConfig {
   const ttlHours = num(env.SANDBOX_TTL_HOURS, 24 * 7);
   const workloadTtlHours = num(env.SANDBOX_WORKLOAD_TTL_HOURS, 24);
-  return {
+  const settings = sandboxEnvironmentSettings(env);
+  return withOverrides({
     enabled: env.SANDBOX_ENABLED === 'true',
     // Separate from `enabled` on purpose: the switch that stops the bleeding in
     // an incident must not also delete the tenancies of the people already in.
-    acceptingClaims: env.SANDBOX_ACCEPTING_CLAIMS !== 'false',
-    clusterId: env.SANDBOX_CLUSTER_ID ?? null,
+    acceptingClaims: settings.acceptingClaims,
+    clusterId: settings.clusterId,
     // How many tenancies to keep warm is deliberately absent from here. A
     // number in the environment cannot know how many visitors are arriving or
     // how much room the cluster has left, and it was wrong in both directions:
@@ -165,7 +251,7 @@ export function loadSandboxConfig(
     ),
     cpuAlertPercent: num(env.SANDBOX_CPU_ALERT_PERCENT, 90),
     cpuAlertMinutes: Math.floor(num(env.SANDBOX_CPU_ALERT_MINUTES, 15)),
-    maxSlots: Math.floor(num(env.SANDBOX_MAX_SLOTS, 20)),
+    maxSlots: settings.maxSlots,
     refusedEmailDomains: refusedEmailDomains(env.SANDBOX_REFUSED_EMAIL_DOMAINS),
     emptyAreaGraceMs: num(env.SANDBOX_EMPTY_AREA_GRACE_MINUTES, 10) * 60 * 1000,
     workloadIdleMs: hours(num(env.SANDBOX_WORKLOAD_IDLE_HOURS, 24)),
@@ -178,7 +264,8 @@ export function loadSandboxConfig(
     expiryWarningMs: hours(num(env.SANDBOX_EXPIRY_WARNING_HOURS, 6)),
     waitlistOfferMs: hours(num(env.SANDBOX_WAITLIST_OFFER_HOURS, 4)),
     accountIdleMs: hours(24 * num(env.SANDBOX_ACCOUNT_IDLE_DAYS, 30)),
-  };
+    trial: loadTrialConfig(env),
+  });
 }
 
 export const DEFAULT_REFUSED_EMAIL_DOMAINS = [

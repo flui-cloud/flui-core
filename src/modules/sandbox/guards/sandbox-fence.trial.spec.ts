@@ -1,0 +1,75 @@
+import { ExecutionContext } from '@nestjs/common';
+import { SandboxFenceGuard } from './sandbox-fence.guard';
+import {
+  SANDBOX_TRIAL_ENDED_CODE,
+  SandboxTrialLedger,
+} from '../trial/sandbox-trial-ledger';
+
+describe('SandboxFenceGuard once a trial has ended', () => {
+  const contextFor = (method: string, path: string): ExecutionContext =>
+    ({
+      getType: () => 'http',
+      switchToHttp: () => ({
+        getRequest: () => ({
+          method,
+          path: `/api/v1${path}`,
+          route: { path: `/api/v1${path}` },
+          params: {},
+          user: {
+            userId: 'u1',
+            email: 'u1@example.com',
+            isAdmin: false,
+            role: 'user',
+          },
+        }),
+      }),
+    }) as unknown as ExecutionContext;
+
+  const build = (state: string | null, visitor = false) => {
+    const ledger = {
+      enabled: true,
+      forUser: async () => (state ? { state, endsAt: new Date() } : null),
+      ended: () => ({ code: SANDBOX_TRIAL_ENDED_CODE }),
+    };
+    return new SandboxFenceGuard(
+      {
+        resolveAccess: async () => ({ isSandbox: true, isVisitor: visitor }),
+      } as never,
+      { touch: async () => undefined } as never,
+      {
+        get: (token: unknown) => {
+          if (token === SandboxTrialLedger) return ledger;
+          throw new Error('not here');
+        },
+      } as never,
+    );
+  };
+
+  it('refuses a change to the guest’s own application', async () => {
+    await expect(
+      build('ended').canActivate(contextFor('PATCH', '/applications/:id')),
+    ).rejects.toMatchObject({ code: SANDBOX_TRIAL_ENDED_CODE });
+  });
+
+  it('still lets the guest read, delete, and talk to their agent', async () => {
+    const guard = build('ended');
+    await expect(
+      guard.canActivate(contextFor('GET', '/applications/:id')),
+    ).resolves.toBe(true);
+    await expect(
+      guard.canActivate(contextFor('DELETE', '/applications/:id')),
+    ).resolves.toBe(true);
+    await expect(guard.canActivate(contextFor('POST', '/mcp'))).resolves.toBe(
+      true,
+    );
+  });
+
+  it('changes nothing while the trial runs, or for a guest without one', async () => {
+    await expect(
+      build('active').canActivate(contextFor('PATCH', '/applications/:id')),
+    ).resolves.toBe(true);
+    await expect(
+      build(null).canActivate(contextFor('PATCH', '/applications/:id')),
+    ).resolves.toBe(true);
+  });
+});

@@ -76,6 +76,14 @@ export const IAM_PERMISSION = {
    */
   SANDBOX_OPERATE: 'sandbox:operate',
   /**
+   * Invite a person to a trial, lengthen one, or end it early.
+   *
+   * Apart from `sandbox:operate` on purpose: reading the demo's state is
+   * routine, while deciding who gets how much of the installation's capacity,
+   * and for how long, is the owner's call. Held by the owner only.
+   */
+  SANDBOX_TRIALS: 'sandbox:trials',
+  /**
    * Decide which ports the applications on a cluster may reach outside it.
    *
    * Not `cluster:manage`: the rule is what keeps a guest, or anybody's

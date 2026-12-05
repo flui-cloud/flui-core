@@ -100,6 +100,9 @@ import { SandboxVisitorAdmissionEntity } from '../modules/sandbox/entities/sandb
 import { SandboxVisitorLoginClientEntity } from '../modules/sandbox/entities/sandbox-visitor-login-client.entity';
 import { SandboxVisitorUpgradeEntity } from '../modules/sandbox/entities/sandbox-visitor-upgrade.entity';
 import { SandboxVisitorRefusalEntity } from '../modules/sandbox/entities/sandbox-visitor-refusal.entity';
+import { SandboxTrialEntity } from '../modules/sandbox/entities/sandbox-trial.entity';
+import { SandboxTrialExtensionEntity } from '../modules/sandbox/entities/sandbox-trial-extension.entity';
+import { SandboxSettingsEntity } from '../modules/sandbox/entities/sandbox-settings.entity';
 import { ScalingGroupEntity } from '../modules/infrastructure/scaling/entities/scaling-group.entity';
 import { ScalingDecisionEntity } from '../modules/infrastructure/scaling/entities/scaling-decision.entity';
 import { DeferredActionEntity } from '../modules/infrastructure/maintenance/deferred-action.entity';
@@ -200,6 +203,9 @@ export const entities = [
   SandboxVisitorLoginClientEntity,
   SandboxVisitorUpgradeEntity,
   SandboxVisitorRefusalEntity,
+  SandboxTrialEntity,
+  SandboxTrialExtensionEntity,
+  SandboxSettingsEntity,
   ActionProposalEntity,
   AgentConcessionEntity,
   OperatingContextEntryEntity,

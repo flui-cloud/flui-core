@@ -328,3 +328,49 @@ describe('SandboxSlotGateService and the waiting list', () => {
     });
   });
 });
+
+describe('SandboxSlotGateService with trials', () => {
+  const DAY = 86_400_000;
+
+  const withTrial = (
+    trial: Record<string, unknown>,
+    areas: Area[] = [area({ id: 'a1' })],
+  ) => {
+    const built = build(areas);
+    const started: unknown[] = [];
+    (built.gate as unknown as { trials: unknown }).trials = {
+      ensureFor: async () => trial,
+      ended: () => ({ code: 'SANDBOX_TRIAL_ENDED' }),
+      areaDeadlineFor: (t: { days: number }, now: Date) =>
+        new Date(now.getTime() + (t.days + 14) * DAY),
+      start: async (t: unknown) => {
+        started.push(t);
+        return t;
+      },
+    };
+    return { ...built, started };
+  };
+
+  it('starts the trial at the first deploy and keeps the area until its end plus the grace', async () => {
+    const trial = { state: 'waiting', days: 30, startedAt: null };
+    const { gate, areas, started } = withTrial(trial);
+    const before = Date.now();
+    await gate.assertCanCreate('u1', 'c1', 'ada@example.com');
+
+    const taken = areas[0] as Area & { expiresAt?: Date };
+    expect(taken.state).toBe(SandboxTenantState.CLAIMED);
+    const days = (taken.expiresAt!.getTime() - before) / DAY;
+    expect(Math.round(days)).toBe(44);
+    expect(started).toEqual([trial]);
+  });
+
+  it('refuses a guest whose trial ended, even while they still hold their area', async () => {
+    const { gate, started } = withTrial({ state: 'ended', days: 30 }, [
+      area({ id: 'a1', state: SandboxTenantState.CLAIMED, userId: 'u1' }),
+    ]);
+    await expect(gate.assertCanCreate('u1', 'c1')).rejects.toMatchObject({
+      code: 'SANDBOX_TRIAL_ENDED',
+    });
+    expect(started).toEqual([]);
+  });
+});

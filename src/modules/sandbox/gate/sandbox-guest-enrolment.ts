@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { IamRoleBindingEntity } from '../../iam/entities/iam-role-binding.entity';
@@ -13,6 +13,7 @@ import {
 } from '../entities/sandbox-visitor-login-client.entity';
 import { isTryClient } from '../visitors/visitor.config';
 import { accessGrantsChanged } from '../../iam/services/access-grants-changed';
+import { SandboxTrialLedger } from '../trial/sandbox-trial-ledger';
 
 export const SANDBOX_GUEST_ENROLMENT = 'SANDBOX_GUEST_ENROLMENT';
 
@@ -63,6 +64,7 @@ export class SandboxGuestEnrolmentService implements SandboxGuestEnrolment {
     private readonly visitors: Repository<SandboxVisitorEntity>,
     @InjectRepository(SandboxVisitorLoginClientEntity)
     private readonly loginClients: Repository<SandboxVisitorLoginClientEntity>,
+    @Optional() private readonly trials?: SandboxTrialLedger,
   ) {}
 
   async enrol(person: NewPerson, manager?: EntityManager): Promise<boolean> {
@@ -102,6 +104,7 @@ export class SandboxGuestEnrolmentService implements SandboxGuestEnrolment {
       }),
     ]);
     accessGrantsChanged();
+    await this.trials?.ensureFor(person.userId, person.email, manager);
     this.logger.log(`New person ${person.userId} enrolled as a demo guest`);
     return true;
   }

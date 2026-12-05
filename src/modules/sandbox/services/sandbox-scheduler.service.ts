@@ -1,4 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { SandboxTrialService } from './sandbox-trial.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { SandboxCapacityService } from './sandbox-capacity.service';
@@ -33,6 +34,7 @@ export class SandboxSchedulerService {
   private refilling = false;
   private sweeping = false;
   private capping = false;
+  private trialPass = false;
 
   constructor(
     private readonly reserve: SandboxReserveService,
@@ -44,6 +46,7 @@ export class SandboxSchedulerService {
     private readonly storageQuotas: SandboxStorageQuotaService,
     @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
     private readonly waitlist: SandboxWaitlistService,
+    @Optional() private readonly trials?: SandboxTrialService,
   ) {}
 
   private warnedGone = false;
@@ -104,6 +107,31 @@ export class SandboxSchedulerService {
       );
     } finally {
       this.capping = false;
+    }
+  }
+
+  /**
+   * The trials' own clock: reminders, the end, and the end's mail. Apart from
+   * the reaper because it stops applications rather than deleting areas, and
+   * because it needs the database only, not the guests' cluster.
+   */
+  @Cron(CronExpression.EVERY_10_MINUTES)
+  async keepTrials(): Promise<void> {
+    if (!this.config.enabled || !this.trials || this.trialPass) return;
+    this.trialPass = true;
+    try {
+      const done = await this.trials.runPass();
+      if (done.reminded + done.ended + done.noticed + done.postponed > 0) {
+        this.logger.log(
+          `Trials: ${done.reminded} reminded, ${done.ended} ended, ${done.noticed} told of their end, ${done.postponed} kept a day longer for an undelivered end mail`,
+        );
+      }
+    } catch (error) {
+      this.logger.error(
+        `Trial pass failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      this.trialPass = false;
     }
   }
 

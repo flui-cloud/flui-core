@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
   Module,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository, TypeOrmModule } from '@nestjs/typeorm';
@@ -30,6 +31,11 @@ import {
 } from './sandbox-guest-enrolment';
 import { SANDBOX_ACTIVITY, SandboxActivityService } from './sandbox-activity';
 import { INSTALL_FLUI_URL, signInRequired } from '../constants/sandbox-visitor';
+import {
+  SandboxTrialEntity,
+  SandboxTrialState,
+} from '../entities/sandbox-trial.entity';
+import { SandboxTrialLedger } from '../trial/sandbox-trial-ledger';
 
 export const SANDBOX_SLOT_GATE = 'SANDBOX_SLOT_GATE';
 
@@ -72,6 +78,7 @@ export class SandboxSlotGateService implements SandboxSlotGate {
     @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
     @InjectRepository(SandboxWaitlistEntity)
     private readonly waitlist: Repository<SandboxWaitlistEntity>,
+    @Optional() private readonly trials?: SandboxTrialLedger,
   ) {}
 
   async assertCanCreate(
@@ -81,6 +88,11 @@ export class SandboxSlotGateService implements SandboxSlotGate {
     visitor = false,
   ): Promise<void> {
     if (visitor) throw signInRequired();
+
+    const trial = (await this.trials?.ensureFor(userId, email ?? null)) ?? null;
+    if (trial?.state === SandboxTrialState.ENDED) {
+      throw this.trials!.ended(trial);
+    }
 
     const held = await this.tenants.findOne({
       where: { userId, state: SandboxTenantState.CLAIMED },
@@ -135,7 +147,7 @@ export class SandboxSlotGateService implements SandboxSlotGate {
         order: { createdAt: 'ASC' },
       });
       if (!candidate) break;
-      if (await this.take(candidate, userId, email ?? null)) {
+      if (await this.take(candidate, userId, email ?? null, trial)) {
         await this.waitlist.delete({ userId });
         return;
       }
@@ -157,11 +169,16 @@ export class SandboxSlotGateService implements SandboxSlotGate {
     area: SandboxTenantEntity,
     userId: string,
     email: string | null,
+    trial: SandboxTrialEntity | null = null,
   ): Promise<boolean> {
     // An area built before areas were projects has none to hand over, and an
     // update with no id is an update of every project nobody owns.
     if (!area.projectId) return false;
     const now = new Date();
+    const expiresAt =
+      trial && this.trials
+        ? this.trials.areaDeadlineFor(trial, now)
+        : new Date(now.getTime() + this.config.ttlMs);
     const result = await this.tenants
       .createQueryBuilder()
       .update(SandboxTenantEntity)
@@ -170,7 +187,7 @@ export class SandboxSlotGateService implements SandboxSlotGate {
         userId,
         email,
         claimedAt: now,
-        expiresAt: new Date(now.getTime() + this.config.ttlMs),
+        expiresAt,
       })
       .where('id = :id AND state = :ready', {
         id: area.id,
@@ -194,6 +211,7 @@ export class SandboxSlotGateService implements SandboxSlotGate {
       });
       throw error;
     }
+    if (trial && this.trials) await this.trials.start(trial, now);
     this.logger.log(`Area ${area.namespace} handed to ${userId}`);
     return true;
   }
@@ -264,10 +282,12 @@ export class SandboxSlotGateService implements SandboxSlotGate {
       ProjectEntity,
       SandboxVisitorEntity,
       SandboxVisitorLoginClientEntity,
+      SandboxTrialEntity,
     ]),
   ],
   providers: [
     { provide: SANDBOX_CONFIG, useFactory: () => loadSandboxConfig() },
+    SandboxTrialLedger,
     SandboxSlotGateService,
     { provide: SANDBOX_SLOT_GATE, useExisting: SandboxSlotGateService },
     SandboxGuestEnrolmentService,
@@ -278,6 +298,11 @@ export class SandboxSlotGateService implements SandboxSlotGate {
     SandboxActivityService,
     { provide: SANDBOX_ACTIVITY, useExisting: SandboxActivityService },
   ],
-  exports: [SANDBOX_SLOT_GATE, SANDBOX_GUEST_ENROLMENT, SANDBOX_ACTIVITY],
+  exports: [
+    SANDBOX_SLOT_GATE,
+    SANDBOX_GUEST_ENROLMENT,
+    SANDBOX_ACTIVITY,
+    SandboxTrialLedger,
+  ],
 })
 export class SandboxGateModule {}

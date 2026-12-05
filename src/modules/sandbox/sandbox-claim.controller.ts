@@ -5,9 +5,11 @@ import {
   HttpStatus,
   Inject,
   NotFoundException,
+  Optional,
   Post,
   Req,
 } from '@nestjs/common';
+import { SandboxTrialLedger } from './trial/sandbox-trial-ledger';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
@@ -36,6 +38,7 @@ export class SandboxClaimController {
     private readonly entry: SandboxEntryService,
     @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
     @Inject(SANDBOX_ACTIVITY) private readonly activity: SandboxActivity,
+    @Optional() private readonly trials?: SandboxTrialLedger,
   ) {}
 
   /**
@@ -71,7 +74,12 @@ export class SandboxClaimController {
     const tenant = user?.userId
       ? await this.reserve.findActiveForUser(user.userId)
       : null;
-    return this.toSession(tenant, guest.visitor === true);
+    const visitor = guest.visitor === true;
+    const trial =
+      user?.userId && !visitor && this.trials
+        ? await this.trials.sessionView(user.userId)
+        : null;
+    return { ...this.toSession(tenant, visitor), trial };
   }
 
   private toSession(
