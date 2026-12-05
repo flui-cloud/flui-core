@@ -152,11 +152,12 @@ export const CLUSTER_ACCESS_NEEDS_DATA_ACCESS =
  *   rather than a decorator;
  * - `autoscale/defaults` and `:id/autoscale/status`, see the note above them.
  *
- * Two of the four deploy-wizard reads — the list and `:id/resource-availability`
- * — now carry `@RequirePermission(APP_READ)`. Not a section, and not
+ * The four deploy-wizard reads ask for `app:read`: three through
+ * `@RequirePermission(APP_READ)`, and `:id/nodes` in its handler, because an
+ * agent key reaches it with `cluster:read` alone. Not a section, and not
  * `cluster:read`, which would be the honest name. Every rung of the role ladder
  * holds `cluster:read` now, but the **sandbox guest does not**, and it reaches
- * both of these for real through the fence — so naming the honest permission
+ * these reads for real through the fence — so naming the honest permission
  * would take the public demonstration down in one line while looking like a
  * tidy-up. `app:read` is what every principal that reaches them today already
  * holds, so it takes nothing from anybody; what it buys is that the credential
@@ -948,6 +949,7 @@ export class ClustersController {
    */
 
   @Get(':id')
+  @RequirePermission(IAM_PERMISSION.APP_READ)
   @ApiOperation({
     summary: 'Get cluster details',
     description:
@@ -1182,7 +1184,10 @@ export class ClustersController {
     description: 'List of cluster nodes',
   })
   @ApiResponse({ status: 404, description: 'Cluster not found' })
-  async getClusterNodes(@Param('id') id: string) {
+  async getClusterNodes(@Param('id') id: string, @Req() req: Request) {
+    await this.assertReadsSomeCluster(
+      req.user as AuthenticatedUser | undefined,
+    );
     const [nodes, live] = await Promise.all([
       this.clustersService.getClusterNodes(id),
       this.clustersService.liveNodeFacts(id),
@@ -1814,6 +1819,31 @@ export class ClustersController {
     ) {
       throw new ForbiddenException(CLUSTER_ACCESS_NEEDS_DATA_ACCESS);
     }
+  }
+
+  /**
+   * The nodes read answers the deploy wizard (`app:read`) and the cluster
+   * tools of an agent key (`cluster:read`); the guard takes one permission, so
+   * either is asked here. A person with no role holds neither.
+   */
+  private async assertReadsSomeCluster(
+    user: AuthenticatedUser | undefined,
+  ): Promise<void> {
+    const wanted = [
+      IAM_PERMISSION.APP_READ,
+      IAM_PERMISSION.CLUSTER_READ,
+    ].filter((p) => !ceilingWithholds(user, p));
+    if (user && wanted.length) {
+      const access = await this.policy.resolveAccess(principalFromUser(user));
+      const holds = (p: string) =>
+        access.isAdmin ||
+        access.globalPermissions.has(p) ||
+        access.scopedGrants.some((g) => g.permissions.has(p));
+      if (wanted.some(holds)) return;
+    }
+    throw new ForbiddenException(
+      'Reading the nodes of a cluster needs app:read or cluster:read',
+    );
   }
 }
 

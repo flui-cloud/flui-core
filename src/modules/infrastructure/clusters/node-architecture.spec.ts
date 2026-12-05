@@ -78,6 +78,10 @@ describe('GET /infrastructure/clusters/:id/nodes', () => {
     metadata: {},
   });
 
+  const viewerRequest = {
+    user: { userId: 'v1', email: 'v1@example.test', roles: {}, isAdmin: false },
+  } as never;
+
   function controller(
     live: Map<
       string,
@@ -92,6 +96,13 @@ describe('GET /infrastructure/clusters/:id/nodes', () => {
         getClusterNodes: async () => [row('demo-master'), row('gone')],
         liveNodeFacts: async () => live,
       },
+      policy: {
+        resolveAccess: async () => ({
+          isAdmin: false,
+          globalPermissions: new Set(['cluster:read']),
+          scopedGrants: [],
+        }),
+      },
     });
     return instance;
   }
@@ -99,7 +110,7 @@ describe('GET /infrastructure/clusters/:id/nodes', () => {
   it('carries each node’s architecture beside takesNewApps', async () => {
     const nodes = await controller(
       new Map([['demo-master', { takesNewApps: true, architecture: 'arm' }]]),
-    ).getClusterNodes('c1');
+    ).getClusterNodes('c1', viewerRequest);
 
     expect(nodes[0]).toMatchObject({
       serverName: 'demo-master',
@@ -110,8 +121,24 @@ describe('GET /infrastructure/clusters/:id/nodes', () => {
   });
 
   it('says null rather than guessing when the cluster could not be asked', async () => {
-    const nodes = await controller(null).getClusterNodes('c1');
+    const nodes = await controller(null).getClusterNodes('c1', viewerRequest);
     expect(nodes.map((n) => n.architecture)).toEqual([null, null]);
+  });
+
+  it('refuses a signed-in person who holds no role at all', async () => {
+    const instance = controller(null);
+    Object.assign(instance, {
+      policy: {
+        resolveAccess: async () => ({
+          isAdmin: false,
+          globalPermissions: new Set(),
+          scopedGrants: [],
+        }),
+      },
+    });
+    await expect(instance.getClusterNodes('c1', viewerRequest)).rejects.toThrow(
+      'app:read or cluster:read',
+    );
   });
 });
 
