@@ -53,6 +53,7 @@ import {
   unreadableCertificateCluster,
 } from '../utils/certificate-phase.util';
 import { resumedMetadata } from '../utils/upgrade-state.util';
+import { migrationsBetween } from '../utils/release-range.util';
 import {
   ClusterRef,
   NO_K3S_PHASE,
@@ -156,7 +157,9 @@ export class PlatformUpgradeService {
         message: `Release ${target} changes nothing on this installation.`,
       });
     }
-    const migrations = release?.migrations ?? status.migrations;
+    const migrations = release
+      ? await this.migrationsUpTo(release)
+      : status.migrations;
     advisories.push(...updateAdvisories(migrations, k3s));
 
     const blockers = [...releaseBlockers, ...phases.flatMap((p) => p.blockers)];
@@ -323,6 +326,19 @@ export class PlatformUpgradeService {
     });
     await enqueueUpgrade(this.queue, operationId);
     return saved;
+  }
+
+  private async migrationsUpTo(release: PlatformReleaseEntry): Promise<number> {
+    return this.releases
+      .getManifest()
+      .then((m) =>
+        migrationsBetween(
+          m.manifest.releases,
+          RELEASE.version,
+          release.version,
+        ),
+      )
+      .catch(() => release.migrations);
   }
 
   private async release(

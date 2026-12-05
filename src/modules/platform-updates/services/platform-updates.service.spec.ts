@@ -136,6 +136,23 @@ describe('PlatformUpdatesService', () => {
     expect(status.advisories.every((a) => a.level !== 'blocker')).toBe(true);
   });
 
+  it('counts the migrations of the releases an installation skips, not only the newest', async () => {
+    const status = await build({
+      releases: [
+        entry({ migrations: 0 }),
+        entry({ version: '98.0.0', migrations: 4 }),
+        entry({ version: '97.0.0', migrations: 1 }),
+        entry({ version: RELEASE.version, migrations: 9 }),
+      ],
+    }).getStatus();
+
+    expect(status.availableVersion).toBe(NEWER);
+    expect(status.migrations).toBe(5);
+    expect(status.advisories.map((a) => a.title)).toContain(
+      '5 database migrations will run',
+    );
+  });
+
   it('applies a release that changes the bootstrap manifests, and says what will not arrive', async () => {
     const status = await build({
       releases: [entry({ requiresBootstrap: true })],

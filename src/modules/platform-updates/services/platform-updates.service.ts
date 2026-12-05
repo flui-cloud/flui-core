@@ -30,6 +30,7 @@ import {
   isNewerThan,
   isReleaseVersion,
 } from '../utils/version-compare';
+import { migrationsBetween } from '../utils/release-range.util';
 
 /**
  * Answers "is this installation behind, and what would catching up move".
@@ -64,6 +65,7 @@ export class PlatformUpdatesService {
     const installedTags = await this.installedTags();
 
     let release: PlatformReleaseEntry | null = null;
+    let migrations = 0;
     let checkedAt = new Date();
     let checkError: string | null = null;
     try {
@@ -74,6 +76,13 @@ export class PlatformUpdatesService {
         manifest.releases.find((r) =>
           isNewerThan(r.version, installedVersion),
         ) ?? null;
+      if (release) {
+        migrations = migrationsBetween(
+          manifest.releases,
+          installedVersion,
+          release.version,
+        );
+      }
     } catch (err) {
       checkError = (err as Error).message;
       this.logger.warn(`Update check failed: ${checkError}`);
@@ -82,7 +91,12 @@ export class PlatformUpdatesService {
     const components = PLATFORM_UPDATE_COMPONENTS.map((def) =>
       this.describeComponent(def, installedTags, release),
     );
-    const advisories = this.advisories(release, components, checkError);
+    const advisories = this.advisories(
+      release,
+      migrations,
+      components,
+      checkError,
+    );
 
     return {
       installedVersion,
@@ -97,7 +111,7 @@ export class PlatformUpdatesService {
       requiredCliVersion: release?.version ?? null,
       publishedAt: release?.publishedAt ?? null,
       notes: release?.notes ?? [],
-      migrations: release?.migrations ?? 0,
+      migrations,
       components,
       advisories,
       checkedAt: checkedAt.toISOString(),
@@ -294,6 +308,7 @@ export class PlatformUpdatesService {
 
   private advisories(
     release: PlatformReleaseEntry | null,
+    migrations: number,
     components: PlatformComponentUpdateDto[],
     checkError: string | null,
   ): PlatformUpdateAdvisoryDto[] {
@@ -348,10 +363,10 @@ export class PlatformUpdatesService {
         detail: `Release ${release.version} cannot be applied directly from ${RELEASE.version}.`,
       });
     }
-    if (release.migrations > 0) {
+    if (migrations > 0) {
       out.push({
         level: 'warning',
-        title: `${release.migrations} database migration${release.migrations === 1 ? '' : 's'} will run`,
+        title: `${migrations} database migration${migrations === 1 ? '' : 's'} will run`,
         detail:
           'Applied by the new API at start-up — a rollback restores the images, not the schema.',
       });

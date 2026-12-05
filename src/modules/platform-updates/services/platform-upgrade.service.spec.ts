@@ -80,6 +80,7 @@ interface Opts {
   certificateChanges?: Record<string, number>;
   certificatesUnsupported?: boolean;
   certificatesUnreadableOn?: string;
+  skipped?: { version: string; migrations: number }[];
 }
 
 function build(opts: Opts = {}) {
@@ -102,6 +103,7 @@ function build(opts: Opts = {}) {
             migrations: 2,
             k3s: { version: K3S },
           },
+          ...(opts.skipped ?? []),
         ],
       },
     }),
@@ -263,6 +265,19 @@ function build(opts: Opts = {}) {
 const actor = { userId: 'u1', email: 'op@example.com', actorKind: 'user' };
 
 describe('PlatformUpgradeService.plan', () => {
+  it('counts the migrations of the releases the update skips', async () => {
+    const plan = await build({
+      skipped: [
+        { version: '98.0.0', migrations: 4 },
+        { version: RELEASE.version, migrations: 6 },
+      ],
+    }).service.plan(TARGET);
+    expect(plan.migrations).toBe(6);
+    expect(plan.advisories.map((a) => a.title)).toContain(
+      '6 database migrations will run',
+    );
+  });
+
   it('lays the update out by phase, in the order it runs', async () => {
     const { service } = build();
     const plan = await service.plan(TARGET);
