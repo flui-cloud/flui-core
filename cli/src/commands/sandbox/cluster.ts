@@ -12,7 +12,7 @@ import { sandboxSettingsLines } from '../../lib/sandbox-settings-view';
  */
 export default class SandboxCluster extends Command {
   static readonly description =
-    'Choose the cluster new guest areas are built on';
+    'Choose the workload cluster new guest areas are built on';
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> sbx-contabo',
     '<%= config.bin %> <%= command.id %> sbx-contabo --force',

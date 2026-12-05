@@ -12,6 +12,7 @@ import { Repository } from 'typeorm';
 import {
   ClusterEntity,
   ClusterStatus,
+  isControlClusterType,
 } from '../../infrastructure/clusters/entities/cluster.entity';
 import {
   SandboxSettingsEntity,
@@ -92,7 +93,7 @@ export class SandboxSettingsService implements OnModuleInit, OnModuleDestroy {
       clusterId
         ? this.clusters.findOne({
             where: { id: clusterId },
-            select: { id: true, name: true },
+            select: { id: true, name: true, status: true },
           })
         : null,
       this.tenants.count({ where: { state: SandboxTenantState.CLAIMED } }),
@@ -103,6 +104,7 @@ export class SandboxSettingsService implements OnModuleInit, OnModuleDestroy {
       acceptingClaimsSource: sourceOf(row?.acceptingClaims),
       clusterId,
       clusterName: cluster?.name ?? null,
+      clusterStatus: cluster?.status ?? null,
       clusterSource: sourceOf(row?.clusterId),
       maxSlots: row?.maxSlots ?? env.maxSlots,
       maxSlotsSource: sourceOf(row?.maxSlots),
@@ -144,6 +146,11 @@ export class SandboxSettingsService implements OnModuleInit, OnModuleDestroy {
       const cluster = await this.clusters.findOne({ where: { id: clusterId } });
       if (!cluster || cluster.status === ClusterStatus.DELETED) {
         throw new NotFoundException(`No cluster ${clusterId}`);
+      }
+      if (isControlClusterType(cluster.clusterType)) {
+        throw new BadRequestException(
+          `Cluster ${cluster.name} is the control cluster, which holds the installation's database and keys; guests run code nobody reviewed, so they go on a workload cluster.`,
+        );
       }
       if (cluster.status !== ClusterStatus.READY) {
         throw new BadRequestException(

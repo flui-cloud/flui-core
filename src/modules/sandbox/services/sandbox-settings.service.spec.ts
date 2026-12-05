@@ -1,5 +1,8 @@
 import { ConflictException, NotFoundException } from '@nestjs/common';
-import { ClusterStatus } from '../../infrastructure/clusters/entities/cluster.entity';
+import {
+  ClusterStatus,
+  ClusterType,
+} from '../../infrastructure/clusters/entities/cluster.entity';
 import { SandboxSettingsEntity } from '../entities/sandbox-settings.entity';
 import { SandboxTenantState } from '../entities/sandbox-tenant.entity';
 import { applySandboxOverrides } from '../sandbox-overrides';
@@ -28,13 +31,44 @@ function build(claimedOn: Record<string, number> = {}) {
   const clusters = {
     findOne: jest.fn(async ({ where: { id } }: { where: { id: string } }) => {
       if (id === NEW_CLUSTER) {
-        return { id, name: 'sbx-contabo', status: ClusterStatus.READY };
+        return {
+          id,
+          name: 'sbx-contabo',
+          status: ClusterStatus.READY,
+          clusterType: ClusterType.WORKLOAD,
+        };
       }
       if (id === ENV_CLUSTER) {
-        return { id, name: 'demo-cluster-2', status: ClusterStatus.READY };
+        return {
+          id,
+          name: 'demo-cluster-2',
+          status: ClusterStatus.READY,
+          clusterType: ClusterType.WORKLOAD,
+        };
+      }
+      if (id === 'control') {
+        return {
+          id,
+          name: 'control-cluster',
+          status: ClusterStatus.READY,
+          clusterType: ClusterType.CONTROL,
+        };
+      }
+      if (id === 'legacy-control') {
+        return {
+          id,
+          name: 'observability',
+          status: ClusterStatus.READY,
+          clusterType: ClusterType.OBSERVABILITY,
+        };
       }
       if (id === 'creating') {
-        return { id, name: 'half', status: ClusterStatus.CREATING };
+        return {
+          id,
+          name: 'half',
+          status: ClusterStatus.CREATING,
+          clusterType: ClusterType.WORKLOAD,
+        };
       }
       return null;
     }),
@@ -104,6 +138,7 @@ describe('SandboxSettingsService', () => {
     const view = await service.setCluster(NEW_CLUSTER, 'owner');
     expect(view.clusterId).toBe(NEW_CLUSTER);
     expect(view.clusterName).toBe('sbx-contabo');
+    expect(view.clusterStatus).toBe(ClusterStatus.READY);
     expect(view.clusterSource).toBe('set');
     expect(loadSandboxConfig().clusterId).toBe(NEW_CLUSTER);
 
@@ -120,6 +155,18 @@ describe('SandboxSettingsService', () => {
     await expect(service.setCluster('creating', 'owner')).rejects.toThrow(
       /ready cluster only/,
     );
+  });
+
+  it('keeps guests off the control cluster', async () => {
+    const { service, rows } = build();
+    await expect(service.setCluster('control', 'owner')).rejects.toThrow(
+      /control cluster/,
+    );
+    await expect(
+      service.setCluster('legacy-control', 'owner', true),
+    ).rejects.toThrow(/control cluster/);
+    expect(rows.save).not.toHaveBeenCalled();
+    expect(loadSandboxConfig().clusterId).toBe(ENV_CLUSTER);
   });
 
   it('will not leave guests behind on the old cluster unless told to', async () => {

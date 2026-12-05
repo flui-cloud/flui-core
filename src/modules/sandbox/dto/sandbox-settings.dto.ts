@@ -37,6 +37,15 @@ export class SandboxSettingsDto {
   clusterName: string | null;
 
   @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      "The cluster's state, null when no cluster has that id. Guests get an area only while it is ready.",
+  })
+  clusterStatus: string | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({ enum: ['set', 'environment'] })
   clusterSource: SandboxSettingSource;
 

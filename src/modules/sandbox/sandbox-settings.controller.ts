@@ -66,9 +66,9 @@ export class SandboxSettingsController {
   @RequireSection(SECTION.INFRASTRUCTURE)
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({
-    summary: 'Choose the cluster new guest areas are built on',
+    summary: 'Choose the workload cluster new guest areas are built on',
     description:
-      'Areas waiting on the previous cluster are retired and rebuilt on the new one. Refused with 409 while guests hold areas on the previous cluster, unless `force`: those areas stay where they are until they end.',
+      'Areas waiting on the previous cluster are retired and rebuilt on the new one. Refused with 400 for the control cluster, and with 409 while guests hold areas on the previous cluster, unless `force`: those areas stay where they are until they end.',
   })
   @ApiResponse({ status: 200, type: SandboxSettingsDto })
   @ApiResponse({
