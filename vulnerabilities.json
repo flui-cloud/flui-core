@@ -1,6 +1,6 @@
 {
  "format": "flui.vulnerabilities/v1",
- "generatedAt": "2026-12-05T08:15:46.911Z",
+ "generatedAt": "2026-12-05T12:52:24.020Z",
  "images": {
   "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf": {
    "image": "alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
@@ -141427,240 +141427,6 @@
     }
    ]
   },
-  "sha256:0c4952d86e2fa205f6b2883910cf2ec1268b91caa4838e82cff213d922307181": {
-   "image": "ghcr.io/flui-cloud/core:0.16.0-rc.12@sha256:0c4952d86e2fa205f6b2883910cf2ec1268b91caa4838e82cff213d922307181",
-   "findings": [
-    {
-     "id": "GHSA-c6wh-w8c3-cv3g",
-     "severity": "medium",
-     "package": "glob",
-     "installed": "10.5.0",
-     "fixedIn": "14.0.6",
-     "kev": false
-    },
-    {
-     "id": "GHSA-3g3m-2fjr-6pw4",
-     "severity": "medium",
-     "package": "glob",
-     "installed": "10.5.0",
-     "fixedIn": "13.0.7",
-     "kev": false
-    },
-    {
-     "id": "GHSA-g3hv-75wg-m249",
-     "severity": "medium",
-     "package": "minimatch",
-     "installed": "9.0.9",
-     "fixedIn": "11.0.1",
-     "kev": false
-    },
-    {
-     "id": "GHSA-w5hq-g745-h8pq",
-     "severity": "medium",
-     "package": "uuid",
-     "installed": "8.3.2",
-     "fixedIn": "11.1.1",
-     "kev": false
-    },
-    {
-     "id": "GHSA-6pq8-jhm2-2vcw",
-     "severity": "medium",
-     "package": "qs",
-     "installed": "6.15.0",
-     "fixedIn": "6.16.1",
-     "kev": false
-    },
-    {
-     "id": "GHSA-x5fp-wj9c-mxmx",
-     "severity": "medium",
-     "package": "qs",
-     "installed": "6.15.0",
-     "fixedIn": "6.16.0",
-     "kev": false
-    },
-    {
-     "id": "GHSA-c859-jr93-m5j4",
-     "severity": "medium",
-     "package": "minimatch",
-     "installed": "9.0.9",
-     "fixedIn": "11.0.8",
-     "kev": false
-    },
-    {
-     "id": "GHSA-4mjr-xmp4-gh2g",
-     "severity": "medium",
-     "package": "qs",
-     "installed": "6.15.0",
-     "fixedIn": "6.16.0",
-     "kev": false
-    },
-    {
-     "id": "GHSA-q8mj-m7cp-5q26",
-     "severity": "medium",
-     "package": "qs",
-     "installed": "6.15.0",
-     "fixedIn": "6.15.2",
-     "kev": false
-    },
-    {
-     "id": "GHSA-rmxm-3fg6-px4f",
-     "severity": "medium",
-     "package": "@hono/node-server",
-     "installed": "1.19.19",
-     "fixedIn": "2.1.3",
-     "kev": false
-    },
-    {
-     "id": "CVE-2025-60876",
-     "severity": "medium",
-     "package": "busybox",
-     "installed": "1.37.0-r32",
-     "fixedIn": null,
-     "kev": false
-    },
-    {
-     "id": "CVE-2025-60876",
-     "severity": "medium",
-     "package": "busybox-binsh",
-     "installed": "1.37.0-r32",
-     "fixedIn": null,
-     "kev": false
-    },
-    {
-     "id": "CVE-2025-60876",
-     "severity": "medium",
-     "package": "ssl_client",
-     "installed": "1.37.0-r32",
-     "fixedIn": null,
-     "kev": false
-    },
-    {
-     "id": "GHSA-73rr-hh4g-fpgx",
-     "severity": "low",
-     "package": "diff",
-     "installed": "4.0.2",
-     "fixedIn": "4.0.4",
-     "kev": false
-    }
-   ]
-  },
-  "sha256:a6d9fef8b1097af0cffc2d51f59e7e63c27c19654864c7c49f63f91ec1bbc924": {
-   "image": "ghcr.io/flui-cloud/core:0.16.0-rc.13@sha256:a6d9fef8b1097af0cffc2d51f59e7e63c27c19654864c7c49f63f91ec1bbc924",
-   "findings": [
-    {
-     "id": "GHSA-c6wh-w8c3-cv3g",
-     "severity": "medium",
-     "package": "glob",
-     "installed": "10.5.0",
-     "fixedIn": "14.0.6",
-     "kev": false
-    },
-    {
-     "id": "GHSA-3g3m-2fjr-6pw4",
-     "severity": "medium",
-     "package": "glob",
-     "installed": "10.5.0",
-     "fixedIn": "13.0.7",
-     "kev": false
-    },
-    {
-     "id": "GHSA-g3hv-75wg-m249",
-     "severity": "medium",
-     "package": "minimatch",
-     "installed": "9.0.9",
-     "fixedIn": "11.0.1",
-     "kev": false
-    },
-    {
-     "id": "GHSA-w5hq-g745-h8pq",
-     "severity": "medium",
-     "package": "uuid",
-     "installed": "8.3.2",
-     "fixedIn": "11.1.1",
-     "kev": false
-    },
-    {
-     "id": "GHSA-6pq8-jhm2-2vcw",
-     "severity": "medium",
-     "package": "qs",
-     "installed": "6.15.0",
-     "fixedIn": "6.16.1",
-     "kev": false
-    },
-    {
-     "id": "GHSA-x5fp-wj9c-mxmx",
-     "severity": "medium",
-     "package": "qs",
-     "installed": "6.15.0",
-     "fixedIn": "6.16.0",
-     "kev": false
-    },
-    {
-     "id": "GHSA-c859-jr93-m5j4",
-     "severity": "medium",
-     "package": "minimatch",
-     "installed": "9.0.9",
-     "fixedIn": "11.0.8",
-     "kev": false
-    },
-    {
-     "id": "GHSA-4mjr-xmp4-gh2g",
-     "severity": "medium",
-     "package": "qs",
-     "installed": "6.15.0",
-     "fixedIn": "6.16.0",
-     "kev": false
-    },
-    {
-     "id": "GHSA-q8mj-m7cp-5q26",
-     "severity": "medium",
-     "package": "qs",
-     "installed": "6.15.0",
-     "fixedIn": "6.15.2",
-     "kev": false
-    },
-    {
-     "id": "GHSA-rmxm-3fg6-px4f",
-     "severity": "medium",
-     "package": "@hono/node-server",
-     "installed": "1.19.19",
-     "fixedIn": "2.1.3",
-     "kev": false
-    },
-    {
-     "id": "CVE-2025-60876",
-     "severity": "medium",
-     "package": "busybox",
-     "installed": "1.37.0-r32",
-     "fixedIn": null,
-     "kev": false
-    },
-    {
-     "id": "CVE-2025-60876",
-     "severity": "medium",
-     "package": "busybox-binsh",
-     "installed": "1.37.0-r32",
-     "fixedIn": null,
-     "kev": false
-    },
-    {
-     "id": "CVE-2025-60876",
-     "severity": "medium",
-     "package": "ssl_client",
-     "installed": "1.37.0-r32",
-     "fixedIn": null,
-     "kev": false
-    },
-    {
-     "id": "GHSA-73rr-hh4g-fpgx",
-     "severity": "low",
-     "package": "diff",
-     "installed": "4.0.2",
-     "fixedIn": "4.0.4",
-     "kev": false
-    }
-   ]
-  },
   "sha256:c2c8e32544b3e8b33c37a3b9195c73467c52cb633890acb596ff8f15af7ce52d": {
    "image": "ghcr.io/flui-cloud/core:0.16.0-rc.14@sha256:c2c8e32544b3e8b33c37a3b9195c73467c52cb633890acb596ff8f15af7ce52d",
    "findings": [
@@ -141778,9 +141544,89 @@
     }
    ]
   },
-  "sha256:16940c03e95eed29ca67ebf86e63707adf67936871c054dfc9268c40b4f98537": {
-   "image": "ghcr.io/flui-cloud/dashboard:0.16.0-rc.12@sha256:16940c03e95eed29ca67ebf86e63707adf67936871c054dfc9268c40b4f98537",
+  "sha256:75e871cc33b2a7cb7ca4ede9c8be5be981400674c3c3b890ce162007c06d48f0": {
+   "image": "ghcr.io/flui-cloud/core:0.16.0-rc.15@sha256:75e871cc33b2a7cb7ca4ede9c8be5be981400674c3c3b890ce162007c06d48f0",
    "findings": [
+    {
+     "id": "GHSA-c6wh-w8c3-cv3g",
+     "severity": "medium",
+     "package": "glob",
+     "installed": "10.5.0",
+     "fixedIn": "14.0.6",
+     "kev": false
+    },
+    {
+     "id": "GHSA-3g3m-2fjr-6pw4",
+     "severity": "medium",
+     "package": "glob",
+     "installed": "10.5.0",
+     "fixedIn": "13.0.7",
+     "kev": false
+    },
+    {
+     "id": "GHSA-g3hv-75wg-m249",
+     "severity": "medium",
+     "package": "minimatch",
+     "installed": "9.0.9",
+     "fixedIn": "11.0.1",
+     "kev": false
+    },
+    {
+     "id": "GHSA-w5hq-g745-h8pq",
+     "severity": "medium",
+     "package": "uuid",
+     "installed": "8.3.2",
+     "fixedIn": "11.1.1",
+     "kev": false
+    },
+    {
+     "id": "GHSA-6pq8-jhm2-2vcw",
+     "severity": "medium",
+     "package": "qs",
+     "installed": "6.15.0",
+     "fixedIn": "6.16.1",
+     "kev": false
+    },
+    {
+     "id": "GHSA-x5fp-wj9c-mxmx",
+     "severity": "medium",
+     "package": "qs",
+     "installed": "6.15.0",
+     "fixedIn": "6.16.0",
+     "kev": false
+    },
+    {
+     "id": "GHSA-c859-jr93-m5j4",
+     "severity": "medium",
+     "package": "minimatch",
+     "installed": "9.0.9",
+     "fixedIn": "11.0.8",
+     "kev": false
+    },
+    {
+     "id": "GHSA-4mjr-xmp4-gh2g",
+     "severity": "medium",
+     "package": "qs",
+     "installed": "6.15.0",
+     "fixedIn": "6.16.0",
+     "kev": false
+    },
+    {
+     "id": "GHSA-q8mj-m7cp-5q26",
+     "severity": "medium",
+     "package": "qs",
+     "installed": "6.15.0",
+     "fixedIn": "6.15.2",
+     "kev": false
+    },
+    {
+     "id": "GHSA-rmxm-3fg6-px4f",
+     "severity": "medium",
+     "package": "@hono/node-server",
+     "installed": "1.19.19",
+     "fixedIn": "2.1.3",
+     "kev": false
+    },
     {
      "id": "CVE-2025-60876",
      "severity": "medium",
@@ -141803,13 +141649,101 @@
      "package": "ssl_client",
      "installed": "1.37.0-r32",
      "fixedIn": null,
+     "kev": false
+    },
+    {
+     "id": "GHSA-73rr-hh4g-fpgx",
+     "severity": "low",
+     "package": "diff",
+     "installed": "4.0.2",
+     "fixedIn": "4.0.4",
      "kev": false
     }
    ]
   },
-  "sha256:da223bac9907d31b1d7e4b32714b9adbe87824770943c31a2aa5b5ba59c32362": {
-   "image": "ghcr.io/flui-cloud/dashboard:0.16.0-rc.13@sha256:da223bac9907d31b1d7e4b32714b9adbe87824770943c31a2aa5b5ba59c32362",
+  "sha256:d3e62a6560d1834ceeb0355eb45d4ded78ab155c85f565fac9e44090a00302a2": {
+   "image": "ghcr.io/flui-cloud/core:0.16.0-rc.16@sha256:d3e62a6560d1834ceeb0355eb45d4ded78ab155c85f565fac9e44090a00302a2",
    "findings": [
+    {
+     "id": "GHSA-c6wh-w8c3-cv3g",
+     "severity": "medium",
+     "package": "glob",
+     "installed": "10.5.0",
+     "fixedIn": "14.0.6",
+     "kev": false
+    },
+    {
+     "id": "GHSA-3g3m-2fjr-6pw4",
+     "severity": "medium",
+     "package": "glob",
+     "installed": "10.5.0",
+     "fixedIn": "13.0.7",
+     "kev": false
+    },
+    {
+     "id": "GHSA-g3hv-75wg-m249",
+     "severity": "medium",
+     "package": "minimatch",
+     "installed": "9.0.9",
+     "fixedIn": "11.0.1",
+     "kev": false
+    },
+    {
+     "id": "GHSA-w5hq-g745-h8pq",
+     "severity": "medium",
+     "package": "uuid",
+     "installed": "8.3.2",
+     "fixedIn": "11.1.1",
+     "kev": false
+    },
+    {
+     "id": "GHSA-6pq8-jhm2-2vcw",
+     "severity": "medium",
+     "package": "qs",
+     "installed": "6.15.0",
+     "fixedIn": "6.16.1",
+     "kev": false
+    },
+    {
+     "id": "GHSA-x5fp-wj9c-mxmx",
+     "severity": "medium",
+     "package": "qs",
+     "installed": "6.15.0",
+     "fixedIn": "6.16.0",
+     "kev": false
+    },
+    {
+     "id": "GHSA-c859-jr93-m5j4",
+     "severity": "medium",
+     "package": "minimatch",
+     "installed": "9.0.9",
+     "fixedIn": "11.0.8",
+     "kev": false
+    },
+    {
+     "id": "GHSA-4mjr-xmp4-gh2g",
+     "severity": "medium",
+     "package": "qs",
+     "installed": "6.15.0",
+     "fixedIn": "6.16.0",
+     "kev": false
+    },
+    {
+     "id": "GHSA-q8mj-m7cp-5q26",
+     "severity": "medium",
+     "package": "qs",
+     "installed": "6.15.0",
+     "fixedIn": "6.15.2",
+     "kev": false
+    },
+    {
+     "id": "GHSA-rmxm-3fg6-px4f",
+     "severity": "medium",
+     "package": "@hono/node-server",
+     "installed": "1.19.19",
+     "fixedIn": "2.1.3",
+     "kev": false
+    },
     {
      "id": "CVE-2025-60876",
      "severity": "medium",
@@ -141832,12 +141766,78 @@
      "package": "ssl_client",
      "installed": "1.37.0-r32",
      "fixedIn": null,
+     "kev": false
+    },
+    {
+     "id": "GHSA-73rr-hh4g-fpgx",
+     "severity": "low",
+     "package": "diff",
+     "installed": "4.0.2",
+     "fixedIn": "4.0.4",
      "kev": false
     }
    ]
   },
   "sha256:49dafc9764204088614fa9709ae792ec9fbf941b0e7a0a581502ddb1a2d80d47": {
    "image": "ghcr.io/flui-cloud/dashboard:0.16.0-rc.14@sha256:49dafc9764204088614fa9709ae792ec9fbf941b0e7a0a581502ddb1a2d80d47",
+   "findings": [
+    {
+     "id": "CVE-2025-60876",
+     "severity": "medium",
+     "package": "busybox",
+     "installed": "1.37.0-r32",
+     "fixedIn": null,
+     "kev": false
+    },
+    {
+     "id": "CVE-2025-60876",
+     "severity": "medium",
+     "package": "busybox-binsh",
+     "installed": "1.37.0-r32",
+     "fixedIn": null,
+     "kev": false
+    },
+    {
+     "id": "CVE-2025-60876",
+     "severity": "medium",
+     "package": "ssl_client",
+     "installed": "1.37.0-r32",
+     "fixedIn": null,
+     "kev": false
+    }
+   ]
+  },
+  "sha256:4e63e8c61aec310d08294adc00cbeac3ef1290967afa32af8de13b346ef3a167": {
+   "image": "ghcr.io/flui-cloud/dashboard:0.16.0-rc.15@sha256:4e63e8c61aec310d08294adc00cbeac3ef1290967afa32af8de13b346ef3a167",
+   "findings": [
+    {
+     "id": "CVE-2025-60876",
+     "severity": "medium",
+     "package": "busybox",
+     "installed": "1.37.0-r32",
+     "fixedIn": null,
+     "kev": false
+    },
+    {
+     "id": "CVE-2025-60876",
+     "severity": "medium",
+     "package": "busybox-binsh",
+     "installed": "1.37.0-r32",
+     "fixedIn": null,
+     "kev": false
+    },
+    {
+     "id": "CVE-2025-60876",
+     "severity": "medium",
+     "package": "ssl_client",
+     "installed": "1.37.0-r32",
+     "fixedIn": null,
+     "kev": false
+    }
+   ]
+  },
+  "sha256:b12ca9c279d2bdac330452537c4abd23974d9bea14884cfbe124ca277335afbc": {
+   "image": "ghcr.io/flui-cloud/dashboard:0.16.0-rc.16@sha256:b12ca9c279d2bdac330452537c4abd23974d9bea14884cfbe124ca277335afbc",
    "findings": [
     {
      "id": "CVE-2025-60876",
