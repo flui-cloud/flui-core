@@ -46,6 +46,21 @@ class Routes {
     return { ok: true };
   }
 
+  @Get('applications/:id/db-backup/dump')
+  dump() {
+    return { ok: true };
+  }
+
+  @Delete('applications/:id/volume-backups/:backupId')
+  dropStoredBackup() {
+    return { ok: true };
+  }
+
+  @Put('applications/:id/backup-decision')
+  backupDecision() {
+    return { ok: true };
+  }
+
   @Post('clusters/:clusterId/applications')
   create() {
     return { ok: true };
@@ -262,6 +277,18 @@ describe('SandboxFenceGuard over HTTP', () => {
      * own, and a section that runs the installation is not in their trial:
      * said so on a read and on a write alike, never filled with examples.
      */
+    it('keeps a guest\u2019s own application away from the installation\u2019s backup storage', async () => {
+      await http().get('/applications/app-1/db-backup/dump').expect(200);
+      const dropped = await http()
+        .delete('/applications/app-1/volume-backups/b-1')
+        .expect(403);
+      expect(dropped.body.code).toBe(SANDBOX_NOT_IN_TRIAL_CODE);
+      const decided = await http()
+        .put('/applications/app-1/backup-decision')
+        .expect(403);
+      expect(decided.body.code).toBe(SANDBOX_NOT_IN_TRIAL_CODE);
+    });
+
     it('tells a signed-in guest the installation\u2019s sections are not in the trial', async () => {
       for (const path of [
         '/variables/clusters/c1/namespaces/flui-system',

@@ -14,7 +14,11 @@ import {
   SANDBOX_SPACE,
   SandboxSpaceReader,
 } from './services/sandbox-space.reader';
-import { SandboxSpaceDto } from './dto/sandbox-space.dto';
+import {
+  SandboxSpaceDto,
+  SandboxSpaceEstimateDto,
+  SandboxSpaceVulnerabilitiesDto,
+} from './dto/sandbox-space.dto';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
@@ -102,6 +106,38 @@ export class SandboxClaimController {
     const guest = (req as Request & SandboxGuestRequest)[SANDBOX_GUEST_REQUEST];
     if (guest === undefined || !this.space) return null;
     return this.space.view(guest.userId);
+  }
+
+  @Get('space/vulnerabilities')
+  @ApiOperation({
+    summary:
+      'Known vulnerabilities of the images the caller\u2019s own space runs',
+    description:
+      'Read from the same feed as the installation\u2019s security page, cut to the caller\u2019s own space. An image built from your own source is never in the feed and comes back not assessed.',
+  })
+  @ApiResponse({ status: 200, type: SandboxSpaceVulnerabilitiesDto })
+  async vulnerabilitiesOf(
+    @Req() req: Request,
+  ): Promise<SandboxSpaceVulnerabilitiesDto | null> {
+    const guest = (req as Request & SandboxGuestRequest)[SANDBOX_GUEST_REQUEST];
+    if (guest === undefined || guest.visitor || !this.space) return null;
+    return this.space.vulnerabilities(guest.userId);
+  }
+
+  @Get('space/estimate')
+  @ApiOperation({
+    summary:
+      'What the caller\u2019s applications would cost on a Flui of their own',
+    description:
+      'Flui itself plus what the applications ask for today, and the cheapest server of each provider that holds it, at list price excluding VAT. A provider whose prices this installation cannot read comes back unpriced.',
+  })
+  @ApiResponse({ status: 200, type: SandboxSpaceEstimateDto })
+  async estimateOf(
+    @Req() req: Request,
+  ): Promise<SandboxSpaceEstimateDto | null> {
+    const guest = (req as Request & SandboxGuestRequest)[SANDBOX_GUEST_REQUEST];
+    if (guest === undefined || guest.visitor || !this.space) return null;
+    return this.space.estimate(guest.userId);
   }
 
   private toSession(

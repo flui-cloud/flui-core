@@ -1,0 +1,74 @@
+import { HttpVerb, routeMatches } from './sandbox-fence-core';
+
+export interface SandboxRefusedRule {
+  verbs: HttpVerb[];
+  /** Route pattern, matched against the route the request reached. */
+  pattern: string;
+  why: string;
+}
+
+const STORAGE =
+  "It reaches the installation's own backup storage, which other guests share.";
+
+/**
+ * Routes under a guest's own application that `/applications/:id/**` would
+ * otherwise admit, and that must not be: each reads, writes or deletes in the
+ * installation's backup storage, or arms a backup that would write there. The
+ * guest's own copies stay open: a dump streamed to them, a restore from one,
+ * and volume copies kept in their space.
+ */
+export const SANDBOX_REFUSED: SandboxRefusedRule[] = [
+  {
+    verbs: ['GET'],
+    pattern: '/applications/:id/volume-backups/:backupId/files',
+    why: STORAGE,
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/applications/:id/volume-backups/:backupId/restore',
+    why: STORAGE,
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/applications/:id/volume-backups/:backupId/restore-files',
+    why: STORAGE,
+  },
+  {
+    verbs: ['DELETE'],
+    pattern: '/applications/:id/volume-backups/:backupId',
+    why: STORAGE,
+  },
+  { verbs: ['POST'], pattern: '/applications/:id/backups', why: STORAGE },
+  {
+    verbs: ['DELETE'],
+    pattern: '/applications/:id/backups/:exportId',
+    why: STORAGE,
+  },
+  {
+    verbs: ['PUT'],
+    pattern: '/applications/:id/backup-before-deploy',
+    why: STORAGE,
+  },
+  {
+    verbs: ['PUT'],
+    pattern: '/applications/:id/backup-decision',
+    why: STORAGE,
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/applications/:id/db-pitr/restore',
+    why: STORAGE,
+  },
+];
+
+export function isSandboxRefused(
+  verb: string,
+  path: string,
+  route = false,
+): boolean {
+  return SANDBOX_REFUSED.some(
+    (rule) =>
+      rule.verbs.includes(verb.toUpperCase() as HttpVerb) &&
+      routeMatches(rule.pattern, path, route),
+  );
+}

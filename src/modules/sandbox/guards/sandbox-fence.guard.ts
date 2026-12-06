@@ -28,6 +28,7 @@ import {
 } from '../constants/sandbox-fence';
 import type { SandboxLevel } from '../constants/sandbox-fence-core';
 import { signInRequired } from '../constants/sandbox-visitor';
+import { isSandboxRefused } from '../constants/sandbox-fence-refused';
 import {
   SANDBOX_STAND_IN_WRITE_CODE,
   SANDBOX_STAND_IN_WRITE_MESSAGE,
@@ -186,6 +187,9 @@ export class SandboxFenceGuard implements CanActivate {
     const path = stripPrefix(pattern ?? req.path);
 
     const route = pattern !== undefined;
+    if (isSandboxRefused(req.method, path, route)) {
+      throw notInTrial(req.method, path);
+    }
     if (isSandboxAllowed(req.method, path, route)) {
       const level = sandboxLevelOf(
         req.method,

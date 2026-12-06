@@ -12,7 +12,7 @@ const asObject = (body: unknown): Record<string, unknown> | null =>
     ? (body as Record<string, unknown>)
     : null;
 
-const cpuMillis = (value: string | null | undefined): number => {
+export const cpuMillis = (value: string | null | undefined): number => {
   if (!value) return 0;
   if (value.endsWith('m')) return Number.parseInt(value, 10) || 0;
   return Math.round((Number.parseFloat(value) || 0) * 1000);
@@ -29,7 +29,7 @@ const MEMORY_UNITS: Record<string, number> = {
 };
 
 /** Mebibytes; a figure with no unit is bytes, as Kubernetes counts it. */
-const memoryMi = (value: string | null | undefined): number => {
+export const memoryMi = (value: string | null | undefined): number => {
   if (!value) return 0;
   const m = /^(\d+(?:\.\d+)?)([KMGT]i?)?$/.exec(value.trim());
   if (!m) return 0;

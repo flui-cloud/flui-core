@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
@@ -13,11 +14,40 @@ import {
 import {
   SandboxSpaceDto,
   SandboxSpaceQuotaDto,
+  SandboxSpaceEstimateDto,
+  SandboxSpaceVulnerabilitiesDto,
 } from '../dto/sandbox-space.dto';
+import { ManagementService } from '../../management/services/management.service';
+import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { cpuMillis, memoryMi } from '../constants/sandbox-space-availability';
+import {
+  FLUI_ITSELF,
+  SizeOffer,
+  cheapestFit,
+  estimateNeeds,
+} from './sandbox-space-estimate';
+import { VulnerabilityFeedService } from '../../security/vulnerability-feed.service';
+import { spaceVulnerabilities } from './sandbox-space-vulnerabilities';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { SandboxSpaceReader } from './sandbox-space.reader';
 
 type QuotaStatus = Record<string, string | undefined>;
+
+const ESTIMATED_PROVIDERS = [
+  CloudProvider.HETZNER,
+  CloudProvider.SCALEWAY,
+  CloudProvider.OVH,
+];
+
+const unpriced = (provider: string) => ({
+  provider,
+  serverType: null,
+  cores: null,
+  memoryGb: null,
+  diskGb: null,
+  location: null,
+  monthlyNet: null,
+});
 
 /** Quota keys as the space's ResourceQuota names them. */
 const KEYS = {
@@ -46,6 +76,7 @@ export class SandboxSpaceService implements SandboxSpaceReader {
     private readonly k8s: KubernetesService,
     private readonly encryption: EncryptionService,
     @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   async view(userId: string): Promise<SandboxSpaceDto> {
@@ -64,10 +95,11 @@ export class SandboxSpaceService implements SandboxSpaceReader {
         where: { userId, deletedAt: IsNull() },
         order: { createdAt: 'ASC' },
       }),
-      tenant ? this.quotaStatus(tenant) : null,
+      tenant ? this.quotaStatus(tenant) : { used: {} },
     ]);
     return {
       hasArea: tenant !== null,
+      clusterId,
       provider: cluster?.provider ? String(cluster.provider) : null,
       region: cluster?.region ?? null,
       quota: this.quota(status),
@@ -93,6 +125,55 @@ export class SandboxSpaceService implements SandboxSpaceReader {
     });
     if (!tenant) return this.quota({ used: {} });
     return this.quota(await this.quotaStatus(tenant));
+  }
+
+  /** The known vulnerabilities of the images the guest's own space runs. */
+  async vulnerabilities(
+    userId: string,
+  ): Promise<SandboxSpaceVulnerabilitiesDto> {
+    const tenant = await this.tenants.findOne({
+      where: { userId, state: SandboxTenantState.CLAIMED },
+    });
+    if (!tenant) {
+      return spaceVulnerabilities({ feedGeneratedAt: null, images: [] }, '');
+    }
+    const feed = this.moduleRef.get(VulnerabilityFeedService, {
+      strict: false,
+    });
+    const report = await feed.forCluster(tenant.clusterId);
+    return spaceVulnerabilities(report, tenant.namespace);
+  }
+
+  /**
+   * What the same applications would cost on a Flui of the guest's own, from
+   * the providers' catalogues this installation already reads. A provider
+   * whose prices it cannot read says so rather than being left out quietly.
+   */
+  async estimate(userId: string): Promise<SandboxSpaceEstimateDto> {
+    const quota = await this.quotaFor(userId);
+    const needs = estimateNeeds(
+      cpuMillis(quota.cpu.used),
+      memoryMi(quota.memory.used),
+    );
+    const management = this.moduleRef.get(ManagementService, {
+      strict: false,
+    });
+    const options = await Promise.all(
+      ESTIMATED_PROVIDERS.map(async (provider) => {
+        try {
+          const offers = (await management.getNodeSizes(
+            provider,
+          )) as unknown as SizeOffer[];
+          const fit = cheapestFit(provider, offers, needs);
+          return fit
+            ? { ...fit, priced: true }
+            : { ...unpriced(provider), priced: true };
+        } catch {
+          return { ...unpriced(provider), priced: false };
+        }
+      }),
+    );
+    return { needs: { ...needs, flui: { ...FLUI_ITSELF } }, options };
   }
 
   private quota(status: { used: QuotaStatus } | null): SandboxSpaceQuotaDto {

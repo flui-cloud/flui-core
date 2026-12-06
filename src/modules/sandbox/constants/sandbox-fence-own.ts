@@ -288,6 +288,16 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     why: 'Read your own space: what it may use, what it uses, and where it runs.',
   },
   {
+    verbs: ['GET'],
+    pattern: '/sandbox/space/vulnerabilities',
+    why: 'Read the known vulnerabilities of the images your own space runs.',
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/sandbox/space/estimate',
+    why: 'Read what your applications would cost on a Flui of your own.',
+  },
+  {
     verbs: ['POST'],
     pattern: '/sandbox/keep',
     why: 'Keep the applications in your own area for longer.',

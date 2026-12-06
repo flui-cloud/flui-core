@@ -1,6 +1,12 @@
 jest.mock('../../infrastructure/shared/services/kubernetes.service', () => ({
   KubernetesService: class {},
 }));
+jest.mock('../../security/vulnerability-feed.service', () => ({
+  VulnerabilityFeedService: class {},
+}));
+jest.mock('../../management/services/management.service', () => ({
+  ManagementService: class {},
+}));
 
 import { SandboxTenantState } from '../entities/sandbox-tenant.entity';
 import { loadSandboxConfig } from '../sandbox.config';
@@ -59,6 +65,54 @@ const build = (opts: {
     k8s as never,
     encryption as never,
     loadSandboxConfig({ SANDBOX_ENABLED: 'true' }),
+    {
+      get: () => ({
+        getNodeSizes: async (provider: string) => {
+          if (provider !== 'hetzner') throw new Error('No active API token');
+          return [
+            {
+              name: 'cx23',
+              cores: 2,
+              memory: 4,
+              disk: 40,
+              architecture: 'x86',
+              bareMetal: false,
+              supportsHourlyBilling: true,
+              prices: [{ location: 'fsn1', priceMonthly: { net: '6.70' } }],
+            },
+            {
+              name: 'cx33',
+              cores: 4,
+              memory: 8,
+              disk: 80,
+              architecture: 'x86',
+              bareMetal: false,
+              supportsHourlyBilling: true,
+              prices: [{ location: 'fsn1', priceMonthly: { net: '10.90' } }],
+            },
+          ];
+        },
+        forCluster: async () => ({
+          feedGeneratedAt: '2026-12-12T06:00:00Z',
+          images: [
+            {
+              namespace: 'p-area-1',
+              component: 'uptime',
+              image: 'u:1',
+              assessed: true,
+              findings: [],
+            },
+            {
+              namespace: 'p-area-9',
+              component: 'other',
+              image: 'o:1',
+              assessed: true,
+              findings: [],
+            },
+          ],
+        }),
+      }),
+    } as never,
   );
   return { service, reads };
 };
@@ -80,6 +134,7 @@ describe('SandboxSpaceService', () => {
     expect(reads).toEqual([{ name: 'sandbox-quota', namespace: 'p-area-1' }]);
     expect(view).toMatchObject({
       hasArea: true,
+      clusterId: 'c1',
       provider: 'hetzner',
       region: 'nbg1',
       quota: {
@@ -100,7 +155,7 @@ describe('SandboxSpaceService', () => {
     const { service, reads } = build({ tenant: null });
     const view = await service.view('u1');
     expect(view.hasArea).toBe(false);
-    expect(view.quota.cpu.used).toBeNull();
+    expect(view.quota.cpu.used).toBe('0');
     expect(reads).toEqual([]);
     expect((await service.quotaFor('u1')).cpu.used).toBe('0');
   });
@@ -111,5 +166,38 @@ describe('SandboxSpaceService', () => {
     expect(view.hasArea).toBe(true);
     expect(view.quota.memory.used).toBeNull();
     expect(view.quota.memory.hard).toBeTruthy();
+  });
+
+  it('reads the vulnerabilities of the guest\u2019s own images only', async () => {
+    const { service } = build({ tenant });
+    const out = await service.vulnerabilities('u1');
+    expect(out.images.map((i) => i.component)).toEqual(['uptime']);
+    const none = await build({ tenant: null }).service.vulnerabilities('u1');
+    expect(none.images).toEqual([]);
+  });
+
+  it('estimates a Flui of the guest\u2019s own, and says which providers it cannot price', async () => {
+    const { service } = build({
+      tenant,
+      used: { 'requests.cpu': '350m', 'requests.memory': '840Mi' },
+    });
+    const out = await service.estimate('u1');
+    expect(out.needs).toMatchObject({
+      cores: 3,
+      memoryGb: 5,
+      flui: { cores: 2, memoryGb: 4 },
+    });
+    const hetzner = out.options.find((o) => o.provider === 'hetzner');
+    expect(hetzner).toMatchObject({
+      priced: true,
+      serverType: 'cx33',
+      monthlyNet: 10.9,
+    });
+    const scaleway = out.options.find((o) => o.provider === 'scaleway');
+    expect(scaleway).toMatchObject({
+      priced: false,
+      serverType: null,
+      monthlyNet: null,
+    });
   });
 });

@@ -1,6 +1,8 @@
 import type {
   SandboxSpaceDto,
   SandboxSpaceQuotaDto,
+  SandboxSpaceEstimateDto,
+  SandboxSpaceVulnerabilitiesDto,
 } from '../dto/sandbox-space.dto';
 
 /**
@@ -13,4 +15,6 @@ export const SANDBOX_SPACE = Symbol('SandboxSpace');
 export interface SandboxSpaceReader {
   view(userId: string): Promise<SandboxSpaceDto>;
   quotaFor(userId: string): Promise<SandboxSpaceQuotaDto>;
+  vulnerabilities(userId: string): Promise<SandboxSpaceVulnerabilitiesDto>;
+  estimate(userId: string): Promise<SandboxSpaceEstimateDto>;
 }
