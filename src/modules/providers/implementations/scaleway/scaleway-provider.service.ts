@@ -78,6 +78,7 @@ import {
   parseScalewayFirewallId,
 } from './scaleway-zone-security-groups';
 import { normaliseArchitecture } from '../../core/catalogue/server-architecture';
+import { hourlyPriceOf } from './scaleway-public-prices';
 
 @Injectable()
 export class ScalewayProviderService implements ICloudProvider {
@@ -1515,9 +1516,9 @@ export class ScalewayProviderService implements ICloudProvider {
     includeAvailability: boolean = true,
   ): Promise<NodeSizeDto[]> {
     try {
-      const token = await this.credentialProvider.getActiveApiToken(
-        CloudProvider.SCALEWAY,
-      );
+      const token = await this.credentialProvider
+        .getActiveApiToken(CloudProvider.SCALEWAY)
+        .catch(() => null);
       const nodeSizes: NodeSizeDto[] = [];
 
       // ── Instance types ────────────────────────────────────────────────────
@@ -1540,9 +1541,11 @@ export class ScalewayProviderService implements ICloudProvider {
 
         const instanceZoneResults = await Promise.allSettled(
           INSTANCE_ZONES.map((zone) =>
-            this.instancesAdapter.listServerTypes(token, zone),
+            this.instancesAdapter.listServerTypes(token ?? '', zone),
           ),
         );
+        const catalogue =
+          await this.publicPricesWhereMissing(instanceZoneResults);
 
         for (const [i, result] of instanceZoneResults.entries()) {
           const zone = INSTANCE_ZONES[i];
@@ -1569,9 +1572,10 @@ export class ScalewayProviderService implements ICloudProvider {
               ...(entry.zonesByRegion.get(region) ?? []),
               zone,
             ]);
-            if (t.hourly_price != null && !entry.pricesByRegion.has(region)) {
+            const hourly = hourlyPriceOf(t, catalogue.get(zone));
+            if (hourly !== undefined && !entry.pricesByRegion.has(region)) {
               entry.pricesByRegion.set(region, {
-                hourly: t.hourly_price,
+                hourly,
                 monthlyCap:
                   typeof t.monthly_price === 'number' && t.monthly_price > 0
                     ? t.monthly_price
@@ -1682,11 +1686,13 @@ export class ScalewayProviderService implements ICloudProvider {
 
       // ── Baremetal offers (per zone, deduplicated by offer_id) ─────────────
       const seenOfferIds = new Set<string>();
-      const baremetalResults = await Promise.allSettled(
-        BAREMETAL_ZONES.map((zone) =>
-          this.baremetalAdapter.listOffers(token, zone),
-        ),
-      );
+      const baremetalResults = token
+        ? await Promise.allSettled(
+            BAREMETAL_ZONES.map((zone) =>
+              this.baremetalAdapter.listOffers(token, zone),
+            ),
+          )
+        : [];
       for (const [i, result] of baremetalResults.entries()) {
         if (result.status !== 'fulfilled') continue;
         const zone = BAREMETAL_ZONES[i];
@@ -1762,6 +1768,37 @@ export class ScalewayProviderService implements ICloudProvider {
       this.logger.error('Failed to fetch Scaleway node sizes', error.message);
       return [];
     }
+  }
+
+  /**
+   * The public catalogue's prices for each zone where the instance API left
+   * some type unpriced, which it does for every type without an account.
+   */
+  private async publicPricesWhereMissing(
+    results: PromiseSettledResult<
+      Array<{ name: string; hourly_price?: number | null }>
+    >[],
+  ): Promise<Map<string, Map<string, number>>> {
+    const zones = INSTANCE_ZONES.filter((zone, i) => {
+      const result = results[i];
+      return (
+        result?.status === 'fulfilled' &&
+        result.value.some((t) => hourlyPriceOf(t, undefined) === undefined)
+      );
+    });
+    const prices = await Promise.allSettled(
+      zones.map((zone) => this.instancesAdapter.listPublicHourlyPrices(zone)),
+    );
+    const byZone = new Map<string, Map<string, number>>();
+    for (const [i, result] of prices.entries()) {
+      if (result.status === 'fulfilled') byZone.set(zones[i], result.value);
+      else {
+        this.logger.warn(
+          `Scaleway public prices for ${zones[i]} not read: ${result.reason?.message ?? result.reason}`,
+        );
+      }
+    }
+    return byZone;
   }
 
   // ─── VNet / Private Network Management ────────────────────────────────────

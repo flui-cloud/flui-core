@@ -36,6 +36,8 @@ import { HaTopology } from '../../core/ha-topology';
  * declares, and actually validates it against Keystone instead of always
  * reporting "not implemented".
  */
+const OVH_PRICING_URL = 'https://www.ovhcloud.com/en/public-cloud/prices/';
+
 @Injectable()
 export class OvhCapabilitiesService implements IProviderCapabilitiesService {
   private readonly logger = new Logger(OvhCapabilitiesService.name);
@@ -117,6 +119,7 @@ export class OvhCapabilitiesService implements IProviderCapabilitiesService {
     const info = await this.inner.getProviderInfo();
     return {
       ...info,
+      pricingUrl: info.pricingUrl ?? OVH_PRICING_URL,
       credentialFields: {
         type: CredentialType.ACCESS_KEY_SECRET,
         supportsExpiry: false,

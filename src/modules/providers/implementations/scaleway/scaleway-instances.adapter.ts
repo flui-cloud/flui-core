@@ -33,6 +33,13 @@ import {
   SetSecurityGroupRulesZoneEnum,
   DeleteSecurityGroupZoneEnum,
 } from './generated/instances';
+import {
+  ScalewayCatalogueProduct,
+  hourlyPricesOf,
+} from './scaleway-public-prices';
+
+const PAGE_SIZE = 100;
+const MAX_PAGES = 10;
 
 export const INSTANCE_ZONES: CreateServerZoneEnum[] = [
   CreateServerZoneEnum.FrPar1,
@@ -78,7 +85,7 @@ export class ScalewayInstancesAdapter {
       basePath: this.baseUrl,
       baseOptions: {
         headers: {
-          'X-Auth-Token': token,
+          ...(token ? { 'X-Auth-Token': token } : {}),
           'User-Agent': 'Flui-Cloud-API/1.0',
           'Content-Type': 'application/json',
           Accept: 'application/json',
@@ -339,25 +346,54 @@ export class ScalewayInstancesAdapter {
     );
   }
 
+  /**
+   * Every server type of a zone, all pages of it. The token may be empty: the
+   * types and their sizes are public, only their prices then read as zero.
+   */
   async listServerTypes(
     token: string,
     zone: CreateServerZoneEnum,
   ): Promise<Array<ScalewayInstanceServerType & { name: string }>> {
     const api = this.createInstanceTypesApi(token);
-    const response = await api.listServersTypes(
-      zone as unknown as ListServersTypesZoneEnum,
-    );
-    const serversMap = response.data.servers as
-      | Record<
-          string,
-          ScalewayInstanceV1ListServersTypesResponseServersServerKey
-        >
-      | undefined;
-    if (!serversMap) return [];
-    return Object.entries(serversMap).map(([name, type]) => ({
-      ...type,
-      name,
-    }));
+    const types: Array<ScalewayInstanceServerType & { name: string }> = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const response = await api.listServersTypes(
+        zone as unknown as ListServersTypesZoneEnum,
+        PAGE_SIZE,
+        page,
+      );
+      const serversMap = (response.data.servers ?? {}) as Record<
+        string,
+        ScalewayInstanceV1ListServersTypesResponseServersServerKey
+      >;
+      const entries = Object.entries(serversMap);
+      for (const [name, type] of entries) types.push({ ...type, name });
+      if (entries.length < PAGE_SIZE) break;
+    }
+    return types;
+  }
+
+  /** Hourly list prices of a zone's instance types, from the public product catalogue. */
+  async listPublicHourlyPrices(zone: string): Promise<Map<string, number>> {
+    const http = this.createAxiosInstance();
+    const products: ScalewayCatalogueProduct[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const { data } = await http.get<{
+        products?: ScalewayCatalogueProduct[];
+        total_count?: number;
+      }>(`${this.baseUrl}/product-catalog/v2alpha1/public-catalog/products`, {
+        params: {
+          product_types: 'instance',
+          zone,
+          page_size: PAGE_SIZE,
+          page,
+        },
+      });
+      const batch = data.products ?? [];
+      products.push(...batch);
+      if (batch.length < PAGE_SIZE) break;
+    }
+    return hourlyPricesOf(products);
   }
 
   // ─── User data (cloud-init) ────────────────────────────────────────────────

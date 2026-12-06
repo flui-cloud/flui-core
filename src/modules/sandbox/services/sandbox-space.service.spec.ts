@@ -67,7 +67,26 @@ const build = (opts: {
     loadSandboxConfig({ SANDBOX_ENABLED: 'true' }),
     {
       get: () => ({
+        getCapabilitiesService: (provider: string) => ({
+          getProviderInfo: async () => ({
+            pricingUrl: `https://${provider}.example/prices`,
+          }),
+          getSupportedInstanceTypes: async () =>
+            provider === 'contabo'
+              ? [
+                  {
+                    id: 'CLOUD-VPS-10',
+                    cpu: 4,
+                    memory: 8192,
+                    disk: 76800,
+                    available: true,
+                    pricing: { hourly: 0.0062, monthly: 4.5, currency: 'EUR' },
+                  },
+                ]
+              : [],
+        }),
         getNodeSizes: async (provider: string) => {
+          if (provider === 'ovh') return [];
           if (provider !== 'hetzner') throw new Error('No active API token');
           return [
             {
@@ -190,14 +209,47 @@ describe('SandboxSpaceService', () => {
     const hetzner = out.options.find((o) => o.provider === 'hetzner');
     expect(hetzner).toMatchObject({
       priced: true,
+      source: 'catalogue',
       serverType: 'cx33',
       monthlyNet: 10.9,
+      pricingUrl: 'https://hetzner.example/prices',
     });
     const scaleway = out.options.find((o) => o.provider === 'scaleway');
     expect(scaleway).toMatchObject({
       priced: false,
+      source: null,
       serverType: null,
       monthlyNet: null,
+      pricingUrl: 'https://scaleway.example/prices',
+    });
+  });
+
+  it('reads an empty catalogue as unpriced, never as nothing on offer', async () => {
+    const { service } = build({ tenant, used: {} });
+    const out = await service.estimate('u1');
+    expect(out.options.find((o) => o.provider === 'ovh')).toMatchObject({
+      priced: false,
+      serverType: null,
+    });
+  });
+
+  it('prices a provider whose catalogue Flui does not read from the list it keeps', async () => {
+    const { service } = build({
+      tenant,
+      used: { 'requests.cpu': '350m', 'requests.memory': '840Mi' },
+    });
+    const out = await service.estimate('u1');
+    expect(out.options.find((o) => o.provider === 'contabo')).toEqual({
+      provider: 'contabo',
+      priced: true,
+      source: 'list',
+      pricingUrl: 'https://contabo.example/prices',
+      serverType: 'CLOUD-VPS-10',
+      cores: 4,
+      memoryGb: 8,
+      diskGb: 75,
+      location: null,
+      monthlyNet: 4.5,
     });
   });
 });

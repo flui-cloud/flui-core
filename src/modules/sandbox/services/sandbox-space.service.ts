@@ -21,11 +21,14 @@ import { ManagementService } from '../../management/services/management.service'
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 import { cpuMillis, memoryMi } from '../constants/sandbox-space-availability';
 import {
+  EstimateSource,
   FLUI_ITSELF,
   SizeOffer,
   cheapestFit,
   estimateNeeds,
+  offerFromList,
 } from './sandbox-space-estimate';
+import { CapabilitiesProviderFactory } from '../../providers/core/factories/capabilities-provider.factory';
 import { VulnerabilityFeedService } from '../../security/vulnerability-feed.service';
 import { spaceVulnerabilities } from './sandbox-space-vulnerabilities';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
@@ -33,14 +36,19 @@ import { SandboxSpaceReader } from './sandbox-space.reader';
 
 type QuotaStatus = Record<string, string | undefined>;
 
-const ESTIMATED_PROVIDERS = [
-  CloudProvider.HETZNER,
-  CloudProvider.SCALEWAY,
-  CloudProvider.OVH,
+const ESTIMATED_PROVIDERS: ReadonlyArray<{
+  provider: CloudProvider;
+  source: EstimateSource;
+}> = [
+  { provider: CloudProvider.HETZNER, source: 'catalogue' },
+  { provider: CloudProvider.SCALEWAY, source: 'catalogue' },
+  { provider: CloudProvider.OVH, source: 'catalogue' },
+  { provider: CloudProvider.CONTABO, source: 'list' },
 ];
 
 const unpriced = (provider: string) => ({
   provider,
+  source: null,
   serverType: null,
   cores: null,
   memoryGb: null,
@@ -146,8 +154,9 @@ export class SandboxSpaceService implements SandboxSpaceReader {
 
   /**
    * What the same applications would cost on a Flui of the guest's own, from
-   * the providers' catalogues this installation already reads. A provider
-   * whose prices it cannot read says so rather than being left out quietly.
+   * the providers' catalogues this installation reads, or from the price list
+   * Flui keeps for a provider whose catalogue it does not read. A provider
+   * whose prices cannot be read says so rather than being left out quietly.
    */
   async estimate(userId: string): Promise<SandboxSpaceEstimateDto> {
     const quota = await this.quotaFor(userId);
@@ -155,25 +164,63 @@ export class SandboxSpaceService implements SandboxSpaceReader {
       cpuMillis(quota.cpu.used),
       memoryMi(quota.memory.used),
     );
-    const management = this.moduleRef.get(ManagementService, {
-      strict: false,
-    });
     const options = await Promise.all(
-      ESTIMATED_PROVIDERS.map(async (provider) => {
-        try {
-          const offers = (await management.getNodeSizes(
-            provider,
-          )) as unknown as SizeOffer[];
-          const fit = cheapestFit(provider, offers, needs);
-          return fit
-            ? { ...fit, priced: true }
-            : { ...unpriced(provider), priced: true };
-        } catch {
-          return { ...unpriced(provider), priced: false };
+      ESTIMATED_PROVIDERS.map(async ({ provider, source }) => {
+        const pricingUrl = await this.pricingUrlOf(provider);
+        const offers = await this.offersOf(provider, source);
+        if (!offers?.length) {
+          return { ...unpriced(provider), pricingUrl, priced: false };
         }
+        const fit = cheapestFit(provider, offers, needs);
+        return fit
+          ? {
+              ...fit,
+              location: fit.location || null,
+              source,
+              pricingUrl,
+              priced: true,
+            }
+          : { ...unpriced(provider), pricingUrl, priced: true };
       }),
     );
     return { needs: { ...needs, flui: { ...FLUI_ITSELF } }, options };
+  }
+
+  private async offersOf(
+    provider: CloudProvider,
+    source: EstimateSource,
+  ): Promise<SizeOffer[] | null> {
+    try {
+      if (source === 'list') {
+        const listed = await this.capabilities()
+          .getCapabilitiesService(provider)
+          .getSupportedInstanceTypes();
+        return listed.map(offerFromList);
+      }
+      const management = this.moduleRef.get(ManagementService, {
+        strict: false,
+      });
+      return (await management.getNodeSizes(
+        provider,
+      )) as unknown as SizeOffer[];
+    } catch {
+      return null;
+    }
+  }
+
+  private async pricingUrlOf(provider: CloudProvider): Promise<string | null> {
+    try {
+      const info = await this.capabilities()
+        .getCapabilitiesService(provider)
+        .getProviderInfo();
+      return info.pricingUrl ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  private capabilities(): CapabilitiesProviderFactory {
+    return this.moduleRef.get(CapabilitiesProviderFactory, { strict: false });
   }
 
   private quota(status: { used: QuotaStatus } | null): SandboxSpaceQuotaDto {

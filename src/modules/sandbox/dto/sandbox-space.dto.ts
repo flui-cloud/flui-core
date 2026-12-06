@@ -180,6 +180,23 @@ export class SandboxEstimateOptionDto {
   priced: boolean;
 
   @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    nullable: true,
+    enum: ['catalogue', 'list'],
+    description:
+      'catalogue: read from the provider now. list: the price list Flui keeps for a provider whose catalogue it does not read.',
+  })
+  source: 'catalogue' | 'list' | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'The provider\u2019s own price page.',
+  })
+  pricingUrl: string | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({ nullable: true, type: String })
   serverType: string | null;
 

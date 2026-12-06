@@ -20,6 +20,9 @@ export interface EstimateNeeds {
   apps: { cores: number; memoryGb: number };
 }
 
+/** Where an estimate's price comes from: the provider's catalogue read now, or a price list kept in Flui. */
+export type EstimateSource = 'catalogue' | 'list';
+
 export interface EstimateOption {
   provider: string;
   serverType: string;
@@ -89,4 +92,28 @@ export function cheapestFit(
     }
   }
   return best;
+}
+
+/** A server type from a price list Flui keeps, in the shape the estimate reads. */
+export function offerFromList(type: {
+  id: string;
+  cpu: number;
+  memory: number;
+  disk: number;
+  available: boolean;
+  pricing: { monthly: number };
+}): SizeOffer {
+  return {
+    name: type.id,
+    cores: type.cpu,
+    memory: Math.round(type.memory / 1024),
+    disk: Math.round(type.disk / 1024),
+    architecture: 'x86',
+    bareMetal: false,
+    supportsHourlyBilling: true,
+    deprecated: !type.available,
+    prices: [
+      { location: '', priceMonthly: { net: String(type.pricing.monthly) } },
+    ],
+  };
 }
