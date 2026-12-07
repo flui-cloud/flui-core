@@ -5,8 +5,8 @@
  */
 export const SANDBOX_FAST_CATALOG: string[] = [
   'code-server',
+  'flui-demo-activity',
   'umami',
-  'uptime-kuma',
 ];
 
 export function isFastCatalogApp(slug: string): boolean {
