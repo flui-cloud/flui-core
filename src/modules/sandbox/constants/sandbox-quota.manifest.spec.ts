@@ -2,6 +2,8 @@ import * as yaml from 'js-yaml';
 import {
   buildSandboxQuotaManifests,
   DEFAULT_SANDBOX_QUOTA,
+  SANDBOX_QUOTA_FINGERPRINT,
+  sandboxQuotaFingerprint,
 } from './sandbox-quota.manifest';
 
 describe('sandbox quota manifests', () => {
@@ -127,5 +129,19 @@ describe('sandbox quota manifests', () => {
       expect(doc.metadata.labels['flui.cloud/sandbox']).toBe('true');
       expect(doc.metadata.labels['app.kubernetes.io/managed-by']).toBe('flui');
     }
+  });
+
+  it('records on the quota the values it was applied with', () => {
+    const [quota] = docs();
+    const raised = { ...DEFAULT_SANDBOX_QUOTA, memoryRequest: '4Gi' };
+    expect(quota.metadata.annotations[SANDBOX_QUOTA_FINGERPRINT]).toBe(
+      sandboxQuotaFingerprint(DEFAULT_SANDBOX_QUOTA),
+    );
+    expect(sandboxQuotaFingerprint(raised)).not.toBe(
+      sandboxQuotaFingerprint(DEFAULT_SANDBOX_QUOTA),
+    );
+    expect(sandboxQuotaFingerprint({ ...DEFAULT_SANDBOX_QUOTA })).toBe(
+      sandboxQuotaFingerprint(DEFAULT_SANDBOX_QUOTA),
+    );
   });
 });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   SANDBOX_LIMIT_RANGE_NAME,
   SANDBOX_QUOTA_NAME,
@@ -119,6 +120,21 @@ export function loadSandboxQuota(
   return quota;
 }
 
+/** Where an area's quota records the values it was applied with. */
+export const SANDBOX_QUOTA_FINGERPRINT = 'flui.cloud/quota-fingerprint';
+
+/**
+ * A short digest of every value of the quota, so an area applied with other
+ * values can be told apart without comparing each field the cluster reports.
+ */
+export function sandboxQuotaFingerprint(quota: SandboxQuota): string {
+  const ordered = Object.keys(quota)
+    .sort()
+    .map((key) => `${key}=${String(quota[key as keyof SandboxQuota])}`)
+    .join(';');
+  return createHash('sha256').update(ordered).digest('hex').slice(0, 16);
+}
+
 /**
  * A ResourceQuota caps the tenancy; a LimitRange gives every container a ceiling
  * and a floor. Both are needed: without the LimitRange a single pod with no
@@ -137,6 +153,8 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: flui
     flui.cloud/sandbox: "true"
+  annotations:
+    ${SANDBOX_QUOTA_FINGERPRINT}: "${sandboxQuotaFingerprint(quota)}"
 spec:
   hard:
     requests.cpu: "${quota.cpuRequest}"
