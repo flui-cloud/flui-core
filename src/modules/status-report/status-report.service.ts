@@ -31,8 +31,8 @@ import {
   StatusReport,
   VulnerabilityLine,
   buildStatusReport,
-  reportText,
 } from './status-report.core';
+import { renderStatusReportMail } from './status-report-mail.template';
 
 @Injectable()
 export class StatusReportService {
@@ -239,6 +239,12 @@ export class StatusReportService {
       const to = admins.map((u) => u.email).filter((e): e is string => !!e);
       if (to.length === 0) return;
       const report = await this.report();
+      const mail = renderStatusReportMail(report, {
+        dashboardUrl:
+          this.config.get<string>('FRONTEND_URL') ??
+          this.config.get<string>('DASHBOARD_URL') ??
+          null,
+      });
       const { MailSendService } = await import(
         '../mail/services/mail-send.service'
       );
@@ -250,8 +256,9 @@ export class StatusReportService {
           name: this.config.get<string>('MAIL_FROM_NAME') ?? 'Flui',
         },
         to: to.map((email) => ({ email })),
-        subject: 'Your Flui installation this week',
-        text: `${reportText(report)}\n\nThe same report: flui env report.`,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
         reference: `status-report:${report.generatedAt.slice(0, 10)}`,
       });
     } catch (error) {
