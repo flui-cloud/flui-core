@@ -42,4 +42,13 @@ export function observabilityIngestPorts(
   return { ports: [...new Set(ports)], rejected };
 }
 
+/**
+ * Whether the control admits telemetry on its public address. Off by default:
+ * a workload on another network then reaches the ingest only over the Flui
+ * network, and every address chosen for it has to agree.
+ */
+export function publicObservabilityIngestOpen(): boolean {
+  return process.env.FLUI_OBS_INGEST_ENABLE_PUBLIC === 'true';
+}
+
 export { NODEPORT_MIN, NODEPORT_MAX };

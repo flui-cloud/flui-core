@@ -323,6 +323,7 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
       expect.any(Function),
       3,
       expect.any(Function),
+      expect.any(Function),
     );
     expect(cluster.status).toBe(ClusterStatus.READY);
     expect(operation.metadata.message).toBe(

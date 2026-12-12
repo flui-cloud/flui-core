@@ -4,6 +4,7 @@ import {
   byosInstallBaseUrl,
   byosInstallCommand,
   byosNodeNetwork,
+  byosRemoteInstallCommand,
   renderDetachedInstall,
 } from './byos-install.util';
 
@@ -71,6 +72,31 @@ describe('byosInstallCommand', () => {
 
   it('accepts a staging certificate only when the cluster asked for one', () => {
     expect(byosInstallCommand('https://x', true)).toContain('curl -k ');
+  });
+});
+
+describe('byosRemoteInstallCommand', () => {
+  it('runs the same command from the person computer over their SSH access', () => {
+    const command = byosInstallCommand('https://api.example.com/x', false);
+    expect(byosRemoteInstallCommand(command, '203.0.113.10')).toBe(
+      `ssh root@203.0.113.10 '${command.replace('| sudo bash', '| bash')}'`,
+    );
+    const asUbuntu = byosRemoteInstallCommand(
+      command,
+      '203.0.113.10',
+      'ubuntu',
+    );
+    expect(asUbuntu).toMatch(/^ssh ubuntu@203\.0\.113\.10 /);
+    expect(asUbuntu).toContain("| sudo bash'");
+  });
+
+  it('keeps a quote inside the command from ending the remote one', () => {
+    const remote = byosRemoteInstallCommand("echo 'a'", 'h');
+    const result = spawnSync('bash', [
+      '-c',
+      `printf '%s' ${remote.slice('ssh root@h '.length)}`,
+    ]);
+    expect(result.stdout.toString()).toBe("echo 'a'");
   });
 });
 

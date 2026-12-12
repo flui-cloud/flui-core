@@ -24,6 +24,7 @@ import { WireGuardPeerService } from '../../networking/services/wireguard-peer.s
 import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
 import {
   observabilityIngestPorts,
+  publicObservabilityIngestOpen,
   NODEPORT_MIN,
   NODEPORT_MAX,
 } from '../../networking/observability-ingest';
@@ -554,7 +555,7 @@ export class CrossProviderFirewallService {
   }
 
   private publicObsIngestEnabled(): boolean {
-    return process.env.FLUI_OBS_INGEST_ENABLE_PUBLIC === 'true';
+    return publicObservabilityIngestOpen();
   }
 
   /** Only well-formed NodePorts (30000–32767) — a typo must never open an

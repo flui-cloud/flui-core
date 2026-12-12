@@ -154,7 +154,10 @@ export class ScalingOverviewService {
             maxMonthlyCost: group.maxMonthlyCost,
             maxNodes: group.maxNodes,
           })
-        : noGroupLabel(cluster.provider, capability.canProvision),
+        : noGroupLabel({
+            provider: cluster.provider,
+            canProvision: capability.canProvision,
+          }),
       openOrders: group?.standingOrders?.length ?? 0,
       blockedOrders: blockedOrdersOf(current),
       openAlarm,

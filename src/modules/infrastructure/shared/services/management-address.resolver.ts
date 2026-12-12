@@ -14,9 +14,16 @@ export interface OverlayContext {
   /**
    * Whether this cluster's nodes actually have a live peer. False during
    * enrolment, and the difference matters: an address on a tunnel that is not
-   * up yet is unreachable, where the public one still works.
+   * up yet is unreachable, where the public one may still work.
    */
   enrolled: boolean;
+  /**
+   * The control admits no telemetry on its public address, which is the
+   * default. The tunnel is then the only way in even before its first
+   * handshake: what is pushed at it waits in the shipper's queue, where what is
+   * pushed at the public address meets a closed port.
+   */
+  onlyPath?: boolean;
 }
 
 export interface ManagementAddress {
@@ -117,6 +124,14 @@ export class ManagementAddressResolver {
           relation === 'separate'
             ? 'no shared private network — using the management overlay'
             : 'no VNet recorded on one side — the overlay is the known-good path',
+      };
+    }
+    if (overlay?.onlyPath && relation === 'separate') {
+      return {
+        address: overlay.controlAddress,
+        path: 'wireguard',
+        reason:
+          'no shared private network and the public ingest is closed — using the management overlay before its first handshake',
       };
     }
     // `unknown` resolves to private here: dropped logs are repaired by the

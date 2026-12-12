@@ -173,7 +173,10 @@ describe('ClusterOrchestrationService — a master on a server the operator owns
     );
 
     expect(progress.mock.calls.map((call) => call[3])).toEqual([
-      { awaitingInstallCommand: true },
+      {
+        awaitingInstallCommand: true,
+        installCommandDeadline: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      },
       { awaitingInstallCommand: false },
     ]);
     expect(progress.mock.calls[0][2]).toContain(

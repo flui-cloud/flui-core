@@ -214,13 +214,23 @@ describe('TelemetryEndpointReconciler', () => {
       );
     });
 
-    it('keeps the public path while the tunnel is unproven', async () => {
+    it('keeps an open public path while the tunnel is unproven', async () => {
       // A peer row is not a working tunnel. Moving a flow onto one that has
       // never carried a packet trades a known path for a hopeful one.
+      process.env.FLUI_OBS_INGEST_ENABLE_PUBLIC = 'true';
       const w = workload({ provider: 'ovh' });
       const { svc } = build(w, control(), jest.fn(), overlay(false));
       await expect(svc.desiredEndpoint(w as any)).resolves.toBe(
         '1.2.3.4:30100',
+      );
+      delete process.env.FLUI_OBS_INGEST_ENABLE_PUBLIC;
+    });
+
+    it('uses the tunnel before its first handshake when the public ingest is closed', async () => {
+      const w = workload({ provider: 'byos' });
+      const { svc } = build(w, control(), jest.fn(), overlay(false));
+      await expect(svc.desiredEndpoint(w as any)).resolves.toBe(
+        '10.250.0.1:30100',
       );
     });
 

@@ -279,6 +279,42 @@ describe('HaServerJoinService', () => {
       expect(execCommand.mock.calls[0][3]).toContain('cloud-init status');
     });
 
+    it('on the person’s own server, reads the install log rather than the provider cloud-init', async () => {
+      const execCommand = jest.fn().mockResolvedValue('platform-installed');
+      const service = build({ nodeRepository: master, execCommand });
+
+      await expect(
+        service.waitForPlatformInstalled(
+          { ...CLUSTER, provider: 'byos' } as never,
+          60_000,
+        ),
+      ).resolves.toBe('installed');
+
+      const probe = execCommand.mock.calls[0][3];
+      expect(probe).not.toContain('cloud-init');
+      expect(probe).toContain(
+        "grep -qF 'The installation stopped with code' /var/log/flui-install.log",
+      );
+    });
+
+    it('reads on in the install log while it waits, up to the end', async () => {
+      const execCommand = jest
+        .fn()
+        .mockResolvedValueOnce('platform-installing')
+        .mockResolvedValueOnce('platform-installed');
+      const readLog = jest.fn().mockResolvedValue(undefined);
+      const service = build({ nodeRepository: master, execCommand });
+
+      await service.waitForPlatformInstalled(
+        CLUSTER as never,
+        60_000,
+        async () => undefined,
+        readLog,
+      );
+
+      expect(readLog).toHaveBeenCalledTimes(2);
+    });
+
     it('says so when it has not finished in time', async () => {
       const service = build({
         nodeRepository: master,

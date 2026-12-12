@@ -16,17 +16,33 @@ import {
   JoinDetails,
   joinDetailsScript,
 } from '../utils/join-details.util';
+import {
+  BYOS_INSTALL_LOG,
+  BYOS_INSTALL_STOPPED,
+} from '../utils/byos-install.util';
 
 const HAND_OVER_ATTEMPTS = 30;
 const HAND_OVER_INTERVAL_MS = 10_000;
 const PLATFORM_INSTALL_TIMEOUT_MS = 20 * 60_000;
 const PLATFORM_INSTALL_POLL_MS = 15_000;
 
+const INSTALLED =
+  'if test -f /var/log/flui-bootstrap-complete; then echo platform-installed';
+const STILL_INSTALLING = 'else echo platform-installing; fi';
+
 // cloud-init done or in error with no marker: the boot script ended before the end.
 const PLATFORM_INSTALL_STATE = [
-  'if test -f /var/log/flui-bootstrap-complete; then echo platform-installed',
+  INSTALLED,
   "elif cloud-init status 2>/dev/null | grep -q -E 'status: (done|error)'; then echo platform-stopped",
-  'else echo platform-installing; fi',
+  STILL_INSTALLING,
+].join('; ');
+
+// On a server of the person's own, cloud-init is the provider's and ended long
+// before Flui arrived: only the install log Flui writes says it stopped.
+const OWN_SERVER_INSTALL_STATE = [
+  INSTALLED,
+  `elif grep -qF '${BYOS_INSTALL_STOPPED}' ${BYOS_INSTALL_LOG} 2>/dev/null; then echo platform-stopped`,
+  STILL_INSTALLING,
 ].join('; ');
 
 function platformInstallState(
@@ -178,6 +194,7 @@ export class HaServerJoinService {
     step: OperationStepWriter,
     stepIndex = 4,
     stop: StopCheck = keepGoing,
+    readLog: () => Promise<void> = async () => undefined,
   ): Promise<{ at: string | null; problem: string | null }> {
     await step(stepIndex, 20, {
       message: 'Waiting for Flui to finish installing on the first server',
@@ -186,6 +203,7 @@ export class HaServerJoinService {
       cluster,
       PLATFORM_INSTALL_TIMEOUT_MS,
       stop,
+      readLog,
     );
     if (state === 'installed') {
       return { at: new Date().toISOString(), problem: null };
@@ -303,6 +321,7 @@ export class HaServerJoinService {
     cluster: ClusterEntity,
     timeoutMs = PLATFORM_INSTALL_TIMEOUT_MS,
     stop: StopCheck = keepGoing,
+    readLog: () => Promise<void> = async () => undefined,
   ): Promise<'installed' | 'stopped' | 'timeout'> {
     const master = cluster.masterNodeId
       ? await this.nodeRepository.findOne({
@@ -321,10 +340,13 @@ export class HaServerJoinService {
         const out = await this.orchestration.execOnNode(
           host,
           access,
-          PLATFORM_INSTALL_STATE,
+          cluster.provider === 'byos'
+            ? OWN_SERVER_INSTALL_STATE
+            : PLATFORM_INSTALL_STATE,
           15000,
         );
         const state = platformInstallState(out);
+        await readLog();
         if (state !== 'installing') return state;
       } catch (err) {
         this.logger.warn(

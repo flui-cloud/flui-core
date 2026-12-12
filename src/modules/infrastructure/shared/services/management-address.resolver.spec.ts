@@ -282,11 +282,32 @@ describe('ManagementAddressResolver', () => {
 
     it('is ignored while the cluster is still being enrolled', () => {
       // An address on a tunnel that is not up yet is unreachable, where the
-      // public one still works.
+      // public one may still work.
       const w = cluster({ provider: 'ovh' });
       expect(
         r.controlEndpointFor(w, cluster(), { ...overlay, enrolled: false }),
       ).toMatchObject({ path: 'public' });
+    });
+
+    it('is the only way in before its first handshake when the public ingest is closed', () => {
+      const w = cluster({ provider: 'byos' });
+      expect(
+        r.controlEndpointFor(w, cluster(), {
+          ...overlay,
+          enrolled: false,
+          onlyPath: true,
+        }),
+      ).toMatchObject({ address: '10.250.0.1', path: 'wireguard' });
+    });
+
+    it('does not displace a private network that may be shared, before its first handshake', () => {
+      expect(
+        r.controlEndpointFor(cluster({ metadata: {} }), cluster(), {
+          ...overlay,
+          enrolled: false,
+          onlyPath: true,
+        }),
+      ).toMatchObject({ path: 'private' });
     });
 
     it('moves the API server onto the tunnel only when told to', () => {

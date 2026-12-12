@@ -32,9 +32,13 @@ and point to the page that explains it.
   - a new installation on it: `flui env create --host <address>`;
   - a cluster added to the installation you already have:
     `flui cluster create <name> --provider byos --host <address>`, or
-    Create cluster → A server you already own in the dashboard. Either
-    gives a command to run as root on that server. More servers join that
-    cluster with `flui node connect --cluster <name> --host <address>`.
+    Create cluster → A server you already own in the dashboard. The CLI
+    runs the install over the person's SSH access; the dashboard guides
+    them through one command to paste in a terminal on their computer
+    (`ssh root@<address> '…'`), so they need neither the CLI nor a shell
+    on the server. `flui cluster install-command <name> --run` runs it
+    from the CLI for a cluster created in the dashboard. More servers
+    join that cluster with `flui node connect --cluster <name> --host <address>`.
     <!-- docs: concepts/00-what-is-flui.mdx:140-146, tasks/get-flui-running.mdx:66-71, cli/clusters-and-nodes.md (On a server you already own) -->
     <!-- code: flui-core src/modules/providers/core/offered-providers.ts (any other provider is refused with this path) -->
 - **No other cloud is integrated today.** AWS, Google Cloud, Azure and

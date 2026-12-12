@@ -156,12 +156,18 @@ export interface ScalingModeFacts {
   maxNodes: number;
 }
 
+function alarmOnlyLabel(provider: string): string {
+  return provider === 'byos'
+    ? 'Alarm only — Flui cannot add nodes to your own servers'
+    : `Alarm only — Flui cannot add nodes on ${provider}`;
+}
+
 /** The one name of the group's mode, the same word as its setting, said the same on every surface. */
 export function scalingModeLabel(facts: ScalingModeFacts): ScalingModeLabel {
   if (!facts.canProvision) {
     return {
       mode: 'alarm-only',
-      label: `Alarm only — Flui cannot add nodes on ${facts.provider}`,
+      label: alarmOnlyLabel(facts.provider),
       attention: false,
     };
   }
@@ -188,10 +194,10 @@ export function scalingModeLabel(facts: ScalingModeFacts): ScalingModeLabel {
 }
 
 /** A cluster with no group has nothing that buys, whatever its provider allows. */
-export function noGroupLabel(
-  provider: string,
-  canProvision: boolean,
-): ScalingModeLabel {
+export function noGroupLabel({
+  provider,
+  canProvision,
+}: Pick<ScalingModeFacts, 'provider' | 'canProvision'>): ScalingModeLabel {
   return canProvision
     ? {
         mode: 'manual',
@@ -200,7 +206,7 @@ export function noGroupLabel(
       }
     : {
         mode: 'alarm-only',
-        label: `Alarm only — Flui cannot add nodes on ${provider}`,
+        label: alarmOnlyLabel(provider),
         attention: false,
       };
 }

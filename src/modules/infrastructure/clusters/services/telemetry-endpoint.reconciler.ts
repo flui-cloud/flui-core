@@ -13,6 +13,7 @@ import { WireGuardPeerService } from '../../networking/services/wireguard-peer.s
 import { KubernetesService } from '../../shared/services/kubernetes.service';
 import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
 import { dump as dumpYaml } from 'js-yaml';
+import { publicObservabilityIngestOpen } from '../../networking/observability-ingest';
 import {
   HostTarget,
   deriveHostTargets,
@@ -134,7 +135,7 @@ export class TelemetryEndpointReconciler {
     const endpoint = this.managementAddress.controlEndpointFor(
       cluster,
       control,
-      overlay,
+      overlay && { ...overlay, onlyPath: !publicObservabilityIngestOpen() },
     );
     if (!endpoint) return undefined;
     this.logger.log(

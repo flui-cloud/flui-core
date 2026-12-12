@@ -93,6 +93,10 @@ export function zonesWithServers(nodes: ClusterHaNode[]): string[] {
   ].sort((a, b) => a.localeCompare(b));
 }
 
+/** Why a cluster on the person's own servers has no layout across locations. */
+export const OWN_SERVERS_NO_LAYOUT =
+  'Flui spreads a cluster across three locations on the providers it buys servers from. Your own servers do not tell Flui where they are, so it offers no such layout for them.';
+
 /**
  * What a cluster survives with the nodes it has now, against the one layout
  * Flui offers: a server in each of three locations, copies of data in the
@@ -102,10 +106,11 @@ export function zonesWithServers(nodes: ClusterHaNode[]): string[] {
 export function clusterHaState(
   nodes: ClusterHaNode[],
   resolution: HaTopologyResolution,
+  { locationsReported = true }: { locationsReported?: boolean } = {},
 ): ClusterHaState {
   const servers = nodes.filter((n) => n.server);
   const warnings: string[] = [];
-  if (!nodes.some((n) => n.zone)) {
+  if (locationsReported && !nodes.some((n) => n.zone)) {
     warnings.push(
       'No node reports its location yet, so Flui cannot tell which locations the cluster spans.',
     );

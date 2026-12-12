@@ -68,6 +68,7 @@ import {
   installLogTarget,
 } from '../utils/install-log-target.util';
 import { managementNetworkOn } from '../../networking/management-network.state';
+import { publicObservabilityIngestOpen } from '../../networking/observability-ingest';
 import { PlannedServer } from '../utils/ha-creation-plan.core';
 import {
   certificateLease,
@@ -520,10 +521,7 @@ export class ClusterOrchestrationService {
     node: ClusterNodeEntity,
     operationId: string,
   ): Promise<ClusterNodeEntity> {
-    const installLog =
-      cluster.provider === CloudProvider.BYOS
-        ? BYOS_INSTALL_LOG
-        : ClusterOrchestrationService.INSTALL_LOG_SOURCE_FILE;
+    const installLog = this.installLogOf(cluster);
     await this.updateOperationProgress(
       operationId,
       30,
@@ -717,7 +715,10 @@ export class ClusterOrchestrationService {
       `Waiting for the install command to run on ${host} ` +
         `(\`flui cluster install-command ${cluster.name}\` prints it, ` +
         `and so does the cluster's progress page in the dashboard)`,
-      { awaitingInstallCommand: true },
+      {
+        awaitingInstallCommand: true,
+        installCommandDeadline: new Date(deadline).toISOString(),
+      },
     );
     while (Date.now() < deadline) {
       if (await this.byosMasterInstall.fetched(node.id)) {
@@ -2122,9 +2123,11 @@ export class ClusterOrchestrationService {
         // ManagementAddressResolver. The discriminator is "do these two share a
         // routable private network", not "are they on the same provider": two
         // clusters on one provider but different VNets do not.
+        const overlay = await this.wgPeers.overlayFor(cluster.id);
         const endpoint = this.managementAddress.controlEndpointFor(
           cluster,
           obsCluster,
+          overlay && { ...overlay, onlyPath: !publicObservabilityIngestOpen() },
         );
         if (endpoint) {
           this.logger.log(
@@ -2441,6 +2444,33 @@ export class ClusterOrchestrationService {
    * kubeconfig; for a worker, until it has joined the cluster. What either
    * does afterwards is not captured.
    */
+  private installLogOf(cluster: ClusterEntity): string {
+    return cluster.provider === CloudProvider.BYOS
+      ? BYOS_INSTALL_LOG
+      : ClusterOrchestrationService.INSTALL_LOG_SOURCE_FILE;
+  }
+
+  /** Reads on in the first server's install log, which goes on after the kubeconfig until Flui has finished installing. */
+  async tailMasterInstallLog(
+    cluster: ClusterEntity,
+    operationId: string,
+  ): Promise<void> {
+    const master = cluster.masterNodeId
+      ? await this.nodeRepository.findOne({
+          where: { id: cluster.masterNodeId },
+        })
+      : null;
+    const host = master ? this.nodeSshHost(cluster, master) : null;
+    if (!host) return;
+    await this.tailInstallLog(
+      operationId,
+      cluster.id,
+      host,
+      this.nodeCredentials(host),
+      this.installLogOf(cluster),
+    );
+  }
+
   private async tailInstallLog(
     operationId: string,
     resourceId: string,

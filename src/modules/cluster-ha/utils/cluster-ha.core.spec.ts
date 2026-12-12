@@ -3,6 +3,7 @@ import {
   clusterHaNodesFrom,
   clusterHaRegion,
   clusterHaState,
+  OWN_SERVERS_NO_LAYOUT,
 } from './cluster-ha.core';
 import { HaTopology } from '../../providers/core/ha-topology';
 
@@ -30,6 +31,24 @@ const n = (
 });
 
 describe('cluster HA state', () => {
+  it('on the person’s own servers, does not wait for a location they never report', () => {
+    const s = clusterHaState(
+      [n('master', undefined, true)],
+      { topology: null, reason: OWN_SERVERS_NO_LAYOUT },
+      { locationsReported: false },
+    );
+    expect(s.warnings.join(' ')).not.toContain('location');
+    expect(s.unsupported).toBe(OWN_SERVERS_NO_LAYOUT);
+  });
+
+  it('elsewhere, says when no node reports its location yet', () => {
+    const s = clusterHaState([n('master', undefined, true)], {
+      topology: null,
+      reason: 'x',
+    });
+    expect(s.warnings.join(' ')).toContain('No node reports its location yet');
+  });
+
   it('a master and a worker are standard and need a server in each other location', () => {
     const s = clusterHaState(
       [n('master', 'fsn1', true, false), n('w1', 'fsn1')],

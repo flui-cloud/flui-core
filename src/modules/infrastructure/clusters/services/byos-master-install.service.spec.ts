@@ -75,9 +75,22 @@ describe('ByosMasterInstallService', () => {
       'https://api.example.com/api/v1/infrastructure/clusters/c1/byos-master/',
     );
     expect(issued.host).toBe('203.0.113.10');
+    expect(issued.remoteCommand).toBe(
+      `ssh root@203.0.113.10 '${issued.command.replace('| sudo bash', '| bash')}'`,
+    );
     const raw = tokenOf(issued.command);
     expect(JSON.stringify(row.metadata)).not.toContain(raw);
     expect(row.metadata.byosMasterTokens).toHaveLength(1);
+  });
+
+  it('logs in as the user the cluster was created with, and offers no remote form without a server', async () => {
+    const asUbuntu = await setup({
+      metadata: { byos: { host: '203.0.113.10', user: 'ubuntu' } },
+    }).service.issue('c1');
+    expect(asUbuntu.remoteCommand).toMatch(/^ssh ubuntu@203\.0\.113\.10 '/);
+
+    const nowhere = await setup({ metadata: { byos: {} } }).service.issue('c1');
+    expect(nowhere.remoteCommand).toBeNull();
   });
 
   it.each([

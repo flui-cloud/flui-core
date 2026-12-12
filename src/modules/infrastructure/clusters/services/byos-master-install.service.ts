@@ -21,6 +21,7 @@ import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import {
   byosInstallBaseUrl,
   byosInstallCommand,
+  byosRemoteInstallCommand,
   renderDetachedInstall,
 } from '../utils/byos-install.util';
 
@@ -42,6 +43,7 @@ interface ByosInstallState {
 
 export interface IssuedMasterInstall {
   command: string;
+  remoteCommand: string | null;
   expiresAt: string;
   host: string | null;
   serverName: string;
@@ -101,10 +103,15 @@ export class ByosMasterInstallService {
     });
 
     const url = `${base}/api/v1/infrastructure/clusters/${cluster.id}/byos-master/${raw}`;
+    const command = byosInstallCommand(url, !!meta.acmeStaging);
+    const host = this.hostOf(cluster);
     return {
-      command: byosInstallCommand(url, !!meta.acmeStaging),
+      command,
+      remoteCommand: host
+        ? byosRemoteInstallCommand(command, host, this.userOf(cluster))
+        : null,
       expiresAt: new Date(token.expiresAt).toISOString(),
-      host: this.hostOf(cluster),
+      host,
       serverName: byosMasterName(cluster),
     };
   }
@@ -219,6 +226,12 @@ export class ByosMasterInstallService {
         nodeType: NodeType.MASTER,
       },
     });
+  }
+
+  private userOf(cluster: ClusterEntity): string | undefined {
+    const byos = (cluster.metadata as { byos?: { user?: string } } | null)
+      ?.byos;
+    return byos?.user || undefined;
   }
 
   private hostOf(cluster: ClusterEntity): string | null {

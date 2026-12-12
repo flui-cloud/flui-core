@@ -14,9 +14,11 @@ import { CapabilitiesProviderFactory } from '../../providers/core/factories/capa
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 import {
   HaTopology,
+  HaTopologyResolution,
   resolveHaTopology,
 } from '../../providers/core/ha-topology';
 import {
+  OWN_SERVERS_NO_LAYOUT,
   ClusterHaState,
   clusterHaNodesFrom,
   clusterHaRegion,
@@ -126,20 +128,25 @@ export class ClusterHaService {
     });
     const haNodes = clusterHaNodesFrom(nodes);
     const provider = cluster.provider as CloudProvider;
+    const ownServers = provider === CloudProvider.BYOS;
     const declared = this.capabilities.isProviderSupported(provider)
       ? this.capabilities.getCapabilitiesService(provider).haTopologies()
       : [];
-    const resolution = resolveHaTopology(
-      declared,
-      clusterHaRegion(haNodes),
-      zonesWithServers(haNodes),
-      force,
-    );
+    const resolution: HaTopologyResolution = ownServers
+      ? { topology: null, reason: OWN_SERVERS_NO_LAYOUT }
+      : resolveHaTopology(
+          declared,
+          clusterHaRegion(haNodes),
+          zonesWithServers(haNodes),
+          force,
+        );
     return {
       cluster,
       kubeconfig,
       nodes,
-      state: clusterHaState(haNodes, resolution),
+      state: clusterHaState(haNodes, resolution, {
+        locationsReported: !ownServers,
+      }),
       topology: resolution.topology,
     };
   }

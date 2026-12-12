@@ -2885,6 +2885,8 @@ export class ClusterQueueProcessor {
         this.updateOperationStep(operationId, step, progress, data),
       stepIndex,
       () => this.stopIfDestroyed(cluster.id),
+      () =>
+        this.orchestrationService.tailMasterInstallLog(cluster, operationId),
     );
     return {
       message: [ha?.readyMessage ?? ready, platform.problem]

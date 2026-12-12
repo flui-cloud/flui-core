@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsString } from 'class-validator';
+import { Sensitivity } from '../../../mask/decorators/sensitivity.decorator';
 
 export class IssueJoinTokenDto {
   @ApiPropertyOptional({
@@ -67,6 +68,15 @@ export class ByosMasterInstallCommandDto {
       'One-liner to run as root on the server; it retries while the creation prepares the install',
   })
   command: string;
+
+  @Sensitivity(Sensitivity.CREDENTIAL, { conditional: true })
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      "The same command run from your own computer over SSH, as `ssh root@<host> '…'`, for whoever is not on the server; null when the cluster names no server",
+  })
+  remoteCommand: string | null;
 
   @ApiProperty({ description: 'Token expiry (ISO 8601)' })
   expiresAt: string;

@@ -1,6 +1,8 @@
 import { buildSystemNipHostname } from '../../../dns/utils/nip-hostname.util';
 
 export const BYOS_INSTALL_LOG = '/var/log/flui-install.log';
+/** The line the install wrapper writes to that log when the bootstrap fails. */
+export const BYOS_INSTALL_STOPPED = 'The installation stopped with code';
 
 function originOf(raw: string | undefined): string | null {
   if (!raw) return null;
@@ -51,9 +53,22 @@ export function byosNodeNetwork(
   return `${m[1]}.${m[2]}.${m[3]}.0/24`;
 }
 
+const esc = (s: string): string => s.replaceAll("'", String.raw`'\''`);
+
 export function byosInstallCommand(url: string, insecure: boolean): string {
   const k = insecure ? '-k ' : '';
   return `curl ${k}-fsSL --retry 20 --retry-delay 6 --retry-all-errors "${url}" | sudo bash`;
+}
+
+/** The same command, run from the person's own computer over their SSH access to the server. */
+export function byosRemoteInstallCommand(
+  command: string,
+  host: string,
+  user = 'root',
+): string {
+  const remote =
+    user === 'root' ? command.replace(/\|\s*sudo bash\s*$/, '| bash') : command;
+  return `ssh ${user}@${host} '${esc(remote)}'`;
 }
 
 export interface DetachedInstall {
@@ -68,8 +83,6 @@ export interface DetachedInstall {
     insecure: boolean;
   };
 }
-
-const esc = (s: string): string => s.replaceAll("'", String.raw`'\''`);
 
 /**
  * What `curl … | sudo bash` runs on the operator's machine. It checks the
@@ -133,7 +146,7 @@ if [ "$rc" -eq 0 ]; then
   ${callback}
   echo "[Flui] FLUI_${p.role.toUpperCase()}_INSTALLED"
 else
-  echo "[Flui] The installation stopped with code $rc."
+  echo "[Flui] ${BYOS_INSTALL_STOPPED} $rc."
 fi
 exit "$rc"
 FLUI_RUNNER
