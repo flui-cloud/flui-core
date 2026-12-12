@@ -2,7 +2,7 @@
 # Dalibo's pgBackRest plugin for CloudNativePG, release 0.0.3, rebuilt from its
 # containers/*.container files: same binaries and users, on current Go and
 # patched bases, and without curl, which only fetched the signing key.
-ARG GO_IMAGE=docker.io/library/golang:1.26.11-alpine@sha256:ecb67f987aa1a57794c91d19ade7ae0209f2f0f5496aaef9e6ae85ddf92d02ab
+ARG GO_IMAGE=docker.io/library/golang:1.26.12-alpine@sha256:d8fb4fff81351d1107e8cf6e1e542e556dcb78bb55e70631c65813e4a4e685dd
 ARG ALPINE_IMAGE=docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 ARG DEBIAN_IMAGE=docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
@@ -18,7 +18,7 @@ RUN apk add --no-cache git
 WORKDIR /src/plugin
 RUN git clone --depth 1 --branch "v${PLUGIN_VERSION}" https://github.com/dalibo/cnpg-plugin-pgbackrest.git . \
  && test "$(git rev-parse HEAD)" = "${PLUGIN_COMMIT}"
-RUN go get golang.org/x/net@v0.63.0 google.golang.org/grpc@v1.83.2 \
+RUN go get golang.org/x/net@v0.64.0 google.golang.org/grpc@v1.83.2 \
       go.opentelemetry.io/otel@v1.47.0 go.opentelemetry.io/otel/trace@v1.47.0 \
       go.opentelemetry.io/otel/metric@v1.47.0 go.opentelemetry.io/otel/sdk@v1.47.0 \
       go.opentelemetry.io/otel/exporters/otlp/otlptrace@v1.47.0 \
@@ -28,7 +28,7 @@ RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o /out/cnpg-i-pgba
 WORKDIR /src/exporter
 RUN git clone --depth 1 --branch "v${EXPORTER_VERSION}" https://github.com/woblerr/pgbackrest_exporter.git . \
  && test "$(git rev-parse HEAD)" = "${EXPORTER_COMMIT}"
-RUN go get golang.org/x/net@v0.63.0 golang.org/x/crypto@v0.59.0 && go mod tidy && go mod vendor
+RUN go get golang.org/x/net@v0.64.0 golang.org/x/crypto@v0.60.0 && go mod tidy && go mod vendor
 RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o /out/pgbackrest_exporter \
     -ldflags "-X github.com/prometheus/common/version.Version=${EXPORTER_VERSION} \
       -X github.com/prometheus/common/version.Revision=${EXPORTER_COMMIT} \
