@@ -161,7 +161,7 @@ For the dashboard image, use `ghcr.io/flui-cloud/dashboard` and `flui-cloud/flui
 
 ## Contributing
 
-Flui is meant to grow as a community project, and contributions of every size help: code, docs, a new provider integration, a framework template, a bug report. Something not working? [Open an issue](https://github.com/flui-cloud/flui-core/issues) and include the output of `flui version`. For larger changes, open an issue first so we can agree on the direction. The code is TypeScript (NestJS for the API, oclif for the CLI) and uses `pnpm`. Contributions are licensed under the repository's license, with no CLA or DCO sign-off; the shared workflow is in [CONTRIBUTING.md](https://github.com/flui-cloud/.github/blob/main/CONTRIBUTING.md).
+Flui is meant to grow as a community project, and contributions of every size help: code, docs, a new provider integration, a framework template, a bug report. Something not working? [Open an issue](https://github.com/flui-cloud/flui-core/issues) and include the output of `flui version`. For larger changes, open an issue first so we can agree on the direction. The code is TypeScript (NestJS for the API, oclif for the CLI) and uses `pnpm`. Your first pull request asks you to sign the [Contributor License Agreement](https://github.com/flui-cloud/.github/blob/main/CLA.md) once: you keep the copyright in what you contribute. The shared workflow is in [CONTRIBUTING.md](https://github.com/flui-cloud/.github/blob/main/CONTRIBUTING.md).
 
 ## License
 
