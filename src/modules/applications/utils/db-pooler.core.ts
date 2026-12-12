@@ -52,7 +52,7 @@ export const POOLER_OF_LABEL = 'flui.cloud/pooler-of';
 export const POOLER_CONFIG_HASH_ANNOTATION = 'flui.cloud/pooler-config-hash';
 export const POOLER_IMAGE_ENV = 'FLUI_PGBOUNCER_IMAGE';
 export const DEFAULT_PGBOUNCER_IMAGE =
-  'ghcr.io/cloudnative-pg/pgbouncer:1.26.0@sha256:ce54f1133c509f1db8a8092c3f1c761d8c9292065ed6b6698786bb966da4dab9';
+  'ghcr.io/cloudnative-pg/pgbouncer:1.26.0@sha256:5487ee7b54a5cf4a9ca3cef21654ac1c9f0b3964f8e6023e82744803cda4079d';
 /** What a pause raises at runtime, and what `RELOAD` puts back from the configuration file. */
 export const POOLER_QUERY_WAIT_TIMEOUT_DEFAULT_S = 120;
 export const POOLER_LOGIN_TIMEOUT_DEFAULT_S = 60;

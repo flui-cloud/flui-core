@@ -4,11 +4,18 @@
 # refuses anything older than 2.46, the first release with block incremental
 # (`repo1-block`), and a build without zstd, which Flui's config names.
 # PG_MAJOR selects the server major; 17 is the catalog's own.
+# Debian's current packages go in on every build, since the official image is
+# rebuilt only now and then; the PostgreSQL repository stays out of that
+# upgrade so the server remains the build the base image was released with.
 ARG PG_MAJOR=17
 ARG BASE_IMAGE=docker.io/library/postgres:${PG_MAJOR}
 FROM ${BASE_IMAGE}
 
 RUN set -eux; \
+    mv /etc/apt/sources.list.d/pgdg.list /tmp/pgdg.list; \
+    apt-get update; \
+    apt-get -y upgrade; \
+    mv /tmp/pgdg.list /etc/apt/sources.list.d/pgdg.list; \
     apt-get update; \
     apt-get install -y --no-install-recommends pgbackrest ca-certificates; \
     update-ca-certificates; \

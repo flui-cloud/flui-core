@@ -80,7 +80,7 @@ describe('moving a single Postgres into a highly available one', () => {
       password: { name: 'orders-db-ha-repl', key: 'password' },
     });
     expect(spec.imageName).toBe(
-      'ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie@sha256:1c5cf41945f978ab5d0147b48f73f5b39baa06c6c7e369726a25645c69db834f',
+      'ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie@sha256:034bc0737e924b25221dacf499905f5775f4a5bcfc97e39558180bfad345b758',
     );
     expect(spec.affinity.topologyKey).toBe('topology.kubernetes.io/zone');
     expect(

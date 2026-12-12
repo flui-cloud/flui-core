@@ -12,27 +12,27 @@ export const PIRAEUS_MANIFEST_SHA256 =
  */
 export const PIRAEUS_IMAGE_DIGESTS: Record<string, string> = {
   'quay.io/piraeusdatastore/drbd-reactor:v1.12.0':
-    'sha256:a3d7a83f2eac5c5e8cd366f341b3c79cd6d0f2a3b4fcef9890e3b16140ce91ab',
+    'sha256:45d03b2643f888f261a670629856a566962bd61c73f79ea7bf638f8cacae8f4e',
   'quay.io/piraeusdatastore/drbd-shutdown-guard:v1.1.3':
     'sha256:f32562ab7826ba86b042b486e5dfb09370e766c417d679aa0e6fc6fb9e34d596',
   'quay.io/piraeusdatastore/drbd9-almalinux10:v9.3.4':
-    'sha256:4bd5a2a8c7309a3578d5f9d4385ecc4471b9ac5e4c3f209cece8a8cef1bcdfba',
+    'sha256:01fed885a6acb339e8a03b04bd45f56b38819cd2052b9fccab9cdf2eb18d73de',
   'quay.io/piraeusdatastore/drbd9-almalinux8:v9.3.4':
-    'sha256:6954910569cf701adde2cf7f97d007b48ffaaea15cfa8fb4c5634086829007a3',
+    'sha256:7e44f46106dd1e80d19f697a77e1b62fa9e96e11bf65680ed898ef07fb0a48af',
   'quay.io/piraeusdatastore/drbd9-almalinux9:v9.3.4':
-    'sha256:e0a3ada199c28ff3d7f5ba5720a940a1b68764c05567103061c8c0d460160723',
+    'sha256:c548b204f440e337dddae105c90028ca9845cae5f79d741ea20b637f73224a07',
   'quay.io/piraeusdatastore/drbd9-bookworm:v9.3.4':
-    'sha256:fb35c74d0ad24b070131346c3ab1ca706c06bc691778d71591d4537dbb18b393',
+    'sha256:3ea8e5016829179f4ac12c04d5107c0efc0934ff37527b8f9bb40050b005781e',
   'quay.io/piraeusdatastore/drbd9-bullseye:v9.3.4':
     'sha256:4aa5011acefce274837910bb476e56de3572115f6d1ed1e728dc4abd5746751d',
   'quay.io/piraeusdatastore/drbd9-jammy:v9.3.4':
-    'sha256:e58cc9342d45c0d629a10106b5f2e3ae6c1468fc5ebbe1c74be858c56ef18bb8',
+    'sha256:d2f4d5daf4585ab5c2e754235971327f02cc568e42ebab804b7945337bccc16e',
   'quay.io/piraeusdatastore/drbd9-noble:v9.3.4':
-    'sha256:34ce597f6107363035528ffe498be4c8c892fbdaaef93d558cfd9e8ec37cc83d',
+    'sha256:ec512bb164be38e0b81e3454bc6a951cdce444bdb62f5ab07612097602d4da60',
   'quay.io/piraeusdatastore/drbd9-resolute:v9.3.4':
-    'sha256:c2158adc51daa95688e5e37e3c50418d157af2c10abc0e8c78b559f485108fec',
+    'sha256:8cfe5658242063c63025d81bf0ecb760c56ca762b004d6a1779a2456679a62c4',
   'quay.io/piraeusdatastore/drbd9-trixie:v9.3.4':
-    'sha256:fc4abdb9f46455b765c841500d8f98fa0bbf71b3e391cab58764510ca5be9b94',
+    'sha256:75e82c3da8725af61958a4f789ff9c6d24837bd4c28b0527f95d7dffd962cbf4',
   'quay.io/piraeusdatastore/ktls-utils:v1.5.0':
     'sha256:7c319d1e3d8a493e6c78e545cff55c5c01a6881a5d4e4aed4a9b407ceceacbd0',
   'quay.io/piraeusdatastore/linstor-affinity-controller:v1.5.0':

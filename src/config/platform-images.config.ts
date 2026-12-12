@@ -20,15 +20,15 @@ export const NODE_PROBE_IMAGE =
 
 /** Object storage transfers of backups and replicas. */
 export const BACKUP_RCLONE_IMAGE =
-  'rclone/rclone:1.76@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466';
+  'rclone/rclone:1.76@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134';
 
 /** Volume exports and restores from a rebuilt cluster. */
 export const VOLUME_RCLONE_IMAGE =
-  'rclone/rclone:1.76@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466';
+  'rclone/rclone:1.76@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134';
 
 /** Consistent copy of a SQLite database inside a volume. */
 export const SQLITE_SNAPSHOT_IMAGE =
-  'python:3.12-alpine@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89';
+  'python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7';
 
 export const ETCDCTL_IMAGE =
   'quay.io/coreos/etcd:v3.6.17@sha256:316f5d367455f75a327f9dc72f669cbf645651859fa2e272f692a1f2dee6f5c9';
