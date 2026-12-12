@@ -540,6 +540,21 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
   }),
 
   defineTool({
+    name: 'own_server_uninstall_command',
+    routes: ['GET /infrastructure/own-servers/uninstall-command'],
+    description:
+      "The one line that gives one of the person's own servers back by hand: it removes the cluster software and its data, Flui's services, network, firewall and logs, and Flui's way in last, and keeps the person's keys, users, packages and their choice to keep SSH to keys. Deleting a cluster on the person's own servers already does this on each server Flui reaches; hand this over for a server the deletion named as left to give back, or one whose cluster is gone. The person runs it on the server as root or with sudo; when their shell is already root, `| sh` replaces `| sudo sh` at the end. It prints FLUI_SERVER_GIVEN_BACK when everything came off. Never run it yourself.",
+    scope: MCP_SCOPE.INFRA_READ,
+    inputSchema: {},
+    forModel: (data) => {
+      const d = data as { command?: string } | null;
+      return d?.command ? { command: d.command } : data;
+    },
+    run: (_args, ctx) =>
+      ctx.api.get('/infrastructure/own-servers/uninstall-command'),
+  }),
+
+  defineTool({
     name: 'cluster_ssh_key_add',
     routes: ['POST /infrastructure/clusters/:clusterId/ssh-access/keys'],
     description:

@@ -96,6 +96,7 @@ export class ClusterFirewallIntegrationService {
   async deleteClusterFirewall(
     clusterId: string,
     provider: CloudProvider,
+    hostsCleared = false,
   ): Promise<void> {
     this.logger.log(`Deleting firewall for cluster ${clusterId}`);
 
@@ -111,10 +112,11 @@ export class ClusterFirewallIntegrationService {
         return;
       }
 
-      // Delete provider firewall
-      await this.firewallReconciliationService.deleteProviderFirewall(
-        firewall.id,
-      );
+      if (!hostsCleared) {
+        await this.firewallReconciliationService.deleteProviderFirewall(
+          firewall.id,
+        );
+      }
 
       // Delete firewall entity
       await this.firewallDesiredStateService.deleteFirewall(firewall.id);

@@ -80,6 +80,8 @@ import { ByosVNetService } from './services/byos-vnet.service';
 import { EncryptionModule } from 'src/modules/shared/encryption/encryption.module';
 import { ClusterBillingService } from './services/cluster-billing.service';
 import { BillingIntervalsService } from './services/billing-intervals.service';
+import { OwnServerGiveBackService } from './services/own-server-give-back.service';
+import { OwnServersController } from './own-servers.controller';
 import { ClusterAutoscaleService } from './services/cluster-autoscale.service';
 import { ClusterVNetService } from './services/cluster-vnet.service';
 import { ClusterScalingService } from './services/cluster-scaling.service';
@@ -196,6 +198,7 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
     ClusterOrphanedClaimsController,
     CostsController,
     HaNodesController,
+    OwnServersController,
   ],
   providers: [
     HaNodesService,
@@ -217,6 +220,7 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
     HaCreationPlanService,
     HaServerJoinService,
     ClusterDeletionService,
+    OwnServerGiveBackService,
     ClusterOperationsService,
     ClusterMapperService,
     ClusterFirewallIntegrationService,

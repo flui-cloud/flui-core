@@ -705,6 +705,37 @@ export class CliSshService {
     });
   }
 
+  /** A key of this machine that already opens the server; never creates or authorizes one. */
+  async existingKeyThatOpens(opts: {
+    host: string;
+    port?: number;
+    user?: string;
+    explicitKeyPath?: string;
+  }): Promise<string | null> {
+    const candidates = opts.explicitKeyPath
+      ? [opts.explicitKeyPath]
+      : [
+          ...['id_ed25519', 'id_rsa'].map((name) =>
+            path.join(os.homedir(), '.ssh', name),
+          ),
+          ...(this.managedKey.exists() ? [this.managedKey.reference] : []),
+        ];
+    for (const keyPath of candidates) {
+      if (!this.keyAvailable(keyPath)) continue;
+      if (
+        await this.canAuthWithKey({
+          host: opts.host,
+          port: opts.port ?? 22,
+          user: opts.user ?? 'root',
+          keyPath,
+        })
+      ) {
+        return keyPath;
+      }
+    }
+    return null;
+  }
+
   async ensureKeyAccess(opts: {
     host: string;
     port?: number;

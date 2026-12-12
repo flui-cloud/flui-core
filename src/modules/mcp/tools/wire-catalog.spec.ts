@@ -276,6 +276,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   cluster_vulnerabilities: {},
   cluster_security_updates_set: { enabled: false },
   cluster_ssh_access: {},
+  own_server_uninstall_command: {},
   cluster_ssh_key_add: {
     publicKey:
       'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC9aIpxssrUm25bmCv1xBXTX9smZLjqcOVpB0tm9bOqY person@laptop',

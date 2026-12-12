@@ -288,6 +288,9 @@ const LOCAL_PATH: Record<string, LocalPathEntry> = {
   },
 
   // ── the effect is on the machine of whoever runs it ────────────────────────
+  'commands/cluster/uninstall-command.ts': {
+    why: 'Asks the API nothing: with --run it gives back a server the operator owns, over SSH with a key of the operator’s that already opens it, running a script that ships with the CLI.',
+  },
   'commands/env/logs.ts': {
     why: 'Reads the operations this machine’s store recorded.',
   },
@@ -383,12 +386,12 @@ describe('the local path is a list somebody wrote down', () => {
    * asking the closed door for that service is the net loss. Two more have no
    * route at all.
    */
-  it('has twenty of the forty-eight deciding over HTTP', () => {
+  it('has twenty of the forty-nine deciding over HTTP', () => {
     const viaApi = Object.entries(LOCAL_PATH)
       .filter(([, entry]) => entry.viaApi)
       .map(([file]) => file);
     expect({ total: measured.length, viaApi: viaApi.length }).toEqual({
-      total: 48,
+      total: 49,
       viaApi: 20,
     });
   });

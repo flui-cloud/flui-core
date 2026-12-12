@@ -52,6 +52,11 @@ import {
 import { ClusterDeletionService } from '../services/cluster-deletion.service';
 import { ClusterPowerManagementService } from '../services/cluster-power-management.service';
 import { ClusterSshCleanupService } from '../services/cluster-ssh-cleanup.service';
+import {
+  GivenBackServer,
+  givenBackMessage,
+  OwnServerGiveBackService,
+} from '../services/own-server-give-back.service';
 import { GrafanaDatasourceService } from 'src/modules/grafana/services/grafana-datasource.service';
 import { GrafanaConfigService } from 'src/modules/grafana/services/grafana-config.service';
 import { InfrastructureOperationsGateway } from '../../operations/gateway/infrastructure-operations.gateway';
@@ -136,6 +141,7 @@ export class ClusterQueueProcessor {
     private readonly apiServerSan: ApiServerSanService,
     private readonly hostCommand: HostCommandService,
     private readonly nodeEvents: NodeLifeEventsService,
+    private readonly ownServerGiveBack: OwnServerGiveBackService,
     @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
@@ -754,11 +760,15 @@ export class ClusterQueueProcessor {
         `Deleting cluster ${cluster.name} with ${cluster.nodes.length} nodes`,
       );
 
+      const ownServers = cluster.provider === CloudProvider.BYOS;
+      const startMessage = ownServers
+        ? `Giving back ${cluster.nodes.length} server(s), the master last...`
+        : `Deleting ${cluster.nodes.length} cluster nodes...`;
       await this.updateOperationStatus(
         operationId,
         OperationStatus.IN_PROGRESS,
         {
-          message: `Deleting ${cluster.nodes.length} cluster nodes...`,
+          message: startMessage,
           progress: 10,
         },
       );
@@ -770,16 +780,16 @@ export class ClusterQueueProcessor {
         percentage: 10,
         currentStepIndex: 1,
         totalSteps: 4,
-        message: `Deleting ${cluster.nodes.length} cluster nodes...`,
+        message: startMessage,
         timestamp: new Date(),
       } as InfrastructureOperationProgressDto);
 
-      // Delete all nodes in parallel
-      const deleteOperations = await this.deleteClusterNodes(
-        cluster,
-        operationId,
-        force,
-      );
+      const givenBack = ownServers
+        ? await this.giveBackOwnServers(cluster, operationId, force)
+        : undefined;
+      const deleteOperations = ownServers
+        ? []
+        : await this.deleteClusterNodes(cluster, operationId, force);
 
       // Check if there are any operations to wait for
       if (deleteOperations.length > 0) {
@@ -958,6 +968,7 @@ export class ClusterQueueProcessor {
         await this.clusterDeletionService.cleanupClusterFirewall(
           clusterId,
           clusterToDelete.provider as CloudProvider,
+          ownServers,
         );
 
         // Delete DNS records tagged with this cluster's ID
@@ -972,10 +983,13 @@ export class ClusterQueueProcessor {
 
       // Mark operation as completed
       await this.updateOperationStatus(operationId, OperationStatus.COMPLETED, {
-        message: 'Cluster deleted successfully',
+        message: givenBack
+          ? givenBackMessage(givenBack)
+          : 'Cluster deleted successfully',
         progress: 100,
         deletedAt: new Date().toISOString(),
         forcedDeletion: force,
+        ...(givenBack ? { givenBack } : {}),
       });
       this.infraGateway.emitCompleted(operationId, clusterId, {
         operationId,
@@ -1045,6 +1059,38 @@ export class ClusterQueueProcessor {
     await this.clusterRepository.update(clusterId, {
       status: ClusterStatus.DELETED,
       deletedAt,
+    });
+  }
+
+  private async giveBackOwnServers(
+    cluster: ClusterEntity,
+    operationId: string,
+    force: boolean,
+  ): Promise<GivenBackServer[]> {
+    const sofar: GivenBackServer[] = [];
+    return this.ownServerGiveBack.giveBack(cluster, {
+      force,
+      onServer: async (server, done, total) => {
+        sofar.push(server);
+        const progress = 10 + Math.round((60 * done) / total);
+        const message = `${server.name}: ${givenBackWords(server)} (${done} of ${total})`;
+        await this.updateOperationStatus(
+          operationId,
+          OperationStatus.IN_PROGRESS,
+          { message, progress, givenBack: [...sofar] },
+        );
+        this.infraGateway.emitProgress(operationId, cluster.id, {
+          operationId,
+          resourceId: cluster.id,
+          operationType: OperationType.DELETE_CLUSTER,
+          resourceType: 'cluster',
+          percentage: progress,
+          currentStepIndex: 1,
+          totalSteps: 4,
+          message,
+          timestamp: new Date(),
+        } as InfrastructureOperationProgressDto);
+      },
     });
   }
 
@@ -3003,4 +3049,12 @@ export class ClusterQueueProcessor {
       );
     }
   }
+}
+
+function givenBackWords(server: GivenBackServer): string {
+  if (server.outcome === 'given-back') return 'given back';
+  if (server.outcome === 'never-installed') {
+    return 'the install never ran there, nothing to give back';
+  }
+  return server.problem ?? 'not given back';
 }

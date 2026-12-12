@@ -5,13 +5,14 @@ import { ApiClient } from '../../lib/api-client';
 import { ConfigStorage } from '../../lib/config-storage';
 import { listClusters } from '../../lib/cluster-listing';
 import { confirmByTypingPrompt } from '../../lib/prompts';
+import { GIVE_BACK_PASSWORD_NOTE } from '../../lib/own-server-give-back';
 
 const POLL_INTERVAL_MS = 5000;
 const MAX_WAIT_MS = 600_000;
 
 export default class ClusterDestroy extends Command {
   static readonly description =
-    'Permanently destroy a workload cluster and all its nodes. For the control cluster use `flui env destroy`.';
+    'Permanently destroy a workload cluster and all its nodes. On your own servers the servers stay yours: each one is given back, cleared of what Flui installed and of its way in. For the control cluster use `flui env destroy`.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> my-workload-cluster',
@@ -87,6 +88,14 @@ export default class ClusterDestroy extends Command {
     console.log(`  ${chalk.bold('Region:')}  ${match.region}`);
     console.log(`  ${chalk.bold('Nodes:')}   ${match.nodeCount}`);
     console.log(chalk.red('\n  ⚠️  ALL DATA WILL BE PERMANENTLY LOST!\n'));
+    if (match.provider === 'byos') {
+      console.log(
+        "  Your servers are not deleted: each one is given back, cleared of the cluster software and its data, of Flui's services, network and firewall, and of Flui's way in last. Your keys, users and packages stay.",
+      );
+      console.log(
+        `  Make sure a key of yours opens them first (\`flui cluster ssh-access ${clusterName}\`): once given back, Flui can no longer get in.\n`,
+      );
+    }
 
     if (!flags.force) {
       console.log(
@@ -193,16 +202,23 @@ export default class ClusterDestroy extends Command {
         op.totalSteps > 0
           ? Math.round((op.currentStepIndex / op.totalSteps) * 100)
           : 0;
-      waitSpinner.text = `Deleting cluster… ${pct}% (step ${op.currentStepIndex}/${op.totalSteps})`;
+      const givenBack = op.metadata?.givenBack as GivenBack[] | undefined;
+      waitSpinner.text = givenBack?.length
+        ? `Deleting cluster… ${op.metadata.message}`
+        : `Deleting cluster… ${pct}% (step ${op.currentStepIndex}/${op.totalSteps})`;
 
       if (op.status === 'COMPLETED') {
         waitSpinner.succeed(chalk.green(`Cluster "${clusterName}" destroyed`));
         console.log('');
-        console.log(
-          chalk.dim(
-            '  All nodes and associated resources have been removed.\n',
-          ),
-        );
+        if (givenBack) {
+          printGivenBack(givenBack);
+        } else {
+          console.log(
+            chalk.dim(
+              '  All nodes and associated resources have been removed.\n',
+            ),
+          );
+        }
         return 'completed';
       }
       // Exiting here would throw oclif's ExitError into the catch below, which
@@ -218,4 +234,40 @@ export default class ClusterDestroy extends Command {
     }
     return 'pending';
   }
+}
+
+interface GivenBack {
+  name: string;
+  host?: string;
+  outcome: string;
+  problem?: string;
+  passwordRuleKept?: boolean;
+}
+
+function printGivenBack(servers: GivenBack[]): void {
+  for (const s of servers) {
+    const where = s.host ? ` (${s.host})` : '';
+    if (s.outcome === 'given-back') {
+      console.log(`  ${chalk.green('✓')} ${s.name}${where} given back`);
+    } else if (s.outcome === 'never-installed') {
+      console.log(
+        `  ${chalk.green('✓')} ${s.name}${where}: the install never ran there, nothing to give back`,
+      );
+    } else {
+      console.log(`  ${chalk.yellow('!')} ${s.name}${where}: ${s.problem}`);
+    }
+  }
+  if (
+    servers.some((s) => s.outcome === 'failed' || s.outcome === 'incomplete')
+  ) {
+    console.log(
+      chalk.yellow(
+        '\n  Give the servers marked ! back yourself: `flui cluster uninstall-command` prints the command, or runs it with --run --host <address>.',
+      ),
+    );
+  }
+  if (servers.some((s) => s.passwordRuleKept)) {
+    console.log(`\n  ${GIVE_BACK_PASSWORD_NOTE}`);
+  }
+  console.log('');
 }

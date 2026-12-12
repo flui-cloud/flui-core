@@ -153,6 +153,7 @@ export class ClusterDeletionService {
   async cleanupClusterFirewall(
     clusterId: string,
     provider: CloudProvider,
+    hostsCleared = false,
   ): Promise<void> {
     this.logger.log(`Cleaning up firewall for cluster ${clusterId}`);
 
@@ -160,6 +161,7 @@ export class ClusterDeletionService {
       await this.clusterFirewallIntegrationService.deleteClusterFirewall(
         clusterId,
         provider,
+        hostsCleared,
       );
       this.logger.log(`Firewall cleanup completed for cluster ${clusterId}`);
     } catch (error) {

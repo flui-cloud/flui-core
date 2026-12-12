@@ -701,11 +701,15 @@ describe('ClusterQueueProcessor.handleRemoveWorker', () => {
 });
 
 describe('ClusterQueueProcessor.handleDeleteCluster', () => {
-  function build(force: boolean, nodes: Array<Record<string, unknown>>) {
+  function build(
+    force: boolean,
+    nodes: Array<Record<string, unknown>>,
+    provider = 'hetzner',
+  ) {
     const cluster = {
       id: 'cluster-1',
       name: 'val-hz',
-      provider: 'hetzner',
+      provider,
       status: ClusterStatus.DELETING,
       metadata: {},
       nodes,
@@ -726,6 +730,20 @@ describe('ClusterQueueProcessor.handleDeleteCluster', () => {
       closeNodeIntervals: jest.fn().mockResolvedValue(undefined),
       closeVolumeIntervals: jest.fn().mockResolvedValue(undefined),
       closeClusterIntervals: jest.fn().mockResolvedValue(undefined),
+    };
+    const ownServerGiveBack = {
+      giveBack: jest.fn(
+        async (
+          _cluster: unknown,
+          options: {
+            onServer?: (s: unknown, done: number, total: number) => unknown;
+          },
+        ) => {
+          const server = { name: 'master', outcome: 'given-back' };
+          await options.onServer?.(server, 1, 1);
+          return [server];
+        },
+      ),
     };
     const processor = Object.create(
       ClusterQueueProcessor.prototype,
@@ -762,6 +780,7 @@ describe('ClusterQueueProcessor.handleDeleteCluster', () => {
         emitCompleted: jest.fn(),
         emitFailed: jest.fn(),
       },
+      ownServerGiveBack,
     });
     const run = () =>
       processor.handleDeleteCluster({
@@ -770,10 +789,14 @@ describe('ClusterQueueProcessor.handleDeleteCluster', () => {
       } as never);
     return {
       run,
+      processor: processor as unknown as Record<string, jest.Mock> & {
+        clusterDeletionService: Record<string, jest.Mock>;
+      },
       clusterRepository,
       operationRepository,
       nodeRepository,
       billingIntervals,
+      ownServerGiveBack,
     };
   }
 
@@ -836,5 +859,70 @@ describe('ClusterQueueProcessor.handleDeleteCluster', () => {
       'cluster-1',
       expect.objectContaining({ status: ClusterStatus.DELETED }),
     );
+  });
+
+  it('gives own servers back instead of deleting them, and says so at the end', async () => {
+    const t = build(
+      false,
+      [{ id: 'n1', serverName: 'master', providerResourceId: '203.0.113.9' }],
+      'byos',
+    );
+
+    await t.run();
+
+    expect(t.ownServerGiveBack.giveBack).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'byos' }),
+      expect.objectContaining({ force: false }),
+    );
+    expect(t.processor.deleteClusterNodes).not.toHaveBeenCalled();
+    expect(t.processor.waitForAllDeletions).not.toHaveBeenCalled();
+    expect(
+      t.processor.clusterDeletionService.cleanupClusterFirewall,
+    ).toHaveBeenCalledWith('cluster-1', 'byos', true);
+    expect(t.processor.updateOperationStatus).toHaveBeenCalledWith(
+      'op-1',
+      OperationStatus.IN_PROGRESS,
+      expect.objectContaining({
+        message: 'master: given back (1 of 1)',
+        givenBack: [{ name: 'master', outcome: 'given-back' }],
+      }),
+    );
+    expect(t.processor.updateOperationStatus).toHaveBeenLastCalledWith(
+      'op-1',
+      OperationStatus.COMPLETED,
+      expect.objectContaining({
+        message: 'Cluster deleted; your server is given back.',
+        givenBack: [{ name: 'master', outcome: 'given-back' }],
+      }),
+    );
+  });
+
+  it('keeps an own-server cluster when a server could not be given back', async () => {
+    const t = build(
+      false,
+      [{ id: 'n1', serverName: 'master', providerResourceId: '203.0.113.9' }],
+      'byos',
+    );
+    t.ownServerGiveBack.giveBack.mockRejectedValueOnce(
+      new Error('Flui could not give back master'),
+    );
+
+    await expect(t.run()).rejects.toThrow('could not give back master');
+
+    expect(t.clusterRepository.save).toHaveBeenCalledWith(
+      expect.objectContaining({ status: ClusterStatus.DELETION_FAILED }),
+    );
+    expect(t.billingIntervals.closeClusterIntervals).not.toHaveBeenCalled();
+  });
+
+  it('deletes cloud servers as before, touching nothing on them', async () => {
+    const t = build(false, [
+      { id: 'n1', serverName: 'master', providerResourceId: '123' },
+    ]);
+    await t.run();
+    expect(t.ownServerGiveBack.giveBack).not.toHaveBeenCalled();
+    expect(
+      t.processor.clusterDeletionService.cleanupClusterFirewall,
+    ).toHaveBeenCalledWith('cluster-1', 'hetzner', false);
   });
 });
