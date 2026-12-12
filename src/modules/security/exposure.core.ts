@@ -62,7 +62,7 @@ export interface AvailableRelease {
   images: string[];
 }
 
-const FLUI_REPOSITORY = /^ghcr\.io\/flui-cloud\//;
+const FLUI_REPOSITORY = 'ghcr.io/flui-cloud/';
 
 /** The repository itself, or Flui's rebuild that stands in for it. */
 function standsFor(candidate: string, running: string): boolean {
@@ -116,6 +116,23 @@ function releaseFindings(
   return null;
 }
 
+/**
+ * The findings already carry every image Flui built for this release. The
+ * feed only lists an image it pulled, so this holds once the release's tag
+ * was pushed and its images are out, never on the commit that announced it.
+ */
+export function releasedIn(
+  release: AvailableRelease,
+  feed: VulnerabilityFeed | null,
+): boolean {
+  if (!feed) return false;
+  const pulled = new Set(
+    Object.values(feed.images).map((entry) => entry.image.split('@')[0]),
+  );
+  const own = release.images.filter((ref) => ref.startsWith(FLUI_REPOSITORY));
+  return own.length > 0 && own.every((ref) => pulled.has(ref.split('@')[0]));
+}
+
 function fixOf(
   image: ImageFindings,
   c: ReturnType<typeof counts>,
@@ -129,7 +146,7 @@ function fixOf(
       return 'platform-update';
   }
   const withFix = c.criticalWithFix + c.exploitedWithFix;
-  if (FLUI_REPOSITORY.test(repositoryOf(image.image)) && withFix > 0)
+  if (repositoryOf(image.image).startsWith(FLUI_REPOSITORY) && withFix > 0)
     return 'flui';
   return withFix > 0 ? 'upstream' : 'none';
 }

@@ -204,7 +204,7 @@ describe('AlertEventsService', () => {
         expect.objectContaining({ status: 'firing', fluiKind: IsNull() }),
         expect.objectContaining({
           status: 'firing',
-          fluiKind: Not(In(['backup'])),
+          fluiKind: Not(In(['backup', 'security'])),
         }),
       ]);
     });

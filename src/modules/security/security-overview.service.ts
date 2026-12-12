@@ -22,7 +22,9 @@ import { EncryptionService } from '../shared/encryption/services/encryption.serv
 import {
   AvailableRelease,
   ClusterFindings,
+  ExposureBlock,
   buildExposure,
+  releasedIn,
 } from './exposure.core';
 import {
   NodeHygiene,
@@ -87,7 +89,7 @@ export class SecurityOverviewService {
       state: overallState(states),
       checkedAt: now.toISOString(),
       release: RELEASE.version,
-      ...(infrastructure ?? {}),
+      ...infrastructure,
       ...(access ? { access } : {}),
     };
   }
@@ -100,7 +102,7 @@ export class SecurityOverviewService {
       }),
       this.feed.feed(recheck),
     ]);
-    const [release, perCluster, ca] = await Promise.all([
+    const [{ release }, perCluster, ca] = await Promise.all([
       this.availableRelease(),
       Promise.all(clusters.map((c) => this.readCluster(c))),
       this.cas.findOne({
@@ -125,6 +127,33 @@ export class SecurityOverviewService {
         now,
       ),
       runtime: RUNTIME_NOT_SET_UP,
+    };
+  }
+
+  /**
+   * What runs against what the newest release runs instead, counting a
+   * release only once its images are out. `read` is false when the findings
+   * or the release index could not be read.
+   */
+  async releasedExposure(): Promise<{
+    exposure: ExposureBlock;
+    read: boolean;
+  }> {
+    const [clusters, feed, available] = await Promise.all([
+      this.clusters.find({ where: { status: Not(ClusterStatus.DELETED) } }),
+      this.feed.feed(),
+      this.availableRelease(),
+    ]);
+    const findings = await Promise.all(
+      clusters.map((c) => this.clusterFindings(c)),
+    );
+    const release =
+      available.release && releasedIn(available.release, feed)
+        ? available.release
+        : null;
+    return {
+      exposure: buildExposure(findings, feed, release),
+      read: !!feed && available.read,
     };
   }
 
@@ -156,21 +185,14 @@ export class SecurityOverviewService {
     findings: ClusterFindings;
     nodes: Array<Omit<NodeHygiene, 'rebootOverdue'>> | null;
   }> {
-    const [report, view, k3s] = await Promise.all([
-      this.feed.forCluster(cluster.id).catch((error: Error) => {
-        this.logger.warn(`${cluster.name}: images not read: ${error.message}`);
-        return null;
-      }),
+    const [findings, view, k3s] = await Promise.all([
+      this.clusterFindings(cluster),
       this.maintenance.view(cluster.id).catch((error: Error) => {
         this.logger.warn(`${cluster.name}: nodes not read: ${error.message}`);
         return null;
       }),
       this.kubeletVersions(cluster),
     ]);
-    const findings = {
-      clusterName: cluster.name,
-      images: report?.images ?? null,
-    };
     if (!view) return { findings, nodes: null };
     const nodes = view.nodes.map((n) => ({
       cluster: cluster.name,
@@ -183,6 +205,18 @@ export class SecurityOverviewService {
       k3sBehind: k3sBehind(k3s.get(n.name) ?? null, RELEASE.k3s.version),
     }));
     return { findings, nodes };
+  }
+
+  private async clusterFindings(
+    cluster: ClusterEntity,
+  ): Promise<ClusterFindings> {
+    const report = await this.feed
+      .forCluster(cluster.id)
+      .catch((error: Error) => {
+        this.logger.warn(`${cluster.name}: images not read: ${error.message}`);
+        return null;
+      });
+    return { clusterName: cluster.name, images: report?.images ?? null };
   }
 
   private async kubeletVersions(
@@ -205,8 +239,11 @@ export class SecurityOverviewService {
     return out;
   }
 
-  /** The newest published release above this one, with the images it runs. */
-  private async availableRelease(): Promise<AvailableRelease | null> {
+  /** The newest release in the index above this one, with the images it runs. */
+  private async availableRelease(): Promise<{
+    release: AvailableRelease | null;
+    read: boolean;
+  }> {
     try {
       const { manifest } = await this.releases.getManifest();
       const newer = manifest.releases.filter((r) =>
@@ -216,19 +253,22 @@ export class SecurityOverviewService {
         (best, r) => (!best || isNewerThan(r.version, best.version) ? r : best),
         null,
       );
-      if (!release) return null;
+      if (!release) return { release: null, read: true };
       const flui = PLATFORM_UPDATE_COMPONENTS.flatMap((def) => {
         const repository = fluiRepositoryOf(def);
         const tag = release.images?.[def.key];
         return repository && tag ? [`ghcr.io/${repository}:${tag}`] : [];
       });
       return {
-        version: release.version,
-        images: [...flui, ...(release.components?.images ?? [])],
+        release: {
+          version: release.version,
+          images: [...flui, ...(release.components?.images ?? [])],
+        },
+        read: true,
       };
     } catch (error) {
       this.logger.warn(`Release index not read: ${(error as Error).message}`);
-      return null;
+      return { release: null, read: false };
     }
   }
 }

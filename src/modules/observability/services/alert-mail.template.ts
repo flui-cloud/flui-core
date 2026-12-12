@@ -55,6 +55,7 @@ export function alertDashboardPath(event: AlertEventEntity): string {
   }
   if (event.fluiKind === 'backup') return '/management/backup/overview';
   if (event.fluiKind === 'registry') return '/management/registry';
+  if (event.fluiKind === 'security') return '/management/security';
   const scalingGroup = event.labels?.scaling_group_id;
   if (event.fluiKind === 'scaling' && scalingGroup) {
     return `/scaling/${scalingGroup}/now`;

@@ -17,6 +17,7 @@ import { SecurityInventoryController } from './security-inventory.controller';
 import { SecurityInventoryService } from './security-inventory.service';
 import { SecurityOverviewController } from './security-overview.controller';
 import { SecurityOverviewService } from './security-overview.service';
+import { SecurityUpdateNoticeService } from './security-update-notice.service';
 import { VulnerabilityFeedService } from './vulnerability-feed.service';
 import { NodeAccessAddressEntity } from './node-access/node-access-address.entity';
 import { NodeAccessService } from './node-access/node-access.service';
@@ -46,6 +47,7 @@ import { NodeAccessService } from './node-access/node-access.service';
     SecurityOverviewService,
     ReleaseManifestService,
     NodeAccessService,
+    SecurityUpdateNoticeService,
   ],
   exports: [SecurityInventoryService],
 })

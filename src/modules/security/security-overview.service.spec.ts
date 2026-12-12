@@ -1,4 +1,5 @@
 jest.mock('@kubernetes/client-node', () => ({}));
+import { RELEASE } from '../../config/release.config';
 import { SecurityOverviewService } from './security-overview.service';
 import { NO_SIGN_INS } from './security-overview.core';
 
@@ -57,5 +58,98 @@ describe('SecurityOverviewService', () => {
     expect(o.nodeHygiene).toBeUndefined();
     expect(o.clusters).toBeUndefined();
     expect(o.access?.state).toBe('ok');
+  });
+});
+
+describe('SecurityOverviewService.releasedExposure', () => {
+  const D = (n: number) => `sha256:${String(n).repeat(64)}`;
+  const NEXT = '99.0.0';
+  const running = {
+    group: 'system',
+    namespace: 'kube-system',
+    component: 'traefik',
+    container: 'traefik',
+    image: `rancher/mirrored-library-traefik:3.6.13@${D(1)}`,
+    digest: D(1),
+    assessed: true,
+    findings: [
+      {
+        id: 'GO-1',
+        severity: 'critical',
+        package: 'brotli',
+        installed: '1.2.6',
+        fixedIn: '1.2.7',
+        kev: true,
+      },
+    ],
+  };
+  const fixed = `rancher/mirrored-library-traefik:3.7.19@${D(2)}`;
+
+  const serviceWith = (published: string[]) => {
+    const images = {
+      [D(1)]: { image: running.image, findings: running.findings },
+      [D(2)]: { image: fixed, findings: [] },
+      ...Object.fromEntries(
+        published.map((ref, i) => [
+          D(i + 3),
+          { image: `${ref}@${D(i + 3)}`, findings: [] },
+        ]),
+      ),
+    };
+    const vulnerabilities = {
+      format: 'flui.vulnerabilities/v1',
+      generatedAt: '2026-12-12T03:23:00.000Z',
+      images,
+    };
+    return new SecurityOverviewService(
+      {
+        find: jest.fn().mockResolvedValue([{ id: 'c1', name: 'control' }]),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {
+        feed: jest.fn().mockResolvedValue(vulnerabilities),
+        forCluster: jest.fn().mockResolvedValue({ images: [running] }),
+      } as never,
+      {} as never,
+      {} as never,
+      {
+        getManifest: jest.fn().mockResolvedValue({
+          manifest: {
+            releases: [
+              { version: RELEASE.version, images: {} },
+              {
+                version: NEXT,
+                images: { fluiApi: NEXT, fluiWeb: NEXT, fluiAuthz: '0.8.1' },
+                components: { images: [fixed] },
+              },
+            ],
+          },
+        }),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+  };
+
+  it('offers a release whose images are out as the fix', async () => {
+    const { exposure, read } = await serviceWith([
+      `ghcr.io/flui-cloud/core:${NEXT}`,
+      `ghcr.io/flui-cloud/dashboard:${NEXT}`,
+      'ghcr.io/flui-cloud/flui-authz:0.8.1',
+    ]).releasedExposure();
+    expect(read).toBe(true);
+    expect(exposure.update).toEqual({ version: NEXT, fixes: 1 });
+  });
+
+  it('does not offer a release the index names before its images are out', async () => {
+    const { exposure, read } = await serviceWith([
+      'ghcr.io/flui-cloud/flui-authz:0.8.1',
+    ]).releasedExposure();
+    expect(read).toBe(true);
+    expect(exposure.update).toBeNull();
+    expect(exposure.items[0].fix).toBe('upstream');
   });
 });

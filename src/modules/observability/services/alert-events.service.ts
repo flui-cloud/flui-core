@@ -42,11 +42,12 @@ export interface AlertTransition {
 const STALE_AFTER_HOURS = 6;
 
 /**
- * Kinds Flui raises itself and closes from the database, not from memory.
- * Nothing repeats them, so a quiet row is not a lost resolve: a backup that
- * keeps failing stays one open episode until the next success closes it.
+ * Kinds Flui raises itself and closes from what it reads, not from memory.
+ * Nothing repeats them within the stale window, so a quiet row is not a lost
+ * resolve: a backup that keeps failing stays one open episode until the next
+ * success closes it.
  */
-export const SELF_CLOSING_KINDS = ['backup'];
+export const SELF_CLOSING_KINDS = ['backup', 'security'];
 const DEFAULT_RETENTION_DAYS = 90;
 
 /**

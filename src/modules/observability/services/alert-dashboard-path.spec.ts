@@ -11,6 +11,12 @@ describe('the dashboard page an alert links to', () => {
     );
   });
 
+  it('sends the released security fix notice to the Security page', () => {
+    expect(alertDashboardPath(event({ fluiKind: 'security' }))).toBe(
+      '/management/security',
+    );
+  });
+
   it('still prefers the application an alert is about', () => {
     expect(
       alertDashboardPath(event({ fluiKind: 'registry', applicationId: 'a1' })),
