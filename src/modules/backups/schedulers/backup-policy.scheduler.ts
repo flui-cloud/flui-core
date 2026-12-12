@@ -8,6 +8,13 @@ import { BackupPolicyStatus } from '../enums/backup-policy-status.enum';
 import { BackupJobsService } from '../services/backup-jobs.service';
 import { BackupJobTriggerType } from '../enums/backup-job.enum';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
+import { ApplicationEntity } from '../../applications/entities/application.entity';
+import {
+  DeletedSource,
+  PolicySourceApplication,
+  deletedSourceOf,
+  markSourceDeleted,
+} from '../utils/deleted-application-backups.util';
 import {
   CLUSTER_GONE_REASON,
   PolicyClusterVerdict,
@@ -24,6 +31,8 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
     private readonly jobsService: BackupJobsService,
     @InjectRepository(ClusterEntity)
     private readonly clusterRepo: Repository<ClusterEntity>,
+    @InjectRepository(ApplicationEntity)
+    private readonly appRepo: Repository<ApplicationEntity>,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
@@ -39,6 +48,7 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
     });
     if (due.length === 0) return;
     const clusters = await this.clustersOf(due);
+    const applications = await this.applicationsOf(due);
 
     for (const policy of due) {
       try {
@@ -54,6 +64,11 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
           this.logger.warn(
             `[backup-scheduler] skipped policy=${policy.id}: cluster ${policy.clusterId} is lost`,
           );
+          continue;
+        }
+        const source = deletedSourceOf(policy, applications);
+        if (source) {
+          await this.closeForDeletedSource(policy, source, now);
           continue;
         }
         // Anti-double-fire: lastRunAt close enough to now → skip and recompute
@@ -135,6 +150,11 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
         `[backup-scheduler] retiring policies of deleted clusters failed: ${err.message}`,
       ),
     );
+    void this.closeDeletedSourcePolicies().catch((err: Error) =>
+      this.logger.error(
+        `[backup-scheduler] pausing policies of deleted applications failed: ${err.message}`,
+      ),
+    );
     void this.backfillNextRun().catch((err: Error) =>
       this.logger.error(
         `[backup-scheduler] backfill of nextRunAt failed: ${err.message}`,
@@ -180,6 +200,37 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
   }
 
   /**
+   * Deleting an application pauses its policies at that moment only: this
+   * catches those deleted before that existed, or whose pause failed.
+   */
+  async closeDeletedSourcePolicies(now = new Date()): Promise<number> {
+    const active = await this.policyRepo.find({
+      where: { enabled: true, status: BackupPolicyStatus.ACTIVE },
+    });
+    const applications = await this.applicationsOf(active);
+    let closed = 0;
+    for (const policy of active) {
+      const source = deletedSourceOf(policy, applications);
+      if (!source) continue;
+      await this.closeForDeletedSource(policy, source, now);
+      closed++;
+    }
+    return closed;
+  }
+
+  private async closeForDeletedSource(
+    policy: BackupPolicyEntity,
+    source: DeletedSource,
+    now: Date,
+  ): Promise<void> {
+    markSourceDeleted(policy, source, source.deletedAt ?? now);
+    await this.policyRepo.save(policy);
+    this.logger.warn(
+      `[backup-scheduler] paused policy=${policy.id}: application ${source.name} (${source.id}) was deleted`,
+    );
+  }
+
+  /**
    * Paused rather than deleted: its backups stay restorable, and a person can
    * still see why it stopped. Nothing runs against a cluster that is gone.
    */
@@ -216,6 +267,22 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
       withDeleted: true,
     });
     return new Map(found.map((c) => [c.id, c]));
+  }
+
+  private async applicationsOf(
+    policies: BackupPolicyEntity[],
+  ): Promise<Map<string, PolicySourceApplication>> {
+    const ids = [
+      ...new Set(
+        policies.flatMap((p) => p.scopeSelector?.applicationIds ?? []),
+      ),
+    ];
+    if (ids.length === 0) return new Map();
+    const found = await this.appRepo.find({
+      where: { id: In(ids) },
+      select: { id: true, name: true, status: true, deletedAt: true },
+    });
+    return new Map(found.map((a) => [a.id, a]));
   }
 
   private computeNextRun(cron: string, from: Date): Date {

@@ -188,3 +188,109 @@ describe('BackupPolicyScheduler, a policy whose cluster is gone', () => {
     expect(h.updated[1].patch).toEqual({ lastRunAt: null, nextRunAt: PAST });
   });
 });
+
+/**
+ * The continuous policy of a database deleted before deleting paused its
+ * policies kept running every night for weeks, each run failing with "This
+ * database is not running... Start it and try again".
+ */
+describe('BackupPolicyScheduler, a policy whose application is gone', () => {
+  const PAST = new Date(Date.now() - 60_000);
+  const DELETED_AT = new Date('2026-09-26T21:23:59Z');
+  function make(apps: Record<string, unknown>[], applicationIds = ['a-1']) {
+    const scheduler = Object.create(
+      BackupPolicyScheduler.prototype,
+    ) as BackupPolicyScheduler;
+    const r = scheduler as unknown as Record<string, unknown>;
+    const policy = {
+      id: 'p-1',
+      clusterId: 'c-1',
+      cronSchedule: '30 2 * * *',
+      enabled: true,
+      status: 'active',
+      nextRunAt: PAST,
+      scopeSelector: { applicationIds },
+      metadata: { generation: 'g1' },
+    };
+    const saved: Record<string, unknown>[] = [];
+    const jobs: unknown[] = [];
+    r.logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    r.policyRepo = {
+      find: jest.fn(async () => [policy]),
+      update: jest.fn(async () => ({ affected: 1 })),
+      save: jest.fn(async (p: Record<string, unknown>) => {
+        saved.push({ ...p });
+      }),
+    };
+    r.clusterRepo = {
+      find: jest.fn(async () => [{ id: 'c-1', status: 'ready' }]),
+    };
+    r.appRepo = { find: jest.fn(async () => apps) };
+    r.jobsService = {
+      createOnDemand: jest.fn(async (...args: unknown[]) => {
+        jobs.push(args);
+      }),
+    };
+    return { scheduler, saved, jobs };
+  }
+
+  it('pauses it with the deleted application recorded instead of launching a job', async () => {
+    const h = make([
+      { id: 'a-1', name: 'pg-bgs', status: 'deleted', deletedAt: DELETED_AT },
+    ]);
+    await h.scheduler.tick();
+
+    expect(h.jobs).toHaveLength(0);
+    expect(h.saved).toHaveLength(1);
+    expect(h.saved[0]).toMatchObject({
+      enabled: false,
+      status: 'paused',
+      metadata: {
+        generation: 'g1',
+        sourceDeleted: {
+          at: DELETED_AT.toISOString(),
+          applicationId: 'a-1',
+          applicationName: 'pg-bgs',
+        },
+      },
+    });
+  });
+
+  it('pauses it when the application row is gone altogether', async () => {
+    const h = make([]);
+    await h.scheduler.tick();
+    expect(h.jobs).toHaveLength(0);
+    expect(h.saved[0]).toMatchObject({
+      status: 'paused',
+      metadata: { sourceDeleted: { applicationId: 'a-1' } },
+    });
+  });
+
+  it('runs while the application is only being deleted, since that can fail', async () => {
+    const h = make([{ id: 'a-1', name: 'pg-bgs', status: 'deleting' }]);
+    await h.scheduler.tick();
+    expect(h.jobs).toHaveLength(1);
+    expect(h.saved).toHaveLength(0);
+  });
+
+  it('runs while one of the applications it protects is still there', async () => {
+    const h = make(
+      [
+        { id: 'a-1', name: 'web', status: 'deleted', deletedAt: DELETED_AT },
+        { id: 'a-2', name: 'worker', status: 'running' },
+      ],
+      ['a-1', 'a-2'],
+    );
+    await h.scheduler.tick();
+    expect(h.jobs).toHaveLength(1);
+    expect(h.saved).toHaveLength(0);
+  });
+
+  it('pauses, at boot, the active policies of applications deleted before this code ran', async () => {
+    const h = make([
+      { id: 'a-1', name: 'pg-bgs', status: 'deleted', deletedAt: DELETED_AT },
+    ]);
+    await expect(h.scheduler.closeDeletedSourcePolicies()).resolves.toBe(1);
+    expect(h.saved[0]).toMatchObject({ enabled: false, status: 'paused' });
+  });
+});

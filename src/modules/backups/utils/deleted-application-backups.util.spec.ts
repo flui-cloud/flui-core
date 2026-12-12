@@ -1,7 +1,10 @@
 import {
+  PolicySourceApplication,
   closePoliciesOfDeletedApplication,
+  deletedSourceOf,
   describeBackupsAfterRemoval,
 } from './deleted-application-backups.util';
+import { ApplicationStatus } from '../../applications/enums/application-status.enum';
 
 function policiesRepo(rows: any[]) {
   const qb = {
@@ -60,5 +63,50 @@ describe('backups of a deleted application', () => {
     expect(sentence).toContain('stay in the backup storage');
     expect(sentence).toContain('2026-09-26 21:18');
     expect(sentence).toContain('backup policy stops');
+  });
+});
+
+describe('the application a policy was left without', () => {
+  const apps = (...rows: PolicySourceApplication[]) =>
+    new Map(rows.map((a) => [a.id, a]));
+  const policy = (...applicationIds: string[]) => ({
+    scopeSelector: { applicationIds },
+  });
+
+  it('is the deleted one, with when it went', () => {
+    const deletedAt = new Date('2026-09-26T21:23:59Z');
+    expect(
+      deletedSourceOf(
+        policy('a-1'),
+        apps({
+          id: 'a-1',
+          name: 'pg-bgs',
+          status: ApplicationStatus.DELETED,
+          deletedAt,
+        }),
+      ),
+    ).toEqual({ id: 'a-1', name: 'pg-bgs', deletedAt });
+  });
+
+  it('is named by its id when even the row is gone', () => {
+    expect(deletedSourceOf(policy('a-1'), apps())).toEqual({
+      id: 'a-1',
+      name: 'a-1',
+    });
+  });
+
+  it('is none for a stopped or failed database, which can be started again', () => {
+    for (const status of [
+      ApplicationStatus.STOPPED,
+      ApplicationStatus.FAILED,
+    ]) {
+      expect(
+        deletedSourceOf(policy('a-1'), apps({ id: 'a-1', name: 'pg', status })),
+      ).toBeNull();
+    }
+  });
+
+  it('is none for a policy that names no application', () => {
+    expect(deletedSourceOf({ scopeSelector: {} }, apps())).toBeNull();
   });
 });

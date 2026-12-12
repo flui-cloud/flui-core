@@ -2,6 +2,20 @@ import { Repository } from 'typeorm';
 import { BackupPolicyEntity } from '../entities/backup-policy.entity';
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
 import { BackupPolicyStatus } from '../enums/backup-policy-status.enum';
+import { ApplicationStatus } from '../../applications/enums/application-status.enum';
+
+export interface PolicySourceApplication {
+  id: string;
+  name: string;
+  status: ApplicationStatus;
+  deletedAt?: Date | null;
+}
+
+export interface DeletedSource {
+  id: string;
+  name: string;
+  deletedAt?: Date | null;
+}
 
 function coveringPolicies(
   policies: Repository<BackupPolicyEntity>,
@@ -28,19 +42,51 @@ export async function closePoliciesOfDeletedApplication(
 ): Promise<number> {
   const covering = await coveringPolicies(policies, app.id).getMany();
   for (const policy of covering) {
-    policy.enabled = false;
-    policy.status = BackupPolicyStatus.PAUSED;
-    policy.metadata = {
-      ...policy.metadata,
-      sourceDeleted: {
-        at: now.toISOString(),
-        applicationId: app.id,
-        applicationName: app.name,
-      },
-    };
+    markSourceDeleted(policy, app, now);
     await policies.save(policy);
   }
   return covering.length;
+}
+
+export function markSourceDeleted(
+  policy: Pick<BackupPolicyEntity, 'enabled' | 'status' | 'metadata'>,
+  app: { id: string; name: string },
+  at: Date,
+): void {
+  policy.enabled = false;
+  policy.status = BackupPolicyStatus.PAUSED;
+  policy.metadata = {
+    ...policy.metadata,
+    sourceDeleted: {
+      at: at.toISOString(),
+      applicationId: app.id,
+      applicationName: app.name,
+    },
+  };
+}
+
+/**
+ * The application whose deletion left this policy protecting nothing, or null
+ * while any application it names is still there. A row that is gone counts as
+ * deleted; one still being deleted does not, since that delete can fail.
+ */
+export function deletedSourceOf(
+  policy: Pick<BackupPolicyEntity, 'scopeSelector'>,
+  applications: Map<string, PolicySourceApplication>,
+): DeletedSource | null {
+  const ids = policy.scopeSelector?.applicationIds ?? [];
+  if (ids.length === 0) return null;
+  let first: DeletedSource | null = null;
+  for (const id of ids) {
+    const app = applications.get(id);
+    if (app && !app.deletedAt && app.status !== ApplicationStatus.DELETED) {
+      return null;
+    }
+    first ??= app
+      ? { id, name: app.name, deletedAt: app.deletedAt }
+      : { id, name: id };
+  }
+  return first;
 }
 
 /**
