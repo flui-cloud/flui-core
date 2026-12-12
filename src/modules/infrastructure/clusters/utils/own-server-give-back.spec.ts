@@ -80,6 +80,7 @@ describe('the give-back script on a server', () => {
       0o755,
     );
     put('var/lib/rancher/k3s/server/token', 'x');
+    put('etc/rancher/node/password', 'p');
     put('etc/systemd/system/flui-node-status.timer', '');
     put('etc/systemd/system/vector.service', '');
     put('etc/wireguard/flui0.conf', '[Interface]\n');
@@ -136,7 +137,7 @@ describe('the give-back script on a server', () => {
     expect(out).toContain(GIVE_BACK_MARK.done);
     expect(out).not.toContain(GIVE_BACK_MARK.keysOnlyKept);
     for (const gone of [
-      'var/lib/rancher/k3s',
+      'var/lib/rancher',
       'etc/systemd/system/flui-node-status.timer',
       'etc/systemd/system/vector.service',
       'etc/wireguard/flui0.conf',

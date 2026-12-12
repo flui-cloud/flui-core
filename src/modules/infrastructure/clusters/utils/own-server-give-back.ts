@@ -43,7 +43,12 @@ say "Removing the cluster software and everything running on it"
 for u in k3s-uninstall.sh k3s-agent-uninstall.sh; do
   if [ -x "/usr/local/bin/$u" ]; then "/usr/local/bin/$u" >/dev/null 2>&1; fi
 done
-if command -v k3s >/dev/null 2>&1 || [ -d /var/lib/rancher/k3s ]; then left="$left cluster-software"; fi
+if command -v k3s >/dev/null 2>&1 || [ -d /var/lib/rancher/k3s ]; then
+  left="$left cluster-software"
+else
+  rm -rf /etc/rancher/node
+  rmdir /var/lib/rancher >/dev/null 2>&1
+fi
 
 say "Stopping Flui's services and the Flui network"
 for u in ${FLUI_UNITS.join(' ')}; do
