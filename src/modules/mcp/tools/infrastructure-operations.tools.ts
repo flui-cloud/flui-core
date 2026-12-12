@@ -529,7 +529,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
     name: 'cluster_ssh_access',
     routes: ['GET /infrastructure/clusters/:clusterId/ssh-access'],
     description:
-      "The SSH door of each server of a cluster, as the server's SSH resolves its own configuration: whether a password opens it, how root may log in, the personal keys the login account accepts (fingerprint, label, and whether a key only runs one fixed command), and whether Flui's rule that turns passwords off is there. Flui's own way in is a short-lived certificate, never one of these keys. `withoutPersonalKey` names the servers only Flui and the provider console could get into once passwords are off. On servers the person brought, `sshFrom` says whether SSH answers everyone or only Flui's control, per the server's live firewall.",
+      "The SSH door of each server of a cluster, as the server's SSH resolves its own configuration: whether a password opens it, how root may log in, the personal keys the login account accepts (fingerprint, label, and whether a key only runs one fixed command), and whether Flui's rule that turns passwords off is there. Flui's own way in is a short-lived certificate, never one of these keys. `withoutPersonalKey` names the servers only Flui and the provider console could get into once passwords are off. A key's `lastLogin` is when the server's SSH log last saw it log in, in the past week: the proof it works. `keyNotTried` names the servers whose SSH answers everyone where no personal key has logged in yet; before passwords go off, the person logs in once from their own computer with `ssh -o PreferredAuthentications=publickey <user>@<address>` (adding `-p <port>` when it is not 22), then this view shows the login. On servers the person brought, `sshFrom` says whether SSH answers everyone or only Flui's control, per the server's live firewall.",
     scope: MCP_SCOPE.INFRA_READ,
     inputSchema: clusterArg,
     forModel: sshAccessView,
@@ -583,7 +583,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
       'PUT /infrastructure/clusters/:clusterId/ssh-access/password-login',
     ],
     description:
-      "Turn SSH password login off on every server of a cluster, or give each server its own setting back. Off leaves the person's own keys, `flui ssh`, and the provider console (which still takes the root password) as the ways in. Each server undoes the change on its own if Flui cannot log in again right after. Refused while a server accepts no personal key unless withoutPersonalKey is true: read cluster_ssh_access first, and get the person's agreement before turning passwords off.",
+      "Turn SSH password login off on every server of a cluster, or give each server its own setting back. Off leaves the person's own keys, `flui ssh`, and the provider console (which still takes the root password) as the ways in. Each server undoes the change on its own if Flui cannot log in again right after. Refused while a server accepts no personal key unless withoutPersonalKey is true, and while a server is in `keyNotTried` unless withoutTriedKey is true: read cluster_ssh_access first, have the person try their key, and get their agreement before turning passwords off.",
     scope: MCP_SCOPE.INFRA_WRITE,
     inputSchema: {
       ...clusterArg,
@@ -597,6 +597,11 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
         .describe(
           'true to turn passwords off even where no personal key is accepted, leaving the provider console as the only way in when Flui cannot reach the server.',
         ),
+      withoutTriedKey: coerceBoolean()
+        .optional()
+        .describe(
+          'true to turn passwords off even where no personal key has logged in yet. Only when the person says so after being told their key has not been tried.',
+        ),
     },
     forModel: sshAccessView,
     run: async (args, ctx) => {
@@ -608,6 +613,9 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
           ...(args.withoutPersonalKey === undefined
             ? {}
             : { withoutPersonalKey: args.withoutPersonalKey }),
+          ...(args.withoutTriedKey === undefined
+            ? {}
+            : { withoutTriedKey: args.withoutTriedKey }),
         },
       );
     },

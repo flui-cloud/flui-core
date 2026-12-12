@@ -63,6 +63,11 @@ exit 0
 [ -n "$FAKE_NFT" ] || exit 1
 printf '%s\n' "$FAKE_NFT"
 `,
+  journalctl: `#!/bin/sh
+echo "$*" > "$ROOT/journalctl.log"
+[ -n "$FAKE_JOURNAL" ] && printf '%s\n' "$FAKE_JOURNAL"
+exit 0
+`,
   'systemd-run': `#!/bin/sh
 [ -n "$FAIL_TIMER" ] && exit 1
 echo "$*" > "$ROOT/systemd-run.log"
@@ -147,6 +152,47 @@ describe('reading a server’s SSH', () => {
         expect.objectContaining({ type: 'ecdsa-sha2-nistp256', usable: false }),
       ],
     });
+  });
+
+  it('says when each personal key last logged in, leaving out Flui’s certificates and other accounts', () => {
+    const s = server();
+    mkdirSync(join(s.root, 'home/root/.ssh'));
+    writeFileSync(
+      join(s.root, 'home/root/.ssh/authorized_keys'),
+      `${ED25519_TYPE_BLOB} me\n${CLOUD_ROOT_KEY}\n`,
+    );
+    const fp = 'SHA256:H073C8ENGqC+UpXLud4YMkYDn0zVvLE0uRn9uDtzzJA';
+    const accepted = (at: string, rest: string) =>
+      `${at} host sshd[1]: Accepted publickey for ${rest}`;
+    const journal = [
+      accepted(
+        '1797100000.1',
+        `root from 192.0.2.1 port 1 ssh2: ED25519 ${fp}`,
+      ),
+      'host sshd[2]: Failed password for root from 192.0.2.7 port 2 ssh2',
+      accepted(
+        '1797100500.2',
+        `root from 192.0.2.1 port 3 ssh2: ED25519 ${fp}`,
+      ),
+      accepted(
+        '1797100900.3',
+        `root from 192.0.2.9 port 4 ssh2: ED25519-CERT SHA256:cert ID flui (serial 0) CA ED25519 ${fp}`,
+      ),
+      accepted(
+        '1797101000.4',
+        `rootless from 192.0.2.1 port 5 ssh2: ED25519 ${fp}`,
+      ),
+    ].join('\n');
+    const state = parseSshRead(
+      s.run(sshReadScript('root'), { FAKE_JOURNAL: journal }),
+    );
+    expect(state?.keys.map((k) => k.lastLogin)).toEqual([
+      new Date(1_797_100_500_000).toISOString(),
+      undefined,
+    ]);
+    expect(readFileSync(join(s.root, 'journalctl.log'), 'utf8')).toContain(
+      '--since -7d --no-pager -q -o short-unix -t sshd -t sshd-session',
+    );
   });
 
   it('says when the live firewall lets SSH in only from Flui’s control', () => {

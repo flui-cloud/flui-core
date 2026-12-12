@@ -5,6 +5,8 @@ export const SSH_REVERT_UNIT = 'flui-ssh-revert';
 export const SSH_REVERTED_FLAG = '/run/flui-ssh-reverted';
 /** How long a server keeps the change before putting its previous setting back, unless Flui logs in again and confirms. */
 export const SSH_REVERT_AFTER_SECONDS = 180;
+/** How far back the read looks in the server's SSH log for a personal key logging in. */
+export const SSH_LOGIN_LOOKBACK_DAYS = 7;
 
 export const SSH_MARK = {
   notRoot: 'FLUI_SSH_NOT_ROOT',
@@ -59,8 +61,9 @@ key_files() {
 }`;
 
 /**
- * What the server's SSH accepts now, as sshd itself resolves it, and the keys
- * the login account would accept. Reads only.
+ * What the server's SSH accepts now, as sshd itself resolves it, the keys the
+ * login account would accept, and when each logged in lately by the server's
+ * own log. Flui's certificates are left out of the logins. Reads only.
  */
 export function sshReadScript(user: string): string {
   return `#!/bin/sh
@@ -75,6 +78,13 @@ if [ -n "$home" ]; then
   key_files | while read -r f; do
     [ -f "$f" ] && grep -vE '^[[:space:]]*(#|$)' "$f" | sed 's/^/key /'
   done
+fi
+if [ -n "$home" ] && command -v journalctl >/dev/null 2>&1; then
+  journalctl --since -${SSH_LOGIN_LOOKBACK_DAYS}d --no-pager -q -o short-unix -t sshd -t sshd-session 2>/dev/null |
+    grep -F 'Accepted publickey for ' |
+    awk -v u="$user" 'index($0, "Accepted publickey for " u " from ") && !index($0, "-CERT ") {
+      for (i = NF; i > 0; i--) if ($i ~ /^SHA256:/) { last[$i] = int($1); break }
+    } END { for (f in last) print "login " last[f] " " f }'
 fi
 command -v nft >/dev/null 2>&1 && nft list chain inet flui input 2>/dev/null | grep -qF ${quote(SSH_FROM_CONTROL_COMMENT)} && echo "ssh through-control"
 echo ${SSH_MARK.readEnd}

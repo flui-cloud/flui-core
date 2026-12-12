@@ -16,7 +16,8 @@ export default class ClusterSshAccessPassword extends Command {
 
   static readonly description =
     'off: SSH stops accepting passwords on every server of the cluster. Each server checks the change, and puts its previous setting back on its own if Flui cannot log in again right after. ' +
-    "Refused while a server accepts no personal key, unless --without-personal-key. on: removes Flui's rule, so each server's own setting applies again. " +
+    'Refused while a server accepts no personal key, unless --without-personal-key, and while your key has not logged in to a server open to everyone, unless --without-tried-key (try it first with `flui cluster ssh-access try-key`). ' +
+    "on: removes Flui's rule, so each server's own setting applies again. " +
     'The provider console keeps taking the root password either way.';
 
   static readonly examples = [
@@ -33,6 +34,11 @@ export default class ClusterSshAccessPassword extends Command {
     'without-personal-key': Flags.boolean({
       description:
         'Turn passwords off even where no personal key is accepted: the provider console stays the only way in when Flui cannot reach the server',
+      default: false,
+    }),
+    'without-tried-key': Flags.boolean({
+      description:
+        'Turn passwords off even where your key has not logged in yet: a key that does not work shows only once passwords are off',
       default: false,
     }),
     yes: Flags.boolean({
@@ -65,6 +71,13 @@ export default class ClusterSshAccessPassword extends Command {
           ),
         );
       }
+      if (view.keyNotTried?.length) {
+        this.log(
+          chalk.yellow(
+            `  No key has logged in to ${view.keyNotTried.join(', ')} yet: try yours first with flui cluster ssh-access try-key ${name}.`,
+          ),
+        );
+      }
       this.log(chalk.dim('  Re-run with --yes to proceed.\n'));
       return;
     }
@@ -73,6 +86,7 @@ export default class ClusterSshAccessPassword extends Command {
       .put<SshAccessChange>(sshAccessPath(id, '/password-login'), {
         allowed: !off,
         ...(flags['without-personal-key'] ? { withoutPersonalKey: true } : {}),
+        ...(flags['without-tried-key'] ? { withoutTriedKey: true } : {}),
       })
       .catch((error: Error) => this.error(error.message));
     if (flags.json) {

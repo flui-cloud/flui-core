@@ -40,12 +40,17 @@ export interface AuthorizedKey extends PublicKey {
   usable: boolean;
 }
 
+export interface LoggedInKey extends AuthorizedKey {
+  /** The last time the server's SSH log shows this key logging in to the account, as an ISO date. */
+  lastLogin?: string;
+}
+
 export interface SshNodeState {
   passwordLogin: PasswordLogin;
   rootLogin: RootLogin;
   fluiRule: boolean;
   readsDropIns: boolean;
-  keys: AuthorizedKey[];
+  keys: LoggedInKey[];
   /** SSH answers only Flui's control and the Flui network, per the live firewall. */
   throughControl: boolean;
 }
@@ -192,6 +197,7 @@ export function parseSshRead(output: string): SshNodeState | undefined {
     throughControl: false,
   };
   const seen = new Set<string>();
+  const logins = new Map<string, number>();
   for (const line of lines) {
     const [word, ...rest] = line.split(' ');
     const value = rest.join(' ').trim();
@@ -212,7 +218,20 @@ export function parseSshRead(output: string): SshNodeState | undefined {
         seen.add(key.fingerprint);
         state.keys.push(key);
       }
+    } else if (word === 'login') {
+      const [at, fingerprint] = rest;
+      const seconds = Number(at);
+      if (fingerprint?.startsWith('SHA256:') && Number.isSafeInteger(seconds)) {
+        logins.set(
+          fingerprint,
+          Math.max(seconds, logins.get(fingerprint) ?? 0),
+        );
+      }
     }
+  }
+  for (const key of state.keys) {
+    const at = logins.get(key.fingerprint);
+    if (at) key.lastLogin = new Date(at * 1000).toISOString();
   }
   return state;
 }

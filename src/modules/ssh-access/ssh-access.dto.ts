@@ -25,12 +25,38 @@ export class SshKeyDto {
       'False when the line only lets the key run one fixed command, as cloud images do for root.',
   })
   usable: boolean;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description:
+      'The last time this key logged in to the account in the past week, as the server’s SSH log records it. Absent when it has not, or the log does not say.',
+  })
+  lastLogin?: string;
 }
 
 export class SshAccessNodeDto {
   @Sensitivity(Sensitivity.NETWORK_IDENTIFIER)
   @ApiProperty({ description: 'The server, as `flui ssh` names it.' })
   name: string;
+
+  @Sensitivity(Sensitivity.NETWORK_IDENTIFIER)
+  @ApiPropertyOptional({
+    description:
+      'The address SSH answers on: with `user` and `port`, what a person logs in to with their own key.',
+  })
+  address?: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({ description: 'The SSH port.' })
+  port?: number;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    description:
+      'The login account the personal keys are for, the one Flui logs in as.',
+  })
+  user?: string;
 
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({
@@ -109,6 +135,14 @@ export class SshAccessViewDto {
   })
   withoutPersonalKey: string[];
 
+  @Sensitivity(Sensitivity.NETWORK_IDENTIFIER)
+  @ApiProperty({
+    type: [String],
+    description:
+      'Servers whose SSH answers everyone and accept a personal key, where none has logged in during the past week: logging in once with the key, with passwords refused on the person’s side, proves it works before passwords go off.',
+  })
+  keyNotTried: string[];
+
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({ type: [SshAccessNodeDto] })
   nodes: SshAccessNodeDto[];
@@ -142,6 +176,15 @@ export class SshPasswordLoginDto {
   @IsOptional()
   @IsBoolean()
   withoutPersonalKey?: boolean;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    description:
+      'Turn password login off even on servers where no personal key has logged in yet, so a key that does not work is found only once passwords are off.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  withoutTriedKey?: boolean;
 }
 
 export class SshAccessChangeNodeDto {

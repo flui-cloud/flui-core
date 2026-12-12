@@ -82,17 +82,16 @@ export class SshAccessController {
     summary:
       'Turn SSH password login off on every server, or give each server its own setting back',
     description:
-      'Off writes a rule read before the server’s own files, checks it with `sshd -t`, reloads SSH, then logs in again: a server Flui cannot get back into puts its previous setting back on its own within three minutes. Refused while a server accepts no personal key, unless `withoutPersonalKey` confirms the provider console is enough.',
+      'Off writes a rule read before the server’s own files, checks it with `sshd -t`, reloads SSH, then logs in again: a server Flui cannot get back into puts its previous setting back on its own within three minutes. Refused while a server accepts no personal key, unless `withoutPersonalKey` confirms the provider console is enough, and while no personal key has logged in to a server whose SSH answers everyone, unless `withoutTriedKey` confirms turning passwords off untried.',
   })
   @ApiOkResponse({ type: SshAccessChangeDto })
   setPasswordLogin(
     @Param('clusterId', ParseUUIDPipe) clusterId: string,
     @Body() body: SshPasswordLoginDto,
   ): Promise<SshAccessChangeDto> {
-    return this.access.setPasswordLogin(
-      clusterId,
-      body.allowed,
-      body.withoutPersonalKey ?? false,
-    );
+    return this.access.setPasswordLogin(clusterId, body.allowed, {
+      withoutPersonalKey: body.withoutPersonalKey ?? false,
+      withoutTriedKey: body.withoutTriedKey ?? false,
+    });
   }
 }

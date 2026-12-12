@@ -145,6 +145,26 @@ describe('what the read script printed', () => {
     expect(parseSshRead(out('ssh anything-else'))?.throughControl).toBe(false);
   });
 
+  it('gives each key the last time it logged in, and ignores other logins', () => {
+    const { fingerprint } = parsePublicKey(ED25519);
+    const state = parseSshRead(
+      out(
+        [
+          `key ${ED25519}`,
+          `key ${ECDSA}`,
+          `login 1797100500 ${fingerprint}`,
+          `login 1797100000 ${fingerprint}`,
+          'login 1797101000 SHA256:someoneElse',
+          `login soon ${fingerprint}`,
+        ].join('\n'),
+      ),
+    );
+    expect(state?.keys.map((k) => k.lastLogin)).toEqual([
+      new Date(1_797_100_500_000).toISOString(),
+      undefined,
+    ]);
+  });
+
   it('is nothing when the script stopped before its end', () => {
     expect(
       parseSshRead(`${SSH_MARK.readStart}\npassword on\n`),

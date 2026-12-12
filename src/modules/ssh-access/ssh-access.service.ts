@@ -51,6 +51,16 @@ interface NodeTarget {
   target?: HostTarget;
 }
 
+export interface PasswordOffConsent {
+  /** Off even where no personal key is accepted: the provider console is enough. */
+  withoutPersonalKey?: boolean;
+  /** Off even where no personal key has logged in yet. */
+  withoutTriedKey?: boolean;
+}
+
+const addressOf = (target?: HostTarget) =>
+  target ? { address: target.host, port: target.port, user: target.user } : {};
+
 function overall(nodes: SshAccessNodeDto[]): SshAccessViewDto['passwordLogin'] {
   const read = nodes.filter((n) => n.passwordLogin !== 'unknown');
   if (!read.length) return 'unknown';
@@ -89,6 +99,16 @@ export class SshAccessService {
       withoutPersonalKey: nodes
         .filter((n) => n.reachable && !n.personalKeys.some((k) => k.usable))
         .map((n) => n.name),
+      keyNotTried: nodes
+        .filter((n) => {
+          const usable = n.personalKeys.filter((k) => k.usable);
+          return (
+            n.sshFrom === 'everyone' &&
+            usable.length > 0 &&
+            !usable.some((k) => k.lastLogin)
+          );
+        })
+        .map((n) => n.name),
       nodes,
     };
   }
@@ -126,14 +146,21 @@ export class SshAccessService {
   async setPasswordLogin(
     clusterId: string,
     allowed: boolean,
-    withoutPersonalKey = false,
+    consent: PasswordOffConsent = {},
   ): Promise<SshAccessChangeDto> {
     const cluster = await this.clusterOf(clusterId);
-    if (!allowed && !withoutPersonalKey) {
-      const { withoutPersonalKey: bare } = await this.view(clusterId);
+    if (!allowed && !consent.withoutPersonalKey) {
+      const view = await this.view(clusterId);
+      const bare = view.withoutPersonalKey;
       if (bare.length) {
         throw new BadRequestException(
           `${bare.join(', ')} accept${bare.length === 1 ? 's' : ''} no personal key. Add yours first, or confirm that the provider’s console is enough to get in when Flui cannot reach the server.`,
+        );
+      }
+      const untried = view.keyNotTried;
+      if (untried.length && !consent.withoutTriedKey) {
+        throw new BadRequestException(
+          `No personal key has logged in to ${untried.join(', ')} yet. Log in once with yours, refusing passwords on your side (ssh -o PreferredAuthentications=publickey), so Flui sees that it works; or confirm turning passwords off without trying it.`,
         );
       }
     }
@@ -172,9 +199,14 @@ export class SshAccessService {
       .map((node) => ({ node, target: deriveNodeHostTarget(cluster, node) }));
   }
 
-  private unreadable(name: string, problem: string): SshAccessNodeDto {
+  private unreadable(
+    name: string,
+    problem: string,
+    target?: HostTarget,
+  ): SshAccessNodeDto {
     return {
       name,
+      ...addressOf(target),
       reachable: false,
       problem,
       passwordLogin: 'unknown',
@@ -198,6 +230,7 @@ export class SshAccessService {
         'Flui does not recognise the login account set for this server.',
       );
     }
+    const where = addressOf(target);
     let out: string;
     try {
       out = await this.hostCommand.run(target, sshReadScript(target.user), {
@@ -207,23 +240,28 @@ export class SshAccessService {
       return this.unreadable(
         name,
         'Flui could not reach this server over SSH.',
+        target,
       );
     }
     const state = parseSshRead(out);
-    if (!state) return this.unreadable(name, sshProblemOf(out, target.user));
+    if (!state) {
+      return this.unreadable(name, sshProblemOf(out, target.user), target);
+    }
     const sshFrom = sshFromOf(ownServers, state.throughControl);
     return {
       name,
+      ...where,
       reachable: true,
       passwordLogin: state.passwordLogin,
       rootLogin: state.rootLogin,
       fluiRule: state.fluiRule,
       personalKeys: state.keys.map(
-        ({ type, fingerprint, comment, usable }) => ({
+        ({ type, fingerprint, comment, usable, lastLogin }) => ({
           type,
           fingerprint,
           ...(comment ? { comment } : {}),
           usable,
+          ...(lastLogin ? { lastLogin } : {}),
         }),
       ),
       ...(sshFrom ? { sshFrom } : {}),

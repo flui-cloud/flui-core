@@ -2,16 +2,21 @@ import chalk from 'chalk';
 import { stripVTControlCharacters } from 'node:util';
 import { ApiClient } from './api-client';
 import { ConfigStorage } from './config-storage';
+import { keyLabel } from './ssh-key-trial';
 
 export interface SshKey {
   type: string;
   fingerprint: string;
   comment?: string;
   usable: boolean;
+  lastLogin?: string;
 }
 
 export interface SshAccessNode {
   name: string;
+  address?: string;
+  port?: number;
+  user?: string;
   reachable: boolean;
   problem?: string;
   passwordLogin: 'on' | 'off' | 'unknown';
@@ -26,6 +31,8 @@ export interface SshAccessView {
   ownServers: boolean;
   passwordLogin: 'on' | 'off' | 'mixed' | 'unknown';
   withoutPersonalKey: string[];
+  /** Absent from an instance older than the CLI. */
+  keyNotTried?: string[];
   nodes: SshAccessNode[];
 }
 
@@ -74,6 +81,15 @@ const ROOT: Record<SshAccessNode['rootLogin'], string> = {
 };
 
 const visible = (text: string) => stripVTControlCharacters(text).length;
+
+export function loggedInAgo(iso: string, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return `${Math.round(hours / 24)} days ago`;
+}
 
 export function wayInLines(
   view: Pick<SshAccessView, 'ownServers' | 'nodes'>,
@@ -124,7 +140,15 @@ export function printSshAccess(
     const paint = PASSWORD[n.passwordLogin] ?? ((s: string) => s);
     const usable = n.personalKeys.filter((k) => k.usable);
     const keys = usable.length
-      ? usable.map((k) => k.comment ?? k.fingerprint).join(', ')
+      ? usable
+          .map(
+            (k) =>
+              keyLabel(k) +
+              (k.lastLogin
+                ? chalk.dim(` (logged in ${loggedInAgo(k.lastLogin)})`)
+                : ''),
+          )
+          .join(', ')
       : chalk.yellow('none');
     const reach = n.sshFrom ? SSH_FROM[n.sshFrom] : chalk.dim('unknown');
     const fromCell = from
@@ -139,6 +163,9 @@ export function printSshAccess(
   const next: string[] = [];
   if (view.withoutPersonalKey.length) {
     next.push(`flui cluster ssh-access add-key ${cluster}`);
+  }
+  if (view.withoutPersonalKey.length || view.keyNotTried?.length) {
+    next.push(`flui cluster ssh-access try-key ${cluster}`);
   }
   if (view.passwordLogin === 'on' || view.passwordLogin === 'mixed') {
     next.push(`flui cluster ssh-access password ${cluster} off`);
