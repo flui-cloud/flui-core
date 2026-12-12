@@ -12,7 +12,7 @@ import { kopiaBucketPrefix } from './destination-layout.util';
  */
 export const KOPIA_VERSION = '0.23.1';
 export const KOPIA_IMAGE =
-  'ghcr.io/flui-cloud/kopia:0.23.1@sha256:1d23abc0b0c852cf2c3e982db62384911a2d85f1244ba0b46582a97ff669ad6a';
+  'ghcr.io/flui-cloud/kopia:0.23.1@sha256:c6562c28250b8bfa5c0e1ca15f18df76725cdf0ff1f3fbf9acfaa9341d68af9d';
 
 export const KOPIA_ENGINE = 'kopia';
 /** `manifestSummary.sink` of a kopia snapshot, beside `s3-archive` and `pvc-clone`. */
