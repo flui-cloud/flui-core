@@ -35,6 +35,11 @@ import { EncryptionService } from '../../../shared/encryption/services/encryptio
 import { ClusterFirewallIntegrationService } from './cluster-firewall-integration.service';
 import { CapabilitiesProviderFactory } from '../../../providers/core/factories/capabilities-provider.factory';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
+import {
+  PROVIDER_NOT_OFFERED,
+  isUnofferedProvider,
+  providerNotOfferedReason,
+} from '../../../providers/core/offered-providers';
 import { ProviderFactory } from '../../../providers/core/factories/provider.factory';
 import {
   getFirewallRulesForClusterType,
@@ -549,6 +554,13 @@ export class ClusterCreationService {
           ? { name: envSubnet.vnet.name, ipRange: envSubnet.ipRange }
           : null,
     };
+    if (isUnofferedProvider(provider)) {
+      return {
+        ...base,
+        allowed: false,
+        reason: providerNotOfferedReason(provider),
+      };
+    }
     if (!control || control.provider === provider) {
       return { ...base, allowed: true, reason: null };
     }
@@ -586,6 +598,12 @@ export class ClusterCreationService {
       return;
     }
     const verdict = await this.workloadProviderVerdict(dto.provider);
+    if (isUnofferedProvider(dto.provider)) {
+      throw new BadRequestException({
+        code: PROVIDER_NOT_OFFERED,
+        message: verdict.reason,
+      });
+    }
     if (verdict.allowed) {
       if (verdict.controlProvider && verdict.controlProvider !== dto.provider) {
         this.logger.log(

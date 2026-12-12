@@ -12,6 +12,11 @@ import { NameAvailabilityResponseDto } from '../dto/name-availability.dto';
 import { ManagementService } from '../../../management/services/management.service';
 import { ProviderFactory } from '../../../providers/core/factories/provider.factory';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
+import {
+  PROVIDER_NOT_OFFERED,
+  isUnofferedProvider,
+  providerNotOfferedReason,
+} from '../../../providers/core/offered-providers';
 import { CacheService } from '../../../common/cache/cache.service';
 import { CacheCategory } from '../../../common/cache/enums/cache-category.enum';
 import { ServerResponseDto } from '../../servers/dto/server-response.dto';
@@ -124,6 +129,12 @@ export class ClusterValidationService {
   async validateCreateClusterRequest(
     dto: CreateClusterDto,
   ): Promise<string | null> {
+    if (isUnofferedProvider(dto.provider)) {
+      throw new BadRequestException({
+        code: PROVIDER_NOT_OFFERED,
+        message: providerNotOfferedReason(dto.provider),
+      });
+    }
     const availability = await this.checkNameAvailability(
       dto.name,
       dto.provider,

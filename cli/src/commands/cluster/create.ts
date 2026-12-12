@@ -65,9 +65,11 @@ export default class ClusterCreate extends Command {
     }),
     provider: Flags.string({
       description:
-        "Provider for the workload cluster. Defaults to the control cluster's " +
-        'own. A different one is only accepted when the control cluster permits ' +
-        'cross-provider workloads (the API refuses it otherwise).',
+        'hetzner, scaleway or ovh, where Flui buys the machines, or byos with ' +
+        '--host for a server you already have at any other provider or of your ' +
+        "own. Defaults to the control cluster's own. A different one is only " +
+        'accepted when the control cluster permits cross-provider workloads ' +
+        '(the API refuses it otherwise).',
     }),
     host: Flags.string({
       description:

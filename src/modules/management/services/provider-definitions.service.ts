@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 import { CapabilitiesProviderFactory } from '../../providers/core/factories/capabilities-provider.factory';
+import { isProviderOffered } from '../../providers/core/offered-providers';
 import { ProviderCapabilities } from '../entities/provider-capabilities.entity';
 import { ProviderDefinition } from '../entities/provider-definition.entity';
 
@@ -127,22 +128,4 @@ export class ProviderDefinitionsService {
   }
 }
 
-/** Whether a provider is offered to connect. */
-export function isProviderOffered(provider: CloudProvider): boolean {
-  switch (provider) {
-    case CloudProvider.HETZNER:
-      return true;
-
-    case CloudProvider.CONTABO:
-      return false;
-
-    case CloudProvider.SCALEWAY:
-      return true;
-
-    case CloudProvider.OVH:
-      return true;
-
-    default:
-      return false;
-  }
-}
+export { isProviderOffered };

@@ -156,6 +156,31 @@ describe('ClusterOrchestrationService — a master on a server the operator owns
     ).rejects.toThrow(/names no machine/);
   });
 
+  it('says on the operation that it is waiting for the command, until the server fetches it', async () => {
+    const fetched = jest
+      .fn()
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const service = build({ byosMasterInstall: { fetched } });
+    const progress = (service as unknown as Record<string, jest.Mock>)
+      .updateOperationProgress;
+
+    await service.awaitByosInstallFetched(
+      CLUSTER,
+      { id: 'n1' },
+      '203.0.113.10',
+      'op-1',
+    );
+
+    expect(progress.mock.calls.map((call) => call[3])).toEqual([
+      { awaitingInstallCommand: true },
+      { awaitingInstallCommand: false },
+    ]);
+    expect(progress.mock.calls[0][2]).toContain(
+      'flui cluster install-command edge',
+    );
+  });
+
   it('gives up, saying what to do, when nobody runs the command in time', async () => {
     let now = 1_000_000;
     const clock = jest.spyOn(Date, 'now').mockImplementation(() => now);

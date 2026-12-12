@@ -503,6 +503,19 @@ describe('ClusterCreationService.createCluster — provider policies', () => {
         service.workloadProviderVerdict(CloudProvider.OVH),
       ).resolves.toMatchObject({ allowed: true, overlayEnabled: true });
     });
+
+    it('refuses a provider Flui does not buy from even when the overlay bridges, naming the manual path', async () => {
+      process.env.FLUI_WG_ENABLED = 'true';
+      const { service } = setup('1.2.3.4');
+      const verdict = await service.workloadProviderVerdict(
+        CloudProvider.CONTABO,
+      );
+      expect(verdict.allowed).toBe(false);
+      expect(verdict.reason).toContain('--provider byos --host <address>');
+      await expect(
+        service.workloadProviderVerdict(CloudProvider.BYOS),
+      ).resolves.toMatchObject({ allowed: true });
+    });
   });
 });
 

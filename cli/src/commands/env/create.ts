@@ -76,7 +76,8 @@ export default class EnvCreate extends Command {
       char: 'p',
       description:
         "Cloud provider for the control cluster (default: the profile's configured provider). " +
-        'On OVH the firewall is applied on the server itself at first boot.',
+        'On OVH the firewall is applied on the server itself at first boot. ' +
+        'For a server at any other provider, or of your own, use --host instead.',
       options: ['hetzner', 'scaleway', 'ovh'],
     }),
     'node-size': Flags.string({

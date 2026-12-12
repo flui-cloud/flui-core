@@ -715,7 +715,9 @@ export class ClusterOrchestrationService {
       operationId,
       10,
       `Waiting for the install command to run on ${host} ` +
-        `(\`flui cluster install-command ${cluster.name}\` prints it)`,
+        `(\`flui cluster install-command ${cluster.name}\` prints it, ` +
+        `and so does the cluster's progress page in the dashboard)`,
+      { awaitingInstallCommand: true },
     );
     while (Date.now() < deadline) {
       if (await this.byosMasterInstall.fetched(node.id)) {
@@ -723,6 +725,7 @@ export class ClusterOrchestrationService {
           operationId,
           30,
           `${host} is installing`,
+          { awaitingInstallCommand: false },
         );
         return;
       }
@@ -1685,6 +1688,7 @@ export class ClusterOrchestrationService {
     operationId: string,
     stepProgress: number,
     message: string,
+    state: Record<string, unknown> = {},
   ): Promise<void> {
     const operation = await this.operationRepository.findOne({
       where: { id: operationId },
@@ -1702,6 +1706,7 @@ export class ClusterOrchestrationService {
       : stepProgress;
     operation.metadata = {
       ...operation.metadata,
+      ...state,
       message,
       timestamp: new Date(),
     };

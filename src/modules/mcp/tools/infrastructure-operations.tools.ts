@@ -538,7 +538,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
     name: 'cluster_create',
     routes: ['POST /infrastructure/clusters'],
     description:
-      'Create a new K3s cluster at a cloud provider. Pick `nodeSize` from server_type_list; an arm one is accepted, and the operation then carries this warning, which you say to the person: "Arm server: apps deployed from a repository are built for x86 and will not run on it. Catalog apps run normally." This spends money for as long as the cluster exists, so it stops to ask a person first and can only ever be allowed ONCE — there is no standing permission for it, because a request that names no existing resource cannot state its own boundary. `region` and `nodeSize` are provider codes (Hetzner: fsn1/cx22, Scaleway: fr-par-1/PRO2-S): take them from the person, never invent one. Returns an operation handle; provisioning takes 8-15 minutes. Call cluster_provider_check for the provider first: a provider this installation cannot connect is refused, and saying so before asking the person to approve spares them an approval that cannot succeed.',
+      'Create a new K3s cluster at a cloud provider. Pick `nodeSize` from server_type_list; an arm one is accepted, and the operation then carries this warning, which you say to the person: "Arm server: apps deployed from a repository are built for x86 and will not run on it. Catalog apps run normally." This spends money for as long as the cluster exists, so it stops to ask a person first and can only ever be allowed ONCE — there is no standing permission for it, because a request that names no existing resource cannot state its own boundary. `region` and `nodeSize` are provider codes (Hetzner: fsn1/cx22, Scaleway: fr-par-1/PRO2-S): take them from the person, never invent one. Returns an operation handle; provisioning takes 8-15 minutes. Call cluster_provider_check for the provider first: a provider this installation cannot connect is refused, and saying so before asking the person to approve spares them an approval that cannot succeed. Flui buys machines only at hetzner, scaleway and ovh. A server the person already has, at any other provider or of their own, is not created here: tell them to run `flui cluster create <name> --provider byos --host <address>` or to use Create cluster → A server you already own in the dashboard; either gives a command they run as root on that server.',
     scope: MCP_SCOPE.INFRA_WRITE,
     inputSchema: {
       name: z
@@ -594,7 +594,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
     name: 'cluster_provider_check',
     routes: ['GET /infrastructure/clusters/workload-providers/:provider'],
     description:
-      'Whether a workload cluster on this provider can be created on this installation, asked before anything is filled in: `allowed`, and `reason` in words to relay when it is not (a provider other than the control needs the Flui network). Call it before cluster_create.',
+      'Whether a workload cluster on this provider can be created on this installation, asked before anything is filled in: `allowed`, and `reason` in words to relay when it is not (a provider other than the control needs the Flui network; a provider Flui does not buy from is refused with the way to add the server as one the person already owns). Call it before cluster_create.',
     scope: MCP_SCOPE.INFRA_READ,
     inputSchema: {
       provider: z

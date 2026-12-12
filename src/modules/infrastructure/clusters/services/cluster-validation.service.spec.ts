@@ -229,3 +229,32 @@ describe('ClusterValidationService — a server the operator owns', () => {
     expect(providerFactory.getProvider).not.toHaveBeenCalled();
   });
 });
+
+describe('ClusterValidationService — a provider Flui does not buy from', () => {
+  it('refuses it before anything else, with the way to add the server as one the person owns', async () => {
+    const findOne = jest.fn();
+    const getNodeSizes = jest.fn();
+    const service = new ClusterValidationService(
+      { findOne } as never,
+      { getNodeSizes } as never,
+      { getProvider: jest.fn() } as never,
+      { get: jest.fn(), set: jest.fn() } as never,
+    );
+
+    const refusal = service.validateCreateClusterRequest({
+      name: 'edge',
+      provider: CloudProvider.CONTABO,
+      region: 'EU',
+      nodeSize: 'V45',
+    } as never);
+
+    await expect(refusal).rejects.toMatchObject({
+      response: {
+        code: 'PROVIDER_NOT_OFFERED',
+        message: expect.stringContaining('--provider byos --host <address>'),
+      },
+    });
+    expect(findOne).not.toHaveBeenCalled();
+    expect(getNodeSizes).not.toHaveBeenCalled();
+  });
+});

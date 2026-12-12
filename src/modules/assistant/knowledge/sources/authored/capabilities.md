@@ -26,10 +26,17 @@ and point to the page that explains it.
   OVHcloud, all billed by the hour.
   <!-- docs: concepts/01-flui-vs-provider-layer.md:189-194 (provider table) -->
   <!-- code: flui-core cli/src/commands/env/create.ts:80 (`--provider` options: hetzner, scaleway, ovh) -->
-- **Your own server:** any Linux machine you reach over SSH, installed
-  with `flui env create --host <address>`. A VPS rented from a provider
-  Flui does not integrate counts as your own server.
-  <!-- docs: concepts/00-what-is-flui.mdx:140-146, tasks/get-flui-running.mdx:66-71 -->
+- **Your own server:** any Linux machine you reach over SSH. A server
+  rented from any other provider counts as your own server, and so does a
+  machine in your office. Two cases:
+  - a new installation on it: `flui env create --host <address>`;
+  - a cluster added to the installation you already have:
+    `flui cluster create <name> --provider byos --host <address>`, or
+    Create cluster → A server you already own in the dashboard. Either
+    gives a command to run as root on that server. More servers join that
+    cluster with `flui node connect --cluster <name> --host <address>`.
+    <!-- docs: concepts/00-what-is-flui.mdx:140-146, tasks/get-flui-running.mdx:66-71, cli/clusters-and-nodes.md (On a server you already own) -->
+    <!-- code: flui-core src/modules/providers/core/offered-providers.ts (any other provider is refused with this path) -->
 - **No other cloud is integrated today.** AWS, Google Cloud, Azure and
   DigitalOcean are not providers Flui can buy machines on; a VM rented
   there can still be used as your own server.
@@ -174,10 +181,6 @@ and point to the page that explains it.
 
 <!--
 Left out on purpose (not verified well enough, or contradictory sources):
-- Contabo: a provider module is registered in code
-  (flui-core src/modules/providers/providers.module.ts:89) but `flui env create`
-  does not offer it (create.ts:80) and the docs provider table omits it. Not
-  stated either way until the author decides.
 - Exact durations for cluster creation, deploys, migrations: no verified source.
 - Docs say the precheck "stops on an architecture it does not support"
   (tasks/get-flui-running.mdx:240-241). The CLI precheck checks only memory and
