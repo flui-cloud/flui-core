@@ -783,6 +783,37 @@ describe('CrossProviderFirewallService', () => {
       ).toBe(false);
     });
 
+    describe('on servers a person brought', () => {
+      const ownServers = () => ({ ...workload(), provider: 'byos' }) as never;
+      const reconcileOwn = async () => {
+        process.env.FLUI_WG_ENABLED = 'true';
+        wgLivePeers.mockResolvedValue([
+          peer('n1', 'active'),
+          peer('n2', 'active'),
+        ]);
+        list.mockResolvedValue([
+          firewall('fw-ctl', control()),
+          firewall('fw-w', ownServers()),
+        ]);
+        await service.reconcileAllPeers();
+        return rulesFor('fw-w').filter((r) => r.port === '22');
+      };
+      afterEach(() => {
+        delete process.env.FLUI_OWN_SERVERS_SSH_THROUGH_CONTROL;
+      });
+
+      it('keeps port 22 open, so the person’s own key always works', async () => {
+        expect(await reconcileOwn()).toEqual([BASE_RULES[0]]);
+      });
+
+      it('closes it behind the control only when the installation asks', async () => {
+        process.env.FLUI_OWN_SERVERS_SSH_THROUGH_CONTROL = 'on';
+        expect((await reconcileOwn()).map((r) => r.description)).toEqual([
+          'flui:xprovider:ssh-via-control',
+        ]);
+      });
+    });
+
     it('stays as it was when the Flui network is off', async () => {
       process.env.FLUI_WG_ENABLED = 'false';
       wgLivePeers.mockResolvedValue([

@@ -31,6 +31,7 @@ import {
 import { FirewallDesiredStateService } from './firewall-desired-state.service';
 import { FirewallReconciliationService } from './firewall-reconciliation.service';
 import { managementNetworkOn } from '../../networking/management-network.state';
+import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 
 /** Marks the dynamic, cluster-topology-derived rules this service owns. */
 const PEER_RULE_PREFIX = 'flui:xprovider:';
@@ -38,6 +39,17 @@ const PEER_RULE_PREFIX = 'flui:xprovider:';
  *  if flannel were ever switched to its wireguard-native backend. */
 const DEFAULT_WG_PORT = 51821;
 const API_SERVER_PORT = '6443';
+
+/**
+ * Servers a person brought keep port 22 open, so their own key works whether
+ * or not Flui's control is there to let them through. An installation can
+ * still close it behind the control, at the cost of reaching such a server
+ * only from its provider's console while the control is gone.
+ */
+export function ownServersSshThroughControl(env = process.env): boolean {
+  const raw = env.FLUI_OWN_SERVERS_SSH_THROUGH_CONTROL?.trim().toLowerCase();
+  return raw === 'true' || raw === '1' || raw === 'on';
+}
 
 /**
  * Same-provider clusters talk to the master over the shared VNet (subnet CIDR
@@ -431,13 +443,18 @@ export class CrossProviderFirewallService {
    * address is let in (the tunnel itself never shows on a provider firewall,
    * and a host firewall admits it by interface). The moment any of its nodes
    * goes quiet this rule is not produced and the public rule comes back on the
-   * same pass.
+   * same pass. Never on servers a person brought, unless the installation asks.
    */
   private async sshViaControlRule(
     cluster: ClusterEntity,
     control: ClusterEntity,
   ): Promise<FirewallRuleDto | null> {
     if (!this.overlayEnabled() || isControlClusterType(cluster.clusterType))
+      return null;
+    if (
+      cluster.provider === CloudProvider.BYOS &&
+      !ownServersSshThroughControl()
+    )
       return null;
     // Every control node: the API can run on any of them, so any is where the
     // SSH comes from.

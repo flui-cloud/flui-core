@@ -1,6 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { ClusterEntity } from 'src/modules/infrastructure/clusters/entities/cluster.entity';
-import { NodeType } from 'src/modules/infrastructure/clusters/entities/cluster-node.entity';
+import {
+  ClusterNodeEntity,
+  NodeType,
+} from 'src/modules/infrastructure/clusters/entities/cluster-node.entity';
 import { CloudProvider } from '../../enums/cloud-provider.enum';
 
 export interface HostTarget {
@@ -29,6 +32,34 @@ export function deriveMasterHostTarget(cluster: ClusterEntity): HostTarget {
     (n) => n.nodeType === NodeType.MASTER,
   );
   return deriveHostTargets({ ...cluster, nodes: masters } as ClusterEntity)[0];
+}
+
+/**
+ * Where Flui reaches one node, by the same rules, without borrowing another
+ * node's address: a worker with none of its own has no target.
+ */
+export function deriveNodeHostTarget(
+  cluster: ClusterEntity,
+  node: ClusterNodeEntity,
+): HostTarget | undefined {
+  const own = cluster.provider === CloudProvider.BYOS;
+  const clusterByos = own
+    ? (cluster.metadata as { byos?: Partial<HostTarget> } | undefined)?.byos
+    : undefined;
+  const nodeByos = own
+    ? (node.metadata as { byos?: Partial<HostTarget> } | undefined)?.byos
+    : undefined;
+  const master = node.nodeType === NodeType.MASTER;
+  const host =
+    nodeByos?.host ||
+    node.ipAddress ||
+    (master ? clusterByos?.host || cluster.masterIpAddress : undefined);
+  if (!host) return undefined;
+  return {
+    host,
+    port: nodeByos?.port ?? clusterByos?.port ?? 22,
+    user: nodeByos?.user ?? clusterByos?.user ?? 'root',
+  };
 }
 
 function deriveProvisionedTargets(cluster: ClusterEntity): HostTarget[] {

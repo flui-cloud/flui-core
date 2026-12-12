@@ -13,6 +13,7 @@ import {
 import { untrusted } from './untrusted-text';
 
 const SIGN_IN_TEXT_MAX = 64;
+const SSH_TEXT_MAX = 400;
 
 type SignInRow = {
   user?: string;
@@ -20,6 +21,37 @@ type SignInRow = {
   address?: string;
   [key: string]: unknown;
 };
+
+type SshAccessRow = {
+  problem?: string;
+  personalKeys?: { comment?: string; [key: string]: unknown }[];
+  [key: string]: unknown;
+};
+
+/** Key labels and problems come from the server's own files and sshd's answers: text, not instructions. */
+function sshAccessView(data: unknown): unknown {
+  const d = data as { nodes?: SshAccessRow[] } | null;
+  if (!d?.nodes) return data;
+  return {
+    ...d,
+    nodes: d.nodes.map((n) => ({
+      ...n,
+      ...(n.problem === undefined
+        ? {}
+        : { problem: untrusted(n.problem, SSH_TEXT_MAX) }),
+      ...(n.personalKeys
+        ? {
+            personalKeys: n.personalKeys.map((k) => ({
+              ...k,
+              ...(k.comment === undefined
+                ? {}
+                : { comment: untrusted(k.comment, SIGN_IN_TEXT_MAX) }),
+            })),
+          }
+        : {}),
+    })),
+  };
+}
 
 /** Accounts, nodes and addresses come from sshd's own lines on the node: text, not instructions. */
 function securityView(overview: unknown): unknown {
@@ -489,6 +521,79 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
       return ctx.api.put(
         `/infrastructure/clusters/${encoded(id)}/security-updates`,
         { enabled: args.enabled },
+      );
+    },
+  }),
+
+  defineTool({
+    name: 'cluster_ssh_access',
+    routes: ['GET /infrastructure/clusters/:clusterId/ssh-access'],
+    description:
+      "The SSH door of each server of a cluster, as the server's SSH resolves its own configuration: whether a password opens it, how root may log in, the personal keys the login account accepts (fingerprint, label, and whether a key only runs one fixed command), and whether Flui's rule that turns passwords off is there. Flui's own way in is a short-lived certificate, never one of these keys. `withoutPersonalKey` names the servers only Flui and the provider console could get into once passwords are off. On servers the person brought, `sshFrom` says whether SSH answers everyone or only Flui's control, per the server's live firewall.",
+    scope: MCP_SCOPE.INFRA_READ,
+    inputSchema: clusterArg,
+    forModel: sshAccessView,
+    run: async (args, ctx) => {
+      const id = await resolveClusterId(ctx, args.clusterId);
+      return ctx.api.get(`/infrastructure/clusters/${encoded(id)}/ssh-access`);
+    },
+  }),
+
+  defineTool({
+    name: 'cluster_ssh_key_add',
+    routes: ['POST /infrastructure/clusters/:clusterId/ssh-access/keys'],
+    description:
+      'Add one personal public key (a line of a .pub file) to every server of a cluster, so the person can log in with their own key, with or without Flui. Only ever add a key the person gave you for this purpose, never a private key; the person is asked every time.',
+    scope: MCP_SCOPE.INFRA_WRITE,
+    inputSchema: {
+      ...clusterArg,
+      publicKey: z
+        .string()
+        .max(16_384)
+        .describe('One public key line: `ssh-ed25519 AAAA… label`.'),
+    },
+    forModel: sshAccessView,
+    run: async (args, ctx) => {
+      const id = await resolveClusterId(ctx, args.clusterId);
+      return ctx.api.post(
+        `/infrastructure/clusters/${encoded(id)}/ssh-access/keys`,
+        { publicKey: args.publicKey },
+      );
+    },
+  }),
+
+  defineTool({
+    name: 'cluster_ssh_password_login_set',
+    routes: [
+      'PUT /infrastructure/clusters/:clusterId/ssh-access/password-login',
+    ],
+    description:
+      "Turn SSH password login off on every server of a cluster, or give each server its own setting back. Off leaves the person's own keys, `flui ssh`, and the provider console (which still takes the root password) as the ways in. Each server undoes the change on its own if Flui cannot log in again right after. Refused while a server accepts no personal key unless withoutPersonalKey is true: read cluster_ssh_access first, and get the person's agreement before turning passwords off.",
+    scope: MCP_SCOPE.INFRA_WRITE,
+    inputSchema: {
+      ...clusterArg,
+      allowed: z
+        .boolean()
+        .describe(
+          "false turns password login off; true removes Flui's rule so each server's own setting applies again.",
+        ),
+      withoutPersonalKey: coerceBoolean()
+        .optional()
+        .describe(
+          'true to turn passwords off even where no personal key is accepted, leaving the provider console as the only way in when Flui cannot reach the server.',
+        ),
+    },
+    forModel: sshAccessView,
+    run: async (args, ctx) => {
+      const id = await resolveClusterId(ctx, args.clusterId);
+      return ctx.api.put(
+        `/infrastructure/clusters/${encoded(id)}/ssh-access/password-login`,
+        {
+          allowed: args.allowed,
+          ...(args.withoutPersonalKey === undefined
+            ? {}
+            : { withoutPersonalKey: args.withoutPersonalKey }),
+        },
       );
     },
   }),

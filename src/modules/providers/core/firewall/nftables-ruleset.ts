@@ -140,6 +140,9 @@ function renderInboundRule(rule: FirewallRule): string[] {
  */
 export const SSH_VIA_CONTROL_RULE = 'flui:xprovider:ssh-via-control';
 
+/** Says, in the live ruleset, that SSH answers only the control and the Flui network. */
+export const SSH_FROM_CONTROL_COMMENT = 'ssh from the control';
+
 function sshThroughControl(
   ports: number[],
   sources: string[],
@@ -154,12 +157,12 @@ function sshThroughControl(
       : []),
     ...(v4.length
       ? [
-          `\t\tip saddr { ${v4.join(', ')} } tcp dport ${p} accept comment "ssh from the control"`,
+          `\t\tip saddr { ${v4.join(', ')} } tcp dport ${p} accept comment "${SSH_FROM_CONTROL_COMMENT}"`,
         ]
       : []),
     ...(v6.length
       ? [
-          `\t\tip6 saddr { ${v6.join(', ')} } tcp dport ${p} accept comment "ssh from the control"`,
+          `\t\tip6 saddr { ${v6.join(', ')} } tcp dport ${p} accept comment "${SSH_FROM_CONTROL_COMMENT}"`,
         ]
       : []),
   ]);

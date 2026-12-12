@@ -70,6 +70,8 @@ export const ALWAYS_ASK_ACTIONS: ReadonlySet<string> = new Set([
   'DELETE /applications/:id/messaging/queues/:name',
   'DELETE /applications/:id/gateway/routes/:endpointId',
   'POST /infrastructure/clusters/:id/nodes/:nodeId/recover-access',
+  'POST /infrastructure/clusters/:clusterId/ssh-access/keys',
+  'PUT /infrastructure/clusters/:clusterId/ssh-access/password-login',
   'DELETE /infrastructure/clusters/:id/workers/:nodeId',
   'DELETE /app-migrations/:id',
   'DELETE /db-migrations/:id',

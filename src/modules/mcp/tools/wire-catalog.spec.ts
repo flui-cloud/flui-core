@@ -275,6 +275,12 @@ const ARGS: Record<string, Record<string, unknown>> = {
   security_overview: {},
   cluster_vulnerabilities: {},
   cluster_security_updates_set: { enabled: false },
+  cluster_ssh_access: {},
+  cluster_ssh_key_add: {
+    publicKey:
+      'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIC9aIpxssrUm25bmCv1xBXTX9smZLjqcOVpB0tm9bOqY person@laptop',
+  },
+  cluster_ssh_password_login_set: { allowed: false },
   dns_issuer_list: {},
   dns_internal_hosting: {},
   san_certificate_list: {},

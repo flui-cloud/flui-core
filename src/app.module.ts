@@ -71,6 +71,7 @@ import { DemoModule } from './modules/demo/demo.module';
 import { MaskModule } from './modules/mask/mask.module';
 import { PlatformUpdatesModule } from './modules/platform-updates/platform-updates.module';
 import { NodeMaintenanceModule } from './modules/node-maintenance/node-maintenance.module';
+import { SshAccessModule } from './modules/ssh-access/ssh-access.module';
 import { CaRotationModule } from './modules/access/ca-rotation/ca-rotation.module';
 import { StatusReportModule } from './modules/status-report/status-report.module';
 import { SecurityModule } from './modules/security/security.module';
@@ -196,6 +197,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     MaskModule,
     PlatformUpdatesModule,
     NodeMaintenanceModule,
+    SshAccessModule,
     CaRotationModule,
     StatusReportModule,
     SecurityModule,
