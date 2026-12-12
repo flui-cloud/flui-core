@@ -53,6 +53,8 @@ import { ClusterOrchestrationService } from './services/cluster-orchestration.se
 import { NetworkingModule } from '../networking/networking.module';
 import { TelemetryEndpointReconciler } from './services/telemetry-endpoint.reconciler';
 import { TelemetryEndpointScheduler } from './schedulers/telemetry-endpoint.scheduler';
+import { FluiAccessReconciler } from './services/flui-access.reconciler';
+import { FluiAccessScheduler } from './schedulers/flui-access.scheduler';
 import { SharedStorageExportReconciler } from './services/shared-storage-export.reconciler';
 import { SharedStorageExportScheduler } from './schedulers/shared-storage-export.scheduler';
 import { ClusterDnsSpreadScheduler } from './schedulers/cluster-dns-spread.scheduler';
@@ -221,6 +223,8 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
     ClusterOrchestrationService,
     TelemetryEndpointReconciler,
     TelemetryEndpointScheduler,
+    FluiAccessReconciler,
+    FluiAccessScheduler,
     SharedStorageExportReconciler,
     SharedStorageExportScheduler,
     ClusterDnsSpreadReconciler,

@@ -36,6 +36,9 @@ import {
   byosNodeNetwork,
   renderDetachedInstall,
 } from '../utils/byos-install.util';
+import { WireGuardPeerService } from '../../networking/services/wireguard-peer.service';
+import { fluiAccessBootBlock } from '../../networking/flui-access';
+import { readFluiAccessSources } from './flui-access.reconciler';
 
 const TOKEN_TTL_MS = 30 * 60 * 1000;
 const RULESET_PATH = '/etc/flui/flui-firewall.nft';
@@ -81,6 +84,8 @@ export class ByosNodeJoinService {
     private readonly subnets?: Repository<VNetSubnetEntity>,
     @Optional()
     private readonly orchestration?: ClusterOrchestrationService,
+    @Optional()
+    private readonly wgPeers?: WireGuardPeerService,
   ) {}
 
   async issueToken(
@@ -215,6 +220,12 @@ export class ByosNodeJoinService {
       caPublicKey,
       scriptsBaseUrl,
       rulesetB64,
+      fluiAccessBlock: fluiAccessBootBlock(
+        await readFluiAccessSources(this.clusterRepository, {
+          controlPeers: () =>
+            this.wgPeers?.controlPeers() ?? Promise.resolve([]),
+        }).catch(() => []),
+      ),
       completeUrl: this.joinUrl(cluster, token.masterIp, rawToken, 'complete'),
       curlInsecure: token.acmeStaging,
     });
@@ -361,6 +372,7 @@ export class ByosNodeJoinService {
     caPublicKey: string;
     scriptsBaseUrl: string;
     rulesetB64: string;
+    fluiAccessBlock: string;
     completeUrl: string;
     curlInsecure: boolean;
   }): string {
@@ -402,7 +414,7 @@ export SCRIPTS_BASE_URL='${esc(p.scriptsBaseUrl)}'
 PRIVATE_IP=$(ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -E '^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)' | head -1 || true)
 export PRIVATE_IP FLUI_BOOTSTRAP_NODE_PRIVATE_IP="\${PRIVATE_IP:-}"
 echo "[Flui] Joining as worker '${p.serverName}' (private IP \${PRIVATE_IP:-unknown}) to ${p.masterIp}:6443"
-
+${p.fluiAccessBlock}
 echo "[Flui] Downloading k3s-worker-init.sh ..."
 curl -fsSL "\${SCRIPTS_BASE_URL}/k3s-worker-init.sh" -o /tmp/k3s-worker-init.sh
 chmod +x /tmp/k3s-worker-init.sh

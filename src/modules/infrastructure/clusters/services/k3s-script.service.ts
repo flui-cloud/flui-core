@@ -9,6 +9,7 @@ import { K3S_DEFAULT_VERSION, POD_NETWORK } from '../constants';
 import { k3sArtifactEnv } from 'src/config/k3s-artifacts.config';
 import { FirewallRule } from 'src/modules/providers/interfaces/firewall-provider.interface';
 import { renderHostFirewallPreamble } from 'src/modules/providers/core/firewall/host-firewall-preamble';
+import { fluiAccessBootBlock } from '../../networking/flui-access';
 import { overlayRulesetOptions } from 'src/modules/providers/core/firewall/overlay-ruleset-policy';
 import {
   BootstrapPeer,
@@ -32,6 +33,8 @@ export interface K3sMasterConfig {
    * the boot script so the node is closed before k3s binds a port.
    */
   hostFirewall?: HostFirewallBoot;
+  /** The control's addresses, kept out of the node's SSH bans from the first boot. */
+  fluiAccessSources?: string[];
   serverId?: string; // Database node ID (ClusterNodeEntity.id) - used for observability metrics
   clusterId: string;
   clusterName: string;
@@ -171,6 +174,8 @@ export interface K3sWorkerConfig {
    * the boot script so the node is closed before k3s binds a port.
    */
   hostFirewall?: HostFirewallBoot;
+  /** The control's addresses, kept out of the node's SSH bans from the first boot. */
+  fluiAccessSources?: string[];
   serverId?: string; // Database node ID (ClusterNodeEntity.id) - used for observability metrics
   clusterId: string;
   clusterName: string;
@@ -484,6 +489,7 @@ export class K3sScriptService {
           ...topologyEnv(config.topology),
         },
         config.hostFirewall,
+        config.fluiAccessSources,
       );
 
       this.logger.debug(`Bootstrap script generated: ${script.length} bytes`);
@@ -559,6 +565,7 @@ export class K3sScriptService {
           ...topologyEnv(config.topology),
         },
         config.hostFirewall,
+        config.fluiAccessSources,
       );
 
       this.logger.debug(`Bootstrap script generated: ${script.length} bytes`);
@@ -589,6 +596,7 @@ export class K3sScriptService {
     type: 'master' | 'worker',
     vars: Record<string, string>,
     hostFirewall?: HostFirewallBoot,
+    fluiAccessSources: string[] = [],
   ): string {
     const scriptName =
       type === 'master' ? 'k3s-master-init.sh' : 'k3s-worker-init.sh';
@@ -652,7 +660,7 @@ systemctl reload ssh 2>/dev/null || systemctl reload sshd 2>/dev/null || true
 set -euo pipefail
 # Configuration variables
 ${exports}
-${caTrustBlock}${hostFirewallBlock}
+${caTrustBlock}${fluiAccessBootBlock(fluiAccessSources)}${hostFirewallBlock}
 if [ -z "\${PRIVATE_IP:-}" ]; then
   PRIVATE_IP=$(ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | grep -E '^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)' | head -1 || true)
 fi

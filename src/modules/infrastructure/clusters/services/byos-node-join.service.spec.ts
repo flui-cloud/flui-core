@@ -112,6 +112,10 @@ describe('ByosNodeJoinService', () => {
     const script = await service.buildJoinScript('c1', tokenOf(issued.command));
     expect(prepareByosWorker).not.toHaveBeenCalled();
     expect(script).toContain('k3s-worker-init.sh');
+    expect(script.indexOf('flui-trusted.local')).toBeGreaterThan(-1);
+    expect(script.indexOf('flui-trusted.local')).toBeLessThan(
+      script.indexOf('Downloading k3s-worker-init.sh'),
+    );
   });
 
   it('records the joined machine at the address the operator gave', async () => {

@@ -69,6 +69,7 @@ import {
 } from '../utils/install-log-target.util';
 import { managementNetworkOn } from '../../networking/management-network.state';
 import { publicObservabilityIngestOpen } from '../../networking/observability-ingest';
+import { readFluiAccessSources } from './flui-access.reconciler';
 import { PlannedServer } from '../utils/ha-creation-plan.core';
 import {
   certificateLease,
@@ -228,6 +229,7 @@ export class ClusterOrchestrationService {
     const masterConfig: K3sMasterConfig = {
       serverId: node.id, // IMPORTANT: Pass database node ID for observability metrics
       hostFirewall,
+      fluiAccessSources: await this.fluiAccessSourcesNow(),
       wgAddress: overlay.address,
       wgControl,
       wgMode: overlay.mode,
@@ -841,6 +843,7 @@ export class ClusterOrchestrationService {
     const overlay = await this.overlayPlanFor(cluster, node.id);
     const script = await this.k3sScriptService.generateWorkerScript({
       serverId: node.id,
+      fluiAccessSources: await this.fluiAccessSourcesNow(),
       hostFirewall: await this.hostFirewallAtBoot(cluster, [
         masterIp,
         controlClusterIp,
@@ -1027,6 +1030,7 @@ export class ClusterOrchestrationService {
     const workerScript = await this.k3sScriptService.generateWorkerScript({
       serverId: node.id, // IMPORTANT: Pass database node ID for observability metrics
       hostFirewall,
+      fluiAccessSources: await this.fluiAccessSourcesNow(),
       ...overlayConfig,
       clusterId: cluster.id,
       clusterName: cluster.name,
@@ -2166,6 +2170,18 @@ export class ClusterOrchestrationService {
       );
     }
     return undefined;
+  }
+
+  /** Where Flui will reach the new node from. Never blocks a boot script. */
+  private async fluiAccessSourcesNow(): Promise<string[]> {
+    try {
+      return await readFluiAccessSources(this.clusterRepository, this.wgPeers);
+    } catch (err) {
+      this.logger.warn(
+        `[access] the control's addresses could not be read: ${(err as Error).message}`,
+      );
+      return [];
+    }
   }
 
   private async getControlCluster(): Promise<ClusterEntity | null> {
