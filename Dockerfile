@@ -1,4 +1,4 @@
-FROM ghcr.io/flui-cloud/kopia:0.23.1@sha256:f306a4fb9308a329b2f2a6a3a5102bfe84f35ffa5efdec527203a1083781f32f AS kopia
+FROM ghcr.io/flui-cloud/kopia:0.23.1@sha256:1d23abc0b0c852cf2c3e982db62384911a2d85f1244ba0b46582a97ff669ad6a AS kopia
 
 FROM node:22.23-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS builder
 WORKDIR /app

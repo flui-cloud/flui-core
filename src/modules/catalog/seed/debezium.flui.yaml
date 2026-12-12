@@ -40,7 +40,7 @@ spec:
   image:
     registry: ghcr.io
     repository: flui-cloud/debezium-connect
-    tag: '3.7.1.Final@sha256:cfdeca87674efc7f15b12f8b9d02135cc26176a1587790fe78e3941e479ff1d2'
+    tag: '3.7.1.Final@sha256:7ba83caf5f33d3bbceb34a216201890ce89c128cf97793645c19016b7327768a'
 
   dependencies:
     - ref: kafka

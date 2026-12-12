@@ -56,7 +56,7 @@ spec:
         # FerretDB's 17-0.107.0-ferretdb-2.7.0 build, rebuilt by Flui on current
         # Debian packages (images/postgres-documentdb). It is released in
         # lockstep with the proxy's `2`: a new proxy release needs a new rebuild.
-        tag: '17-0.107.0-ferretdb-2.7.0@sha256:307dad920e80b160b9be8306b7d67f6bd70303dbdf9beb7e5d7640a0881e4f8f'
+        tag: '17-0.107.0-ferretdb-2.7.0@sha256:af3cc956f9d2212b9a9ca3ca14147e1d1bfa21e45470d84111b722279307d9ad'
       ports:
         - name: postgres
           internal: 5432
