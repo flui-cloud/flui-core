@@ -16,7 +16,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 // in the tree at all. `hono` is an *optional* peer of
 // `@modelcontextprotocol/node`, but a non-optional peer of `@hono/node-server`,
 // which the adapter depends on directly — so pnpm installs it and the lockfile
-// pins it (`hono@4.12.23`, `@hono/node-server@1.19.14`). No file in `src/`
+// pins it. No file in `src/`
 // imports `hono`: this line is the whole relationship. It stays because the
 // alternatives are worse — hand-rolling the req/res bridge is ~35 lines of SSE
 // framing and backpressure, i.e. the second implementation the package exists
