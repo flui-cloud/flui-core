@@ -200,12 +200,13 @@ export class SshAccessService {
   }
 
   private unreadable(
-    name: string,
+    node: ClusterNodeEntity,
     problem: string,
     target?: HostTarget,
   ): SshAccessNodeDto {
     return {
-      name,
+      name: node.serverName,
+      nodeId: node.id,
       ...addressOf(target),
       reachable: false,
       problem,
@@ -222,11 +223,11 @@ export class SshAccessService {
   ): Promise<SshAccessNodeDto> {
     const name = node.serverName;
     if (!target) {
-      return this.unreadable(name, 'Flui has no address for this server.');
+      return this.unreadable(node, 'Flui has no address for this server.');
     }
     if (!isSafeUser(target.user)) {
       return this.unreadable(
-        name,
+        node,
         'Flui does not recognise the login account set for this server.',
       );
     }
@@ -238,18 +239,19 @@ export class SshAccessService {
       });
     } catch {
       return this.unreadable(
-        name,
+        node,
         'Flui could not reach this server over SSH.',
         target,
       );
     }
     const state = parseSshRead(out);
     if (!state) {
-      return this.unreadable(name, sshProblemOf(out, target.user), target);
+      return this.unreadable(node, sshProblemOf(out, target.user), target);
     }
     const sshFrom = sshFromOf(ownServers, state.throughControl);
     return {
       name,
+      nodeId: node.id,
       ...where,
       reachable: true,
       passwordLogin: state.passwordLogin,

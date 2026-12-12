@@ -3,6 +3,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { TerminalGateway } from './gateways/terminal.gateway';
 import { TerminalService } from './services/terminal.service';
 import { TerminalFeatureConfig } from './terminal-feature.config';
+import { TerminalAvailabilityController } from './terminal-availability.controller';
 import { TerminalConnectionManager } from './services/terminal-connection-manager.service';
 import { NativeSSHConnectionService } from './services/native-ssh-connection.service';
 import { TerminalTargetResolver } from './services/terminal-target.resolver';
@@ -22,6 +23,7 @@ import { ServerEntity } from '../infrastructure/servers/entities/server.entity';
     AuditModule,
     TypeOrmModule.forFeature([ClusterNodeEntity, ClusterEntity, ServerEntity]),
   ],
+  controllers: [TerminalAvailabilityController],
   providers: [
     TerminalFeatureConfig,
     TerminalGateway,

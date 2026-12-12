@@ -40,6 +40,10 @@ export class SshAccessNodeDto {
   @ApiProperty({ description: 'The server, as `flui ssh` names it.' })
   name: string;
 
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ format: 'uuid', description: 'The node of the cluster.' })
+  nodeId: string;
+
   @Sensitivity(Sensitivity.NETWORK_IDENTIFIER)
   @ApiPropertyOptional({
     description:
