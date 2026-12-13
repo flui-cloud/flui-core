@@ -31,6 +31,8 @@ import { managementNetworkOn } from '../management-network.state';
 export class WireGuardReconciliationScheduler {
   private readonly logger = new Logger(WireGuardReconciliationScheduler.name);
   private running = false;
+  private queue: Promise<unknown> = Promise.resolve();
+  private inFlight = 0;
 
   constructor(
     @InjectRepository(ClusterEntity)
@@ -49,7 +51,7 @@ export class WireGuardReconciliationScheduler {
     if (this.running) return;
     this.running = true;
     try {
-      await this.reconcileAll();
+      await this.serially(() => this.reconcileAll());
     } catch (err: any) {
       this.logger.error(`[wg-reconcile] tick failed: ${err?.message ?? err}`);
     } finally {
@@ -99,32 +101,62 @@ export class WireGuardReconciliationScheduler {
       ...clusters.filter((c) => quiet.has(c.id)),
       ...clusters.filter((c) => !quiet.has(c.id)),
     ];
-    for (const cluster of ordered) {
-      try {
-        const result = await this.reconciler.reconcileCluster(cluster.id);
-        const touched =
-          result.enrolled +
-          result.applied +
-          result.revoked +
-          result.failed.length;
-        if (touched > 0) {
-          this.logger.log(
-            `[wg-reconcile] ${cluster.name}: ${result.enrolled} enrolled, ` +
-              `${result.applied} applied, ${result.revoked} revoked, ` +
-              `${result.failed.length} failed, ${result.unsupported} unsupported`,
-          );
-        }
-        for (const failure of result.failed) {
-          this.logger.warn(
-            `[wg-reconcile] ${cluster.name}/${failure.host}: ${failure.error}`,
-          );
-        }
-      } catch (err: any) {
-        this.logger.error(
-          `[wg-reconcile] ${cluster.name} failed: ${err?.message ?? err}`,
+    for (const cluster of ordered) await this.reconcileOne(cluster);
+  }
+
+  /**
+   * One cluster, now rather than at the next sweep: a node that has just
+   * installed dials the control with a key it made itself, and the control
+   * learns that key only here. Never throws.
+   */
+  async reconcileNow(
+    cluster: Pick<ClusterEntity, 'id' | 'name'>,
+  ): Promise<void> {
+    if (!managementNetworkOn()) return;
+    await this.serially(() => this.reconcileOne(cluster)).catch(
+      () => undefined,
+    );
+  }
+
+  private async reconcileOne(
+    cluster: Pick<ClusterEntity, 'id' | 'name'>,
+  ): Promise<void> {
+    try {
+      const result = await this.reconciler.reconcileCluster(cluster.id);
+      const touched =
+        result.enrolled +
+        result.applied +
+        result.revoked +
+        result.failed.length;
+      if (touched > 0) {
+        this.logger.log(
+          `[wg-reconcile] ${cluster.name}: ${result.enrolled} enrolled, ` +
+            `${result.applied} applied, ${result.revoked} revoked, ` +
+            `${result.failed.length} failed, ${result.unsupported} unsupported`,
         );
       }
+      for (const failure of result.failed) {
+        this.logger.warn(
+          `[wg-reconcile] ${cluster.name}/${failure.host}: ${failure.error}`,
+        );
+      }
+    } catch (err: any) {
+      this.logger.error(
+        `[wg-reconcile] ${cluster.name} failed: ${err?.message ?? err}`,
+      );
     }
+  }
+
+  /** The sweep and a single cluster's pass write the same interfaces: one at a time. */
+  private serially<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.inFlight === 0 ? work() : this.queue.then(work, work);
+    this.inFlight += 1;
+    this.queue = next
+      .catch(() => undefined)
+      .finally(() => {
+        this.inFlight -= 1;
+      });
+    return next;
   }
 
   /** The clusters whose tunnel went quiet in this pass, repaired first. */

@@ -138,6 +138,7 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
 
     return {
       run,
+      processor,
       cluster,
       operation,
       orchestrationService,
@@ -147,6 +148,35 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
       clusterRepository,
     };
   }
+
+  it('brings the new cluster onto the Flui network at once, once it is ready', async () => {
+    const { run, processor, cluster } = build(0);
+    const reconcileNow = jest.fn(async () => {
+      expect(cluster.status).toBe(ClusterStatus.READY);
+    });
+    Object.assign(processor, {
+      moduleRef: { get: jest.fn().mockReturnValue({ reconcileNow }) },
+    });
+
+    await run();
+
+    expect(reconcileNow).toHaveBeenCalledWith(cluster);
+  });
+
+  it('still finishes the creation when the Flui network cannot be reached from here', async () => {
+    const { run, processor, operation } = build(2);
+    Object.assign(processor, {
+      moduleRef: {
+        get: jest.fn(() => {
+          throw new Error('not in this module');
+        }),
+      },
+    });
+
+    await run();
+
+    expect(operation.status).toBe(OperationStatus.COMPLETED);
+  });
 
   it('creates the requested worker nodes for a multi-node config and does not take the single-node path', async () => {
     const { run, cluster, operation, orchestrationService, infraGateway } =

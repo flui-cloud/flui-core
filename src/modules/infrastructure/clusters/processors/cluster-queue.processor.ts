@@ -72,6 +72,7 @@ import { ReconciliationStatus } from '../../shared/enums/reconciliation-status.e
 import { ApiServerSanService } from '../../networking/services/api-server-san.service';
 import { NodeLifeEventsService } from '../services/node-life-events.service';
 import { managementNetworkOn } from '../../networking/management-network.state';
+import { WireGuardReconciliationScheduler } from '../../networking/schedulers/wireguard-reconciliation.scheduler';
 import {
   joinControlHub,
   leaveControlHub,
@@ -524,6 +525,7 @@ export class ClusterQueueProcessor {
 
         // Post-creation hook: Register in Grafana if this is a workload cluster
         await this.registerClusterInGrafana(cluster);
+        this.joinOverlayNow(cluster);
 
         await this.updateOperationStep(operationId, 3, 100, {
           status: OperationStatus.COMPLETED,
@@ -615,6 +617,7 @@ export class ClusterQueueProcessor {
 
         // Post-creation hook: Register in Grafana if this is a workload cluster
         await this.registerClusterInGrafana(cluster);
+        this.joinOverlayNow(cluster);
 
         // Master-protection: a control cluster created multi-node starts protected.
         await this.maybeProtectMasterOnScaleOut(cluster, 1, workerCount);
@@ -1412,9 +1415,21 @@ export class ClusterQueueProcessor {
     this.logger.log('All delete operations completed or skipped (force mode)');
   }
 
-  /**
-   * Update operation step helper
-   */
+  /** In the background: the new nodes reach the control at once, not at the next sweep. */
+  private joinOverlayNow(cluster: ClusterEntity): void {
+    if (cluster.clusterType !== ClusterType.WORKLOAD) return;
+    try {
+      const overlay = this.moduleRef?.get(WireGuardReconciliationScheduler, {
+        strict: false,
+      });
+      void overlay?.reconcileNow(cluster);
+    } catch (error) {
+      this.logger.warn(
+        `[wg] ${cluster.name} waits for the next overlay sweep: ${(error as Error).message}`,
+      );
+    }
+  }
+
   /**
    * The control's tunnel port admits only its members, so a new node is let
    * through as soon as it has an address. A refusal stays on the operation:
@@ -2159,6 +2174,7 @@ export class ClusterQueueProcessor {
         });
       }
 
+      this.joinOverlayNow(cluster);
       this.logger.log(
         `add-worker completed: cluster=${clusterId} added=${created.length}`,
       );

@@ -311,4 +311,51 @@ describe('WireGuardReconciliationScheduler', () => {
     );
     expect(reconcileCluster).toHaveBeenCalledWith('c1');
   });
+  describe('one cluster at once', () => {
+    it('reconciles only that cluster, and waits for a sweep under way', async () => {
+      process.env.FLUI_WG_ENABLED = 'true';
+      const order: string[] = [];
+      const { scheduler, reconcileCluster, ensureControlEnd } = build([
+        { id: 'c1', name: 'a' },
+      ]);
+      let release!: () => void;
+      ensureControlEnd.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            release = () =>
+              resolve({
+                applied: true,
+                transitions: [],
+              });
+          }),
+      );
+      reconcileCluster.mockImplementation(async (id: string) => {
+        order.push(id);
+        return ok;
+      });
+
+      const sweep = scheduler.tick();
+      await Promise.resolve();
+      const now = scheduler.reconcileNow({ id: 'c9', name: 'new' });
+      await Promise.resolve();
+      expect(order).toEqual([]);
+      release();
+      await Promise.all([sweep, now]);
+
+      expect(order).toEqual(['c1', 'c9']);
+    });
+
+    it('does nothing while the overlay is switched off, and never throws', async () => {
+      process.env.FLUI_WG_ENABLED = 'false';
+      const { scheduler, reconcileCluster } = build([]);
+      await scheduler.reconcileNow({ id: 'c9', name: 'new' });
+      expect(reconcileCluster).not.toHaveBeenCalled();
+
+      process.env.FLUI_WG_ENABLED = 'true';
+      reconcileCluster.mockRejectedValue(new Error('ssh refused'));
+      await expect(
+        scheduler.reconcileNow({ id: 'c9', name: 'new' }),
+      ).resolves.toBeUndefined();
+    });
+  });
 });
