@@ -54,7 +54,10 @@ describe('an application with public UDP ports', () => {
   });
 
   it('replaces the pod instead of rolling, since the new one could not take the port', () => {
-    expect(deploymentOf(app).spec.strategy).toEqual({ type: 'Recreate' });
+    expect(deploymentOf(app).spec.strategy).toEqual({
+      type: 'Recreate',
+      rollingUpdate: null,
+    });
     expect(
       deploymentOf({ ...app, udpPorts: null }).spec.strategy,
     ).toBeUndefined();

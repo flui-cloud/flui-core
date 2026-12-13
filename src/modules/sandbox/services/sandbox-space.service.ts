@@ -59,8 +59,8 @@ const unpriced = (provider: string) => ({
 
 /** Quota keys as the space's ResourceQuota names them. */
 const KEYS = {
-  cpu: 'requests.cpu',
-  memory: 'requests.memory',
+  cpu: 'limits.cpu',
+  memory: 'limits.memory',
   storage: 'requests.storage',
   pods: 'pods',
 } as const;
@@ -228,8 +228,8 @@ export class SandboxSpaceService implements SandboxSpaceReader {
     const used = (key: string): string | null =>
       status ? (status.used[key] ?? '0') : null;
     return {
-      cpu: { hard: q.cpuRequest, used: used(KEYS.cpu) },
-      memory: { hard: q.memoryRequest, used: used(KEYS.memory) },
+      cpu: { hard: q.cpuLimit, used: used(KEYS.cpu) },
+      memory: { hard: q.memoryLimit, used: used(KEYS.memory) },
       storage: { hard: q.storage, used: used(KEYS.storage) },
       pods: { hard: String(q.pods), used: used(KEYS.pods) },
     };

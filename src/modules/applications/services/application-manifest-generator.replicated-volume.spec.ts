@@ -44,7 +44,10 @@ describe('ApplicationManifestGenerator, replicated volumes', () => {
         },
       ] as ApplicationEntity['volumes']),
     );
-    expect(d.doc.spec.strategy).toEqual({ type: 'Recreate' });
+    expect(d.doc.spec.strategy).toEqual({
+      type: 'Recreate',
+      rollingUpdate: null,
+    });
     expect(d.doc.spec.replicas).toBe(1);
   });
 

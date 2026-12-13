@@ -50,12 +50,48 @@ describe('sandbox quota manifests', () => {
       (l: { type: string }) => l.type === 'Container',
     );
     expect(container.defaultRequest.cpu).toBe(
-      DEFAULT_SANDBOX_QUOTA.defaultContainerCpu,
+      DEFAULT_SANDBOX_QUOTA.defaultContainerCpuRequest,
+    );
+    expect(container.defaultRequest.memory).toBe(
+      DEFAULT_SANDBOX_QUOTA.defaultContainerMemoryRequest,
     );
     expect(container.default.memory).toBe(
       DEFAULT_SANDBOX_QUOTA.defaultContainerMemory,
     );
     expect(container.max.cpu).toBe(DEFAULT_SANDBOX_QUOTA.maxContainerCpu);
+  });
+
+  it('guarantees little and lets an area reach 1 GiB', () => {
+    expect(DEFAULT_SANDBOX_QUOTA).toMatchObject({
+      memoryRequest: '256Mi',
+      memoryLimit: '1Gi',
+      cpuRequest: '100m',
+      cpuLimit: '1500m',
+      defaultContainerCpu: '250m',
+      defaultContainerCpuRequest: '10m',
+      defaultContainerMemory: '256Mi',
+      defaultContainerMemoryRequest: '32Mi',
+      maxContainerCpu: '1',
+      maxContainerMemory: '512Mi',
+    });
+  });
+
+  it('never writes a guarantee above its ceiling, which the cluster would refuse', () => {
+    const quota = {
+      ...DEFAULT_SANDBOX_QUOTA,
+      defaultContainerMemory: '16Mi',
+      defaultContainerCpu: '5m',
+    };
+    const [, limits] = yaml.loadAll(
+      buildSandboxQuotaManifests('p-area-1', quota),
+    ) as Array<Record<string, any>>;
+    const container = limits.spec.limits.find(
+      (l: { type: string }) => l.type === 'Container',
+    );
+    expect(container.defaultRequest).toMatchObject({
+      cpu: '5m',
+      memory: '16Mi',
+    });
   });
 
   it('never lets one container claim the whole tenancy', () => {
@@ -97,13 +133,28 @@ describe('sandbox quota manifests', () => {
       DEFAULT_SANDBOX_QUOTA.defaultContainerEphemeralStorage,
     );
     expect(container.defaultRequest['ephemeral-storage']).toBe(
-      DEFAULT_SANDBOX_QUOTA.defaultContainerEphemeralStorage,
+      DEFAULT_SANDBOX_QUOTA.defaultContainerEphemeralRequest,
     );
     expect(container.max['ephemeral-storage']).toBe(
       DEFAULT_SANDBOX_QUOTA.maxContainerEphemeralStorage,
     );
     expect(quota.spec.hard['limits.ephemeral-storage']).toBe(
       DEFAULT_SANDBOX_QUOTA.ephemeralStorageLimit,
+    );
+  });
+
+  it('lets a tenancy fill every pod it allows with containers that declare no disk', () => {
+    const mib = (q: string) => parseInt(q, 10) * (q.endsWith('Gi') ? 1024 : 1);
+    const [quota, limits] = docs();
+    const container = limits.spec.limits.find(
+      (l: { type: string }) => l.type === 'Container',
+    );
+    expect(
+      mib(container.defaultRequest['ephemeral-storage']) *
+        Number(quota.spec.hard.pods),
+    ).toBeLessThanOrEqual(mib(quota.spec.hard['requests.ephemeral-storage']));
+    expect(mib(container.default['ephemeral-storage'])).toBeGreaterThan(
+      mib(container.defaultRequest['ephemeral-storage']),
     );
   });
 

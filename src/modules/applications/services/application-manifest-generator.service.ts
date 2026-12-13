@@ -1112,17 +1112,20 @@ export class ApplicationManifestGeneratorService {
   /**
    * A replicated volume is attached to one node at a time, and a host port is
    * held by one pod per node: either way the new pod of a rolling update would
-   * wait for something the old pod never lets go.
+   * wait for something the old pod never lets go. A guest's area is shared out
+   * whole among its applications, so its quota would never admit that pod.
+   * The null clears the rolling settings a Deployment created without this
+   * keeps through a merge patch: the cluster refuses them next to Recreate.
    */
   private renderStrategyBlock(app: ApplicationEntity): string {
+    const guest = app.securityContext?.guestBaseline === true;
     const replicated = (app.volumes ?? []).some(
       (v) => this.resolveStorageClass(app, v) === REPLICATED_STORAGE_CLASS,
     );
     const holdsHostPort =
-      !app.securityContext?.guestBaseline &&
-      (app.udpPorts ?? []).some((p) => isAppUdpPort(p.port));
-    return replicated || holdsHostPort
-      ? '  strategy:\n    type: Recreate\n'
+      !guest && (app.udpPorts ?? []).some((p) => isAppUdpPort(p.port));
+    return guest || replicated || holdsHostPort
+      ? '  strategy:\n    type: Recreate\n    rollingUpdate: null\n'
       : '';
   }
 

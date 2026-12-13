@@ -3,6 +3,8 @@ import {
   SANDBOX_LIMIT_RANGE_NAME,
   SANDBOX_QUOTA_NAME,
 } from '../../shared/utils/quota-refusal.util';
+import { parseStorageQuantityToBytes } from '../../../common/utils/storage-quantity.util';
+import { parseCpuMillis } from '../../infrastructure/clusters/utils/rebuild-scope.util';
 
 /**
  * What one guest may consume. Deliberately small: the demo has to prove that a
@@ -38,26 +40,35 @@ export interface SandboxQuota {
   pods: number;
   services: number;
   persistentVolumeClaims: number;
-  /** Applied to any container that declares nothing of its own. */
+  /** The ceiling of any container that declares none of its own. */
   defaultContainerCpu: string;
   defaultContainerMemory: string;
+  /** What such a container is guaranteed: far below its ceiling, so the area's small guarantee holds a whole stack. */
+  defaultContainerCpuRequest: string;
+  defaultContainerMemoryRequest: string;
   defaultContainerEphemeralStorage: string;
+  /**
+   * What such a container reserves of the tenancy's disk, apart from what it may
+   * write: a reservation equal to the ceiling lets the quota run out at the
+   * fourth container while the tenancy still allows twelve pods.
+   */
+  defaultContainerEphemeralRequest: string;
   maxContainerCpu: string;
   maxContainerMemory: string;
   maxContainerEphemeralStorage: string;
 }
 
 /**
- * Measured, not guessed. The seeded application asks for 500m/512Mi of requests
- * across its four components and 7Gi of volumes; the rest is headroom for what
- * the guest installs on top. Requests are what decide how many tenancies fit on
- * a node — limits only cap a runaway one.
+ * A small guarantee and a ceiling of 1 GiB per area: a stack at rest uses far
+ * less than it declares. The guarantee is what decides how many areas fit on a node; what an area does not
+ * use of its ceiling serves the others. CPU only slows down when it runs out,
+ * and 1.5 CPU is what a Spring application with Postgres and Redis declares.
  */
 export const DEFAULT_SANDBOX_QUOTA: SandboxQuota = {
-  cpuRequest: '1500m',
-  cpuLimit: '2',
-  memoryRequest: '2Gi',
-  memoryLimit: '6Gi',
+  cpuRequest: '100m',
+  cpuLimit: '1500m',
+  memoryRequest: '256Mi',
+  memoryLimit: '1Gi',
   storage: '12Gi',
   nodeLocalCeiling: '2Gi',
   ephemeralStorageRequest: '4Gi',
@@ -65,11 +76,14 @@ export const DEFAULT_SANDBOX_QUOTA: SandboxQuota = {
   pods: 12,
   services: 12,
   persistentVolumeClaims: 8,
-  defaultContainerCpu: '200m',
+  defaultContainerCpu: '250m',
   defaultContainerMemory: '256Mi',
+  defaultContainerCpuRequest: '10m',
+  defaultContainerMemoryRequest: '32Mi',
   defaultContainerEphemeralStorage: '1Gi',
+  defaultContainerEphemeralRequest: '64Mi',
   maxContainerCpu: '1',
-  maxContainerMemory: '1Gi',
+  maxContainerMemory: '512Mi',
   maxContainerEphemeralStorage: '4Gi',
 };
 
@@ -90,7 +104,12 @@ export const SANDBOX_QUOTA_ENV: Record<keyof SandboxQuota, string> = {
   persistentVolumeClaims: 'SANDBOX_QUOTA_VOLUMES',
   defaultContainerCpu: 'SANDBOX_QUOTA_CONTAINER_DEFAULT_CPU',
   defaultContainerMemory: 'SANDBOX_QUOTA_CONTAINER_DEFAULT_MEMORY',
+  defaultContainerCpuRequest: 'SANDBOX_QUOTA_CONTAINER_DEFAULT_CPU_REQUEST',
+  defaultContainerMemoryRequest:
+    'SANDBOX_QUOTA_CONTAINER_DEFAULT_MEMORY_REQUEST',
   defaultContainerEphemeralStorage: 'SANDBOX_QUOTA_CONTAINER_DEFAULT_EPHEMERAL',
+  defaultContainerEphemeralRequest:
+    'SANDBOX_QUOTA_CONTAINER_DEFAULT_EPHEMERAL_REQUEST',
   maxContainerCpu: 'SANDBOX_QUOTA_CONTAINER_MAX_CPU',
   maxContainerMemory: 'SANDBOX_QUOTA_CONTAINER_MAX_MEMORY',
   maxContainerEphemeralStorage: 'SANDBOX_QUOTA_CONTAINER_MAX_EPHEMERAL',
@@ -133,6 +152,15 @@ export function sandboxQuotaFingerprint(quota: SandboxQuota): string {
     .map((key) => `${key}=${String(quota[key as keyof SandboxQuota])}`)
     .join(';');
   return createHash('sha256').update(ordered).digest('hex').slice(0, 16);
+}
+
+/** A guarantee above its ceiling makes the cluster refuse the LimitRange, and every area with it. */
+function atMost(
+  request: string,
+  limit: string,
+  parse: (value: string) => number,
+): string {
+  return parse(request) > parse(limit) ? limit : request;
 }
 
 /**
@@ -186,9 +214,9 @@ spec:
         memory: "${quota.defaultContainerMemory}"
         ephemeral-storage: "${quota.defaultContainerEphemeralStorage}"
       defaultRequest:
-        cpu: "${quota.defaultContainerCpu}"
-        memory: "${quota.defaultContainerMemory}"
-        ephemeral-storage: "${quota.defaultContainerEphemeralStorage}"
+        cpu: "${atMost(quota.defaultContainerCpuRequest, quota.defaultContainerCpu, parseCpuMillis)}"
+        memory: "${atMost(quota.defaultContainerMemoryRequest, quota.defaultContainerMemory, parseStorageQuantityToBytes)}"
+        ephemeral-storage: "${quota.defaultContainerEphemeralRequest}"
       max:
         cpu: "${quota.maxContainerCpu}"
         memory: "${quota.maxContainerMemory}"

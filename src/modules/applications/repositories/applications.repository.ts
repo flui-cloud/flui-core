@@ -165,6 +165,31 @@ export class ApplicationsRepository {
     });
   }
 
+  /** What each application of a namespace declares it runs, for sharing a guest area among them. */
+  async findAreaMembers(
+    clusterId: string,
+    k8sNamespace: string,
+  ): Promise<
+    Array<
+      Pick<
+        ApplicationEntity,
+        'id' | 'resources' | 'replicas' | 'scaling' | 'companions' | 'pooler'
+      >
+    >
+  > {
+    return this.repository.find({
+      where: { clusterId, k8sNamespace, deletedAt: IsNull() },
+      select: {
+        id: true,
+        resources: true,
+        replicas: true,
+        scaling: true,
+        companions: true,
+        pooler: true,
+      },
+    });
+  }
+
   async findUdpPortHolders(
     clusterId: string,
   ): Promise<Array<Pick<ApplicationEntity, 'id' | 'slug' | 'udpPorts'>>> {

@@ -147,7 +147,7 @@ describe('SandboxSpaceService', () => {
   it('tells a guest what their space may use, what it uses and where it runs, and nothing of the machines', async () => {
     const { service, reads } = build({
       tenant,
-      used: { 'requests.cpu': '100m', 'requests.memory': '128Mi', pods: '1' },
+      used: { 'limits.cpu': '100m', 'limits.memory': '128Mi', pods: '1' },
     });
     const view = await service.view('u1');
     expect(reads).toEqual([{ name: 'sandbox-quota', namespace: 'p-area-1' }]);
@@ -198,7 +198,7 @@ describe('SandboxSpaceService', () => {
   it('estimates a Flui of the guest\u2019s own, and says which providers it cannot price', async () => {
     const { service } = build({
       tenant,
-      used: { 'requests.cpu': '350m', 'requests.memory': '840Mi' },
+      used: { 'limits.cpu': '350m', 'limits.memory': '840Mi' },
     });
     const out = await service.estimate('u1');
     expect(out.needs).toMatchObject({
@@ -236,7 +236,7 @@ describe('SandboxSpaceService', () => {
   it('prices a provider whose catalogue Flui does not read from the list it keeps', async () => {
     const { service } = build({
       tenant,
-      used: { 'requests.cpu': '350m', 'requests.memory': '840Mi' },
+      used: { 'limits.cpu': '350m', 'limits.memory': '840Mi' },
     });
     const out = await service.estimate('u1');
     expect(out.options.find((o) => o.provider === 'contabo')).toEqual({

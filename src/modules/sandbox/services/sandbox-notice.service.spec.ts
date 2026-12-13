@@ -4,9 +4,17 @@ import { SandboxNoticeService } from './sandbox-notice.service';
 import {
   buildNoticeDeployment,
   buildNoticeMiddleware,
+  servesHoldingPage,
 } from '../constants/sandbox-notice.manifest';
 
 const notice = { tryUrl: 'https://flui.cloud', abuseUrl: null, minutes: 60 };
+
+beforeAll(() => {
+  process.env.FLUI_AUTHZ_IMAGE_TAG = '0.9.0';
+});
+afterAll(() => {
+  delete process.env.FLUI_AUTHZ_IMAGE_TAG;
+});
 
 function make(existingKey: boolean, areas: string[] = ['p-area-1']) {
   const applied: Array<Record<string, any>> = [];
@@ -20,7 +28,21 @@ function make(existingKey: boolean, areas: string[] = ['p-area-1']) {
   const service = new SandboxNoticeService(
     k8s as never,
     { decrypt: () => 'kubeconfig' } as never,
-    { findOne: async () => ({ kubeconfigEncrypted: 'x' }) } as never,
+    {
+      findOne: async () => ({
+        kubeconfigEncrypted: 'x',
+        maintenanceWindow: {
+          timezone: 'Europe/Rome',
+          slots: [
+            {
+              days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
+              start: '04:00',
+              durationMinutes: 60,
+            },
+          ],
+        },
+      }),
+    } as never,
     { find: async () => areas.map((namespace) => ({ namespace })) } as never,
     { clusterId: 'c1', notice, allowMasterPlacement: false } as never,
   );
@@ -45,9 +67,28 @@ describe('trial notice on the sandbox cluster', () => {
     expect(applied.map((m) => `${m.kind}/${m.metadata.namespace}`)).toEqual([
       'Service/flui-system',
       'Deployment/flui-system',
+      'Middleware/flui-system',
       'Middleware/p-area-1',
       'Middleware/p-area-2',
     ]);
+  });
+
+  it('answers for a guest app with no copy running, naming the space window', async () => {
+    const { service, applied } = make(true);
+    await service.ensure();
+    const holding = applied.find(
+      (m) => m.kind === 'Middleware' && m.metadata.name === 'flui-holding',
+    );
+    expect(holding?.spec.errors).toEqual({
+      status: ['502-503'],
+      service: { name: 'flui-trial-notice', port: 80 },
+      query: '/holding',
+    });
+    const env = applied.find((m) => m.kind === 'Deployment')?.spec.template.spec
+      .containers[0].env;
+    expect(env.find((e: any) => e.name === 'HOLDING_WINDOW')?.value).toBe(
+      'every day 04:00–05:00 Europe/Rome',
+    );
   });
 
   it('lets Traefik name the host, never the client', () => {
@@ -79,5 +120,34 @@ describe('trial notice on the sandbox cluster', () => {
       'node-role.kubernetes.io/control-plane',
       'node-role.kubernetes.io/master',
     ]);
+  });
+
+  it('adds the holding page only from the first notice release that answers it', () => {
+    expect(servesHoldingPage('ghcr.io/flui-cloud/flui-authz:0.8.2')).toBe(
+      false,
+    );
+    expect(servesHoldingPage('ghcr.io/flui-cloud/flui-authz:0.7.9')).toBe(
+      false,
+    );
+    expect(servesHoldingPage('ghcr.io/flui-cloud/flui-authz:0.8.3')).toBe(true);
+    expect(servesHoldingPage('ghcr.io/flui-cloud/flui-authz:0.10.0')).toBe(
+      true,
+    );
+    expect(servesHoldingPage('ghcr.io/flui-cloud/flui-authz:latest')).toBe(
+      true,
+    );
+  });
+
+  it('leaves the holding page out while the notice image cannot answer it', async () => {
+    process.env.FLUI_AUTHZ_IMAGE_TAG = '0.8.2';
+    try {
+      const { service, applied } = make(true);
+      await service.ensure();
+      expect(applied.some((m) => m.metadata.name === 'flui-holding')).toBe(
+        false,
+      );
+    } finally {
+      process.env.FLUI_AUTHZ_IMAGE_TAG = '0.9.0';
+    }
   });
 });

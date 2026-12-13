@@ -35,6 +35,8 @@ function durationToMs(since: string): number | undefined {
 export const OBSERVABILITY_TOOLS: ToolDef[] = [
   defineTool({
     name: 'app_traffic',
+    summary:
+      'Requests, status codes, error rate and latency of an application at the edge (window: "5m", "1h").',
     routes: ['GET /observability/applications/:id/traffic'],
     description:
       'HTTP traffic for one application, measured at the ingress: request rate, status-code breakdown, error percentages and latency. Works for every routable app with no instrumentation — use it to answer "is my API healthy / slow / erroring" and to decide which window to then inspect with app_logs. Pass the application id (from app_list). `window` is the averaging window ("1m", "5m", "1h"); widen it for low-traffic apps, where a short window reads as zero. An app with no public HTTP route returns is_routable=false and null metrics — that is not an error, it simply has no edge traffic. IMPORTANT: when latency.estimates_are_coarse is true, the percentiles are artefacts of a sparse histogram — quote latency.mean_seconds instead and say the percentiles are unreliable until the cluster ships tuned buckets.',
@@ -108,6 +110,8 @@ export const OBSERVABILITY_TOOLS: ToolDef[] = [
   }),
   defineTool({
     name: 'app_alerts',
+    summary:
+      'Alerts of an application, newest first; firing_only=true for the ones firing now.',
     routes: ['GET /observability/applications/:id/alerts'],
     description:
       'Alert history for one application — what Alertmanager fired for it, newest first, one row per episode (repeats while a condition persists update the row, they do not stack). Pass the application id (from app_list). Use it to answer "has this app been alerting", "is anything wrong right now", or to give context before reading logs. Set firing_only=true for just the active ones. Each alert has: status (firing | resolved), severity, a human summary, and timings. IMPORTANT: when resolved_by is "timeout", the alert stopped reporting without a resolve signal — treat ends_at as approximate ("last seen at", not "recovered at"), do not state the app recovered at that exact time. Absence of alerts means none were recorded, not that the app is necessarily healthy — pair with app_traffic for a live read.',

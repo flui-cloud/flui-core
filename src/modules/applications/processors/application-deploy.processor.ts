@@ -70,7 +70,8 @@ import { poolerManifestsToApply } from '../utils/db-pooler.core';
 import { assertSecretReferences } from '../utils/secret-reference.policy';
 import { withGuestRuntime } from '../utils/guest-runtime';
 import { SandboxTenantEntity } from '../../sandbox/entities/sandbox-tenant.entity';
-import { areaRefusal, claimedAreaOf, fitToArea } from '../utils/guest-area';
+import { areaRefusal, claimedAreaOf } from '../utils/guest-area';
+import { areaInUse, fitStackToArea, Footprint } from '../utils/guest-area-fit';
 import { loadSandboxQuota } from '../../sandbox/constants/sandbox-quota.manifest';
 import {
   CONNECTION_URL_KEY,
@@ -494,7 +495,15 @@ export class ApplicationDeployProcessor {
       const manifests = this.manifestGenerator.generateForDockerImage(
         withGuestRuntime(
           area
-            ? fitToArea(appForManifests, loadSandboxQuota())
+            ? fitStackToArea(
+                appForManifests,
+                await this.applicationsRepository.findAreaMembers(
+                  appForManifests.clusterId,
+                  appForManifests.k8sNamespace,
+                ),
+                loadSandboxQuota(),
+                await this.othersInArea(kubeconfig, appForManifests),
+              )
             : appForManifests,
         ),
         imagePullSecretName,
@@ -1086,6 +1095,27 @@ export class ApplicationDeployProcessor {
       this.logger.warn(
         `Pooler of ${app.slug} not refreshed: ${err instanceof Error ? err.message : String(err)}`,
       );
+    }
+  }
+
+  /** Null when the area cannot be read: the share of the stack still bounds the application. */
+  private async othersInArea(
+    kubeconfig: string,
+    app: ApplicationEntity,
+  ): Promise<Footprint | null> {
+    try {
+      return areaInUse(
+        await this.kubernetesService.listPodsByLabel(
+          kubeconfig,
+          app.k8sNamespace,
+          `flui-app-id!=${app.id}`,
+        ),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Pods of area ${app.k8sNamespace} not read: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
     }
   }
 

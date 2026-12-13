@@ -27,14 +27,22 @@ describe('AppEndpointReconciliationService.writePrimaryRecord', () => {
     ttl: 300,
   };
 
-  function build(dnsProvider: Record<string, jest.Mock>, sandbox = false) {
+  function build(
+    dnsProvider: Record<string, jest.Mock>,
+    sandbox = false,
+    holding = false,
+  ) {
     const factory = {
       getDnsProviderOrFail: jest.fn().mockReturnValue(dnsProvider),
     };
     // Only the provider factory is exercised by this path.
     const service = new AppEndpointReconciliationService(
       null as never,
-      null as never,
+      {
+        readObject: jest
+          .fn()
+          .mockResolvedValue(holding ? { kind: 'Middleware' } : null),
+      } as never,
       null as never,
       factory as never,
       null as never,
@@ -185,15 +193,38 @@ describe('AppEndpointReconciliationService.writePrimaryRecord', () => {
     const resolve = (service: AppEndpointReconciliationService) =>
       (
         service as unknown as {
-          sandboxMiddlewareRefs: (value: typeof endpoint) => Promise<string[]>;
+          sandboxMiddlewareRefs: (
+            value: typeof endpoint,
+            kubeconfig: string,
+          ) => Promise<string[]>;
         }
-      ).sandboxMiddlewareRefs(endpoint);
+      ).sandboxMiddlewareRefs(endpoint, 'kubeconfig');
 
     await expect(resolve(build(defaults(), true))).resolves.toEqual([
       'user-guest-abc123-sandbox-notice@kubernetescrd',
       'user-guest-abc123-sandbox-noindex@kubernetescrd',
     ]);
     await expect(resolve(build(defaults(), false))).resolves.toEqual([]);
+  });
+
+  it('adds the holding page last, and only once its middleware is on the cluster', async () => {
+    const endpoint = {
+      clusterId: 'cluster-1',
+      k8sNamespace: 'user-guest-abc123',
+    };
+    const refs = await (
+      build(defaults(), true, true) as unknown as {
+        sandboxMiddlewareRefs: (
+          value: typeof endpoint,
+          kubeconfig: string,
+        ) => Promise<string[]>;
+      }
+    ).sandboxMiddlewareRefs(endpoint, 'kubeconfig');
+    expect(refs).toEqual([
+      'user-guest-abc123-sandbox-notice@kubernetescrd',
+      'user-guest-abc123-sandbox-noindex@kubernetescrd',
+      'flui-system-flui-holding@kubernetescrd',
+    ]);
   });
 });
 

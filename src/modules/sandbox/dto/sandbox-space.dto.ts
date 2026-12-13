@@ -18,13 +18,18 @@ export class SandboxSpaceAmountDto {
 
 export class SandboxSpaceQuotaDto {
   @Sensitivity(Sensitivity.PUBLIC)
-  @ApiProperty({ type: SandboxSpaceAmountDto, description: 'CPU requested.' })
+  @ApiProperty({
+    type: SandboxSpaceAmountDto,
+    description:
+      'CPU the applications may use at most, against the ceiling of the space.',
+  })
   cpu: SandboxSpaceAmountDto;
 
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({
     type: SandboxSpaceAmountDto,
-    description: 'Memory requested.',
+    description:
+      'Memory the applications may use at most, against the ceiling of the space.',
   })
   memory: SandboxSpaceAmountDto;
 

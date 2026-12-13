@@ -41,7 +41,12 @@ import { GatewayMiddlewareCompilerService } from './gateway-middleware-compiler.
 import { describeError } from '../../shared/utils/error.util';
 import { SandboxTenantEntity } from '../../sandbox/entities/sandbox-tenant.entity';
 import { sandboxNoindexMiddlewareRef } from '../../sandbox/constants/sandbox-noindex';
-import { sandboxNoticeMiddlewareRef } from '../../sandbox/constants/sandbox-notice.manifest';
+import {
+  HOLDING_MIDDLEWARE_NAME,
+  NOTICE_NAMESPACE,
+  holdingMiddlewareRef,
+  sandboxNoticeMiddlewareRef,
+} from '../../sandbox/constants/sandbox-notice.manifest';
 import { ENDPOINT_ID_LABEL } from '../constants/endpoint-labels';
 import { invalidGatewayCidrs } from '../validators/gateway-cidr.validator';
 import {
@@ -1704,7 +1709,7 @@ export class AppEndpointReconciliationService {
       endpoint,
       cluster,
     );
-    const sandboxRefs = await this.sandboxMiddlewareRefs(endpoint);
+    const sandboxRefs = await this.sandboxMiddlewareRefs(endpoint, kubeconfig);
     const middlewareRefs = [
       ...(traefikMiddlewareRef ? [traefikMiddlewareRef] : []),
       ...sandboxRefs,
@@ -1839,6 +1844,7 @@ export class AppEndpointReconciliationService {
   /** A guest app meets the trial notice first and is never indexed. */
   private async sandboxMiddlewareRefs(
     endpoint: AppEndpointEntity,
+    kubeconfig: string,
   ): Promise<string[]> {
     const sandbox = await this.sandboxTenants.exists({
       where: {
@@ -1846,12 +1852,31 @@ export class AppEndpointReconciliationService {
         namespace: endpoint.k8sNamespace,
       },
     });
-    return sandbox
-      ? [
-          sandboxNoticeMiddlewareRef(endpoint.k8sNamespace),
-          sandboxNoindexMiddlewareRef(endpoint.k8sNamespace),
-        ]
-      : [];
+    if (!sandbox) return [];
+    return [
+      sandboxNoticeMiddlewareRef(endpoint.k8sNamespace),
+      sandboxNoindexMiddlewareRef(endpoint.k8sNamespace),
+      ...((await this.holdingPageThere(kubeconfig))
+        ? [holdingMiddlewareRef()]
+        : []),
+    ];
+  }
+
+  /**
+   * Named only once it exists: Traefik drops a router whose middleware is
+   * missing, and a guest app would answer 404 instead of its error.
+   */
+  private async holdingPageThere(kubeconfig: string): Promise<boolean> {
+    const middleware = await this.kubernetesService
+      .readObject(
+        kubeconfig,
+        'traefik.io/v1alpha1',
+        'Middleware',
+        HOLDING_MIDDLEWARE_NAME,
+        NOTICE_NAMESPACE,
+      )
+      .catch(() => null);
+    return !!middleware;
   }
 
   /**

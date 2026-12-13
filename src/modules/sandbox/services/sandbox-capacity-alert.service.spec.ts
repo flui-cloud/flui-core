@@ -82,7 +82,7 @@ describe('SandboxCapacityAlertService', () => {
 
     await service.check('c1');
 
-    expect(asked).toEqual([['c1', 1500, 2048]]);
+    expect(asked).toEqual([['c1', 100, 256]]);
   });
 
   it('says nothing at all when the demo has no cluster', async () => {

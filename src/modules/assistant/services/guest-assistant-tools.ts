@@ -21,6 +21,9 @@ export const GUEST_ASSISTANT_TOOLS: Readonly<Record<string, string>> = {
   app_events: 'what happened to an application',
   app_releases: 'deploy and rollback history',
   app_metrics: 'CPU, memory and disk of an application',
+  app_traffic:
+    'requests, error rate and latency at the edge: why it fails or is slow for visitors',
+  app_alerts: 'which alerts on an application are firing, and since when',
   app_variables: 'configuration, secret values masked',
   operation_status: 'how a deploy or install the guest started went',
   catalog_search: 'what can be installed',

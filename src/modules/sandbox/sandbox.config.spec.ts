@@ -32,8 +32,8 @@ describe('sandbox pod security', () => {
 });
 
 describe('sandbox thresholds from the environment', () => {
-  it('caps a guest area at two cores unless told otherwise', () => {
-    expect(loadSandboxConfig({}).quota.cpuLimit).toBe('2');
+  it('caps a guest area at one core and a half unless told otherwise', () => {
+    expect(loadSandboxConfig({}).quota.cpuLimit).toBe('1500m');
     expect(
       loadSandboxConfig({ SANDBOX_QUOTA_CPU_LIMIT: '4' }).quota.cpuLimit,
     ).toBe('4');
@@ -59,7 +59,7 @@ describe('sandbox thresholds from the environment', () => {
       SANDBOX_QUOTA_PODS: '2.5',
     }).quota;
 
-    expect(quota.memoryLimit).toBe('6Gi');
+    expect(quota.memoryLimit).toBe('1Gi');
     expect(quota.pods).toBe(12);
   });
 

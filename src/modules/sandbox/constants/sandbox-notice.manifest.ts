@@ -4,6 +4,7 @@ export const NOTICE_NAMESPACE = 'flui-system';
 export const NOTICE_NAME = 'flui-trial-notice';
 export const NOTICE_KEY_SECRET = 'flui-trial-notice-key';
 export const NOTICE_MIDDLEWARE_NAME = 'sandbox-notice';
+export const HOLDING_MIDDLEWARE_NAME = 'flui-holding';
 const NOTICE_ADDRESS = `http://${NOTICE_NAME}.${NOTICE_NAMESPACE}.svc.cluster.local/trial-notice`;
 const LABELS = {
   'managed-by': 'flui-cloud',
@@ -26,6 +27,53 @@ export function buildNoticeMiddleware(namespace: string): string {
     metadata: { name: NOTICE_MIDDLEWARE_NAME, namespace, labels: LABELS },
     spec: {
       forwardAuth: { address: NOTICE_ADDRESS, trustForwardHeader: false },
+    },
+  });
+}
+
+/** The last flui-authz release that has no holding page to answer with. */
+const LAST_AUTHZ_WITHOUT_HOLDING = [0, 8, 2];
+
+/** Whether the notice image answers `/holding`; a tag that is not a release, as in development, does. */
+export function servesHoldingPage(image: string): boolean {
+  const tag = image.slice(image.lastIndexOf(':') + 1);
+  const release = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(tag);
+  if (!release) return true;
+  const version = release.slice(1).map(Number);
+  for (let i = 0; i < 3; i++) {
+    if (version[i] !== LAST_AUTHZ_WITHOUT_HOLDING[i]) {
+      return version[i] > LAST_AUTHZ_WITHOUT_HOLDING[i];
+    }
+  }
+  return false;
+}
+
+export function holdingMiddlewareRef(): string {
+  return `${NOTICE_NAMESPACE}-${HOLDING_MIDDLEWARE_NAME}@kubernetescrd`;
+}
+
+/**
+ * Answers for a guest app that has no copy answering, with a page that asks
+ * again by itself instead of Traefik's bare error. It lives beside the notice
+ * because Traefik takes an error page only from a service in the middleware's
+ * own namespace; the areas' Ingresses may still name it from theirs. Traefik
+ * keeps the original status, so a client still reads the 502 or 503.
+ */
+export function buildHoldingMiddleware(): string {
+  return JSON.stringify({
+    apiVersion: 'traefik.io/v1alpha1',
+    kind: 'Middleware',
+    metadata: {
+      name: HOLDING_MIDDLEWARE_NAME,
+      namespace: NOTICE_NAMESPACE,
+      labels: LABELS,
+    },
+    spec: {
+      errors: {
+        status: ['502-503'],
+        service: { name: NOTICE_NAME, port: 80 },
+        query: '/holding',
+      },
     },
   });
 }
@@ -68,6 +116,7 @@ export function buildNoticeDeployment(
   image: string,
   notice: SandboxConfig['notice'],
   allowMasterPlacement: boolean,
+  holdingWindow: string | null = null,
 ): string {
   const env = [
     {
@@ -78,6 +127,9 @@ export function buildNoticeDeployment(
     { name: 'NOTICE_TRY_URL', value: notice.tryUrl },
     ...(notice.abuseUrl
       ? [{ name: 'NOTICE_ABUSE_URL', value: notice.abuseUrl }]
+      : []),
+    ...(holdingWindow
+      ? [{ name: 'HOLDING_WINDOW', value: holdingWindow }]
       : []),
     { name: 'PORT', value: '8080' },
   ];

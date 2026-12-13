@@ -12,10 +12,13 @@ import {
 } from '../entities/sandbox-tenant.entity';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { SANDBOX_CLUSTER_GONE } from './sandbox-capacity.service';
+import { describeWindow } from '../../infrastructure/maintenance/maintenance-window.core';
 import {
   NOTICE_KEY_SECRET,
   NOTICE_NAMESPACE,
+  buildHoldingMiddleware,
   buildNoticeDeployment,
+  servesHoldingPage,
   buildNoticeKeySecret,
   buildNoticeMiddleware,
   buildNoticeService,
@@ -44,9 +47,15 @@ export class SandboxNoticeService {
   ) {}
 
   async ensure(): Promise<void> {
-    const kubeconfig = await this.kubeconfig();
-    if (!kubeconfig) return;
-    await this.ensureComponent(kubeconfig);
+    const cluster = await this.cluster();
+    if (!cluster) return;
+    const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted!);
+    await this.ensureComponent(
+      kubeconfig,
+      cluster.maintenanceWindow?.slots?.length
+        ? describeWindow(cluster.maintenanceWindow)
+        : null,
+    );
 
     const areas = await this.tenants.find({
       where: {
@@ -64,7 +73,10 @@ export class SandboxNoticeService {
     }
   }
 
-  async ensureComponent(kubeconfig: string): Promise<void> {
+  async ensureComponent(
+    kubeconfig: string,
+    holdingWindow: string | null = null,
+  ): Promise<void> {
     await this.k8s.ensureNamespaceExists(kubeconfig, NOTICE_NAMESPACE, {
       'managed-by': 'flui-cloud',
     });
@@ -82,21 +94,26 @@ export class SandboxNoticeService {
       this.logger.log('Made the trial notice key on the sandbox cluster');
     }
     await this.k8s.applyManifest(kubeconfig, buildNoticeService());
+    const image = fluiAuthzImage();
     await this.k8s.applyManifest(
       kubeconfig,
       buildNoticeDeployment(
-        fluiAuthzImage(),
+        image,
         this.config.notice,
         this.config.allowMasterPlacement,
+        holdingWindow,
       ),
     );
+    if (servesHoldingPage(image)) {
+      await this.k8s.applyManifest(kubeconfig, buildHoldingMiddleware());
+    }
   }
 
   async applyTo(kubeconfig: string, namespace: string): Promise<void> {
     await this.k8s.applyManifest(kubeconfig, buildNoticeMiddleware(namespace));
   }
 
-  private async kubeconfig(): Promise<string | null> {
+  private async cluster(): Promise<ClusterEntity | null> {
     if (!this.config.clusterId) return null;
     const cluster = await this.clusters.findOne({
       where: {
@@ -104,7 +121,6 @@ export class SandboxNoticeService {
         status: Not(In(SANDBOX_CLUSTER_GONE)),
       },
     });
-    if (!cluster?.kubeconfigEncrypted) return null;
-    return this.encryption.decrypt(cluster.kubeconfigEncrypted);
+    return cluster?.kubeconfigEncrypted ? cluster : null;
   }
 }
