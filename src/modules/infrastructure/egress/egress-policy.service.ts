@@ -121,7 +121,10 @@ export class EgressPolicyService {
         internalCidrs: clusterInternalCidrs(process.env.FLUI_SUBNET_IP_RANGE),
         ...(isolated && {
           exceptions: guestExceptions(
-            await this.k8s.listNodeAddresses(kubeconfig),
+            [
+              ...(await this.k8s.listNodeAddresses(kubeconfig)),
+              ...(await this.recordedNodeAddresses(clusterId)),
+            ],
             process.env.FLUI_WG_POOL,
           ),
         }),
@@ -137,6 +140,28 @@ export class EgressPolicyService {
         namespace,
       );
     }
+  }
+
+  /**
+   * The nodes' public addresses as Flui recorded them. A node registered on a
+   * private network or on the overlay reports only that address to the
+   * cluster, yet its host services answer on the public one too.
+   */
+  private async recordedNodeAddresses(clusterId: string): Promise<string[]> {
+    const cluster = await this.clusters.findOne({
+      where: { id: clusterId },
+      relations: ['nodes'],
+    });
+    const byosHost = (metadata: unknown) =>
+      (metadata as { byos?: { host?: string } } | null | undefined)?.byos?.host;
+    return [
+      cluster?.masterIpAddress,
+      byosHost(cluster?.metadata),
+      ...(cluster?.nodes ?? []).flatMap((node) => [
+        node.ipAddress,
+        byosHost(node.metadata),
+      ]),
+    ].filter((address): address is string => !!address);
   }
 
   /**

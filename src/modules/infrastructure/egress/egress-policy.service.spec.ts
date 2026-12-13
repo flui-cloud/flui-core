@@ -6,6 +6,8 @@ import { EGRESS_POLICY_NAME } from './egress-policy.core';
 describe('EgressPolicyService', () => {
   const build = (
     policy: { ports: Array<{ port: number; protocol: 'TCP' | 'UDP' }> } | null,
+    recorded: Record<string, unknown> = {},
+    reported: string[] = ['203.0.113.10', '10.0.0.2'],
   ) => {
     const state = { policy };
     const applied: string[] = [];
@@ -20,6 +22,7 @@ describe('EgressPolicyService', () => {
         id: 'c1',
         kubeconfigEncrypted: 'enc',
         egressPolicy: state.policy,
+        ...recorded,
       })),
       update: jest.fn(
         async (_id: string, patch: { egressPolicy: typeof policy }) => {
@@ -47,7 +50,7 @@ describe('EgressPolicyService', () => {
             deleted.push(`${kind}/${name}@${ns}`);
           },
         ),
-        listNodeAddresses: jest.fn(async () => ['203.0.113.10', '10.0.0.2']),
+        listNodeAddresses: jest.fn(async () => reported),
         listNamespaces: jest.fn(async () => [
           { metadata: { name: 'p-guest' } },
         ]),
@@ -128,5 +131,28 @@ describe('EgressPolicyService', () => {
     expect(guest).toContain('- 100.64.0.0/10');
     const team = applied.find((y) => y.includes('namespace: p-team'))!;
     expect(team).not.toContain('203.0.113.10/32');
+  });
+
+  it('keeps a guest area away from a node’s public address even when the node reports only another one', async () => {
+    const { service, applied } = build(
+      null,
+      {
+        masterIpAddress: '198.51.100.7',
+        metadata: { byos: { host: '198.51.100.7' } },
+        nodes: [
+          { ipAddress: '198.51.100.8', metadata: null },
+          { ipAddress: null, metadata: { byos: { host: '198.51.100.9' } } },
+        ],
+      },
+      ['192.0.2.4'],
+    );
+    await service.setPolicy('c1', [{ port: 443, protocol: 'TCP' }]);
+    const guest = applied.find((y) => y.includes('namespace: p-guest'))!;
+    expect(guest).toContain('- 198.51.100.7/32');
+    expect(guest).toContain('- 198.51.100.8/32');
+    expect(guest).toContain('- 198.51.100.9/32');
+    expect(guest.match(/198\.51\.100\.7\/32/g)).toHaveLength(1);
+    const team = applied.find((y) => y.includes('namespace: p-team'))!;
+    expect(team).not.toContain('198.51.100.8/32');
   });
 });
