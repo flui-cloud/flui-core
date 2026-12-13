@@ -12,6 +12,7 @@ import {
   rebootManifest,
   rebootRound,
   NodeRebootView,
+  nodeRebootView,
 } from './node-maintenance.core';
 import {
   baselineVersion,
@@ -246,5 +247,32 @@ describe('the switch for the operating system updates', () => {
     );
     expect(NODE_STATUS_SCRIPT).toContain('flui_node_reboot_packages $packages');
     expect(NODE_STATUS_SCRIPT).toContain('Unattended-Upgrade "1"');
+  });
+});
+
+describe('the reboot state of a node', () => {
+  it('reads the mark, the reboot flag and whether it was schedulable', () => {
+    const node = {
+      metadata: {
+        name: 'n1',
+        labels: { 'flui.cloud/reboot-required': 'true' },
+        annotations: { 'flui.cloud/reboot-was-schedulable': 'false' },
+      },
+      spec: { unschedulable: true },
+    };
+    expect(nodeRebootView(node, new Set(['n1']))).toEqual({
+      name: 'n1',
+      rebootRequired: true,
+      marked: true,
+      unschedulable: true,
+      wasSchedulable: false,
+    });
+    expect(nodeRebootView({ metadata: { name: 'n2' } }, new Set())).toEqual({
+      name: 'n2',
+      rebootRequired: false,
+      marked: false,
+      unschedulable: false,
+      wasSchedulable: null,
+    });
   });
 });

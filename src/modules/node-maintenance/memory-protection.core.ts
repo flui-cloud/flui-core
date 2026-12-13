@@ -1,0 +1,204 @@
+import type * as k8s from '@kubernetes/client-node';
+import { parseStorageQuantityToBytes } from '../../common/utils/storage-quantity.util';
+
+export type K3sRole = 'server' | 'agent';
+
+export interface MemoryRecipe {
+  systemReservedMi: number;
+  kubeReservedMi: number;
+  evictionHardMi: number;
+  evictionSoftMi: number;
+}
+
+export const MEMORY_PROTECTION_FILE =
+  '/etc/rancher/k3s/config.yaml.d/50-flui-memory.yaml';
+export const MEMORY_PROTECTION_LABEL = 'flui.cloud/memory-protection';
+export const POD_MAX_PIDS = 4096;
+
+const MI = 1024 * 1024;
+
+const roundUp = (mi: number) => Math.floor((mi + 63) / 64) * 64;
+const clamp = (value: number, low: number, high: number) =>
+  Math.min(high, Math.max(low, value));
+
+/**
+ * What a node keeps for itself, from its memory alone so the node can work it
+ * out the same way. A 12 GiB node with 110 pods needs 768Mi for the system,
+ * 2Gi for K3s and eviction at 1Gi and 2Gi free; with less, K3s exits when the
+ * pods use their limits. Smaller nodes scale down from there, and an agent
+ * runs without the API server and etcd.
+ */
+export function memoryRecipe(role: K3sRole, totalMi: number): MemoryRecipe {
+  const server = clamp(
+    roundUp(1024 + Math.trunc((totalMi - 4096) / 8)),
+    1024,
+    2048,
+  );
+  const evictionHardMi = clamp(roundUp(Math.trunc(totalMi / 12)), 256, 1024);
+  return {
+    systemReservedMi: totalMi < 8192 ? 512 : 768,
+    kubeReservedMi:
+      role === 'server'
+        ? server
+        : clamp(roundUp(Math.trunc(server / 2)), 512, 1024),
+    evictionHardMi,
+    evictionSoftMi: evictionHardMi * 2,
+  };
+}
+
+/** What pods may still reserve once the recipe is in force. */
+export function allocatableUnder(
+  recipe: MemoryRecipe,
+  totalMi: number,
+): number {
+  return (
+    totalMi -
+    recipe.systemReservedMi -
+    recipe.kubeReservedMi -
+    recipe.evictionHardMi
+  );
+}
+
+export interface ProtectionCheck {
+  fits: boolean;
+  recipe: MemoryRecipe;
+  requestedMi: number;
+  allocatableMi: number;
+}
+
+/**
+ * A kubelet that restarts with less to hand out admits the pods it finds
+ * again, and refuses those that no longer fit. So the recipe goes on a node
+ * only while what its pods already reserve still fits under it.
+ */
+export function protectionCheck(input: {
+  role: K3sRole;
+  capacityMemory: string | undefined;
+  requestedBytes: number;
+}): ProtectionCheck {
+  const totalMi = Math.floor(
+    parseStorageQuantityToBytes(input.capacityMemory) / MI,
+  );
+  const recipe = memoryRecipe(input.role, totalMi);
+  const requestedMi = Math.ceil(input.requestedBytes / MI);
+  const allocatableMi = allocatableUnder(recipe, totalMi);
+  return {
+    fits: totalMi > 0 && requestedMi <= allocatableMi,
+    recipe,
+    requestedMi,
+    allocatableMi,
+  };
+}
+
+const memoryOf = (containers: k8s.V1Container[] | undefined) =>
+  (containers ?? []).map((c) =>
+    parseStorageQuantityToBytes(c.resources?.requests?.memory),
+  );
+
+/**
+ * What the pods on each node reserve, counted as the kubelet admits them: a
+ * pod reserves its containers together, or its largest init container when
+ * that is more. Finished pods reserve nothing.
+ */
+export function memoryRequestedByNode(pods: k8s.V1Pod[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const pod of pods) {
+    const node = pod.spec?.nodeName;
+    const phase = pod.status?.phase;
+    if (!node || phase === 'Succeeded' || phase === 'Failed') continue;
+    const running = memoryOf(pod.spec?.containers).reduce((a, b) => a + b, 0);
+    const init = Math.max(0, ...memoryOf(pod.spec?.initContainers));
+    out.set(node, (out.get(node) ?? 0) + Math.max(running, init));
+  }
+  return out;
+}
+
+/**
+ * The same recipe in shell, for the node to apply from its own memory. Kept
+ * without `${}` so it can sit in a TypeScript template; the spec runs it and
+ * compares every value with `memoryRecipe`.
+ */
+export const MEMORY_RECIPE_SHELL = String.raw`flui_up() { echo $(( ($1 + 63) / 64 * 64 )); }
+flui_clamp() {
+  v=$1
+  [ "$v" -lt "$2" ] && v=$2
+  [ "$v" -gt "$3" ] && v=$3
+  echo "$v"
+}
+flui_memory_recipe() {
+  total=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)
+  [ -n "$2" ] && total=$2
+  server=$(flui_clamp "$(flui_up $((1024 + (total - 4096) / 8)))" 1024 2048)
+  if [ "$1" = server ]; then
+    kube=$server
+  else
+    kube=$(flui_clamp "$(flui_up $((server / 2)))" 512 1024)
+  fi
+  hard=$(flui_clamp "$(flui_up $((total / 12)))" 256 1024)
+  system=768
+  [ "$total" -lt 8192 ] && system=512
+  soft=$((hard * 2))
+}
+flui_memory_config() {
+  flui_memory_recipe "$1" "$2"
+  echo '# Written by Flui: memory kept for the system and K3s, and where pods start to be evicted.'
+  echo 'kubelet-arg+:'
+  printf '  - "system-reserved=memory=%sMi"\n' "$system"
+  printf '  - "kube-reserved=memory=%sMi"\n' "$kube"
+  printf '  - "eviction-hard=memory.available<%sMi,nodefs.available<5%%,imagefs.available<5%%"\n' "$hard"
+  printf '  - "eviction-soft=memory.available<%sMi"\n' "$soft"
+  echo '  - "eviction-soft-grace-period=memory.available=10s"'
+  echo '  - "eviction-max-pod-grace-period=30"'
+  echo '  - "pod-max-pids=${POD_MAX_PIDS}"'
+}
+`;
+
+/**
+ * Writes the recipe where K3s reads it at start and protects K3s's own memory
+ * now. The file changes only when its content does, so the node status can
+ * tell a K3s that still runs without it, and the maintenance window restarts
+ * K3s to apply it.
+ */
+export function memoryProtectionScript(): string {
+  return `#!/bin/sh
+set -u
+log() { echo "[flui-memory-protection] $*"; }
+${MEMORY_RECIPE_SHELL}
+role=server
+unit=k3s
+if [ ! -f /etc/systemd/system/k3s.service ] && [ -f /etc/systemd/system/k3s-agent.service ]; then
+  role=agent
+  unit=k3s-agent
+fi
+conf=${MEMORY_PROTECTION_FILE}
+mkdir -p "$(dirname "$conf")"
+flui_memory_config "$role" "" > "$conf.flui"
+if cmp -s "$conf.flui" "$conf"; then
+  rm -f "$conf.flui"
+else
+  mv "$conf.flui" "$conf"
+  log "memory protection written; K3s applies it when it next starts, in the maintenance window"
+fi
+flui_memory_recipe "$role" ""
+systemctl set-property "$unit.service" MemoryLow="$kube"M >/dev/null 2>&1 || log "could not protect the memory of $unit"
+systemctl set-property system.slice MemoryLow=$((kube + 512))M >/dev/null 2>&1 || log "could not protect the memory of the system services"
+log "$unit keeps $kube MiB, the system $system MiB; pods are evicted below $hard MiB free"
+exit 0
+`;
+}
+
+/**
+ * Whether K3s still runs without the recipe written on its node: K3s reads its
+ * configuration only when it starts.
+ */
+export const K3S_RESTART_CHECK_SHELL = `conf=${MEMORY_PROTECTION_FILE}
+unit=k3s
+[ -f /etc/systemd/system/k3s.service ] || unit=k3s-agent
+k3s_restart=0
+memory_protection=0
+if [ -f "$conf" ]; then
+  memory_protection=1
+  started=$(date -d "$(systemctl show "$unit" -p ExecMainStartTimestamp --value)" +%s 2>/dev/null || echo 0)
+  [ "$(stat -c %Y "$conf")" -gt "$started" ] && k3s_restart=1
+fi
+`;

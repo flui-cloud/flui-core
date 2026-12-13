@@ -248,6 +248,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   app_resource_proposal_defer: { id: 'a1' },
   app_maintenance: { id: 'a1' },
   app_maintenance_set: { id: 'a1', mode: 'follow' },
+  maintenance_notices: {},
   app_deferred_cancel: { id: 'a1', actionId: 'd1' },
   cluster_maintenance: { clusterId: 'c1' },
   cluster_egress: { clusterId: 'c1' },

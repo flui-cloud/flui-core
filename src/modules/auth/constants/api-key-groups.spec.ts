@@ -160,6 +160,7 @@ describe('permission groups — the taxonomy', () => {
         'identity_users_list',
         'integration_status',
         'log_sources',
+        'maintenance_notices',
         'my_permissions',
         'operating_context_read',
         'operation_status',

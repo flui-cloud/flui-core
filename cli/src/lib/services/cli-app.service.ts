@@ -1493,11 +1493,24 @@ export interface ClusterMaintenance {
   says: string;
 }
 
+export interface MaintenanceNotice {
+  clusterId: string;
+  state: 'upcoming' | 'open';
+  opensAt: string;
+  closesAt: string;
+  timezone: string;
+  planned: string[];
+  apps: { id: string; name: string }[];
+  effect: string;
+  says: string;
+}
+
 export interface AppMaintenanceReading {
   mode: 'follow' | 'own' | 'anytime';
   window: MaintenanceWindow | null;
   nextOpening: string | null;
   says: string;
+  notice?: MaintenanceNotice | null;
 }
 
 export interface DeferredAction {

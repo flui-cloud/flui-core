@@ -29,14 +29,36 @@ import {
   AppAction,
 } from '../../applications/guards/app-access.guard';
 import { byOf } from '../scaling/scaling-actor';
+import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { MaintenanceService } from './maintenance.service';
+import { MaintenanceNoticeService } from './maintenance-notice.service';
 import {
   AppMaintenanceDto,
   ClusterMaintenanceDto,
   DeferredActionDto,
+  MaintenanceNoticeDto,
   MaintenanceWindowDto,
   SetAppMaintenanceDto,
 } from './maintenance.dto';
+
+@ApiTags('Maintenance windows')
+@ApiBearerAuth()
+@Controller('maintenance')
+export class MaintenanceNoticeController {
+  constructor(private readonly notices: MaintenanceNoticeService) {}
+
+  @Get('notices')
+  @ApiOperation({
+    summary:
+      'What the next maintenance window will do to the applications you can read',
+    description:
+      'One notice per cluster that runs some of them, from a day before its window opens until the work is done; nothing when the window has nothing to do.',
+  })
+  @ApiResponse({ status: 200, type: [MaintenanceNoticeDto] })
+  list(@Req() req: Record<string, unknown>): Promise<MaintenanceNoticeDto[]> {
+    return this.notices.forCaller(req.user as AuthenticatedUser);
+  }
+}
 
 @ApiTags('Maintenance windows')
 @ApiBearerAuth()
@@ -127,7 +149,10 @@ export class ClusterMaintenanceController {
 @UseGuards(AppAccessGuard)
 @Controller('applications/:appId')
 export class AppMaintenanceController {
-  constructor(private readonly maintenance: MaintenanceService) {}
+  constructor(
+    private readonly maintenance: MaintenanceService,
+    private readonly notices: MaintenanceNoticeService,
+  ) {}
 
   @Get('maintenance')
   @AppAction(IAM_PERMISSION.APP_READ)
@@ -137,8 +162,12 @@ export class AppMaintenanceController {
   })
   @ApiParam({ name: 'appId', description: 'Application ID' })
   @ApiResponse({ status: 200, type: AppMaintenanceDto })
-  get(@Param('appId') appId: string): Promise<AppMaintenanceDto> {
-    return this.maintenance.appMaintenance(appId);
+  async get(@Param('appId') appId: string): Promise<AppMaintenanceDto> {
+    const [maintenance, notice] = await Promise.all([
+      this.maintenance.appMaintenance(appId),
+      this.notices.forApp(appId),
+    ]);
+    return { ...maintenance, notice };
   }
 
   @Put('maintenance')

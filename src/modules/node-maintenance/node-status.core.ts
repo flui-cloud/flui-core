@@ -10,6 +10,13 @@ export interface NodeMaintenanceRow {
   waitingSince: string | null;
   packages: number | null;
   lastBoot: string | null;
+  /**
+   * `on`: K3s runs with the memory kept for it and the system. `restart`:
+   * written, applied when K3s restarts in the window. `off`: not written,
+   * because the pods here already reserve more than it would leave them, or
+   * Flui has not reached the node yet. null when the node has not reported.
+   */
+  memoryProtection: 'on' | 'restart' | 'off' | null;
   /** Marked for a reboot in the current window. */
   marked: boolean;
   schedulable: boolean;
@@ -38,6 +45,8 @@ export function nodeMaintenanceRows(
     since: ServerSamples;
     packages: ServerSamples;
     boot: ServerSamples;
+    memory?: ServerSamples;
+    k3sRestart?: ServerSamples;
   },
   kube: Record<string, { marked: boolean; schedulable: boolean }>,
 ): NodeMaintenanceRow[] {
@@ -55,9 +64,22 @@ export function nodeMaintenanceRows(
         waitingSince: reboot ? at(metrics.since[key]) : null,
         packages: reboot ? (metrics.packages[key] ?? null) : null,
         lastBoot: at(metrics.boot[key]),
+        memoryProtection: memoryProtectionOf(
+          metrics.memory?.[key],
+          metrics.k3sRestart?.[key],
+        ),
         marked: kube[n.serverName]?.marked ?? false,
         schedulable: kube[n.serverName]?.schedulable ?? true,
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function memoryProtectionOf(
+  written: number | undefined,
+  restart: number | undefined,
+): NodeMaintenanceRow['memoryProtection'] {
+  if (written === undefined) return null;
+  if (written !== 1) return 'off';
+  return restart === 1 ? 'restart' : 'on';
 }

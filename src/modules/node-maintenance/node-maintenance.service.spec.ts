@@ -3,12 +3,14 @@ jest.mock('@kubernetes/client-node', () => ({}));
 import { NodeMaintenanceService } from './node-maintenance.service';
 import {
   BASELINE_PLAN,
+  MEMORY_PROTECTION_PLAN,
   REBOOT_AGENT_PLAN,
   REBOOT_LABEL,
   REBOOT_SERVER_PLAN,
   WAS_SCHEDULABLE_ANNOTATION,
 } from './node-maintenance.core';
 import { ClusterStatus } from '../infrastructure/clusters/entities/cluster.entity';
+import { MEMORY_PROTECTION_LABEL } from './memory-protection.core';
 
 const OPEN_NOW = {
   timezone: 'UTC',
@@ -21,14 +23,19 @@ const OPEN_NOW = {
   ],
 };
 
+const PROTECTED = { [MEMORY_PROTECTION_LABEL]: 'on' };
+
 function setup(options: {
   window?: unknown;
   waiting?: string[];
+  k3sRestart?: string[];
+  pods?: unknown[];
   nodes?: Array<{
     name: string;
     labels?: Record<string, string>;
     annotations?: Record<string, string>;
     unschedulable?: boolean;
+    memory?: string;
   }>;
   crd?: boolean;
   k3sUpgradeActive?: boolean;
@@ -38,7 +45,7 @@ function setup(options: {
   const patched: Array<{ node: string; metadata: unknown }> = [];
   const deleted: string[] = [];
   const uncordoned: string[] = [];
-  const nodes = options.nodes ?? [{ name: 'master-0' }];
+  const nodes = options.nodes ?? [{ name: 'master-0', labels: PROTECTED }];
   const kube = {
     readObject: jest.fn(async () =>
       options.crd === false ? null : { kind: 'CustomResourceDefinition' },
@@ -55,9 +62,13 @@ function setup(options: {
           annotations: n.annotations ?? {},
         },
         spec: { unschedulable: n.unschedulable ?? false },
+        status: { capacity: { memory: n.memory ?? '12247540Ki' } },
       })),
     ),
     getKubeClient: () => ({
+      coreApi: {
+        listPodForAllNamespaces: async () => ({ items: options.pods ?? [] }),
+      },
       batchApi: {
         listNamespacedJob: async () => ({
           items: options.k3sUpgradeActive ? [{ status: { active: 1 } }] : [],
@@ -85,11 +96,14 @@ function setup(options: {
     ),
   };
   const metrics = {
-    queryInstant: jest.fn(async () => ({
+    queryInstant: jest.fn(async (query: string) => ({
       status: 'success',
       data: {
         resultType: 'vector',
-        result: (options.waiting ?? []).map((id) => ({
+        result: (query.includes('flui_node_k3s_restart_required')
+          ? (options.k3sRestart ?? [])
+          : (options.waiting ?? [])
+        ).map((id) => ({
           metric: { node: id },
           value: [0, '1'],
         })),
@@ -152,7 +166,7 @@ describe('node maintenance on a cluster', () => {
       waiting: ['master-0'],
     });
     await service.reconcile(cluster as never, now);
-    expect(applied).toHaveLength(1);
+    expect(applied).toHaveLength(2);
     expect(patched).toEqual([]);
   });
 
@@ -171,8 +185,8 @@ describe('node maintenance on a cluster', () => {
         },
       },
     ]);
-    expect(applied[1]).toContain(`name: ${REBOOT_SERVER_PLAN}`);
-    expect(applied[1]).toContain(`name: ${REBOOT_AGENT_PLAN}`);
+    expect(applied[2]).toContain(`name: ${REBOOT_SERVER_PLAN}`);
+    expect(applied[2]).toContain(`name: ${REBOOT_AGENT_PLAN}`);
   });
 
   it('removes the plans and puts the node back when the window is closed', async () => {
@@ -182,7 +196,7 @@ describe('node maintenance on a cluster', () => {
       nodes: [
         {
           name: 'master-0',
-          labels: { [REBOOT_LABEL]: 'true' },
+          labels: { ...PROTECTED, [REBOOT_LABEL]: 'true' },
           annotations: { [WAS_SCHEDULABLE_ANNOTATION]: 'true' },
           unschedulable: true,
         },
@@ -204,7 +218,7 @@ describe('node maintenance on a cluster', () => {
       k3sUpgradeActive: true,
     });
     await service.reconcile(cluster as never, now);
-    expect(applied).toHaveLength(1);
+    expect(applied).toHaveLength(2);
   });
 
   it('keeps servers the customer brings at the baseline Flui installed them with', async () => {
@@ -287,7 +301,9 @@ describe('each round of reboots on the Operations page', () => {
     const { service, cluster } = setup({
       window: OPEN_NOW,
       waiting: ['master-0'],
-      nodes: [{ name: 'master-0', labels: { [REBOOT_LABEL]: 'true' } }],
+      nodes: [
+        { name: 'master-0', labels: { ...PROTECTED, [REBOOT_LABEL]: 'true' } },
+      ],
       operations,
     });
     await service.reconcile(cluster as never, new Date('2026-12-02T10:00:00Z'));
@@ -297,5 +313,104 @@ describe('each round of reboots on the Operations page', () => {
       status: 'IN_PROGRESS',
       metadata: { round: { nodes: { 'master-0': 'waiting' } } },
     });
+  });
+});
+
+describe('memory protection on each node', () => {
+  const now = new Date('2026-12-02T10:00:00Z');
+  const pod = (node: string, memory: string) => ({
+    spec: {
+      nodeName: node,
+      containers: [{ name: 'c', resources: { requests: { memory } } }],
+    },
+    status: { phase: 'Running' },
+  });
+
+  it('marks a node where it fits what the pods reserve, and writes it there', async () => {
+    const { service, cluster, applied, patched } = setup({
+      nodes: [{ name: 'worker-0' }],
+      pods: [pod('worker-0', '2Gi')],
+    });
+    await service.reconcile(cluster as never, now);
+    expect(patched).toEqual([
+      { node: 'worker-0', metadata: { labels: PROTECTED } },
+    ]);
+    expect(applied[1]).toContain(`name: ${MEMORY_PROTECTION_PLAN}`);
+    expect(applied[1]).toContain(`key: ${MEMORY_PROTECTION_LABEL}`);
+  });
+
+  it('leaves a node alone while its pods reserve more than the protection would leave them', async () => {
+    const { service, cluster, applied, patched } = setup({
+      window: OPEN_NOW,
+      k3sRestart: ['small-0'],
+      nodes: [{ name: 'small-0', memory: '3910656Ki' }],
+      pods: [pod('small-0', '2560Mi')],
+    });
+    await service.reconcile(cluster as never, now);
+    expect(patched).toEqual([]);
+    expect(applied).toHaveLength(2);
+  });
+
+  it('restarts K3s inside the window on a node that runs without what was written', async () => {
+    const { service, cluster, applied, patched } = setup({
+      window: OPEN_NOW,
+      k3sRestart: ['master-0'],
+    });
+    await service.reconcile(cluster as never, now);
+    expect(patched).toEqual([
+      {
+        node: 'master-0',
+        metadata: {
+          labels: { [REBOOT_LABEL]: 'true' },
+          annotations: { [WAS_SCHEDULABLE_ANNOTATION]: 'true' },
+        },
+      },
+    ]);
+    expect(applied[2]).toContain(`name: ${REBOOT_SERVER_PLAN}`);
+  });
+
+  it('can be turned off', async () => {
+    process.env.FLUI_MEMORY_PROTECTION = 'off';
+    try {
+      const { service, cluster, applied, patched } = setup({
+        nodes: [{ name: 'worker-0' }],
+      });
+      await service.reconcile(cluster as never, now);
+      expect(patched).toEqual([]);
+      expect(applied.join('\n')).not.toContain(MEMORY_PROTECTION_PLAN);
+    } finally {
+      delete process.env.FLUI_MEMORY_PROTECTION;
+    }
+  });
+});
+
+describe('what the next window restarts', () => {
+  it('names the nodes waiting for a reboot and, apart, those waiting only for K3s', async () => {
+    const { service, cluster } = setup({
+      window: OPEN_NOW,
+      waiting: ['master-0'],
+      k3sRestart: ['master-0', 'worker-0'],
+    });
+    await expect(service.plannedRestarts(cluster as never)).resolves.toEqual({
+      reboots: ['master-0'],
+      softwareRestarts: ['worker-0'],
+    });
+  });
+
+  it('plans nothing on a cluster without a window, or with reboots turned off', async () => {
+    const without = setup({ waiting: ['master-0'] });
+    await expect(
+      without.service.plannedRestarts(without.cluster as never),
+    ).resolves.toEqual({ reboots: [], softwareRestarts: [] });
+
+    process.env.FLUI_NODE_REBOOTS = 'off';
+    try {
+      const off = setup({ window: OPEN_NOW, waiting: ['master-0'] });
+      await expect(
+        off.service.plannedRestarts(off.cluster as never),
+      ).resolves.toEqual({ reboots: [], softwareRestarts: [] });
+    } finally {
+      delete process.env.FLUI_NODE_REBOOTS;
+    }
   });
 });

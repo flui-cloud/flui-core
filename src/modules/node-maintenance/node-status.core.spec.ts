@@ -43,4 +43,31 @@ describe('the maintenance state of each node', () => {
       marked: false,
     });
   });
+
+  it('tells a node running with the memory protection from one that waits for K3s to restart, or has none yet', () => {
+    const rows = nodeMaintenanceRows(
+      [
+        { id: 'a', serverName: 'a' },
+        { id: 'b', serverName: 'b' },
+        { id: 'c', serverName: 'c' },
+        { id: 'd', serverName: 'd' },
+      ],
+      {
+        updates: {},
+        reboot: {},
+        since: {},
+        packages: {},
+        boot: {},
+        memory: { a: 1, b: 1, c: 0 },
+        k3sRestart: { a: 0, b: 1, c: 0 },
+      },
+      {},
+    );
+    expect(rows.map((r) => r.memoryProtection)).toEqual([
+      'on',
+      'restart',
+      'off',
+      null,
+    ]);
+  });
 });

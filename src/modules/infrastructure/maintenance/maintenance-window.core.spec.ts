@@ -104,6 +104,18 @@ describe('windowProblems and describeWindow', () => {
 
   it('reads as a person would say it', () => {
     expect(describeWindow(tuesdayNight)).toBe('tue 02:00–04:00 UTC');
+    expect(
+      describeWindow({
+        timezone: 'Europe/Rome',
+        slots: [
+          {
+            days: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
+            start: '04:00',
+            durationMinutes: 60,
+          },
+        ],
+      }),
+    ).toBe('every day 04:00–05:00 Europe/Rome');
   });
 });
 

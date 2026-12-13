@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { POD_NETWORK } from '../infrastructure/clusters/constants';
+import { K3S_RESTART_CHECK_SHELL } from './memory-protection.core';
 
 /**
  * Outside /var/lib/flui on purpose: the own-server install creates that one
@@ -28,7 +29,7 @@ if [ -f /run/reboot-required ]; then
   since=$(stat -c %Y /run/reboot-required 2>/dev/null || echo 0)
   [ -f /run/reboot-required.pkgs ] && packages=$(sort -u /run/reboot-required.pkgs | grep -c .)
 fi
-updates=0
+${K3S_RESTART_CHECK_SHELL}updates=0
 if systemctl is-enabled apt-daily-upgrade.timer >/dev/null 2>&1 && systemctl is-active apt-daily-upgrade.timer >/dev/null 2>&1 && grep -q 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades 2>/dev/null; then
   updates=1
 fi
@@ -45,6 +46,12 @@ fi
   echo '# HELP flui_node_security_updates_enabled 1 when the operating system installs security updates on its own.'
   echo '# TYPE flui_node_security_updates_enabled gauge'
   echo "flui_node_security_updates_enabled $updates"
+  echo '# HELP flui_node_k3s_restart_required 1 when K3s runs without the memory protection written on its node.'
+  echo '# TYPE flui_node_k3s_restart_required gauge'
+  echo "flui_node_k3s_restart_required $k3s_restart"
+  echo '# HELP flui_node_memory_protection 1 when Flui has written the memory kept for the system and K3s on the node.'
+  echo '# TYPE flui_node_memory_protection gauge'
+  echo "flui_node_memory_protection $memory_protection"
 } > "$tmp" && chmod 644 "$tmp" && mv "$tmp" "$out"
 `;
 
@@ -200,7 +207,11 @@ exit 0
 `;
 }
 
-/** Reboots only when an installed update asked for it; a rerun after the reboot finds nothing to do. */
+/**
+ * Reboots only when an installed update asked for it, and otherwise restarts
+ * K3s when it still runs without the memory protection; a rerun afterwards
+ * finds nothing to do. The containers keep running while K3s restarts.
+ */
 export function rebootScript(): string {
   return String.raw`#!/bin/sh
 if [ -f /run/reboot-required ]; then
@@ -208,6 +219,11 @@ if [ -f /run/reboot-required ]; then
   systemctl reboot
   sleep 600
   exit 1
+fi
+${K3S_RESTART_CHECK_SHELL}if [ "$k3s_restart" = 1 ]; then
+  echo "[flui-node-reboot] restarting $unit to apply the memory protection"
+  systemctl restart "$unit"
+  exit 0
 fi
 echo "[flui-node-reboot] nothing waits for a reboot"
 `;

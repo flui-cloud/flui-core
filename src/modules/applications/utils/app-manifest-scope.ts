@@ -1,5 +1,9 @@
 import { loadAll } from 'js-yaml';
 import { ApplicationResourceKind } from '../enums/application-resource-kind.enum';
+import {
+  APP_DATA_PRIORITY_CLASS,
+  APP_DATA_PRIORITY_MANIFEST,
+} from './app-data-priority';
 
 /** What an application's own manifests may create: namespaced kinds only. */
 export const APP_SCOPED_KINDS: ReadonlySet<string> = new Set([
@@ -53,7 +57,22 @@ export function appManifestRefusal(
   return null;
 }
 
-/** Applies an application's manifest only after `appManifestRefusal` lets every document through. */
+function asksForDataPriority(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  if (Array.isArray(value)) return value.some(asksForDataPriority);
+  return Object.entries(value).some(([key, inner]) =>
+    key === 'priorityClassName'
+      ? inner === APP_DATA_PRIORITY_CLASS
+      : asksForDataPriority(inner),
+  );
+}
+
+/**
+ * Applies an application's manifest only after `appManifestRefusal` lets every
+ * document through. A pod that names a priority class the cluster lacks is
+ * refused, so the one Flui gives components with data goes first, on whatever
+ * cluster the manifest lands: a deploy, a move to another cluster, a repair.
+ */
 export async function applyAppManifest(
   kubernetes: {
     applyManifest(kubeconfig: string, yaml: string): Promise<unknown>;
@@ -62,9 +81,13 @@ export async function applyAppManifest(
   yaml: string,
   namespace: string,
 ): Promise<void> {
-  const refused = appManifestRefusal(loadAll(yaml), namespace);
+  const documents = loadAll(yaml);
+  const refused = appManifestRefusal(documents, namespace);
   if (refused) {
     throw new Error(`Refused to apply the application's manifest: ${refused}`);
+  }
+  if (asksForDataPriority(documents)) {
+    await kubernetes.applyManifest(kubeconfig, APP_DATA_PRIORITY_MANIFEST);
   }
   await kubernetes.applyManifest(kubeconfig, yaml);
 }

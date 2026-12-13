@@ -14,7 +14,12 @@ import {
   nodeBaselineScript,
   rebootScript,
   rebootVersion,
+  scriptDigest,
 } from './node-maintenance.scripts';
+import {
+  MEMORY_PROTECTION_LABEL,
+  memoryProtectionScript,
+} from './memory-protection.core';
 
 export const BASELINE_PLAN = 'flui-node-baseline';
 export const BASELINE_SECRET = 'flui-node-baseline';
@@ -24,6 +29,8 @@ export const REBOOT_SECRET = 'flui-node-reboot';
 export const REBOOT_LABEL = 'flui.cloud/reboot-required';
 export const WAS_SCHEDULABLE_ANNOTATION = 'flui.cloud/reboot-was-schedulable';
 export const REBOOT_DRAIN_TIMEOUT = '15m';
+export const MEMORY_PROTECTION_PLAN = 'flui-memory-protection';
+export const MEMORY_PROTECTION_SECRET = 'flui-memory-protection';
 
 const CONTROL_PLANE = 'node-role.kubernetes.io/control-plane';
 
@@ -47,6 +54,27 @@ export function baselineManifest(
       tolerations: ALL_TAINTS,
       secrets: hostSecretMount(BASELINE_SECRET),
       upgrade: hostRun(BASELINE_SECRET, 'baseline.sh'),
+    }),
+  ];
+  return docs.map((d) => yaml.dump(d, { lineWidth: -1 })).join('---\n');
+}
+
+/** Runs on the nodes Flui has found room on, and again only when the script changes. */
+export function memoryProtectionManifest(): string {
+  const script = memoryProtectionScript();
+  const docs: HostPlanDoc[] = [
+    hostPlanSecret(MEMORY_PROTECTION_SECRET, { 'memory.sh': script }),
+    hostPlan(MEMORY_PROTECTION_PLAN, MAINTENANCE, {
+      concurrency: 1,
+      version: scriptDigest(script),
+      nodeSelector: {
+        matchExpressions: [
+          { key: MEMORY_PROTECTION_LABEL, operator: 'In', values: ['on'] },
+        ],
+      },
+      tolerations: ALL_TAINTS,
+      secrets: hostSecretMount(MEMORY_PROTECTION_SECRET),
+      upgrade: hostRun(MEMORY_PROTECTION_SECRET, 'memory.sh'),
     }),
   ];
   return docs.map((d) => yaml.dump(d, { lineWidth: -1 })).join('---\n');
@@ -109,6 +137,30 @@ export interface NodeRebootView {
   unschedulable: boolean;
   /** Read from the annotation set when the node was marked. */
   wasSchedulable: boolean | null;
+}
+
+export interface NodeMetadataLike {
+  metadata?: {
+    name?: string;
+    labels?: Record<string, string>;
+    annotations?: Record<string, string>;
+  };
+  spec?: { unschedulable?: boolean };
+}
+
+export function nodeRebootView(
+  node: NodeMetadataLike,
+  waiting: Set<string>,
+): NodeRebootView {
+  const name = node.metadata?.name ?? '';
+  const was = node.metadata?.annotations?.[WAS_SCHEDULABLE_ANNOTATION];
+  return {
+    name,
+    rebootRequired: waiting.has(name),
+    marked: node.metadata?.labels?.[REBOOT_LABEL] === 'true',
+    unschedulable: node.spec?.unschedulable === true,
+    wasSchedulable: was === undefined ? null : was === 'true',
+  };
 }
 
 export type NodeRebootStep =

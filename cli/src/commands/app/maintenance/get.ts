@@ -2,11 +2,15 @@ import { Args, Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { resolveClusterRef } from '../../../lib/resolve-cluster';
 import { CliAppService } from '../../../lib/services/cli-app.service';
-import { printDeferred, printOpening } from '../../../lib/maintenance-view';
+import {
+  printDeferred,
+  printNotice,
+  printOpening,
+} from '../../../lib/maintenance-view';
 
 export default class AppMaintenanceGet extends Command {
   static readonly description =
-    'Which maintenance window governs an application, when it next opens, and the changes held for it';
+    'Which maintenance window governs an application, when it next opens, what it will do, and the changes held for it';
 
   static readonly args = {
     name: Args.string({
@@ -38,6 +42,7 @@ export default class AppMaintenanceGet extends Command {
     }
     this.log(`\n  ${chalk.bold(args.name)}  ${reading.says}`);
     printOpening(reading.nextOpening);
+    printNotice(reading.notice);
     printDeferred(held);
     this.log('');
   }

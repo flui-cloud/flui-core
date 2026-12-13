@@ -43,8 +43,14 @@ import {
   SUC_NAMESPACE,
 } from '../platform-updates/utils/k3s-plans.util';
 import {
+  MEMORY_PROTECTION_LABEL,
+  memoryRequestedByNode,
+  protectionCheck,
+} from './memory-protection.core';
+import {
   baselineManifest,
-  NodeRebootView,
+  memoryProtectionManifest,
+  nodeRebootView,
   REBOOT_AGENT_PLAN,
   REBOOT_LABEL,
   REBOOT_SECRET,
@@ -53,6 +59,8 @@ import {
   rebootRound,
   WAS_SCHEDULABLE_ANNOTATION,
 } from './node-maintenance.core';
+
+const CONTROL_PLANE_LABEL = 'node-role.kubernetes.io/control-plane';
 
 const promString = (s: string) =>
   s.replaceAll('\\', String.raw`\\`).replaceAll('"', String.raw`\"`);
@@ -91,6 +99,10 @@ export class NodeMaintenanceService {
 
   private get rebootsEnabled(): boolean {
     return (process.env.FLUI_NODE_REBOOTS ?? 'window') !== 'off';
+  }
+
+  private get memoryProtectionEnabled(): boolean {
+    return (process.env.FLUI_MEMORY_PROTECTION ?? 'on') !== 'off';
   }
 
   @Cron(process.env.FLUI_NODE_MAINTENANCE_CRON || '23 * * * *')
@@ -135,17 +147,24 @@ export class NodeMaintenanceService {
         securityUpdates: cluster.metadata?.securityUpdates !== 'off',
       }),
     );
+    const nodes = await this.kube.listNodes(kubeconfig);
+    const roomy = await this.protectMemory(cluster, kubeconfig, nodes);
     if (!this.rebootsEnabled) return;
 
-    const nodes = await this.kube.listNodes(kubeconfig);
     const waiting = await this.nodesWaitingForReboot(cluster);
+    for (const name of await this.nodesWithFlag(
+      cluster,
+      'flui_node_k3s_restart_required',
+    )) {
+      if (roomy.has(name)) waiting.add(name);
+    }
     const windowOpen = cluster.maintenanceWindow
       ? isOpen(cluster.maintenanceWindow, now)
       : false;
     const round = rebootRound({
       windowOpen,
       otherUpgradeRunning: await this.k3sUpgradeRunning(kubeconfig),
-      nodes: nodes.map((n) => this.viewOf(n, waiting)),
+      nodes: nodes.map((n) => nodeRebootView(n, waiting)),
     });
 
     for (const step of round.steps) {
@@ -208,7 +227,7 @@ export class NodeMaintenanceService {
   ): Promise<void> {
     if (!this.operations) return;
     const nodes = (await this.kube.listNodes(kubeconfig)).map((n) => {
-      const view = this.viewOf(n, waiting);
+      const view = nodeRebootView(n, waiting);
       return {
         name: view.name,
         marked: view.marked,
@@ -286,13 +305,16 @@ export class NodeMaintenanceService {
       }
       return out;
     };
-    const [updates, reboot, since, packages, boot] = await Promise.all([
-      byServer('flui_node_security_updates_enabled'),
-      byServer('flui_node_reboot_required'),
-      byServer('flui_node_reboot_required_since_seconds'),
-      byServer('flui_node_reboot_packages'),
-      byServer('node_boot_time_seconds'),
-    ]);
+    const [updates, reboot, since, packages, boot, memory, k3sRestart] =
+      await Promise.all([
+        byServer('flui_node_security_updates_enabled'),
+        byServer('flui_node_reboot_required'),
+        byServer('flui_node_reboot_required_since_seconds'),
+        byServer('flui_node_reboot_packages'),
+        byServer('node_boot_time_seconds'),
+        byServer('flui_node_memory_protection'),
+        byServer('flui_node_k3s_restart_required'),
+      ]);
     const kube: Record<string, { marked: boolean; schedulable: boolean }> = {};
     if (cluster.kubeconfigEncrypted) {
       const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted);
@@ -317,7 +339,7 @@ export class NodeMaintenanceService {
           id: n.id,
           serverName: n.serverName,
         })),
-        { updates, reboot, since, packages, boot },
+        { updates, reboot, since, packages, boot, memory, k3sRestart },
         kube,
       ),
     };
@@ -355,15 +377,49 @@ export class NodeMaintenanceService {
   }
 
   /**
+   * The nodes the cluster's next window restarts, as the reboot round would
+   * pick them: none when Flui does not restart nodes on this cluster at all.
+   */
+  async plannedRestarts(
+    cluster: ClusterEntity,
+  ): Promise<{ reboots: string[]; softwareRestarts: string[] }> {
+    const none = { reboots: [], softwareRestarts: [] };
+    if (
+      !this.enabled ||
+      !this.rebootsEnabled ||
+      !cluster.maintenanceWindow?.slots?.length ||
+      !cluster.kubeconfigEncrypted ||
+      cluster.status !== ClusterStatus.READY
+    ) {
+      return none;
+    }
+    const [reboot, software] = await Promise.all([
+      this.nodesWaitingForReboot(cluster),
+      this.memoryProtectionEnabled
+        ? this.nodesWithFlag(cluster, 'flui_node_k3s_restart_required')
+        : Promise.resolve(new Set<string>()),
+    ]);
+    return {
+      reboots: [...reboot],
+      softwareRestarts: [...software].filter((name) => !reboot.has(name)),
+    };
+  }
+
+  /**
    * Node names whose operating system waits for a reboot, from the node status
    * metric. The metrics agent labels node series with `node`, the Kubernetes
    * node name, which is the server name Flui records.
    */
-  private async nodesWaitingForReboot(
+  private nodesWaitingForReboot(cluster: ClusterEntity): Promise<Set<string>> {
+    return this.nodesWithFlag(cluster, 'flui_node_reboot_required');
+  }
+
+  private async nodesWithFlag(
     cluster: ClusterEntity,
+    metric: string,
   ): Promise<Set<string>> {
     const result = await this.metrics.queryInstant(
-      `max by (node) (flui_node_reboot_required{cluster_id="${promString(cluster.id)}"}) == 1`,
+      `max by (node) (${metric}{cluster_id="${promString(cluster.id)}"}) == 1`,
     );
     const names = new Set<string>();
     for (const sample of result.data?.result ?? []) {
@@ -372,16 +428,42 @@ export class NodeMaintenanceService {
     return names;
   }
 
-  private viewOf(node: k8s.V1Node, waiting: Set<string>): NodeRebootView {
-    const name = node.metadata?.name ?? '';
-    const was = node.metadata?.annotations?.[WAS_SCHEDULABLE_ANNOTATION];
-    return {
-      name,
-      rebootRequired: waiting.has(name),
-      marked: node.metadata?.labels?.[REBOOT_LABEL] === 'true',
-      unschedulable: node.spec?.unschedulable === true,
-      wasSchedulable: was === undefined ? null : was === 'true',
-    };
+  /** Only the nodes it marks get the protection and a K3s restart; the others say why. */
+  private async protectMemory(
+    cluster: ClusterEntity,
+    kubeconfig: string,
+    nodes: k8s.V1Node[],
+  ): Promise<Set<string>> {
+    const roomy = new Set<string>();
+    if (!this.memoryProtectionEnabled) return roomy;
+    const { coreApi } = this.kube.getKubeClient(kubeconfig);
+    const pods = await coreApi.listPodForAllNamespaces();
+    const requested = memoryRequestedByNode(pods.items ?? []);
+    for (const node of nodes) {
+      const name = node.metadata?.name ?? '';
+      const check = protectionCheck({
+        role:
+          node.metadata?.labels?.[CONTROL_PLANE_LABEL] === 'true'
+            ? 'server'
+            : 'agent',
+        capacityMemory: node.status?.capacity?.memory,
+        requestedBytes: requested.get(name) ?? 0,
+      });
+      if (!check.fits) {
+        this.logger.warn(
+          `${cluster.name}/${name} keeps running without the memory protection: its pods reserve ${check.requestedMi} MiB, more than the ${check.allocatableMi} MiB it would leave them`,
+        );
+        continue;
+      }
+      roomy.add(name);
+      if (node.metadata?.labels?.[MEMORY_PROTECTION_LABEL] !== 'on') {
+        await this.patchNode(kubeconfig, name, {
+          labels: { [MEMORY_PROTECTION_LABEL]: 'on' },
+        });
+      }
+    }
+    await this.kube.applyManifest(kubeconfig, memoryProtectionManifest());
+    return roomy;
   }
 
   private async patchNode(

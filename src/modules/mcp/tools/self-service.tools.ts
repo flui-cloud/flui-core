@@ -268,7 +268,7 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
       'GET /applications/:id/deferred-actions',
     ],
     description:
-      "Which maintenance window governs an application (its cluster's, its own, or none because it takes changes at any time), when it next opens, and the changes held for it with what became of each. Relay `says`.",
+      "Which maintenance window governs an application (its cluster's, its own, or none because it takes changes at any time), when it next opens, and the changes held for it with what became of each. `notice` says what the next window of its cluster will do (a server restarting, changes applied), from a day before it opens; null when it does nothing. Relay `says`.",
     scope: MCP_SCOPE.APP_READ,
     inputSchema: { id: z.string() },
     run: async (args, ctx) => ({
@@ -279,6 +279,16 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
         `/applications/${enc(args.id)}/deferred-actions`,
       ),
     }),
+  }),
+
+  defineTool({
+    name: 'maintenance_notices',
+    routes: ['GET /maintenance/notices'],
+    description:
+      "What the next maintenance windows will do to the applications the person can read: one notice per cluster, from a day before its window opens until the work is done, with the applications it touches. Empty when no window has anything to do. Relay each notice's `says`; times are in `opensAt`/`closesAt`.",
+    scope: MCP_SCOPE.APP_READ,
+    inputSchema: {},
+    run: (_args, ctx) => ctx.api.get('/maintenance/notices'),
   }),
 
   defineTool({

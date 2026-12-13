@@ -1,5 +1,8 @@
 import chalk from 'chalk';
-import type { DeferredAction } from './services/cli-app.service';
+import type {
+  DeferredAction,
+  MaintenanceNotice,
+} from './services/cli-app.service';
 
 export function printOpening(next: string | null): void {
   if (!next) return;
@@ -26,4 +29,15 @@ export function printDeferred(rows: DeferredAction[]): void {
     console.log(`  ${chalk.cyan('•')} ${row.says} ${state}  ${askedBy}`);
     if (row.outcome) console.log(`      ${chalk.dim(row.outcome)}`);
   }
+}
+
+export function printNotice(
+  notice: MaintenanceNotice | null | undefined,
+): void {
+  if (!notice) return;
+  const tone = notice.state === 'open' ? chalk.yellow : chalk.cyan;
+  console.log('');
+  console.log(`  ${tone(notice.says)}`);
+  for (const line of notice.planned)
+    console.log(`    ${chalk.dim('·')} ${line}`);
 }

@@ -112,6 +112,13 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     why: 'List the applications you own.',
   },
   {
+    // Filtered by ownership like the listings: a notice is only ever about a
+    // cluster that runs an application the caller may read.
+    verbs: ['GET'],
+    pattern: '/maintenance/notices',
+    why: 'See what the next maintenance window will do to your applications.',
+  },
+  {
     // The shape the interface and the CLI actually render from — composed
     // installs collapsed into one entry. Allowing only the flat listing above
     // left every workload screen empty while the API answered 200 to a route

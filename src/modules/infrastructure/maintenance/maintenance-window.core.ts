@@ -90,7 +90,19 @@ export function windowProblems(window: MaintenanceWindow): string[] {
  * slot is open already. Null for a window with no slot.
  */
 export function nextOpening(window: MaintenanceWindow, now: Date): Date | null {
-  let best: Date | null = null;
+  const slot = nextSlot(window, now);
+  if (!slot) return null;
+  return slot.start <= now ? now : slot.start;
+}
+
+/** The slot open at `now`, or else the next one to open. Null for a window with no slot. */
+export function nextSlot(
+  window: MaintenanceWindow,
+  now: Date,
+): { start: Date; end: Date } | null {
+  let best: { start: Date; end: Date } | null = null;
+  const openingOf = (slot: { start: Date }) =>
+    Math.max(slot.start.getTime(), now.getTime());
   for (let dayOffset = -1; dayOffset <= 7; dayOffset++) {
     const local = localParts(now, window.timezone);
     const day = new Date(
@@ -110,8 +122,14 @@ export function nextOpening(window: MaintenanceWindow, now: Date): Date | null {
       );
       const end = new Date(start.getTime() + slot.durationMinutes * 60_000);
       if (end <= now) continue;
-      const opening = start <= now ? now : start;
-      if (!best || opening < best) best = opening;
+      const candidate = { start, end };
+      if (
+        !best ||
+        openingOf(candidate) < openingOf(best) ||
+        (openingOf(candidate) === openingOf(best) && end > best.end)
+      ) {
+        best = candidate;
+      }
     }
   }
   return best;
@@ -129,7 +147,10 @@ export function describeWindow(window: MaintenanceWindow): string {
       const [h, m] = slot.start.split(':').map(Number);
       const endMinutes = (h * 60 + m + slot.durationMinutes) % (24 * 60);
       const end = `${String(Math.floor(endMinutes / 60)).padStart(2, '0')}:${String(endMinutes % 60).padStart(2, '0')}`;
-      return `${slot.days.join(', ')} ${slot.start}–${end}`;
+      const days = WEEKDAYS.every((d) => slot.days.includes(d))
+        ? 'every day'
+        : slot.days.join(', ');
+      return `${days} ${slot.start}–${end}`;
     })
     .join('; ')
     .concat(` ${window.timezone}`);

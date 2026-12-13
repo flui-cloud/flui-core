@@ -23,6 +23,25 @@ export function printNodeMaintenance(view: NodeMaintenanceView): void {
         : '';
     const boot = n.lastBoot ? chalk.dim(` · last boot ${n.lastBoot}`) : '';
     console.log(`  ${n.name}  ${state}${own}${boot}`);
+    const memory = memoryState(n);
+    if (memory) console.log(`    ${memory}`);
+  }
+}
+
+function memoryState(n: NodeMaintenanceRow): string | null {
+  switch (n.memoryProtection) {
+    case 'on':
+      return chalk.green('memory kept for the system and K3s');
+    case 'restart':
+      return chalk.yellow(
+        'memory protection written, applied when K3s restarts in the maintenance window',
+      );
+    case 'off':
+      return chalk.yellow(
+        'no memory kept for the system and K3s yet: Flui writes it once the pods here leave room for it',
+      );
+    default:
+      return null;
   }
 }
 

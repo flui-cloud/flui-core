@@ -104,6 +104,66 @@ export class SetAppMaintenanceDto {
   window?: MaintenanceWindowDto;
 }
 
+export class MaintenanceNoticeAppDto {
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  id: string;
+
+  @ApiProperty()
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  name: string;
+}
+
+export class MaintenanceNoticeDto {
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  clusterId: string;
+
+  @ApiProperty({
+    enum: ['upcoming', 'open'],
+    description: '`upcoming` from a day before the window, `open` while it is',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  state: 'upcoming' | 'open';
+
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  opensAt: string;
+
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  closesAt: string;
+
+  @ApiProperty({ description: 'The time zone the window is written in' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  timezone: string;
+
+  @ApiProperty({
+    type: [String],
+    description: 'What the window will do, one sentence each',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  planned: string[];
+
+  @ApiProperty({
+    type: [MaintenanceNoticeAppDto],
+    description: 'The applications of the caller on that cluster',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  apps: MaintenanceNoticeAppDto[];
+
+  @ApiProperty({
+    description:
+      'What the people it is for will notice, without the time, to write it in their own time zone',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  effect: string;
+
+  @ApiProperty({ description: 'The notice in one sentence' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  says: string;
+}
+
 export class AppMaintenanceDto {
   @ApiProperty({ enum: APP_MAINTENANCE_MODES })
   @Sensitivity(Sensitivity.PUBLIC)
@@ -126,6 +186,15 @@ export class AppMaintenanceDto {
   })
   @Sensitivity(Sensitivity.PUBLIC)
   says: string;
+
+  @ApiPropertyOptional({
+    type: MaintenanceNoticeDto,
+    nullable: true,
+    description:
+      "What the next window of the app's cluster will do, from a day before it opens; null when it does nothing",
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  notice?: MaintenanceNoticeDto | null;
 }
 
 export class DeferredActionDto {

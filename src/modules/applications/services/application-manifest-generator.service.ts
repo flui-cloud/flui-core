@@ -52,6 +52,7 @@ import {
 } from '../../postgres-ha/postgres-ha.types';
 import { REPLICATED_STORAGE_CLASS } from '../../replicated-volumes/replicated-volumes.constants';
 import { isAppUdpPort } from '../../../common/net/public-udp';
+import { APP_DATA_PRIORITY_CLASS, keepsData } from '../utils/app-data-priority';
 
 export interface GeneratedManifest {
   kind: ApplicationResourceKind;
@@ -1151,6 +1152,9 @@ export class ApplicationManifestGeneratorService {
   private renderNodePlacementBlock(app: ApplicationEntity): string {
     const { nodeSelector, tolerations } = this.nodePlacement(app);
     const lines: string[] = [];
+    if (keepsData(app)) {
+      lines.push(`      priorityClassName: ${APP_DATA_PRIORITY_CLASS}`);
+    }
     if (nodeSelector) {
       lines.push('      nodeSelector:');
       for (const [key, value] of Object.entries(nodeSelector)) {

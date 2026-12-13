@@ -493,7 +493,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
     name: 'cluster_node_maintenance',
     routes: ['GET /infrastructure/clusters/:clusterId/node-maintenance'],
     description:
-      "Each node's operating system on a cluster: whether it installs security updates on its own, whether it waits for a reboot, since when and for how many packages, its last boot, and whether it is being rebooted in this window; with the cluster's updates switch and next maintenance window. A node that has not reported yet shows as unknown, never as up to date.",
+      "Each node's operating system on a cluster: whether it installs security updates on its own, whether it waits for a reboot, since when and for how many packages, its last boot, whether it is being rebooted in this window, and whether K3s runs with the memory kept for it and the system (on), will get it when K3s restarts in the window (restart), or runs without it because the pods there already reserve too much (off); with the cluster's updates switch and next maintenance window. A node that has not reported yet shows as unknown, never as up to date.",
     scope: MCP_SCOPE.INFRA_READ,
     inputSchema: clusterArg,
     run: async (args, ctx) => {
