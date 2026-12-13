@@ -1,7 +1,14 @@
 import { createHash } from 'node:crypto';
 import { POD_NETWORK } from '../infrastructure/clusters/constants';
 
-export const NODE_STATUS_DIR = '/var/lib/flui/node-exporter';
+/**
+ * Outside /var/lib/flui on purpose: the own-server install creates that one
+ * readable by root alone, because the bootstrap and the join details pass
+ * through it, and node_exporter runs as its own user.
+ */
+const NODE_EXPORTER_DIR = '/var/lib/node-exporter';
+export const NODE_STATUS_DIR = `${NODE_EXPORTER_DIR}/textfile`;
+const LEGACY_NODE_STATUS_DIR = '/var/lib/flui/node-exporter';
 export const POD_CIDR = POD_NETWORK;
 
 /**
@@ -124,7 +131,8 @@ if grep -q '^drbd ' /proc/modules 2>/dev/null && command -v apt-get >/dev/null 2
 fi
 
 mkdir -p /usr/local/lib/flui ${NODE_STATUS_DIR}
-chmod 755 ${NODE_STATUS_DIR}
+chmod 755 ${NODE_EXPORTER_DIR} ${NODE_STATUS_DIR}
+rm -f ${LEGACY_NODE_STATUS_DIR}/flui_node.prom
 cat > /usr/local/lib/flui/node-status.sh <<'SCRIPT'
 ${NODE_STATUS_SCRIPT}SCRIPT
 chmod 755 /usr/local/lib/flui/node-status.sh
@@ -179,8 +187,12 @@ systemctl enable --now flui-metadata-guard.timer >/dev/null 2>&1 || log "could n
 /usr/local/lib/flui/metadata-guard.sh && log "pods cannot reach the metadata service"
 
 EXPORTER=/etc/systemd/system/node-exporter.service
-if [ -f "$EXPORTER" ] && ! grep -q -- '--collector.textfile.directory' "$EXPORTER"; then
-  awk -v dir='${NODE_STATUS_DIR}' '/--web.listen-address=/ { print "    --collector.textfile.directory=" dir " \\\\" } { print }' "$EXPORTER" > "$EXPORTER.flui" && mv "$EXPORTER.flui" "$EXPORTER"
+if [ -f "$EXPORTER" ] && ! grep -qE -- '--collector.textfile.directory=${NODE_STATUS_DIR}( |$)' "$EXPORTER"; then
+  if grep -q -- '--collector.textfile.directory=' "$EXPORTER"; then
+    sed -i 's#--collector.textfile.directory=[^ ]*#--collector.textfile.directory=${NODE_STATUS_DIR}#' "$EXPORTER"
+  else
+    awk -v dir='${NODE_STATUS_DIR}' '/--web.listen-address=/ { print "    --collector.textfile.directory=" dir " \\\\" } { print }' "$EXPORTER" > "$EXPORTER.flui" && mv "$EXPORTER.flui" "$EXPORTER"
+  fi
   systemctl daemon-reload
   systemctl restart node-exporter && log "node_exporter publishes the node status"
 fi
