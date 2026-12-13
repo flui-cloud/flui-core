@@ -34,23 +34,25 @@ export interface ReleaseManifest {
 }
 
 export const RELEASE: ReleaseManifest = {
-  version: '0.16.0-rc.22',
+  version: '0.16.0-rc.23',
   // A commit ref, not a tag: the manifests pinned by digest, nodes kept patched
   // with pods off the metadata service, the updated platform components,
   // cert-manager with its DNS webhooks in a module the platform update runs on
-  // existing clusters through the kubectl K3s ships, and the SSH sign-ins of
-  // every node counted with alerts on them.
-  bootstrapRef: 'e63c8a9',
+  // existing clusters through the kubectl K3s ships, the SSH sign-ins of
+  // every node counted with alerts on them, K3s started with memory kept for
+  // the system and itself, and the node status in a folder node_exporter can
+  // read on own servers.
+  bootstrapRef: '43ce8ef',
   images: {
     // Release tags: the tag build is what makes an image exist under the
-    // release's own name. Both repositories are tagged `v0.16.0-rc.22`, so a
+    // release's own name. Both repositories are tagged `v0.16.0-rc.23`, so a
     // rollout never waits on a pull that cannot succeed.
-    fluiApi: '0.16.0-rc.22',
-    fluiWeb: '0.16.0-rc.22',
+    fluiApi: '0.16.0-rc.23',
+    fluiWeb: '0.16.0-rc.23',
     // Pinned by its own version, not the platform's: 0.8.x is the sign-in
     // relay that asks the API and serves the trial notice page, which this
     // API's gateway and sandbox installs expect.
-    fluiAuthz: '0.8.2',
+    fluiAuthz: '0.8.3',
   },
   k3s: { version: 'v1.35.11+k3s1' },
   systemComponents: {
@@ -104,7 +106,7 @@ export interface KnowledgeSources {
 
 export const KNOWLEDGE_SOURCES: KnowledgeSources = {
   docsRepo: 'dawit-io/flui-docs',
-  docsRef: '2c7afd5145e27378da93bc3193bf3149074cda32',
+  docsRef: '580e0c954956a57e6eef30c8b719f1d627216ffa',
   specRepo: 'flui-cloud/flui-spec',
   specRef: 'v0.13.0',
 };
