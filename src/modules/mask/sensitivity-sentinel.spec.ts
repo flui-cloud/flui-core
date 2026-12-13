@@ -3163,6 +3163,12 @@ const MASK_EXEMPT: string[] = [
   'SandboxTenancyDto.reapAttempts', // modules/sandbox/dto/sandbox-tenancy.dto.ts
   'SandboxTenancyDto.reapedAt', // modules/sandbox/dto/sandbox-tenancy.dto.ts
   'SandboxTenancyDto.state', // modules/sandbox/dto/sandbox-tenancy.dto.ts
+  'SandboxTestGuestDto.email', // modules/sandbox/dto/sandbox-guest-test.dto.ts
+  'SandboxTestGuestDto.groups', // modules/sandbox/dto/sandbox-guest-test.dto.ts
+  'SandboxTestGuestDto.idpUserId', // modules/sandbox/dto/sandbox-guest-test.dto.ts
+  'SandboxTestGuestDto.invited', // modules/sandbox/dto/sandbox-guest-test.dto.ts
+  'SandboxTestGuestDto.userId', // modules/sandbox/dto/sandbox-guest-test.dto.ts
+  'SandboxTestGuestDto.username', // modules/sandbox/dto/sandbox-guest-test.dto.ts
   'SandboxTestVisitorDto.groups', // modules/sandbox/dto/sandbox-visitor-test.dto.ts
   'SandboxTestVisitorDto.idpUserId', // modules/sandbox/dto/sandbox-visitor-test.dto.ts
   'SandboxTestVisitorDto.userId', // modules/sandbox/dto/sandbox-visitor-test.dto.ts

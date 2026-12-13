@@ -26,6 +26,11 @@ import {
   SandboxVisitorTestService,
   visitorTestRouteEnabled,
 } from './services/sandbox-visitor-test.service';
+import { SandboxGuestTestController } from './sandbox-guest-test.controller';
+import {
+  SandboxGuestTestService,
+  guestTestRouteEnabled,
+} from './services/sandbox-guest-test.service';
 import { SandboxVisitorEntity } from './entities/sandbox-visitor.entity';
 import { SandboxVisitorPoolEntity } from './entities/sandbox-visitor-pool.entity';
 import { SandboxVisitorAdmissionEntity } from './entities/sandbox-visitor-admission.entity';
@@ -146,6 +151,7 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
     SandboxVisitorUpgradeController,
     SandboxVisitorStatsController,
     ...(visitorTestRouteEnabled() ? [SandboxVisitorTestController] : []),
+    ...(guestTestRouteEnabled() ? [SandboxGuestTestController] : []),
   ],
   providers: [
     { provide: SANDBOX_CONFIG, useFactory: () => loadSandboxConfig() },
@@ -174,6 +180,7 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
     SandboxSchedulerService,
     SandboxStorageQuotaService,
     SandboxVisitorTestService,
+    SandboxGuestTestService,
     { provide: VISITOR_CONFIG, useFactory: () => loadVisitorConfig() },
     { provide: VISITOR_THROTTLER, useFactory: () => sharedThrottlerStorage() },
     { provide: VISITOR_FETCH, useValue: fetch },

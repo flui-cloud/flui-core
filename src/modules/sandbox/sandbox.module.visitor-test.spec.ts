@@ -4,10 +4,13 @@ jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
 
-const controllersWith = (flag: string | undefined): string[] => {
-  const before = process.env.SANDBOX_VISITOR_TEST_ROUTE;
-  if (flag === undefined) delete process.env.SANDBOX_VISITOR_TEST_ROUTE;
-  else process.env.SANDBOX_VISITOR_TEST_ROUTE = flag;
+const controllersWith = (
+  flag: string | undefined,
+  variable = 'SANDBOX_VISITOR_TEST_ROUTE',
+): string[] => {
+  const before = process.env[variable];
+  if (flag === undefined) delete process.env[variable];
+  else process.env[variable] = flag;
   let names: string[] = [];
   jest.isolateModules(() => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- the module reads the flag as it loads, so it is loaded once per flag
@@ -18,8 +21,8 @@ const controllersWith = (flag: string | undefined): string[] => {
       }>
     ).map((c) => c.name);
   });
-  if (before === undefined) delete process.env.SANDBOX_VISITOR_TEST_ROUTE;
-  else process.env.SANDBOX_VISITOR_TEST_ROUTE = before;
+  if (before === undefined) delete process.env[variable];
+  else process.env[variable] = before;
   return names;
 };
 
@@ -34,5 +37,25 @@ describe('the visitor test route', () => {
 
   it('always registers the visitors’ entrance', () => {
     expect(controllersWith(undefined)).toContain('SandboxVisitorController');
+  });
+});
+
+describe('the guest test route', () => {
+  const GUEST = 'SANDBOX_GUEST_TEST_ROUTE';
+
+  it('is not even registered unless switched on', () => {
+    expect(controllersWith(undefined, GUEST)).not.toContain(
+      'SandboxGuestTestController',
+    );
+    expect(controllersWith('1', GUEST)).not.toContain(
+      'SandboxGuestTestController',
+    );
+    expect(controllersWith('true', GUEST)).toContain(
+      'SandboxGuestTestController',
+    );
+  });
+
+  it('is its own switch: the visitors’ one does not open it', () => {
+    expect(controllersWith('true')).not.toContain('SandboxGuestTestController');
   });
 });
