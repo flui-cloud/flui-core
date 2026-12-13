@@ -30,6 +30,12 @@ type InstallationValidation =
   | { skipped: string };
 import { ConfigStorage } from '../lib/config-storage';
 import { resolveClusterRef } from '../lib/resolve-cluster';
+import { linkAfterDeploy } from '../lib/repo-link/deploy-link';
+import {
+  localDeployLinkIo,
+  printDeployLink,
+  runsInCi,
+} from '../lib/repo-link/deploy-link-io';
 import { detectFrameworkFromProject } from '../lib/framework-detector';
 import { runFrameworkPostChecks } from '../lib/framework-postchecks';
 import { validate, parseYaml } from '@flui-cloud/spec';
@@ -235,6 +241,11 @@ export default class Deploy extends Command {
       description:
         'Override the API base URL (e.g. http://localhost:3000/api/v1) for local-API testing against an unreleased backend. Default: active profile.',
     }),
+    'no-link': Flags.boolean({
+      description:
+        "Do not record this installation in the repository's link (.flui/link.local.json), which lets coding agents in the repository find the application. Also skipped in CI and with FLUI_NO_LINK=1",
+      default: false,
+    }),
   };
 
   async run(): Promise<void> {
@@ -289,7 +300,45 @@ export default class Deploy extends Command {
     if (kind === 'Application') {
       await this.runSourceDeploy(apiClient, raw, flags, filePath);
     } else {
-      await this.runCatalogDeploy(apiClient, raw, flags);
+      await this.runCatalogDeploy(apiClient, raw, flags, filePath);
+    }
+  }
+
+  private async recordLink(
+    filePath: string,
+    app: string,
+    cluster: string | undefined,
+    flags: Record<string, unknown>,
+  ): Promise<void> {
+    if (
+      flags['no-link'] ||
+      flags['api-url'] ||
+      process.env.FLUI_NO_LINK ||
+      runsInCi()
+    ) {
+      return;
+    }
+    const storage = new ConfigStorage();
+    const apiUrl = storage.getApiUrl();
+    if (!apiUrl) return;
+    try {
+      const result = await linkAfterDeploy(
+        {
+          manifest: filePath,
+          apiUrl,
+          profile: storage.profile,
+          app,
+          cluster,
+        },
+        localDeployLinkIo(!!process.stdin.isTTY && !!process.stdout.isTTY),
+      );
+      printDeployLink(result);
+    } catch (error) {
+      console.log(
+        chalk.yellow(
+          `  ! The repository link was not recorded: ${(error as Error)?.message ?? error}\n`,
+        ),
+      );
     }
   }
 
@@ -442,6 +491,7 @@ export default class Deploy extends Command {
       );
     }
     console.log('');
+    await this.recordLink(filePath, deploy.slug, clusterName, flags);
 
     const detach = (flags.detach as boolean) || (flags['no-wait'] as boolean);
 
@@ -642,6 +692,7 @@ export default class Deploy extends Command {
     apiClient: ApiClient,
     yaml: string,
     flags: Record<string, unknown>,
+    filePath: string,
   ): Promise<void> {
     let resolved: Awaited<ReturnType<typeof resolveClusterRef>>;
     try {
@@ -716,6 +767,7 @@ export default class Deploy extends Command {
       }
       this.exit(1);
     }
+    await this.recordLink(filePath, install.slug, clusterName, flags);
 
     const noWait = (flags['no-wait'] as boolean) || (flags.detach as boolean);
     if (noWait) {

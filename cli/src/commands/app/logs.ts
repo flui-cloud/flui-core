@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { CliAppService } from '../../lib/services/cli-app.service';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
+import { envFlag, linkedAppTarget } from '../../lib/repo-link/linked-env';
 
 export default class AppLogs extends Command {
   static readonly description = 'Fetch logs for an application';
@@ -16,12 +17,14 @@ export default class AppLogs extends Command {
 
   static readonly args = {
     name: Args.string({
-      description: 'Application name or slug',
-      required: true,
+      description:
+        'Application name or slug (default: the application linked to this repository)',
+      required: false,
     }),
   };
 
   static readonly flags = {
+    env: envFlag,
     cluster: Flags.string({
       char: 'c',
       description:
@@ -51,12 +54,17 @@ export default class AppLogs extends Command {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(AppLogs);
-    const spinner = ora(`Fetching logs for "${args.name}"...`).start();
+    const target = await linkedAppTarget({
+      env: flags.env,
+      app: args.name,
+      cluster: flags.cluster,
+    }).catch((error: Error) => this.error(error.message));
+    const spinner = ora(`Fetching logs for "${target.app}"...`).start();
 
     try {
-      const { id: clusterId } = await resolveClusterRef(flags.cluster);
+      const { id: clusterId } = await resolveClusterRef(target.cluster);
       const service = await CliAppService.create(clusterId);
-      const app = await service.getAppByName(args.name);
+      const app = await service.getAppByName(target.app);
 
       // Per application: the route derives namespace and workload from the
       // application record, which is what the old `--namespace` flag claimed to
@@ -78,16 +86,16 @@ export default class AppLogs extends Command {
       if (result.logs.length === 0) {
         const levelHint = flags.level ? ` at level "${flags.level}"` : '';
         console.log(
-          chalk.yellow(`\n  No logs found for "${args.name}"${levelHint}.\n`),
+          chalk.yellow(`\n  No logs found for "${target.app}"${levelHint}.\n`),
         );
         return;
       }
 
       const header = flags.level
         ? chalk.cyan(
-            `\n  Logs for ${args.name} (level: ${flags.level}) — ${result.count} lines\n`,
+            `\n  Logs for ${target.app} (level: ${flags.level}) — ${result.count} lines\n`,
           )
-        : chalk.cyan(`\n  Logs for ${args.name} — ${result.count} lines\n`);
+        : chalk.cyan(`\n  Logs for ${target.app} — ${result.count} lines\n`);
       console.log(header);
 
       for (const entry of result.logs) {

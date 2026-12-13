@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { CliAppService } from '../../lib/services/cli-app.service';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
+import { envFlag, linkedAppTarget } from '../../lib/repo-link/linked-env';
 import {
   udpPortLine,
   udpPortsHint,
@@ -19,12 +20,14 @@ export default class AppStatus extends Command {
 
   static readonly args = {
     name: Args.string({
-      description: 'Application name or slug',
-      required: true,
+      description:
+        'Application name or slug (default: the application linked to this repository)',
+      required: false,
     }),
   };
 
   static readonly flags = {
+    env: envFlag,
     cluster: Flags.string({
       char: 'c',
       description:
@@ -40,12 +43,17 @@ export default class AppStatus extends Command {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(AppStatus);
-    const spinner = ora(`Fetching status for "${args.name}"...`).start();
+    const target = await linkedAppTarget({
+      env: flags.env,
+      app: args.name,
+      cluster: flags.cluster,
+    }).catch((error: Error) => this.error(error.message));
+    const spinner = ora(`Fetching status for "${target.app}"...`).start();
 
     try {
-      const { id: clusterId } = await resolveClusterRef(flags.cluster);
+      const { id: clusterId } = await resolveClusterRef(target.cluster);
       const service = await CliAppService.create(clusterId);
-      const app = await service.getAppByName(args.name);
+      const app = await service.getAppByName(target.app);
       const [runtime, endpoints, availability, udpPorts] = await Promise.all([
         service.getRuntime(app.id),
         service.listEndpoints(app.id).catch(() => []),
@@ -113,7 +121,7 @@ export default class AppStatus extends Command {
         console.log(
           `  ${chalk.bold('Pending:')}    ${chalk.yellow('restart to apply')} ${detail}`,
         );
-        console.log(chalk.dim(`  flui app restart ${args.name}`));
+        console.log(chalk.dim(`  flui app restart ${target.app}`));
       }
       for (const pod of runtime.pods ?? []) {
         const where = pod.node

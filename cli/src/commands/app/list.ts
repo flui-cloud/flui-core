@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { CliAppService, AppGroup } from '../../lib/services/cli-app.service';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
+import { envFlag, useLinkedEnvironment } from '../../lib/repo-link/linked-env';
 
 export default class AppList extends Command {
   static readonly description = 'List all applications in the cluster';
@@ -14,6 +15,7 @@ export default class AppList extends Command {
   ];
 
   static readonly flags = {
+    env: envFlag,
     cluster: Flags.string({
       char: 'c',
       description:
@@ -34,10 +36,14 @@ export default class AppList extends Command {
 
   async run(): Promise<void> {
     const { flags } = await this.parse(AppList);
+    const target = await useLinkedEnvironment({
+      env: flags.env,
+      cluster: flags.cluster,
+    }).catch((error: Error) => this.error(error.message));
     const spinner = ora('Fetching applications...').start();
 
     try {
-      const { id: clusterId } = await resolveClusterRef(flags.cluster);
+      const { id: clusterId } = await resolveClusterRef(target.cluster);
       const service = await CliAppService.create(clusterId);
       const groups = await service.listAppGroups();
 

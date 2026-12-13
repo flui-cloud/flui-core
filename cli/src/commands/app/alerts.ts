@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { CliAppService, AppAlert } from '../../lib/services/cli-app.service';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
+import { envFlag, linkedAppTarget } from '../../lib/repo-link/linked-env';
 
 export default class AppAlerts extends Command {
   static readonly description =
@@ -16,12 +17,14 @@ export default class AppAlerts extends Command {
 
   static readonly args = {
     name: Args.string({
-      description: 'Application name or slug',
-      required: true,
+      description:
+        'Application name or slug (default: the application linked to this repository)',
+      required: false,
     }),
   };
 
   static readonly flags = {
+    env: envFlag,
     cluster: Flags.string({
       char: 'c',
       description:
@@ -46,12 +49,17 @@ export default class AppAlerts extends Command {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(AppAlerts);
-    const spinner = ora(`Fetching alerts for "${args.name}"...`).start();
+    const target = await linkedAppTarget({
+      env: flags.env,
+      app: args.name,
+      cluster: flags.cluster,
+    }).catch((error: Error) => this.error(error.message));
+    const spinner = ora(`Fetching alerts for "${target.app}"...`).start();
 
     try {
-      const { id: clusterId } = await resolveClusterRef(flags.cluster);
+      const { id: clusterId } = await resolveClusterRef(target.cluster);
       const service = await CliAppService.create(clusterId);
-      const app = await service.getAppByName(args.name);
+      const app = await service.getAppByName(target.app);
       const res = await service.getAlerts(app.id, {
         status: flags.firing ? 'firing' : undefined,
         limit: flags.limit,
@@ -63,7 +71,7 @@ export default class AppAlerts extends Command {
         return;
       }
 
-      console.log(chalk.cyan(`\n  Alerts — ${app.name ?? args.name}`));
+      console.log(chalk.cyan(`\n  Alerts — ${app.name ?? target.app}`));
       console.log(
         chalk.dim(
           `  firing=${res.firing}  shown=${res.alerts.length}  ` +

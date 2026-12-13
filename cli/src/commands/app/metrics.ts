@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { CliAppService } from '../../lib/services/cli-app.service';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
+import { envFlag, linkedAppTarget } from '../../lib/repo-link/linked-env';
 import { formatBytes } from '../../lib/format-bytes';
 
 export default class AppMetrics extends Command {
@@ -16,12 +17,14 @@ export default class AppMetrics extends Command {
 
   static readonly args = {
     name: Args.string({
-      description: 'Application name or slug',
-      required: true,
+      description:
+        'Application name or slug (default: the application linked to this repository)',
+      required: false,
     }),
   };
 
   static readonly flags = {
+    env: envFlag,
     cluster: Flags.string({
       char: 'c',
       description:
@@ -37,12 +40,17 @@ export default class AppMetrics extends Command {
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(AppMetrics);
-    const spinner = ora(`Fetching metrics for "${args.name}"...`).start();
+    const target = await linkedAppTarget({
+      env: flags.env,
+      app: args.name,
+      cluster: flags.cluster,
+    }).catch((error: Error) => this.error(error.message));
+    const spinner = ora(`Fetching metrics for "${target.app}"...`).start();
 
     try {
-      const { id: clusterId } = await resolveClusterRef(flags.cluster);
+      const { id: clusterId } = await resolveClusterRef(target.cluster);
       const service = await CliAppService.create(clusterId);
-      const app = await service.getAppByName(args.name);
+      const app = await service.getAppByName(target.app);
       const [res, checks, advice] = await Promise.all([
         service.getMetrics(app.id),
         service.getHealthChecks(app.id).catch(() => null),
