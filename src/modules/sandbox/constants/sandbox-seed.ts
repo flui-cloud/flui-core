@@ -5,7 +5,7 @@
  */
 export const SANDBOX_FAST_CATALOG: string[] = [
   'code-server',
-  'flui-demo-activity',
+  'flui-lab',
   'umami',
 ];
 

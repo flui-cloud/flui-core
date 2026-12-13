@@ -1,0 +1,172 @@
+kind: CatalogApp
+apiVersion: flui.cloud/v1beta1
+
+metadata:
+  id: flui-lab
+  name: Flui Lab
+  description: >
+    A small app made to try Flui with buttons. Each button puts the app in one
+    situation (errors, slow answers, memory near its limit, a crash, a copy that
+    is not ready, rows deleted by mistake) and says where Flui shows it, which
+    alert follows and what to ask the assistant. PostgreSQL keeps the rows,
+    Redis caches a slow query and keeps the copies in step.
+  appKind: APPLICATION
+  category: demo
+  tags:
+    - demo
+    - starter
+    - observability
+    - composed
+  license: MIT
+  version: '1.0.0'
+  maintainedAt: '2026-12-13'
+  links:
+    source: https://github.com/flui-cloud/flui-lab
+  ratings:
+    wow: 4
+    utility: 5
+    euFit: 5
+    community: 3
+
+spec:
+  type: composed
+
+  domain:
+    auto: true
+    tls: true
+    userCustomizable: true
+
+  networking:
+    internal: lab.internal
+
+  components:
+    - name: postgres
+      engine: postgres
+      image:
+        registry: docker.io
+        repository: library/postgres
+        tag: '16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d'
+      ports:
+        - name: postgres
+          internal: 5432
+          expose: false
+          protocol: tcp
+      volumes:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+          required: true
+          size: 1Gi
+      persistence:
+        scope: dedicated
+      env:
+        - name: POSTGRES_DB
+          value: '{{app.id}}'
+        - name: POSTGRES_USER
+          value: '{{app.id}}'
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            generate: secret
+            length: 32
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+      resources:
+        requests: { cpu: 50m, memory: 64Mi }
+        limits: { cpu: 500m, memory: 256Mi }
+      scaling:
+        horizontal: { enabled: false }
+        vertical: { enabled: false }
+      healthcheck:
+        type: exec
+        command: [pg_isready, -U, '{{env.POSTGRES_USER}}']
+        initialDelay: 10s
+        interval: 10s
+        timeout: 5s
+        retries: 5
+
+    - name: redis
+      engine: redis
+      image:
+        registry: docker.io
+        repository: library/redis
+        tag: '8-alpine@sha256:5af80107c1eeecb484a2269b80a26d12bfa6521787da4663bd9f19f60a163483'
+      ports:
+        - name: redis
+          internal: 6379
+          expose: false
+          protocol: tcp
+      env:
+        - name: REDIS_PASSWORD
+          valueFrom:
+            generate: secret
+            length: 32
+      # A cache only: nothing written to disk, the oldest keys go first when full.
+      startCommand: exec redis-server --requirepass "$REDIS_PASSWORD" --save "" --appendonly no --maxmemory 48mb --maxmemory-policy allkeys-lru
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+        limits: { cpu: 250m, memory: 64Mi }
+      scaling:
+        horizontal: { enabled: false }
+        vertical: { enabled: false }
+      healthcheck:
+        type: exec
+        command: [redis-cli, ping]
+        initialDelay: 5s
+        interval: 10s
+        timeout: 3s
+        retries: 5
+
+    - name: app
+      dependsOn: [postgres, redis]
+      image:
+        registry: ghcr.io
+        repository: flui-cloud/flui-lab
+        tag: '1.0.0@sha256:19d5c3cb9bb7904d7cff918888f4a149b1962419d57ab733f52871f0b7dccfd5'
+      ports:
+        - name: http
+          internal: 8080
+          expose: true
+          protocol: http
+      env:
+        - name: MESSAGE
+          value: Hello from Flui
+          userEditable: true
+          description: Shown on the page. Change it to see the app restart with the new value.
+        - name: PGHOST
+          value: '{{components.postgres.host}}'
+        - name: PGPORT
+          value: '5432'
+        - name: PGUSER
+          value: '{{components.postgres.env.POSTGRES_USER}}'
+        - name: PGPASSWORD
+          value: '{{components.postgres.env.POSTGRES_PASSWORD}}'
+        - name: PGDATABASE
+          value: '{{components.postgres.env.POSTGRES_DB}}'
+        - name: REDIS_HOST
+          value: '{{components.redis.host}}'
+        - name: REDIS_PORT
+          value: '6379'
+        - name: REDIS_PASSWORD
+          value: '{{components.redis.env.REDIS_PASSWORD}}'
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { cpu: 500m, memory: 256Mi }
+      scaling:
+        horizontal: { enabled: false }
+        vertical: { enabled: false }
+      healthcheck:
+        type: http
+        path: /ready
+        port: 8080
+        initialDelay: 2s
+        interval: 5s
+        timeout: 3s
+        retries: 3
+
+  auth:
+    mode: none
+
+  smokeTest:
+    type: http
+    path: /health
+    expectedStatus: 200
+    timeoutSeconds: 60
