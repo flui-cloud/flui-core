@@ -117,7 +117,18 @@ describe('measureRows', () => {
       ['', 'source pooler left paused'],
       ['Cut', 'worker (transaction open about 6.1s)'],
       ['', 'unnamed client'],
-      ['Write pause', '8.0s (writes waited in the poolers, none failed)'],
+      [
+        'Write pause',
+        '8.0s (writes waited in the poolers; 2 cut at the deadline)',
+      ],
+    ]);
+  });
+
+  it('says none failed only when the poolers cut nobody', () => {
+    expect(
+      measureRows({ writePauseMs: 7800, writePauseEndedBy: 'resume' }),
+    ).toEqual([
+      ['Write pause', '7.8s (writes waited in the poolers, none failed)'],
     ]);
   });
 

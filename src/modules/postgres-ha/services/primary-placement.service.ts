@@ -13,8 +13,8 @@ import { primaryPlacement } from '../utils/primary-placement.core';
 /**
  * Brings the primary of each highly available Postgres back to a location for
  * data after a failover put it in the voting one, where every write of the
- * applications would cross the far link. A planned switchover: writes pause
- * for a few seconds, and no confirmed write is lost.
+ * applications would cross the far link. A planned switchover: writes wait
+ * about ten seconds, and no confirmed write is lost.
  */
 @Injectable()
 export class PrimaryPlacementService {

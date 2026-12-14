@@ -26,6 +26,7 @@ interface DatabaseHaView {
       flushLagMs: number | null;
     }>;
   } | null;
+  cannotEnable?: string | null;
 }
 
 const DURABILITY = {
@@ -60,7 +61,11 @@ function stateLines(view: DatabaseHaView, ref: string): string[] {
   if (!s) {
     return [
       '   Single instance: if its server is lost, the database is down until it returns or is restored.',
-      chalk.dim(`   Make it highly available: flui db ha ${ref} --enable`),
+      view.cannotEnable
+        ? chalk.dim(
+            `   It cannot be made highly available here: ${view.cannotEnable}`,
+          )
+        : chalk.dim(`   Make it highly available: flui db ha ${ref} --enable`),
     ];
   }
   if (s.state === 'active') {
@@ -89,9 +94,10 @@ export default class DbHa extends Command {
     'Show whether a managed PostgreSQL is highly available, or make it so.\n' +
     "With --enable, Flui builds three instances, one in each of the cluster's\n" +
     'three locations, as live copies of the database and moves the application\n' +
-    'to them without stopping it: writes pause for a few seconds. A commit waits\n' +
-    'for whichever copy answers first. The single instance is kept, stopped, as\n' +
-    'the way back. The cluster must be highly available across three locations\n' +
+    'to them without stopping it: for about ten seconds writes are refused, so\n' +
+    'the application should retry them. A commit waits for whichever copy\n' +
+    'answers first. The single instance is kept, stopped, as the way back.\n' +
+    'The cluster must be highly available across three locations\n' +
     '(flui cluster ha).';
 
   static readonly examples = [

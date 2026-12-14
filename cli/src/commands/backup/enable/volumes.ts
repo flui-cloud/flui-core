@@ -16,9 +16,12 @@ import {
 export default class BackupEnableVolumes extends Command {
   static readonly description =
     "Protect an application's volumes on a schedule: their contents copied " +
-    'off the cluster. This is the answer for uploads, media and generated ' +
-    'files. A volume holding a database is skipped and reported, because a ' +
-    'file copy of a running database does not restore.';
+    'off the cluster, for uploads, media and generated files. A volume the ' +
+    'running application writes to is copied only with --pause, which stops ' +
+    'the application for the length of each copy; without it the run is ' +
+    'refused rather than taking a copy that may be torn. A volume holding a ' +
+    'database is skipped and reported, because a file copy of a running ' +
+    'database does not restore.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> my-app --destination <destId>',

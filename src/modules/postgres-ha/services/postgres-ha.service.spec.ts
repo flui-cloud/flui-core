@@ -183,6 +183,29 @@ describe('asking for a highly available database', () => {
     });
     expect(queued).toHaveLength(1);
   });
+
+  it('tells a single instance why it cannot be made highly available here', async () => {
+    const { service } = setup(flui(), [node('lab-master', 'fsn1')]);
+    const view = await service.view('db-1');
+    expect(view.cannotEnable).toBe(
+      'lab is not highly available across three locations yet',
+    );
+  });
+
+  it('offers it when the cluster can hold it', async () => {
+    const { service } = setup(flui(), threeLocations);
+    expect((await service.view('db-1')).cannotEnable).toBeNull();
+  });
+
+  it("names a database that is not Flui's own PostgreSQL", async () => {
+    const { service } = setup(
+      flui({ sourceConfig: { imageRef: 'pgvector/pgvector:pg17' } }),
+      threeLocations,
+    );
+    expect((await service.view('db-1')).cannotEnable).toContain(
+      'another image',
+    );
+  });
 });
 
 describe('the view of a highly available database', () => {

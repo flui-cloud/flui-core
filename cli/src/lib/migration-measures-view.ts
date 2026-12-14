@@ -58,6 +58,15 @@ const ENDED_BY: Record<string, string> = {
 
 type Row = [string, string];
 
+function endedText(m: MigrationMeasures): string {
+  if (!m.writePauseEndedBy) return 'until the destination was promoted';
+  const cut = m.pooler?.cut.length ?? 0;
+  if (m.writePauseEndedBy === 'resume' && cut > 0) {
+    return `writes waited in the poolers; ${cut} cut at the deadline`;
+  }
+  return ENDED_BY[m.writePauseEndedBy];
+}
+
 /** Label/value rows for `migrate db|full show`, straight from the API's fields. */
 export function measureRows(m: MigrationMeasures): [string, string][] {
   const rows: Row[] = [];
@@ -71,9 +80,7 @@ export function measureRows(m: MigrationMeasures): [string, string][] {
   if (m.fence) rows.push(...fenceRows(m.fence));
   if (m.pooler) rows.push(...poolerRows(m.pooler));
   if (m.writePauseMs != null) {
-    const ended = m.writePauseEndedBy
-      ? ENDED_BY[m.writePauseEndedBy]
-      : 'until the destination was promoted';
+    const ended = endedText(m);
     rows.push(['Write pause', `${seconds(m.writePauseMs)} (${ended})`]);
   }
   if (m.interruptionMs != null) {

@@ -53,6 +53,8 @@ export interface DatabaseHaView {
   state: DatabaseHaSpec | null;
   /** Read live while highly available; null when the cluster did not answer. */
   placement: DatabaseHaPlacement | null;
+  /** For a single instance: why making it highly available would be refused now, or null. */
+  cannotEnable?: string | null;
 }
 
 @Injectable()
@@ -97,7 +99,32 @@ export class PostgresHaService {
               return null;
             })
           : null,
+      ...(!app.databaseHa && { cannotEnable: await this.enableBlocker(app) }),
     };
+  }
+
+  /**
+   * The checks `activate` runs before anything moves, asked ahead so nobody is
+   * offered a step the cluster refuses. A cluster that does not answer blocks
+   * nothing here: `activate` asks again.
+   */
+  private async enableBlocker(app: ApplicationEntity): Promise<string | null> {
+    const eligibility = postgresHaEligibility(app, false);
+    if (!eligibility.eligible) {
+      return (eligibility as { reason: string }).reason;
+    }
+    try {
+      const ha = await this.clusterHa.requireThreeLocations(app.clusterId);
+      const feasibility = postgresHaFeasibility(
+        haCandidatesFrom(ha.nodes),
+        ha.topology,
+      );
+      return feasibility.feasible
+        ? null
+        : (feasibility as { reason: string }).reason;
+    } catch (err) {
+      return err instanceof BadRequestException ? err.message : null;
+    }
   }
 
   private async placement(

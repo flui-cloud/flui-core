@@ -60,12 +60,12 @@ export class PostgresHaController {
     bind: ['id'],
     sentence: 'make database {id} highly available',
     consequence:
-      "Three instances of the database are built, one in each of the cluster's three locations, and take storage there. Once they have caught up, writes stop for a few seconds while the application moves to the new primary; the single instance is then kept stopped, with its data, as the way back.",
+      "Three instances of the database are built, one in each of the cluster's three locations, and take storage there. Once they have caught up, writes stop for about ten seconds while the application moves to the new primary, and a write sent then is refused, so the application should retry it; the single instance is then kept stopped, with its data, as the way back.",
   })
   @ApiOperation({
     summary: 'Make a managed PostgreSQL highly available',
     description:
-      "Builds a highly available cluster, one instance in each of the cluster's three locations, as a live copy of the database and moves the application to it, without stopping the application: writes pause for a few seconds. A commit waits for whichever copy answers first. " +
+      "Builds a highly available cluster, one instance in each of the cluster's three locations, as a live copy of the database and moves the application to it, without stopping the application: for about ten seconds writes are refused, so the application should retry them. A commit waits for whichever copy answers first. " +
       'Refused, with the reason, when the database is not Flui-managed PostgreSQL or the cluster is not yet highly available across three locations of a validated region (`force` accepts a region Flui has not validated). Returns the operation to follow.',
   })
   @ApiParam({ name: 'id', description: 'Application id of the database' })

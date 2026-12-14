@@ -171,7 +171,7 @@ export async function resizeNode(
   for (const s of ha?.switchovers ?? []) {
     console.log(
       chalk.dim(
-        `   The primary of ${s.namespace}/${s.cluster} moves to ${s.target} first; writes pause for a few seconds.`,
+        `   The primary of ${s.namespace}/${s.cluster} moves to ${s.target} first; writes wait about ten seconds.`,
       ),
     );
   }

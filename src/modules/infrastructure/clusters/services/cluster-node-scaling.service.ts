@@ -95,6 +95,21 @@ export interface ExpandSharedVolumeRequest {
   targetSizeGb: number;
 }
 
+const PROVIDER_NAMES: Record<string, string> = {
+  hetzner: 'Hetzner Cloud',
+  scaleway: 'Scaleway',
+  ovh: 'OVHcloud',
+  contabo: 'Contabo',
+};
+
+function refusedOn(provider: string, what: string): string {
+  if (provider === 'byos') {
+    return `Flui cannot ${what} on your own servers: that is done on the machine itself, outside Flui.`;
+  }
+  const name = PROVIDER_NAMES[provider] ?? provider;
+  return `Flui cannot ${what} at ${name}: the provider gives it no way to.`;
+}
+
 @Injectable()
 export class ClusterNodeScalingService {
   private readonly logger = new Logger(ClusterNodeScalingService.name);
@@ -190,12 +205,12 @@ export class ClusterNodeScalingService {
     );
     if (!provider.changeServerType) {
       throw new BadRequestException(
-        `Provider "${cluster.provider}" does not support changeServerType.`,
+        refusedOn(cluster.provider, "change a server's size"),
       );
     }
     if (!provider.powerOffServer || !provider.powerOnServer) {
       throw new BadRequestException(
-        `Provider "${cluster.provider}" does not support power management.`,
+        refusedOn(cluster.provider, 'switch a server off and on again'),
       );
     }
 
@@ -531,7 +546,7 @@ export class ClusterNodeScalingService {
     );
     if (!provider.expandVolume) {
       throw new BadRequestException(
-        `Provider "${cluster.provider}" does not support volume resize.`,
+        refusedOn(cluster.provider, 'grow a volume'),
       );
     }
 

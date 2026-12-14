@@ -161,7 +161,7 @@ export const DB_SESSIONS_TOOLS: ToolDef[] = [
     name: 'db_ha_enable',
     routes: ['POST /applications/:id/db/high-availability'],
     description:
-      "Make a managed PostgreSQL highly available (pass the database application id). Flui builds three instances, one in each of the cluster's three locations, as live copies of the running one, and moves the application to them without stopping it; writes pause for a few seconds and the single instance is kept, stopped, as the way back. A commit waits for whichever copy answers first, which is the close location in practice. Refused with the reason when the database is not Flui's own PostgreSQL, or the cluster is not yet highly available across three locations of a validated region; `force` accepts a region Flui has not validated. A person approves it before it happens. Returns the operation; follow it with db_ha_get.",
+      "Make a managed PostgreSQL highly available (pass the database application id). Flui builds three instances, one in each of the cluster's three locations, as live copies of the running one, and moves the application to them without stopping it; for about ten seconds writes are refused, so the application should retry them, and the single instance is kept, stopped, as the way back. A commit waits for whichever copy answers first, which is the close location in practice. Refused with the reason when the database is not Flui's own PostgreSQL, or the cluster is not yet highly available across three locations of a validated region; `force` accepts a region Flui has not validated. A person approves it before it happens. Returns the operation; follow it with db_ha_get.",
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       id: z.string(),
