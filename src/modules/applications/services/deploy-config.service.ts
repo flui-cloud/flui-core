@@ -11,6 +11,8 @@ export class DeployConfigService {
     'FLUI_CATALOG_INSTALL_WAIT_TIMEOUT_MS';
   private static readonly ENV_CATALOG_INSTALL_POLL_INTERVAL_MS =
     'FLUI_CATALOG_INSTALL_POLL_INTERVAL_MS';
+  private static readonly ENV_IMAGE_DOWNLOAD_GRACE_MS =
+    'FLUI_DEPLOY_IMAGE_DOWNLOAD_GRACE_MS';
 
   private static readonly DEFAULT_READINESS_TIMEOUT_MS = 5 * 60 * 1000;
   private static readonly DEFAULT_READINESS_TIMEOUT_WITH_VOLUMES_MS =
@@ -18,6 +20,7 @@ export class DeployConfigService {
   private static readonly DEFAULT_CATALOG_INSTALL_WAIT_TIMEOUT_MS =
     15 * 60 * 1000;
   private static readonly DEFAULT_CATALOG_INSTALL_POLL_INTERVAL_MS = 3_000;
+  private static readonly DEFAULT_IMAGE_DOWNLOAD_GRACE_MS = 10 * 60 * 1000;
 
   private readonly logger = new Logger(DeployConfigService.name);
 
@@ -40,6 +43,18 @@ export class DeployConfigService {
     return this.readPositiveInt(
       DeployConfigService.ENV_CATALOG_INSTALL_WAIT_TIMEOUT_MS,
       DeployConfigService.DEFAULT_CATALOG_INSTALL_WAIT_TIMEOUT_MS,
+    );
+  }
+
+  /**
+   * How much longer than the readiness timeout a deploy keeps waiting while an
+   * image is still downloading, on a server whose network is slow or drops
+   * requests. Waits that cover a deploy add it to their own.
+   */
+  getImageDownloadGraceMs(): number {
+    return this.readPositiveInt(
+      DeployConfigService.ENV_IMAGE_DOWNLOAD_GRACE_MS,
+      DeployConfigService.DEFAULT_IMAGE_DOWNLOAD_GRACE_MS,
     );
   }
 

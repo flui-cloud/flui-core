@@ -497,10 +497,13 @@ export class ApplicationDeployProcessor {
           area
             ? fitStackToArea(
                 appForManifests,
-                await this.applicationsRepository.findAreaMembers(
-                  appForManifests.clusterId,
-                  appForManifests.k8sNamespace,
-                ),
+                [
+                  ...(await this.applicationsRepository.findAreaMembers(
+                    appForManifests.clusterId,
+                    appForManifests.k8sNamespace,
+                  )),
+                  ...(job.data.pendingSiblings ?? []),
+                ],
                 loadSandboxQuota(),
                 await this.othersInArea(kubeconfig, appForManifests),
               )
@@ -586,6 +589,17 @@ export class ApplicationDeployProcessor {
         kubeconfig,
         app,
         manifests,
+        (images) =>
+          this.eventsGateway.emitOperationProgress(applicationId, {
+            appId: applicationId,
+            operationId,
+            operationType: opType,
+            percentage: 60,
+            currentStep: 4,
+            totalSteps: 5,
+            message: `Still downloading ${images.join(', ')}: it is taking longer than usual`,
+            timestamp: new Date(),
+          }),
       );
       const settledStatus = waitingForRoom
         ? ApplicationStatus.WAITING_FOR_ROOM
@@ -938,8 +952,13 @@ export class ApplicationDeployProcessor {
     kubeconfig: string,
     app: ApplicationEntity,
     manifests: GeneratedManifest[],
+    onDownloading?: (images: string[]) => void,
   ): Promise<boolean> {
     let waitingForRoom = false;
+    const download = {
+      graceMs: this.deployConfig.getImageDownloadGraceMs(),
+      onDownloading,
+    };
     const waitableKinds = new Set(['Deployment', 'StatefulSet', 'DaemonSet']);
     const hasVolumes = (app.volumes?.length ?? 0) > 0;
     const timeoutMs = this.deployConfig.getReadinessTimeoutMs(hasVolumes);
@@ -957,6 +976,7 @@ export class ApplicationDeployProcessor {
             app.k8sNamespace,
             timeoutMs,
             `flui-app-id=${app.id}`,
+            download,
           );
         } catch (err) {
           if (!(err instanceof WaitingForRoomError)) throw err;

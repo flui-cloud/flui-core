@@ -98,6 +98,7 @@ function run(options: Record<string, boolean>, existing: unknown[] = []) {
     deployConfig: {
       getCatalogInstallWaitTimeoutMs: () => 1000,
       getCatalogInstallPollIntervalMs: () => 1,
+      getImageDownloadGraceMs: () => 0,
     },
     poolers: {
       newSpec: jest.fn((mode: string) => ({ enabled: true, mode })),

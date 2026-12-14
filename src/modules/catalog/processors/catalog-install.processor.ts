@@ -13,6 +13,7 @@ import { ApplicationService } from '../../applications/services/application.serv
 import { ApplicationDeployService } from '../../applications/services/application-deploy.service';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
+import type { StackMember } from '../../applications/utils/guest-area-fit';
 import { DeployConfigService } from '../../applications/services/deploy-config.service';
 import { ApplicationStatus } from '../../applications/enums/application-status.enum';
 import { ApplicationSourceType } from '../../applications/enums/application-source-type.enum';
@@ -465,7 +466,7 @@ export class CatalogInstallProcessor {
       );
       if (!deployResult.ok) {
         throw new Error(
-          `Deploy failed for application ${application.id}: ${deployResult.error ?? 'unknown'}`,
+          `${application.name} did not start: ${deployResult.error ?? 'unknown'}`,
         );
       }
 
@@ -1181,6 +1182,44 @@ export class CatalogInstallProcessor {
     }));
   }
 
+  private componentFootprint(
+    component: CatalogComponent,
+    install: CatalogInstallEntity,
+  ) {
+    return {
+      resources: this.applyResourceOverrides(
+        this.mapResources(component.resources),
+        install.resourceOverrides,
+      ),
+      scaling: this.mapScaling(component.scaling),
+      replicas: component.scaling.horizontal.enabled
+        ? (component.scaling.horizontal.min ?? 1)
+        : 1,
+      companions:
+        this.resolveCompanions(
+          (component as { companions?: CatalogCompanions }).companions,
+          install,
+        ) ??
+        this.continuousBackupCompanions(component.engine, component.volumes),
+    };
+  }
+
+  /** The components still to be created, so the first ones deployed leave them their share of a guest's area. */
+  private siblingsToCome(
+    order: CatalogComponent[],
+    index: number,
+    existing: Map<string, unknown>,
+    install: CatalogInstallEntity,
+  ): StackMember[] {
+    return order
+      .slice(index + 1)
+      .filter((c) => !existing.has(c.name))
+      .map((c) => ({
+        id: `pending:${c.name}`,
+        ...this.componentFootprint(c, install),
+      }));
+  }
+
   private mapResources(r: CatalogResources): CreateApplicationDto['resources'] {
     return {
       cpu: {
@@ -1536,7 +1575,8 @@ export class CatalogInstallProcessor {
     pollMs: number,
   ): Promise<{ ok: boolean; error?: string }> {
     const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
+    const limitMs = timeoutMs + this.deployConfig.getImageDownloadGraceMs();
+    while (Date.now() - start < limitMs) {
       const op = await this.operationRepo.findOne({
         where: { id: operationId },
       });
@@ -1559,7 +1599,7 @@ export class CatalogInstallProcessor {
     }
     return {
       ok: false,
-      error: `deploy did not complete within ${timeoutMs}ms`,
+      error: `deploy did not complete within ${limitMs}ms`,
     };
   }
 
@@ -1777,6 +1817,14 @@ export class CatalogInstallProcessor {
         application.id,
         imageRef,
         install.userId,
+        {
+          pendingSiblings: this.siblingsToCome(
+            order,
+            i,
+            existingByComponent,
+            install,
+          ),
+        },
       );
       const deployResult = await this.waitForDeployOperation(
         deployOp.id,
@@ -1795,7 +1843,7 @@ export class CatalogInstallProcessor {
           degradedComponents.push(component.name);
         } else {
           throw new Error(
-            `Deploy failed for component ${component.name} (app ${application.id}): ${deployResult.error ?? 'unknown'}`,
+            `${install.displayName} (${component.name}) did not start: ${deployResult.error ?? 'unknown'}`,
           );
         }
       }
@@ -1981,14 +2029,7 @@ export class CatalogInstallProcessor {
       // cluster got the manifest's own numbers instead. The ceiling applies to
       // every component alike — a per-component form would need a per-component
       // field, which the request shape does not carry.
-      resources: this.applyResourceOverrides(
-        this.mapResources(component.resources),
-        install.resourceOverrides,
-      ),
-      scaling: this.mapScaling(component.scaling),
-      replicas: component.scaling.horizontal.enabled
-        ? (component.scaling.horizontal.min ?? 1)
-        : 1,
+      ...this.componentFootprint(component, install),
       port: primaryPort?.internal,
       portProtocol: primaryPort?.protocol,
       extraPorts: extraServicePorts(component.ports),
@@ -2006,12 +2047,6 @@ export class CatalogInstallProcessor {
       startCommand: component.startCommand,
       command: component.command,
       configFiles: component.configFiles,
-      companions:
-        this.resolveCompanions(
-          (component as { companions?: CatalogCompanions }).companions,
-          install,
-        ) ??
-        this.continuousBackupCompanions(component.engine, component.volumes),
       labels: {
         'flui.cloud/catalog-app': definition.slug,
         'flui.cloud/catalog-install': install.id,

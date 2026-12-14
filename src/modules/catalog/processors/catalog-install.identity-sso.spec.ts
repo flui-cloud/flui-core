@@ -68,6 +68,7 @@ function build(identityInstallId: string | null) {
     deployConfig: {
       getCatalogInstallWaitTimeoutMs: () => 1,
       getCatalogInstallPollIntervalMs: () => 1,
+      getImageDownloadGraceMs: () => 0,
     },
   });
   const install = {

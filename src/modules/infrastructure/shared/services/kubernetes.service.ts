@@ -17,6 +17,10 @@ import {
   WaitingForRoomError,
   roomWaitSeconds,
 } from '../utils/waits-for-room.util';
+import {
+  ImageDownloadWait,
+  imagesStillDownloading,
+} from '../utils/image-download.util';
 import { runningPodForDatabase } from '../utils/database-pod.util';
 import { NODE_PROBE_IMAGE } from '../../../../config/platform-images.config';
 
@@ -109,6 +113,16 @@ const timeOfEvent = (event: k8s.CoreV1Event): number =>
 
 /** Long enough for the scheduler to have tried every node, short enough not to look like a hang. */
 const ROOM_SETTLE_SECONDS = 45;
+
+/** How long a wait extended for an image download lasts before the pods are asked again. */
+const DOWNLOAD_RECHECK_MS = 60_000;
+
+/** How often a rollout is asked whether it is ready. */
+const READY_POLL_MS = 5000;
+
+/** The extra time a wait allows for an image download, granted only where the pods can be found. */
+const downloadGraceMs = (selector?: string, download?: ImageDownloadWait) =>
+  selector && download ? download.graceMs : 0;
 
 /** The busybox K3s already keeps on every node. */
 export { NODE_PROBE_IMAGE };
@@ -520,81 +534,213 @@ export class KubernetesService {
     namespace: string = 'default',
     timeoutMs: number = 300000, // 5 minutes default
     roomSelector?: string,
+    download?: ImageDownloadWait,
   ): Promise<boolean> {
     const startTime = Date.now();
-    const pollInterval = 5000; // 5 seconds
-    let nextEventCheck = startTime + EVENT_CHECK_INTERVAL_MS;
+    const checks = { nextEventCheck: startTime + EVENT_CHECK_INTERVAL_MS };
+    let deadline = startTime + timeoutMs;
+    const graceEnds = deadline + downloadGraceMs(roomSelector, download);
 
-    while (Date.now() - startTime < timeoutMs) {
-      try {
-        const resource = await this.getResource(
+    for (;;) {
+      if (Date.now() >= deadline) {
+        const later = await this.downloadDeadline(
+          kubeconfigContent,
+          namespace,
+          `${kind}/${name}`,
+          graceEnds,
+          roomSelector,
+          download,
+        );
+        if (later === null) break;
+        deadline = later;
+      }
+      const ready = await this.readyOnce(
+        kubeconfigContent,
+        kind,
+        name,
+        namespace,
+        roomSelector,
+        checks,
+      );
+      if (ready) return true;
+      await this.sleep(READY_POLL_MS);
+    }
+
+    await this.throwIfRefusedInEvents(kubeconfigContent, kind, name, namespace);
+    throw await this.readinessTimeout(
+      kubeconfigContent,
+      namespace,
+      `${kind}/${name}`,
+      Date.now() - startTime,
+      timeoutMs,
+      download ? roomSelector : undefined,
+    );
+  }
+
+  /** One look at the resource: true when ready, a throw when it never will be, false to look again. */
+  private async readyOnce(
+    kubeconfigContent: string,
+    kind: string,
+    name: string,
+    namespace: string,
+    roomSelector: string | undefined,
+    checks: { nextEventCheck: number },
+  ): Promise<boolean> {
+    try {
+      const resource = await this.getResource(
+        kubeconfigContent,
+        kind,
+        name,
+        namespace,
+      );
+
+      if (!resource) {
+        this.logger.debug(`${kind}/${name} not found yet, waiting...`);
+        return false;
+      }
+
+      if (this.checkResourceReady(kind, resource)) {
+        this.logger.log(`${kind}/${name} is ready`);
+        return true;
+      }
+
+      // A refusal is not a slow start, and waiting out the timeout turns a
+      // sentence Kubernetes already wrote into "it took too long".
+      const refused = this.admissionFailureOn(resource);
+      if (refused) {
+        throw new AdmissionRefusedError(
+          `${kind}/${name} cannot start: ${refused}`,
+        );
+      }
+
+      await this.throwIfWaitingForRoom(
+        kubeconfigContent,
+        namespace,
+        `${kind}/${name}`,
+        roomSelector,
+      );
+
+      if (Date.now() >= checks.nextEventCheck) {
+        checks.nextEventCheck = Date.now() + EVENT_CHECK_INTERVAL_MS;
+        await this.throwIfRefusedInEvents(
           kubeconfigContent,
           kind,
           name,
           namespace,
         );
-
-        if (!resource) {
-          this.logger.debug(`${kind}/${name} not found yet, waiting...`);
-          await this.sleep(pollInterval);
-          continue;
-        }
-
-        const isReady = this.checkResourceReady(kind, resource);
-        if (isReady) {
-          this.logger.log(`${kind}/${name} is ready`);
-          return true;
-        }
-
-        // A refusal is not a slow start, and waiting out the timeout turns a
-        // sentence Kubernetes already wrote into "it took too long".
-        const refused = this.admissionFailureOn(resource);
-        if (refused) {
-          throw new AdmissionRefusedError(
-            `${kind}/${name} cannot start: ${refused}`,
-          );
-        }
-
-        if (roomSelector) {
-          const pods = await this.listPodsByLabel(
-            kubeconfigContent,
-            namespace,
-            roomSelector,
-          );
-          const waiting = pods.filter(
-            (pod) => (roomWaitSeconds(pod) ?? -1) >= ROOM_SETTLE_SECONDS,
-          );
-          if (waiting.length) {
-            throw new WaitingForRoomError(`${kind}/${name}`, waiting.length);
-          }
-        }
-
-        if (Date.now() >= nextEventCheck) {
-          nextEventCheck = Date.now() + EVENT_CHECK_INTERVAL_MS;
-          await this.throwIfRefusedInEvents(
-            kubeconfigContent,
-            kind,
-            name,
-            namespace,
-          );
-        }
-
-        this.logger.debug(`${kind}/${name} not ready yet, waiting...`);
-        await this.sleep(pollInterval);
-      } catch (error) {
-        if (error instanceof AdmissionRefusedError) throw error;
-        if (error instanceof WaitingForRoomError) throw error;
-        this.logger.error(
-          `Error checking ${kind}/${name} readiness: ${error.message}`,
-        );
-        await this.sleep(pollInterval);
       }
-    }
 
-    await this.throwIfRefusedInEvents(kubeconfigContent, kind, name, namespace);
-    throw new Error(
-      `Timeout waiting for ${kind}/${name} to be ready after ${timeoutMs}ms`,
+      this.logger.debug(`${kind}/${name} not ready yet, waiting...`);
+      return false;
+    } catch (error) {
+      if (error instanceof AdmissionRefusedError) throw error;
+      if (error instanceof WaitingForRoomError) throw error;
+      this.logger.error(
+        `Error checking ${kind}/${name} readiness: ${error.message}`,
+      );
+      return false;
+    }
+  }
+
+  private async throwIfWaitingForRoom(
+    kubeconfigContent: string,
+    namespace: string,
+    workload: string,
+    roomSelector: string | undefined,
+  ): Promise<void> {
+    if (!roomSelector) return;
+    const pods = await this.listPodsByLabel(
+      kubeconfigContent,
+      namespace,
+      roomSelector,
     );
+    const waiting = pods.filter(
+      (pod) => (roomWaitSeconds(pod) ?? -1) >= ROOM_SETTLE_SECONDS,
+    );
+    if (waiting.length) {
+      throw new WaitingForRoomError(workload, waiting.length);
+    }
+  }
+
+  /** The error a wait ends with, naming an image that never finished downloading. */
+  private async readinessTimeout(
+    kubeconfigContent: string,
+    namespace: string,
+    workload: string,
+    elapsedMs: number,
+    timeoutMs: number,
+    downloadSelector: string | undefined,
+  ): Promise<Error> {
+    const arriving = downloadSelector
+      ? await this.imagesDownloading(
+          kubeconfigContent,
+          namespace,
+          downloadSelector,
+        )
+      : [];
+    if (!arriving.length) {
+      return new Error(
+        `Timeout waiting for ${workload} to be ready after ${timeoutMs}ms`,
+      );
+    }
+    const minutes = Math.round(elapsedMs / 60_000);
+    return new Error(
+      `Timeout waiting for ${workload} to be ready after ${minutes} minutes: ${arriving.join(', ')} was still downloading, so the network of the server it runs on is slow or dropping requests. Try again later.`,
+    );
+  }
+
+  /** A later deadline while an image is still on its way and the grace lasts, null otherwise. */
+  private async downloadDeadline(
+    kubeconfigContent: string,
+    namespace: string,
+    workload: string,
+    graceEnds: number,
+    selector: string | undefined,
+    download: ImageDownloadWait | undefined,
+  ): Promise<number | null> {
+    if (!selector || !download || Date.now() >= graceEnds) return null;
+    const images = await this.imagesDownloading(
+      kubeconfigContent,
+      namespace,
+      selector,
+    );
+    if (!images.length) return null;
+    this.logger.log(`${workload} is still downloading ${images.join(', ')}`);
+    await download.onDownloading?.(images);
+    return Math.min(graceEnds, Date.now() + DOWNLOAD_RECHECK_MS);
+  }
+
+  private async imagesDownloading(
+    kubeconfigContent: string,
+    namespace: string,
+    selector: string,
+  ): Promise<string[]> {
+    try {
+      const pods = await this.listPodsByLabel(
+        kubeconfigContent,
+        namespace,
+        selector,
+      );
+      const images = new Set<string>();
+      for (const pod of pods) {
+        const podName = pod.metadata?.name;
+        if (!podName) continue;
+        const events = await this.listEventsFor(
+          kubeconfigContent,
+          namespace,
+          podName,
+        );
+        for (const image of imagesStillDownloading(pod, events)) {
+          images.add(image);
+        }
+      }
+      return [...images];
+    } catch (error) {
+      this.logger.warn(
+        `Could not tell whether an image is still downloading in ${namespace}: ${error.message}`,
+      );
+      return [];
+    }
   }
 
   /**

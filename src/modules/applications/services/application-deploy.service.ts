@@ -45,6 +45,14 @@ import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.ent
 import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
 import { liveBundleSiblings } from '../utils/bundle-siblings.util';
 import { stillCarried } from '../utils/deploy-in-flight.util';
+import type { StackMember } from '../utils/guest-area-fit';
+
+/**
+ * Above the readiness wait, its longer form for volumes and the time an image
+ * may take to download: when this fires first, Bull retries the job while the
+ * first run is still waiting, and two deploys of one application overlap.
+ */
+const DEPLOY_JOB_TIMEOUT_MS = 30 * 60 * 1000;
 
 export interface DeployApplicationJobData {
   operationId: string;
@@ -63,6 +71,8 @@ export interface DeployApplicationJobData {
    * than the app's current desiredImageGeneration has been superseded.
    */
   generation?: number;
+  /** Components of the same stack not created yet, counted when a guest's area is shared out. */
+  pendingSiblings?: StackMember[];
 }
 
 export interface DeleteApplicationJobData {
@@ -186,7 +196,7 @@ export class ApplicationDeployService {
     await this.deployQueue.add('deploy-application', jobData, {
       attempts: 2,
       backoff: { type: 'exponential', delay: 5000 },
-      timeout: 300000,
+      timeout: DEPLOY_JOB_TIMEOUT_MS,
     });
 
     this.logger.log(
@@ -294,7 +304,7 @@ export class ApplicationDeployService {
     await this.deployQueue.add('deploy-application', jobData, {
       attempts: 2,
       backoff: { type: 'exponential', delay: 5000 },
-      timeout: 300000,
+      timeout: DEPLOY_JOB_TIMEOUT_MS,
     });
 
     this.logger.log(
@@ -766,11 +776,12 @@ export class ApplicationDeployService {
     applicationId: string,
     imageRef: string,
     userId?: string,
-    extras?: { buildId?: string | null },
+    extras?: { buildId?: string | null; pendingSiblings?: StackMember[] },
   ): Promise<InfrastructureOperationEntity> {
     return this.setDesiredImage(applicationId, imageRef, {
       userId,
       buildId: extras?.buildId,
+      pendingSiblings: extras?.pendingSiblings,
     });
   }
 
@@ -786,6 +797,7 @@ export class ApplicationDeployService {
       userId?: string;
       buildId?: string | null;
       expectedGeneration?: number;
+      pendingSiblings?: StackMember[];
     },
   ): Promise<InfrastructureOperationEntity> {
     const userId = opts?.userId;
@@ -896,11 +908,14 @@ export class ApplicationDeployService {
         deployType,
         imageRef,
         generation: nextGeneration,
+        ...(opts?.pendingSiblings?.length && {
+          pendingSiblings: opts.pendingSiblings,
+        }),
       },
       {
         attempts: 2,
         backoff: { type: 'exponential', delay: 5000 },
-        timeout: 300000,
+        timeout: DEPLOY_JOB_TIMEOUT_MS,
       },
     );
 
