@@ -6,7 +6,7 @@ import { printContextBanner } from '../../../lib/context-banner';
 
 export default class BackupDestinationTest extends Command {
   static readonly description =
-    'Test connectivity to a backup destination (S3 PUT/GET/DELETE round-trip)';
+    'Test a backup destination: check that the bucket answers, then write and delete a small test object';
   static readonly args = {
     id: Args.string({ required: true, description: 'Destination ID' }),
   };
