@@ -191,12 +191,13 @@ export function runtimeView(data: unknown): unknown {
     replicas?: { desired?: number; ready?: number; available?: number };
     waitingForRoom?: { replicas: number; says: string } | null;
     pods?: Array<{
-      node: string | null;
+      node?: string | null;
       serverType: string | null;
       region: string | null;
       ready: boolean;
     }>;
     restartPending?: { changes: string[] } | null;
+    refused?: string | null;
   };
   return {
     app: r.deploymentName,
@@ -213,7 +214,8 @@ export function runtimeView(data: unknown): unknown {
     ...(r.pods?.length
       ? {
           runsOn: r.pods.map((p) => {
-            if (!p.node) return 'waiting for a node';
+            if (p.node === null) return 'waiting for a node';
+            if (!p.node) return p.ready ? 'running' : 'not ready';
             const notReady = p.ready ? '' : ' (not ready)';
             return (
               [p.node, p.serverType, p.region].filter(Boolean).join(' · ') +
@@ -226,6 +228,13 @@ export function runtimeView(data: unknown): unknown {
       ? {
           waitingForRoom: r.waitingForRoom.replicas,
           waitingMeans: `${r.waitingForRoom.says} This is a wait on scaling, not a failure: do not restart or roll back for it.`,
+        }
+      : {}),
+    ...(r.refused
+      ? {
+          refused: r.refused,
+          refusedMeans:
+            'Some copies are refused by a limit and will not start on their own: tell the person which limit, and offer fewer copies or smaller resources. Do not retry the same request.',
         }
       : {}),
   };

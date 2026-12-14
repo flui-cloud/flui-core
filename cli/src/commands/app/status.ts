@@ -10,6 +10,21 @@ import {
   type UdpPortsView,
 } from '../../lib/udp-ports';
 
+/** Where a copy runs; nothing when the machine is not shown to the caller. */
+function placementOf(pod: {
+  node?: string | null;
+  role?: string | null;
+  serverType?: string | null;
+  region?: string | null;
+}): string {
+  if (pod.node) {
+    return [pod.node, pod.role, pod.serverType, pod.region]
+      .filter(Boolean)
+      .join(' · ');
+  }
+  return pod.node === null ? chalk.yellow('waiting for a node') : '';
+}
+
 export default class AppStatus extends Command {
   static readonly description = 'Show live runtime status of an application';
 
@@ -112,6 +127,11 @@ export default class AppStatus extends Command {
           `  ${chalk.bold('Unavailable:')} ${chalk.red(String(r.unavailable))}`,
         );
       }
+      if (runtime.refused) {
+        console.log(
+          `  ${chalk.bold('Refused:')}    ${chalk.red(runtime.refused)}`,
+        );
+      }
 
       if (runtime.restartPending) {
         const what = runtime.restartPending.changes.length
@@ -124,11 +144,7 @@ export default class AppStatus extends Command {
         console.log(chalk.dim(`  flui app restart ${target.app}`));
       }
       for (const pod of runtime.pods ?? []) {
-        const where = pod.node
-          ? [pod.node, pod.role, pod.serverType, pod.region]
-              .filter(Boolean)
-              .join(' · ')
-          : chalk.yellow('waiting for a node');
+        const where = placementOf(pod);
         const state = pod.ready
           ? chalk.green('ready')
           : chalk.yellow(pod.phase.toLowerCase());

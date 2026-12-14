@@ -85,6 +85,9 @@ export default class AppScale extends Command {
       if (runtime.waitingForRoom) {
         console.log(chalk.yellow(`  ${runtime.waitingForRoom.says}`));
       }
+      if (runtime.refused) {
+        console.log(chalk.red(`  ${runtime.refused}`));
+      }
       console.log(
         chalk.dim(`  Follow it with \`flui app status ${args.name}\`.`),
       );

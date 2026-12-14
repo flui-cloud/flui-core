@@ -315,6 +315,15 @@ export class AppRuntimeResponseDto {
       'Set when the number of copies cannot be changed, nor the application stopped or started: a highly available database, whose instances Flui keeps across three locations.',
   })
   replicasRefusal?: string | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description:
+      'Set while some copies are refused by a limit of where the application runs (a trial area, a namespace quota): what is used and of how much. Those copies will not start until something is removed or less is asked for.',
+  })
+  refused?: string | null;
 }
 
 export class ResourcesConsequenceDto {

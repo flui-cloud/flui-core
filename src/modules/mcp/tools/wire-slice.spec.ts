@@ -268,7 +268,7 @@ describe('strada B — the converted slice goes over the wire', () => {
         stubApi([], () => ({
           deploymentName: 'it-tools',
           replicas: { desired: 3, ready: 1, available: 1 },
-          pods: [{ name: 'p1', containers: [{ env: 'lots' }] }],
+          pods: [{ name: 'p1', node: null, containers: [{ env: 'lots' }] }],
         })),
         [MCP_SCOPE.APP_WRITE],
       );

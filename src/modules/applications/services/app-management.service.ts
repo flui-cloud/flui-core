@@ -983,6 +983,10 @@ export class AppManagementService {
         pods,
       ),
       replicasRefusal: databaseHaReplicasRefusal(app.databaseHa),
+      refused:
+        (replicas.ready ?? 0) < (replicas.desired ?? 0)
+          ? this.quotaRefusalOn(detail?.conditions)
+          : null,
     };
   }
 

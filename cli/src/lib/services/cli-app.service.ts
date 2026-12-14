@@ -107,9 +107,11 @@ export interface AppRuntime {
     verdict: string | null;
   } | null;
   restartPending?: { changes: string[] } | null;
+  refused?: string | null;
   pods?: Array<{
     name: string;
-    node: string | null;
+    /** Absent when the machine is not shown to the caller, null while the pod waits for one. */
+    node?: string | null;
     role: 'master' | 'worker' | null;
     serverType: string | null;
     region: string | null;
