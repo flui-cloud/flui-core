@@ -2,6 +2,7 @@ import {
   Injectable,
   Logger,
   BadRequestException,
+  HttpException,
   NotFoundException,
 } from '@nestjs/common';
 import { BackupPolicyRepository } from '../repositories/backup-policy.repository';
@@ -30,6 +31,15 @@ import {
   DEFAULT_FULL_EVERY_DAYS,
   defaultBackupSchedule,
 } from '../utils/default-schedule.util';
+
+function enableRefusal(err: unknown, destinationId: string): Error {
+  if (err instanceof HttpException) return err;
+  const detail = err instanceof Error ? err.message : String(err);
+  return new BadRequestException(
+    `Continuous backup could not be turned on, and no policy was created: ${detail}. ` +
+      `Check that the database is running and that the destination answers: flui backup destination test ${destinationId}`,
+  );
+}
 
 @Injectable()
 export class BackupPoliciesService {
@@ -87,16 +97,29 @@ export class BackupPoliciesService {
       );
     }
 
+    // Before the engine: enabling it writes into the database and creates the
+    // repository in the destination, so a destination refused afterwards would
+    // already hold this database's repository.
+    await this.assertPlacement(
+      dto,
+      BackupEngineClass.DATABASE,
+      this.primaryDestinationId(dto),
+    );
+
     const engine = await this.engines.chooseFor(declaredEngine, appId);
     // Minted before anything is written, and carried on the policy: it names
     // the life of the data directory this protection covers. An engine whose
     // log names restart on a fresh volume would otherwise write, into the
     // prefix its previous life used, file names the repository already holds.
     const generation = engine.mintGeneration?.();
-    await engine.enable(appId, destination, {
-      retentionFull: dto.retentionMaxCopies ?? 2,
-      generation,
-    });
+    await engine
+      .enable(appId, destination, {
+        retentionFull: dto.retentionMaxCopies ?? 2,
+        generation,
+      })
+      .catch((err: unknown) => {
+        throw enableRefusal(err, destination.id);
+      });
 
     try {
       return await this.create(
@@ -116,6 +139,18 @@ export class BackupPoliciesService {
       });
       throw err;
     }
+  }
+
+  private primaryDestinationId(dto: CreateBackupPolicyDto): string {
+    const primaries = dto.destinations.filter(
+      (d) => d.role === DestinationRole.PRIMARY,
+    );
+    if (primaries.length !== 1) {
+      throw new BadRequestException(
+        'Exactly one PRIMARY destination is required',
+      );
+    }
+    return primaries[0].destinationId;
   }
 
   private async assertPlacement(
@@ -167,17 +202,12 @@ export class BackupPoliciesService {
     /** Flui's own facts about the policy, never taken from the request. */
     internal?: Record<string, unknown>,
   ): Promise<BackupPolicyEntity> {
-    const primaries = dto.destinations.filter(
-      (d) => d.role === DestinationRole.PRIMARY,
-    );
-    if (primaries.length !== 1) {
-      throw new BadRequestException(
-        'Exactly one PRIMARY destination is required',
-      );
-    }
-
     const engineClass = dto.engineClass ?? this.defaultEngineClass(dto);
-    await this.assertPlacement(dto, engineClass, primaries[0].destinationId);
+    await this.assertPlacement(
+      dto,
+      engineClass,
+      this.primaryDestinationId(dto),
+    );
 
     const engine = (dto as { engine?: string }).engine;
     const pointInTime =
