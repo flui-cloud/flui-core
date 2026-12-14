@@ -19,6 +19,7 @@ import {
   CATALOG_INSTALL_QUEUE,
 } from './services/catalog-installer.service';
 import { CatalogDependencyResolverService } from './services/catalog-dependency-resolver.service';
+import { CatalogTrialFitService } from './services/catalog-trial-fit.service';
 import { CatalogLinkingService } from './services/catalog-linking.service';
 import { BlockConnectionUrlService } from './services/block-connection-url.service';
 import { RemovalPreviewService } from './services/removal-preview.service';
@@ -71,6 +72,7 @@ import { BackupArtifactEntity } from '../backups/entities/backup-artifact.entity
     CatalogSecretGeneratorService,
     CatalogSeederService,
     CatalogInstallerService,
+    CatalogTrialFitService,
     CatalogDependencyResolverService,
     CatalogLinkingService,
     BlockConnectionUrlService,

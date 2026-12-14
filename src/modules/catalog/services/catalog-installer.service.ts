@@ -41,8 +41,6 @@ import {
 import { ClustersService } from '../../infrastructure/clusters/clusters.service';
 import {
   CatalogManifest,
-  CatalogResources,
-  CatalogScaling,
   CatalogUserInputPrompt,
 } from '../interfaces/catalog-manifest.interface';
 import {
@@ -52,11 +50,11 @@ import {
 import { exposureRefusal } from '../utils/catalog-exposure.util';
 import {
   isOptionOn,
-  poolerChoice,
   resolveInstallOptions,
   declaredOptions,
 } from '../utils/catalog-options.util';
-import { POOLER_RESOURCES } from '../../applications/utils/db-pooler.core';
+import { installComponents } from '../utils/catalog-install-components';
+import { ClusterCapacityError } from '../utils/cluster-capacity.error';
 
 export const CATALOG_INSTALL_QUEUE = 'catalog-install';
 export const CATALOG_INSTALL_JOB = 'install-catalog-app';
@@ -402,7 +400,7 @@ export class CatalogInstallerService {
 
     let totalCpu = 0;
     let totalMemory = 0;
-    for (const c of this.enumerateInstallComponents(manifest, options)) {
+    for (const c of installComponents(manifest, options)) {
       const own = c.fixed ? undefined : overrides;
       const cpuRequest = own?.cpu?.request ?? c.resources?.requests?.cpu;
       const memoryLimit = own?.memory?.limit ?? c.resources?.limits?.memory;
@@ -467,53 +465,11 @@ export class CatalogInstallerService {
         placement && placement.verdict !== 'unknown'
           ? ` ${placement.sentence}${why}`
           : '';
-      throw new BadRequestException(
+      throw new ClusterCapacityError(
         `Not enough capacity on the cluster to install ${definition.name}: it needs about ${totalCpu}m CPU and up to ${totalMemory}Mi memory at peak, but only ${check.available.cpu} CPU and ${check.available.memory} memory are free (a 10% safety margin is kept).${because} Free up resources (remove unused apps) or add capacity to the cluster, then try again.`,
+        definition.name,
       );
     }
-  }
-
-  /**
-   * Components an install will create, each with its declared resources +
-   * replicas. A `fixed` one is Flui's own (the pooler): the database's resource
-   * overrides never apply to it, exactly as the generator never applies them.
-   */
-  private enumerateInstallComponents(
-    manifest: CatalogManifest,
-    options: Record<string, boolean>,
-  ): Array<{
-    resources?: CatalogResources;
-    replicas: number;
-    fixed?: boolean;
-  }> {
-    const replicasOf = (scaling?: CatalogScaling): number =>
-      scaling?.horizontal?.enabled ? (scaling.horizontal.min ?? 1) : 1;
-    if (manifest.spec.type === CatalogAppType.COMPOSED) {
-      const spec = manifest.spec;
-      return spec.components
-        .filter((c) => {
-          const opt = c.when?.option;
-          return !opt || isOptionOn(spec, options, opt);
-        })
-        .map((c) => ({
-          resources: c.resources,
-          replicas: replicasOf(c.scaling),
-        }));
-    }
-    const spec = manifest.spec;
-    const pooler = poolerChoice(spec, options)
-      ? [
-          {
-            resources: POOLER_RESOURCES,
-            replicas: 1,
-            fixed: true,
-          },
-        ]
-      : [];
-    return [
-      { resources: spec.resources, replicas: replicasOf(spec.scaling) },
-      ...pooler,
-    ];
   }
 
   async uninstallByApplicationId(

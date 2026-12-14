@@ -138,14 +138,23 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     why: 'Operate your own application — logs, metrics, deploys, its database console.',
   },
   {
-    // DELETE is here on purpose, and it is the only destructive verb a guest
-    // holds. The tenancy is a fixed quota: removing what you no longer need is
-    // how you make room for the next thing, so refusing it would have made the
-    // trial smaller the longer someone used it. Ownership is still decided by
-    // AppAccessGuard, which asks for `app:delete` on that one application.
+    // DELETE is here on purpose. The tenancy is a fixed quota: removing what
+    // you no longer need is how you make room for the next thing, so refusing
+    // it would have made the trial smaller the longer someone used it.
+    // Ownership is still decided by AppAccessGuard, which asks for
+    // `app:delete` on that one application.
     verbs: ['GET', 'PATCH', 'DELETE'],
     pattern: '/applications/:id',
     why: 'Read, change and delete your own application.',
+  },
+  {
+    // The same room-making for an application installed from the catalogue,
+    // which the dashboard and the CLI remove as one install. The route asks
+    // for `app:delete` on every application of the install, so a guest
+    // removes their own install and no one else's.
+    verbs: ['DELETE'],
+    pattern: '/catalog/installs/:id',
+    why: 'Remove an application you installed from the catalogue, to make room.',
   },
   {
     // The denied-areas copy already promised these ("your application's own
@@ -248,6 +257,13 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     why: 'Install a catalog application into your own tenancy.',
   },
   {
+    // Answered from the guest's own space, never the cluster's machines: the
+    // wizard asks it before installing, to say whether the app fits.
+    verbs: ['POST'],
+    pattern: '/catalog/:slug/capacity-preview',
+    why: 'See whether an application fits your trial space before you install it.',
+  },
+  {
     // A POST that touches nothing: it reads a manifest out of the request and
     // answers whether it is well formed. Closed, it made an agent worse than a
     // text editor — the only way to find out whether a `flui.yaml` was valid
@@ -308,6 +324,11 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     verbs: ['POST'],
     pattern: '/sandbox/keep',
     why: 'Keep the applications in your own area for longer.',
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/sandbox/trials/invitations/redeem',
+    why: 'Take up the trial your invitation link was sent for, whatever address you signed in with.',
   },
   {
     verbs: ['POST'],

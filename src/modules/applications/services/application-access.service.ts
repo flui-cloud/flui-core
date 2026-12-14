@@ -257,6 +257,13 @@ export class ApplicationAccessService {
     );
   }
 
+  /** Whether the caller is a demo guest, without asking any permission of them. */
+  async isSandboxGuest(user: AuthenticatedUser | undefined): Promise<boolean> {
+    if (!user) return false;
+    const access = await this.policy.resolveAccess(this.principalFrom(user));
+    return access.isSandbox === true && !access.isAdmin;
+  }
+
   /** True if the caller may perform `action` on this app. */
   async can(
     user: AuthenticatedUser,

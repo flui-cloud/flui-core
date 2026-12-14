@@ -12,6 +12,8 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  Optional,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { Request } from 'express';
 import {
@@ -61,6 +63,12 @@ import { AppUdpPortsService } from '../../applications/services/app-udp-ports.se
 import { CatalogUdpPortsPreviewDto } from '../../applications/dto/app-udp-ports.dto';
 import { CatalogUdpPortsRequestDto } from '../dto/catalog-udp-ports-request.dto';
 import { udpPortsOfSpec } from '../utils/catalog-ports.util';
+import { CatalogTrialFitService } from '../services/catalog-trial-fit.service';
+import { ClusterCapacityError } from '../utils/cluster-capacity.error';
+import {
+  SANDBOX_TRIAL_FULL_CODE,
+  trialFullMessage,
+} from '../../sandbox/constants/sandbox-install-fit';
 
 @ApiTags('Catalog')
 @Controller('catalog')
@@ -75,6 +83,7 @@ export class CatalogController {
     private readonly applications: ApplicationsRepository,
     private readonly identityPools?: IdentityPoolResolver,
     private readonly udpPorts?: AppUdpPortsService,
+    @Optional() private readonly trialFit?: CatalogTrialFitService,
   ) {}
 
   @Public()
@@ -240,7 +249,15 @@ export class CatalogController {
       slug,
       user?.userId,
     );
-    return this.installer.previewCapacity(definition, dto);
+    const preview = await this.installer.previewCapacity(definition, dto);
+    if (
+      user &&
+      this.trialFit &&
+      (await this.applicationAccess.isSandboxGuest(user))
+    ) {
+      return this.trialFit.preview(user.userId, definition, dto, preview);
+    }
+    return preview;
   }
 
   @ApiBearerAuth()
@@ -380,18 +397,35 @@ export class CatalogController {
     if (access.isSandbox) {
       assertInstallableInTrial(slug);
       stripSandboxInstallPlacement(dto);
+      if (user && this.trialFit) {
+        const definition = await this.catalogService.findPublishedBySlug(
+          slug,
+          user.userId,
+        );
+        await this.trialFit.assertFits(user.userId, definition, dto);
+      }
     }
     await this.assertMayReuse(user, dto.dependencyChoices);
     await this.assertMayUseIdentity(user, dto);
     // The requirements↔cluster gate (incl. internal-hosting) now lives in
     // installer.install(), so every caller (HTTP, install-from-yaml, MCP) shares it.
-    const { install } = await this.installer.install(
-      slug,
-      dto,
-      user?.userId,
-      user?.email,
-    );
-    return this.toResponse(install);
+    try {
+      const { install } = await this.installer.install(
+        slug,
+        dto,
+        user?.userId,
+        user?.email,
+      );
+      return this.toResponse(install);
+    } catch (error) {
+      if (access.isSandbox && error instanceof ClusterCapacityError) {
+        throw new ServiceUnavailableException({
+          code: SANDBOX_TRIAL_FULL_CODE,
+          message: trialFullMessage(error.appName),
+        });
+      }
+      throw error;
+    }
   }
 
   @ApiBearerAuth()

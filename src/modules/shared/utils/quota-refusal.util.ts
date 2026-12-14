@@ -123,9 +123,19 @@ function untilQuote(text: string): string {
   return text;
 }
 
-/** `maximum cpu usage per Container is 1, but limit is 2` */
+/**
+ * `maximum cpu usage per Container is 1, but limit is 2`. The figures stop at a
+ * quote or a backslash: the client library carries this sentence inside a JSON
+ * body, and a figure read to the next space would take the rest of it along.
+ */
 const LIMIT_RANGE_RE =
-  /(maximum|minimum)\s+(\S+)\s+usage per (\w+) is ([^,]+), but (?:limit|request) is (\S+)/i;
+  /(maximum|minimum)\s+(\S+)\s+usage per (\w+) is ([^,"\\]+), but (?:limit|request) is ([^\s"\\,]+)/i;
+
+const SCOPE_NOUN: Record<string, string> = {
+  persistentvolumeclaim: 'volume',
+  container: 'container',
+  pod: 'pod',
+};
 
 function describeResourceQuota(text: string): QuotaRefusal | null {
   const head = QUOTA_HEAD_RE.exec(text);
@@ -177,13 +187,18 @@ function describeLimitRange(text: string): QuotaRefusal | null {
 
   const [, bound, resource, scope, ceiling, asked] = match;
   const direction = bound.toLowerCase() === 'maximum' ? 'at most' : 'at least';
+  const what = SCOPE_NOUN[scope.toLowerCase()] ?? scope.toLowerCase();
+  const allowance =
+    what === 'volume' && resource.toLowerCase() === 'storage'
+      ? `may hold ${direction} ${ceiling}`
+      : `may use ${direction} ${ceiling} ${resource}`;
   return {
     code: QUOTA_EXCEEDED_CODE,
     // The LimitRange never names itself in the message, so the name is the one
     // this product applies. Saying "sandbox-limits" is a claim, not a reading.
     limitName: '',
     sandbox: false,
-    message: `Each ${scope.toLowerCase()} may use ${direction} ${ceiling} ${resource}, and this one asks for ${asked}. Lower it and try again.`,
+    message: `Each ${what} ${allowance}, and this one asks for ${asked}. Ask for less and try again.`,
   };
 }
 

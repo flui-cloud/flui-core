@@ -236,6 +236,31 @@ describe('McpApiClient — the caller carries the caller credential', () => {
       expect(message).not.toContain('has to be granted');
     });
 
+    it('tells an agent a trial limit is a limit, not a permission to ask for', () => {
+      const message = err(
+        403,
+        'code-server needs a 10 GiB volume, and a volume in the trial holds at most 8 GiB, so it cannot be installed here. It runs on your own Flui installation.',
+        'SANDBOX_DOES_NOT_FIT',
+      ).agentMessage;
+
+      expect(message).toContain('Beyond what the free trial allows');
+      expect(message).toContain('needs a 10 GiB volume');
+      expect(message).toContain('remove nothing without their go-ahead');
+      expect(message).not.toContain('has to be granted');
+    });
+
+    it('tells an agent a full trial passes, without a retry loop', () => {
+      const message = err(
+        503,
+        'The trial has no room for umami right now.',
+        'SANDBOX_TRIAL_FULL',
+      ).agentMessage;
+
+      expect(message).toContain('The trial is full right now (HTTP 503)');
+      expect(message).toContain('do NOT retry it in a loop');
+      expect(message).not.toMatch(/At most ONE retry/);
+    });
+
     it('tells a 404 apart from a refusal: look it up, do not retry the id', () => {
       const message = err(404, 'Application not found').agentMessage;
       expect(message).toContain('Not found (HTTP 404)');

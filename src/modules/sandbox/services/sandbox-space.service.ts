@@ -33,6 +33,7 @@ import { VulnerabilityFeedService } from '../../security/vulnerability-feed.serv
 import { spaceVulnerabilities } from './sandbox-space-vulnerabilities';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { SandboxSpaceReader } from './sandbox-space.reader';
+import type { TrialRoom } from '../constants/sandbox-install-fit';
 
 type QuotaStatus = Record<string, string | undefined>;
 
@@ -133,6 +134,28 @@ export class SandboxSpaceService implements SandboxSpaceReader {
     });
     if (!tenant) return this.quota({ used: {} });
     return this.quota(await this.quotaStatus(tenant));
+  }
+
+  async roomFor(userId: string): Promise<TrialRoom> {
+    const tenant = await this.tenants.findOne({
+      where: { userId, state: SandboxTenantState.CLAIMED },
+    });
+    const status = tenant ? await this.quotaStatus(tenant) : { used: {} };
+    const q = this.config.quota;
+    const amount = (hard: string | number, key: string) => ({
+      hard: String(hard),
+      used: status ? (status.used[key] ?? '0') : null,
+    });
+    return {
+      cpuRequest: amount(q.cpuRequest, 'requests.cpu'),
+      cpuLimit: amount(q.cpuLimit, 'limits.cpu'),
+      memoryRequest: amount(q.memoryRequest, 'requests.memory'),
+      memoryLimit: amount(q.memoryLimit, 'limits.memory'),
+      storage: amount(q.storage, 'requests.storage'),
+      pods: amount(q.pods, 'pods'),
+      volumes: amount(q.persistentVolumeClaims, 'persistentvolumeclaims'),
+      volumeMax: q.storage,
+    };
   }
 
   /** The known vulnerabilities of the images the guest's own space runs. */

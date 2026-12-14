@@ -18,6 +18,12 @@ import {
   SANDBOX_SIGN_IN_REQUIRED_CODE,
 } from '../../sandbox/constants/sandbox-visitor';
 import { SANDBOX_NOT_IN_TRIAL_CODE } from '../../sandbox/constants/sandbox-fence';
+import { SANDBOX_CATALOG_EXCLUDED_CODE } from '../../sandbox/constants/sandbox-catalog';
+import {
+  SANDBOX_DOES_NOT_FIT_CODE,
+  SANDBOX_TRIAL_FULL_CODE,
+} from '../../sandbox/constants/sandbox-install-fit';
+import { QUOTA_EXCEEDED_CODE } from '../../shared/utils/quota-refusal.util';
 import {
   AGENT_SURFACE_HEADER,
   AgentSurface,
@@ -111,6 +117,23 @@ export class McpApiError extends Error {
     return this.status === 403 && !this.proposal;
   }
 
+  /** A refusal that is the free trial's own, told as one: nobody can grant it. */
+  private trialMessage(where: string, tag: string): string | undefined {
+    if (this.code === SANDBOX_SIGN_IN_REQUIRED_CODE) {
+      return `Read-only demo (HTTP 401) on ${where}: ${this.detail} NOTHING was changed and your credential is fine: the person you act for is looking around a read-only demo, where changes are not possible. Tell them so, and that they can install Flui on their own server for the full experience: ${INSTALL_FLUI_URL}. Reading keeps working. Do NOT retry this call.`;
+    }
+    if (this.code === SANDBOX_NOT_IN_TRIAL_CODE) {
+      return `Not in the free trial (HTTP 403) on ${where}. This part of Flui runs the installation itself, which other guests share, so the person you act for cannot reach it in their trial and nobody here can grant it. Their own applications and databases keep working. Do NOT retry and do NOT ask for access. Tell them so, and that on their own Flui server they have all of it: ${INSTALL_FLUI_URL}.`;
+    }
+    if (this.code === SANDBOX_TRIAL_FULL_CODE) {
+      return `The trial is full right now (HTTP ${this.status ?? '?'}) on ${where}: ${this.detail} NOTHING was changed. This is not a permission problem and not a bad argument. Tell the person you act for, and suggest trying again in a while; do NOT retry it in a loop.`;
+    }
+    if (TRIAL_LIMIT_CODES.has(this.code ?? '')) {
+      return `Beyond what the free trial allows (HTTP ${this.status ?? '?'})${tag} on ${where}: ${this.detail} NOTHING was changed. This is a limit of the trial, not a permission: nobody can grant it and the same call will fail the same way. Tell the person you act for in these words. When the sentence says to remove an application to make room, offer it, but remove nothing without their go-ahead. On their own Flui server the limit does not apply: ${INSTALL_FLUI_URL}.`;
+    }
+    return undefined;
+  }
+
   get agentMessage(): string {
     const where = `${this.method} ${this.path}`;
     const tag = this.code ? ` [code: ${this.code}]` : '';
@@ -143,12 +166,8 @@ export class McpApiError extends Error {
     if (this.code === ACTION_PROPOSAL_DENIED_CODE) {
       return standingRefusalMessage(`(HTTP 403) on ${where}: ${this.detail}`);
     }
-    if (this.code === SANDBOX_SIGN_IN_REQUIRED_CODE) {
-      return `Read-only demo (HTTP 401) on ${where}: ${this.detail} NOTHING was changed and your credential is fine: the person you act for is looking around a read-only demo, where changes are not possible. Tell them so, and that they can install Flui on their own server for the full experience: ${INSTALL_FLUI_URL}. Reading keeps working. Do NOT retry this call.`;
-    }
-    if (this.code === SANDBOX_NOT_IN_TRIAL_CODE) {
-      return `Not in the free trial (HTTP 403) on ${where}. This part of Flui runs the installation itself, which other guests share, so the person you act for cannot reach it in their trial and nobody here can grant it. Their own applications and databases keep working. Do NOT retry and do NOT ask for access. Tell them so, and that on their own Flui server they have all of it: ${INSTALL_FLUI_URL}.`;
-    }
+    const trial = this.trialMessage(where, tag);
+    if (trial) return trial;
     switch (true) {
       case this.status === 401:
         return `Refused: the credential this call carries was rejected (HTTP 401)${tag}: ${this.detail}. Flui forwards YOUR OWN credential and never mints one, so a rejection means it expired or was revoked. Do NOT retry with it — a fresh credential has to be presented before this call can work.`;
@@ -167,6 +186,13 @@ export class McpApiError extends Error {
     }
   }
 }
+
+/** Refusals that are the trial's own size or catalogue, told to an agent as such. */
+const TRIAL_LIMIT_CODES: ReadonlySet<string> = new Set([
+  SANDBOX_DOES_NOT_FIT_CODE,
+  SANDBOX_CATALOG_EXCLUDED_CODE,
+  QUOTA_EXCEEDED_CODE,
+]);
 
 /** The verbs a converted tool uses. Bound to one principal; never to a service. */
 export interface McpApiCaller {

@@ -76,13 +76,16 @@ describe('sandbox allowlist', () => {
       ['GET', '/catalog'],
       ['GET', '/catalog/gitea'],
       ['POST', '/catalog/gitea/install'],
+      ['POST', '/catalog/gitea/capacity-preview'],
       ['GET', '/infrastructure/operations/op-1'],
       ['GET', '/sandbox/limits'],
       ['GET', '/sandbox/session'],
       ['GET', '/showcase'],
-      // The one destructive verb a guest holds. Which application is still
-      // AppAccessGuard's answer; this only says the door exists.
+      // The destructive verbs a guest holds, to make room in a fixed quota.
+      // Whose application it is stays the route's answer; this only says the
+      // door exists.
       ['DELETE', '/applications/app-1'],
+      ['DELETE', '/catalog/installs/install-1'],
     ])('allows %s %s', (verb, path) => {
       expect(isSandboxAllowed(verb, path)).toBe(true);
     });

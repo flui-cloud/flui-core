@@ -71,11 +71,23 @@ describe('reading the refusals a live sandbox tenancy actually produced', () => 
     expect(refusal!.message).toContain('asks for 4');
   });
 
-  it('reads the per-volume ceiling, which is worded like the container one', () => {
+  it('reads the per-volume ceiling as what a volume may hold', () => {
     const refusal = describeQuotaRefusal(LIVE.volumeCeiling);
     expect(refusal).not.toBeNull();
-    expect(refusal!.message).toContain('at most 12Gi storage');
-    expect(refusal!.message).toContain('asks for 100Gi');
+    expect(refusal!.message).toBe(
+      'Each volume may hold at most 12Gi, and this one asks for 100Gi. Ask for less and try again.',
+    );
+  });
+
+  it('reads the per-volume ceiling out of the client wrapper without its JSON', () => {
+    const refusal = describeQuotaRefusal(
+      asClientError(
+        'persistentvolumeclaims "code-server-6b1f-data" is forbidden: maximum storage usage per PersistentVolumeClaim is 8Gi, but request is 10Gi',
+      ),
+    );
+    expect(refusal!.message).toBe(
+      'Each volume may hold at most 8Gi, and this one asks for 10Gi. Ask for less and try again.',
+    );
   });
 });
 

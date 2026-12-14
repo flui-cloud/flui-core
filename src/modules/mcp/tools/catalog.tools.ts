@@ -2,9 +2,11 @@ import { NotFoundException } from '@nestjs/common';
 import { z } from 'zod';
 import { InstallCatalogAppDto } from '../../catalog/dto/install-catalog-app.dto';
 import { rankBySimilarity } from '../../catalog/utils/catalog-fuzzy.util';
+import { SANDBOX_DOES_NOT_FIT_CODE } from '../../sandbox/constants/sandbox-install-fit';
 import { MCP_SCOPE } from '../constants/mcp-scopes';
 import {
   defineTool,
+  McpToolContext,
   removeApplication,
   resolveClusterId,
   startedOutcome,
@@ -21,6 +23,32 @@ interface CatalogApp {
   description?: string;
   tags?: string[];
   alternativeTo?: string[];
+}
+
+/**
+ * For a guest, the trial space is what an install meets first: an app that
+ * does not fit it is refused whatever the cluster has free, so the detail says
+ * so before the model plans an install around it.
+ */
+async function withTrialFit<T extends object>(
+  detail: T,
+  slug: string,
+  clusterId: string,
+  ctx: McpToolContext,
+): Promise<T> {
+  const fit = await ctx.api
+    .post<{
+      canDeploy?: boolean;
+      reasonMessage?: string | null;
+    }>(`/catalog/${enc(slug)}/capacity-preview`, { clusterId })
+    .catch(() => null);
+  if (fit?.canDeploy !== false) return detail;
+  return {
+    ...detail,
+    installable: false,
+    notInstallableReason: SANDBOX_DOES_NOT_FIT_CODE,
+    notInstallableMessage: fit.reasonMessage ?? undefined,
+  };
 }
 
 /**
@@ -87,9 +115,9 @@ export const CATALOG_TOOLS: ToolDef[] = [
     name: 'catalog_get_app',
     summary:
       'Detail of one catalog app: inputs, dependencies and whether it can be installed on the cluster now.',
-    routes: ['GET /catalog/:slug'],
+    routes: ['GET /catalog/:slug', 'POST /catalog/:slug/capacity-preview'],
     description:
-      'Get the full detail of one catalog app by slug: required user inputs, dependencies, exposure, and whether it can be installed on the target cluster right now. ALWAYS call this before app_install and check `installable` — if it is false the install will be refused, so tell the user the missing requirement (e.g. the cluster needs DNS + TLS for internal apps) and how to resolve it instead of attempting the install. If the slug is wrong the error lists the closest slugs ("did you mean …") — retry with one of those rather than telling the user the app is absent. The cluster is auto-resolved when there is a single one.',
+      'Get the full detail of one catalog app by slug: required user inputs, dependencies, exposure, and whether it can be installed on the target cluster right now. ALWAYS call this before app_install and check `installable` — if it is false the install will be refused, so tell the user the missing requirement (e.g. the cluster needs DNS + TLS for internal apps) and how to resolve it instead of attempting the install. For a free-trial guest, `installable` is also false when the app does not fit their trial space: `notInstallableMessage` says why in words to repeat as they are. If the slug is wrong the error lists the closest slugs ("did you mean …") — retry with one of those rather than telling the user the app is absent. The cluster is auto-resolved when there is a single one.',
     scope: MCP_SCOPE.CATALOG_READ,
     inputSchema: {
       slug: z.string(),
@@ -107,7 +135,12 @@ export const CATALOG_TOOLS: ToolDef[] = [
         }
       }
       try {
-        return await ctx.api.get(`/catalog/${enc(args.slug)}`, { clusterId });
+        const detail = await ctx.api.get<object>(`/catalog/${enc(args.slug)}`, {
+          clusterId,
+        });
+        return ctx.isSandbox && clusterId
+          ? await withTrialFit(detail, args.slug, clusterId, ctx)
+          : detail;
       } catch (err) {
         // Surface the closest slugs on a wrong guess so the model retries.
         if (!isNotFound(err)) throw err;
@@ -130,6 +163,7 @@ export const CATALOG_TOOLS: ToolDef[] = [
         exposure?: string;
         installable?: boolean;
         notInstallableReason?: string;
+        notInstallableMessage?: string;
         notInstallableDetails?: unknown;
         userInputPrompts?: Array<{ name: string; default?: string }>;
         dependencies?: Array<{ ref?: string; required?: boolean }>;
@@ -147,6 +181,7 @@ export const CATALOG_TOOLS: ToolDef[] = [
         exposure: d.exposure,
         installable: d.installable,
         notInstallableReason: d.notInstallableReason,
+        notInstallableMessage: d.notInstallableMessage,
         missingRequirements: d.notInstallableDetails,
         requiredInputs: (d.userInputPrompts ?? [])
           .filter((p) => p.default === undefined)

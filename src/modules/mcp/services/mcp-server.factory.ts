@@ -139,6 +139,7 @@ export class McpServerFactory {
         this.config.get<string>(key),
       ),
       surface: 'mcp',
+      isSandbox,
       // Bound once per request to the credential that arrived with it. The
       // token never reaches a tool body: what tools get is a caller that
       // already speaks as the principal.
