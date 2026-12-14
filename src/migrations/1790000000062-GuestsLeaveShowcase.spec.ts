@@ -15,9 +15,8 @@ describe('GuestsLeaveShowcase1790000000062', () => {
     expect(sql[0]).not.toContain('sandbox_visitor');
   });
 
-  it('runs last, right after the sandbox settings', () => {
+  it('runs right after the sandbox settings', () => {
     const at = migrations.indexOf(GuestsLeaveShowcase1790000000062);
     expect(migrations[at - 1].name).toBe('SandboxSettings1790000000061');
-    expect(at).toBe(migrations.length - 1);
   });
 });

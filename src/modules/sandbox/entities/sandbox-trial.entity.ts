@@ -32,6 +32,7 @@ export enum SandboxTrialCohort {
 @Entity('sandbox_trials')
 @Index('uq_sandbox_trials_email_key', ['emailKey'], { unique: true })
 @Index('uq_sandbox_trials_user', ['userId'], { unique: true })
+@Index('uq_sandbox_trials_invite_code', ['inviteCodeHash'], { unique: true })
 @Index('idx_sandbox_trials_state_ends', ['state', 'endsAt'])
 export class SandboxTrialEntity {
   @PrimaryGeneratedColumn('uuid')
@@ -62,6 +63,9 @@ export class SandboxTrialEntity {
 
   @Column({ type: 'timestamptz', nullable: true })
   invitedAt: Date | null;
+
+  @Column({ type: 'varchar', length: 64, nullable: true, select: false })
+  inviteCodeHash: string | null;
 
   @Column({ type: 'text', nullable: true })
   note: string | null;

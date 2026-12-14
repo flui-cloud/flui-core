@@ -62,8 +62,10 @@ export class SandboxNoticeMailService {
     return this.send(
       input.to,
       `You are invited to try Flui for ${input.days} days`,
-      `You have a ${input.days}-day trial of Flui. Sign in with this address ` +
-        `(${input.to}), through GitHub, Google or a password:\n\n` +
+      `You have a ${input.days}-day trial of Flui. Open this link and sign in ` +
+        `with GitHub, Google or a password. Any account works, also one with ` +
+        `another address: the link ties the trial to the account you sign in ` +
+        `with, and to that one only.\n\n` +
         `${input.dashboardUrl}\n\n` +
         `The ${input.days} days start when you deploy your first application, ` +
         `not before. You can look around as long as you like first.\n`,

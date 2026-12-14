@@ -137,6 +137,56 @@ export class SandboxTrialInvitationResultDto {
   mailed: boolean;
 }
 
+export class SandboxTrialRedemptionDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ enum: SandboxTrialState, example: 'waiting' })
+  state: SandboxTrialState;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    example: 30,
+    description: 'The length of the trial, counted from the first deploy.',
+  })
+  days: number;
+}
+
+export class RedeemSandboxTrialInvitationDto {
+  @Sensitivity(Sensitivity.CREDENTIAL)
+  @ApiProperty({
+    description:
+      'The code from the invitation link, the value of its `invite` parameter.',
+  })
+  @IsString()
+  @MaxLength(64)
+  code: string;
+}
+
+export class RequestSandboxTrialDto {
+  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @ApiProperty({ example: 'ada@example.com' })
+  @IsEmail()
+  @MaxLength(255)
+  email: string;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiPropertyOptional({
+    example: 'Asked on flui.cloud. Wants to run: an API with PostgreSQL',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  note?: string;
+}
+
+export class SandboxTrialRequestResultDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    description:
+      'Whether the invitation was mailed. False when no mail connection is configured.',
+  })
+  mailed: boolean;
+}
+
 export class InviteSandboxTrialDto {
   @ApiProperty({ example: 'ada@example.com' })
   @IsEmail()

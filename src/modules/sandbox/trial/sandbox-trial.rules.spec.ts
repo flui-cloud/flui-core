@@ -42,7 +42,25 @@ describe('trial configuration', () => {
       earlyDays: 90,
       graceMs: 14 * DAY_MS,
       reminderDays: [7, 1],
+      requestUrl: null,
+      requestTokenHash: null,
     });
+  });
+
+  it('takes a request page only as an http address, and a request token only when it is long enough', () => {
+    const config = loadTrialConfig({
+      SANDBOX_TRIAL_REQUEST_URL: ' https://flui.cloud/try#space ',
+      SANDBOX_TRIAL_REQUEST_TOKEN: 'x'.repeat(32),
+    });
+    expect(config.requestUrl).toBe('https://flui.cloud/try#space');
+    expect(config.requestTokenHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(
+      loadTrialConfig({ SANDBOX_TRIAL_REQUEST_URL: 'flui.cloud' }).requestUrl,
+    ).toBeNull();
+    expect(
+      loadTrialConfig({ SANDBOX_TRIAL_REQUEST_TOKEN: 'short' })
+        .requestTokenHash,
+    ).toBeNull();
   });
 
   it('turns off at zero days, leaving the short demo clocks', () => {

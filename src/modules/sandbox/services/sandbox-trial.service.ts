@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  GoneException,
   Inject,
   Injectable,
   Logger,
@@ -38,12 +39,18 @@ import {
 } from '../trial/sandbox-trial.rules';
 import { trialDto } from '../trial/sandbox-trial-dto';
 import { asTrialRequest, trialsOff } from '../trial/sandbox-trial-http';
+import {
+  invitationLink,
+  inviteCodeHash,
+  newInviteCode,
+} from '../trial/sandbox-trial-invite-code';
 import { SandboxNoticeMailService } from './sandbox-notice-mail.service';
 import { SandboxEntryService } from './sandbox-entry.service';
 import { SandboxReserveService } from './sandbox-reserve.service';
 import {
   SandboxTrialDto,
   SandboxTrialInvitationResultDto,
+  SandboxTrialRedemptionDto,
 } from '../dto/sandbox-trial.dto';
 
 const UUID_RE =
@@ -161,12 +168,14 @@ export class SandboxTrialService {
         remindersSent: [],
         stoppedAppIds: [],
       });
+    const code = newInviteCode();
     Object.assign(trial, {
       cohort,
       days,
       invitedBy: byUserId,
       invitedAt: now,
       note: input.note ?? trial.note ?? null,
+      inviteCodeHash: inviteCodeHash(code),
     });
     const saved = await this.trials.save(trial);
     await this.record(saved, 'invite', byUserId, input.note, {
@@ -177,9 +186,56 @@ export class SandboxTrialService {
     const mailed = await this.notices.trialInvitation({
       to: input.email.trim(),
       days,
-      dashboardUrl: this.entry.origin,
+      dashboardUrl: invitationLink(this.entry.origin, code),
     });
     return { trial: await this.dtoOf(saved, now), mailed };
+  }
+
+  async redeem(
+    userId: string,
+    code: string,
+  ): Promise<SandboxTrialRedemptionDto> {
+    this.assertTrialsOn();
+    const hash = inviteCodeHash(code);
+    const invited = hash
+      ? await this.trials.findOne({ where: { inviteCodeHash: hash } })
+      : null;
+    if (!invited) {
+      throw new NotFoundException({
+        code: 'TRIAL_INVITATION_UNKNOWN',
+        message:
+          'This invitation link is not valid. If you asked more than once, use the link in the latest email.',
+      });
+    }
+    if (invited.userId === userId) return redemption(invited);
+    if (invited.userId) {
+      throw new GoneException({
+        code: 'TRIAL_INVITATION_USED',
+        message:
+          'This invitation is already tied to another account. Sign in with the account you used the first time.',
+      });
+    }
+    const taken = await this.trials.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(SandboxTrialEntity);
+      const mine = await repo.findOne({ where: { userId } });
+      if (mine?.startedAt) {
+        throw new ConflictException({
+          code: 'TRIAL_ALREADY_STARTED',
+          message:
+            'This account already has a trial running, so the invitation is left unused.',
+        });
+      }
+      if (mine) await repo.delete({ id: mine.id });
+      invited.userId = userId;
+      if (invited.state === SandboxTrialState.INVITED) {
+        invited.state = SandboxTrialState.WAITING;
+      }
+      return repo.save(invited);
+    });
+    this.logger.log(
+      `Trial ${taken.id} taken up by account ${userId} through its invitation link`,
+    );
+    return redemption(taken);
   }
 
   async extend(
@@ -493,4 +549,8 @@ export class SandboxTrialService {
 
 function msg(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function redemption(trial: SandboxTrialEntity): SandboxTrialRedemptionDto {
+  return { state: trial.state, days: trial.days };
 }

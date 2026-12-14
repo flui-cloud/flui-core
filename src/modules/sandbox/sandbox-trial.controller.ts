@@ -1,9 +1,12 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
+  Inject,
   Param,
   Post,
   Req,
@@ -13,15 +16,26 @@ import { Request } from 'express';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { IAM_PERMISSION } from '../iam/constants/iam-permissions';
 import { RequirePermission } from '../iam/decorators/require-permission.decorator';
+import { Public } from '../auth/decorators/public.decorator';
+import { SANDBOX_CONFIG, SandboxConfig } from './sandbox.config';
+import { assertRequestToken } from './trial/sandbox-trial-request-token';
 import { SandboxTrialService } from './services/sandbox-trial.service';
 import { endOfDay } from './trial/sandbox-trial.rules';
 import {
   EndSandboxTrialDto,
   ExtendSandboxTrialDto,
   InviteSandboxTrialDto,
+  RedeemSandboxTrialInvitationDto,
+  RequestSandboxTrialDto,
   SandboxTrialDto,
   SandboxTrialInvitationResultDto,
+  SandboxTrialRedemptionDto,
+  SandboxTrialRequestResultDto,
 } from './dto/sandbox-trial.dto';
+import {
+  SANDBOX_GUEST_REQUEST,
+  SandboxGuestRequest,
+} from './guards/sandbox-fence.guard';
 
 const REF_PARAM = {
   name: 'ref',
@@ -35,7 +49,10 @@ const REF_PARAM = {
 @ApiTags('Sandbox')
 @Controller('sandbox/trials')
 export class SandboxTrialController {
-  constructor(private readonly trials: SandboxTrialService) {}
+  constructor(
+    private readonly trials: SandboxTrialService,
+    @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
+  ) {}
 
   @Get()
   @RequirePermission(IAM_PERMISSION.SANDBOX_OPERATE)
@@ -63,6 +80,52 @@ export class SandboxTrialController {
     @Req() req: Request,
   ): Promise<SandboxTrialInvitationResultDto> {
     return this.trials.invite(body, actor(req));
+  }
+
+  @Post('requests')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Invite a person who asked for a trial, on behalf of the trial front door',
+    description:
+      'For the service that takes trial requests and invites without a person in between. It proves itself with `SANDBOX_TRIAL_REQUEST_TOKEN` as a bearer token and can do nothing else: no length of its own, no extension, no end. Answers 404 while no token is configured, and 409 when the address already has a trial running.',
+  })
+  @ApiResponse({ status: 200, type: SandboxTrialRequestResultDto })
+  async request(
+    @Body() body: RequestSandboxTrialDto,
+    @Headers('authorization') authorization?: string,
+  ): Promise<SandboxTrialRequestResultDto> {
+    assertRequestToken(this.config.trial.requestTokenHash, authorization);
+    const { mailed } = await this.trials.invite(
+      { email: body.email, note: body.note },
+      null,
+    );
+    return { mailed };
+  }
+
+  @Post('invitations/redeem')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Take up the trial an invitation link was sent for',
+    description:
+      'For the signed-in account, whatever address it signed in with: the code in the link is what ties the trial to it. Answers 404 for an unknown code, 410 when another account already took it up, and 409 when this account already has a trial running.',
+  })
+  @ApiResponse({ status: 200, type: SandboxTrialRedemptionDto })
+  redeem(
+    @Body() body: RedeemSandboxTrialInvitationDto,
+    @Req() req: Request,
+  ): Promise<SandboxTrialRedemptionDto> {
+    const userId = actor(req);
+    const guest = (req as Request & SandboxGuestRequest)[SANDBOX_GUEST_REQUEST];
+    if (!userId || guest?.visitor === true) {
+      throw new ForbiddenException({
+        code: 'TRIAL_INVITATION_SIGN_IN',
+        message:
+          'Sign in to take up the invitation, with GitHub, Google or a password.',
+      });
+    }
+    return this.trials.redeem(userId, body.code);
   }
 
   @Post(':ref/extend')

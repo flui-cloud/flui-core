@@ -217,6 +217,23 @@ describe('SandboxSlotGateService', () => {
     expect(areas[0].state).toBe(SandboxTenantState.READY);
   });
 
+  it('says where to ask for an invitation when the demo has a request page', async () => {
+    const { gate } = build([area({})], {
+      SANDBOX_ACCEPTING_CLAIMS: 'false',
+      SANDBOX_TRIAL_REQUEST_URL: 'https://flui.cloud/try#space',
+    });
+
+    await expect(gate.assertCanCreate('u1', 'c1')).rejects.toMatchObject({
+      response: {
+        code: 'SANDBOX_CLOSED',
+        requestUrl: 'https://flui.cloud/try#space',
+        message: expect.stringContaining(
+          'Ask for one at https://flui.cloud/try#space',
+        ),
+      },
+    });
+  });
+
   it('lets a throwaway address look around but not take a space', async () => {
     const { gate, areas } = build([area({})]);
 

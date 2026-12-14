@@ -66,6 +66,7 @@ describe('MigrationMeasures1790000000029', () => {
       'SandboxTrials1790000000060',
       'SandboxSettings1790000000061',
       'GuestsLeaveShowcase1790000000062',
+      'SandboxTrialInviteCodes1790000000063',
     ]);
   });
 });

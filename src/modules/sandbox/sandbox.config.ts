@@ -2,6 +2,7 @@ import {
   SandboxQuota,
   loadSandboxQuota,
 } from './constants/sandbox-quota.manifest';
+import { requestTokenHash } from './trial/sandbox-trial-request-token';
 import { sandboxOverrides } from './sandbox-overrides';
 
 export const SANDBOX_CONFIG = 'SANDBOX_CONFIG';
@@ -103,9 +104,16 @@ export interface SandboxTrialConfig {
   graceMs: number;
   /** Days before the end at which the guest is mailed, largest first. */
   reminderDays: number[];
+  requestUrl: string | null;
+  requestTokenHash: string | null;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+function requestUrl(raw: string | undefined): string | null {
+  const trimmed = raw?.trim() ?? '';
+  return /^https?:\/\/\S+$/.test(trimmed) ? trimmed : null;
+}
 
 export function loadTrialConfig(env: NodeJS.ProcessEnv): SandboxTrialConfig {
   const days = Math.floor(numOrZero(env.SANDBOX_TRIAL_DAYS, 30));
@@ -115,6 +123,8 @@ export function loadTrialConfig(env: NodeJS.ProcessEnv): SandboxTrialConfig {
     earlyDays: Math.floor(num(env.SANDBOX_TRIAL_EARLY_DAYS, 90)),
     graceMs: numOrZero(env.SANDBOX_TRIAL_GRACE_DAYS, 14) * DAY_MS,
     reminderDays: reminderDays(env.SANDBOX_TRIAL_REMINDER_DAYS),
+    requestUrl: requestUrl(env.SANDBOX_TRIAL_REQUEST_URL),
+    requestTokenHash: requestTokenHash(env.SANDBOX_TRIAL_REQUEST_TOKEN),
   };
 }
 

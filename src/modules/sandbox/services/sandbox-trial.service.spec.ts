@@ -16,6 +16,7 @@ import {
 } from '../entities/sandbox-trial.entity';
 import { loadSandboxConfig } from '../sandbox.config';
 import { DAY_MS } from '../trial/sandbox-trial.rules';
+import { inviteCodeHash } from '../trial/sandbox-trial-invite-code';
 
 const NOW = new Date('2026-12-05T12:00:00Z');
 const TRIAL_ID = '11111111-1111-4111-8111-111111111111';
@@ -54,6 +55,7 @@ const build = (
   const calls: string[] = [];
   const deadlines: Array<{ id: string; at: Date }> = [];
   const changes: unknown[] = [];
+  const links: string[] = [];
   const matches = (row: Row, where: Record<string, unknown>) =>
     Object.entries(where).every(([k, v]) => {
       const value = (row as Record<string, unknown>)[k];
@@ -85,6 +87,15 @@ const build = (
       if (at >= 0) rows[at] = row;
       else rows.push(row);
       return row;
+    },
+    delete: async ({ id }: { id: string }) => {
+      const at = rows.findIndex((r) => r.id === id);
+      if (at >= 0) rows.splice(at, 1);
+    },
+    manager: {
+      transaction: async <T>(
+        work: (manager: { getRepository: () => unknown }) => Promise<T>,
+      ) => work({ getRepository: () => trials }),
     },
   };
   const area =
@@ -128,8 +139,13 @@ const build = (
     } as never,
     { forUser: async () => null } as never,
     {
-      trialInvitation: async (i: { to: string; days: number }) => {
+      trialInvitation: async (i: {
+        to: string;
+        days: number;
+        dashboardUrl: string;
+      }) => {
         calls.push(`invite:${i.to}:${i.days}`);
+        links.push(i.dashboardUrl);
         return opts.mailOk ?? true;
       },
       trialReminder: async (i: { to: string; daysLeft: number }) => {
@@ -144,7 +160,7 @@ const build = (
     { origin: 'https://demo.example.com' } as never,
     loadSandboxConfig({ SANDBOX_ENABLED: 'true', ...(opts.env ?? {}) }),
   );
-  return { service, rows, calls, deadlines, changes };
+  return { service, rows, calls, deadlines, changes, links };
 };
 
 describe('SandboxTrialService.invite', () => {
@@ -198,6 +214,94 @@ describe('SandboxTrialService.invite', () => {
     await expect(
       service.invite({ email: 'b@example.com' }, 'o', NOW),
     ).rejects.toMatchObject({ response: { code: 'TRIALS_OFF' } });
+  });
+});
+
+describe('SandboxTrialService invitation links', () => {
+  const codeOf = (link: string) =>
+    new URL(link).searchParams.get('invite') ?? '';
+
+  it('mails a link to the demo carrying a code, and keeps only its hash', async () => {
+    const { service, rows, links } = build([]);
+    await service.invite({ email: 'work@example.com' }, null, NOW);
+    expect(links[0]).toMatch(
+      /^https:\/\/demo\.example\.com\/try\?invite=[A-Za-z0-9_-]{32}$/,
+    );
+    expect(rows[0].inviteCodeHash).toBe(inviteCodeHash(codeOf(links[0])));
+  });
+
+  it('replaces the code when the same address is invited again', async () => {
+    const { service, rows, links } = build([]);
+    await service.invite({ email: 'work@example.com' }, null, NOW);
+    await service.invite({ email: 'work@example.com' }, null, NOW);
+    expect(rows).toHaveLength(1);
+    expect(codeOf(links[0])).not.toBe(codeOf(links[1]));
+    expect(rows[0].inviteCodeHash).toBe(inviteCodeHash(codeOf(links[1])));
+  });
+
+  it('gives the trial to an account signed in with another address, in place of the one it was given', async () => {
+    const own = trialRow({
+      id: 'own',
+      emailKey: 'me@github.example',
+      email: 'me@github.example',
+      userId: 'u-gh',
+      state: SandboxTrialState.WAITING,
+      startedAt: null,
+      endsAt: null,
+    });
+    const { service, rows, links } = build([own]);
+    await service.invite({ email: 'work@example.com' }, null, NOW);
+    const result = await service.redeem('u-gh', codeOf(links[0]));
+    expect(result).toEqual({ state: SandboxTrialState.WAITING, days: 30 });
+    expect(rows.map((r) => r.id)).not.toContain('own');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      emailKey: 'work@example.com',
+      userId: 'u-gh',
+      state: SandboxTrialState.WAITING,
+    });
+  });
+
+  it('answers the same to the account that already took it up', async () => {
+    const { service, links } = build([]);
+    await service.invite({ email: 'work@example.com' }, null, NOW);
+    await service.redeem('u-1', codeOf(links[0]));
+    await expect(service.redeem('u-1', codeOf(links[0]))).resolves.toEqual({
+      state: SandboxTrialState.WAITING,
+      days: 30,
+    });
+  });
+
+  it('refuses a second account once the first took it up', async () => {
+    const { service, links } = build([]);
+    await service.invite({ email: 'work@example.com' }, null, NOW);
+    await service.redeem('u-1', codeOf(links[0]));
+    await expect(service.redeem('u-2', codeOf(links[0]))).rejects.toMatchObject(
+      { response: { code: 'TRIAL_INVITATION_USED' } },
+    );
+  });
+
+  it('leaves the invitation unused when the account already has a trial running', async () => {
+    const { service, rows, links } = build([
+      trialRow({ id: 'running', userId: 'u-1' }),
+    ]);
+    await service.invite({ email: 'work@example.com' }, null, NOW);
+    await expect(service.redeem('u-1', codeOf(links[0]))).rejects.toMatchObject(
+      { response: { code: 'TRIAL_ALREADY_STARTED' } },
+    );
+    expect(
+      rows.find((r) => r.emailKey === 'work@example.com')?.userId,
+    ).toBeNull();
+  });
+
+  it('answers 404 for a code it does not know, or one that is not a code', async () => {
+    const { service } = build([]);
+    await expect(service.redeem('u-1', 'A'.repeat(32))).rejects.toMatchObject({
+      response: { code: 'TRIAL_INVITATION_UNKNOWN' },
+    });
+    await expect(service.redeem('u-1', 'nope')).rejects.toMatchObject({
+      response: { code: 'TRIAL_INVITATION_UNKNOWN' },
+    });
   });
 });
 

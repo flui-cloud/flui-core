@@ -57,6 +57,13 @@ export const SANDBOX_FULL_CODE = 'SANDBOX_FULL';
 export const SANDBOX_BUILDING_CODE = 'SANDBOX_BUILDING';
 export const SANDBOX_EMAIL_REFUSED_CODE = 'SANDBOX_EMAIL_REFUSED';
 
+export function closedMessage(requestUrl: string | null): string {
+  if (!requestUrl) {
+    return `This demo is read-only. Install Flui on your own server: ${INSTALL_FLUI_URL}`;
+  }
+  return `Deploying in this demo needs an invitation. Ask for one at ${requestUrl}: it arrives by email, and works with any account you sign in with. Or install Flui on your own server: ${INSTALL_FLUI_URL}`;
+}
+
 /**
  * The door to a guest's own area. Looking around costs nothing and needs no
  * area; the first thing a guest deploys takes one, if there is one to take.
@@ -108,7 +115,8 @@ export class SandboxSlotGateService implements SandboxSlotGate {
       throw new ForbiddenException({
         statusCode: 403,
         code: SANDBOX_CLOSED_CODE,
-        message: `This demo is read-only. Install Flui on your own server: ${INSTALL_FLUI_URL}`,
+        message: closedMessage(this.config.trial?.requestUrl ?? null),
+        requestUrl: this.config.trial?.requestUrl ?? null,
       });
     }
     if (!clusterId || clusterId !== this.config.clusterId) {
