@@ -125,7 +125,11 @@ describe('image pre-pull', () => {
 
   it('pulls in init containers so nothing keeps running afterwards', () => {
     const spec = ds().spec.template.spec;
-    expect(spec.initContainers).toHaveLength(2);
+    expect(spec.initContainers.map((c: { name: string }) => c.name)).toEqual([
+      'noop',
+      'pull-0',
+      'pull-1',
+    ]);
     expect(spec.containers[0].image).toContain('pause');
   });
 

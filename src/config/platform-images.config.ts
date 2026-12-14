@@ -14,6 +14,10 @@ export const HOST_TOOLS_IMAGE =
 export const TAR_IMAGE =
   'busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec';
 
+/** A statically linked busybox: its `true` runs inside any image, with a shell or without one. */
+export const STATIC_TRUE_IMAGE =
+  'busybox:1.37-musl@sha256:f6a95d611e0a8780fabdb2aec43e31275b2720dfefa3e41b16835bfc42454478';
+
 /** Short-lived probes that only need a shell on a node. */
 export const NODE_PROBE_IMAGE =
   'rancher/mirrored-library-busybox:1.38.0@sha256:fd7dc98638c8e305f4dc34e979f1c0fdfdcaeb0fbf8fcff77ae834b6da3d7e6e';
