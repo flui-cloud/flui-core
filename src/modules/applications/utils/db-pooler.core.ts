@@ -81,6 +81,13 @@ export function poolerNames(slug: string): PoolerNames {
   };
 }
 
+/** The database a pooler workload belongs to, read back from its name. */
+export function databaseSlugOfPooler(name: string): string | undefined {
+  const suffix = '-pooler';
+  if (!name.endsWith(suffix) || name.length === suffix.length) return undefined;
+  return name.slice(0, -suffix.length);
+}
+
 export function poolerHostOf(app: {
   slug: string;
   k8sNamespace: string;

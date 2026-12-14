@@ -8,6 +8,12 @@ import {
   ApplicationTrafficService,
   TrafficTarget,
 } from '../../observability/services/application-traffic.service';
+import { databaseSlugOfPooler } from '../../applications/utils/db-pooler.core';
+import {
+  heldForMove,
+  MoveWindow,
+  MovingCopiesService,
+} from './moving-copies.service';
 import { AlertRoutingService } from '../../observability/services/alert-routing.service';
 import {
   AlertEventsService,
@@ -71,6 +77,7 @@ export class AlertsWebhookService {
     private readonly traffic: ApplicationTrafficService,
     private readonly alertEvents: AlertEventsService,
     private readonly routing: AlertRoutingService,
+    private readonly movingCopies: MovingCopiesService,
   ) {}
 
   async handle(
@@ -116,7 +123,7 @@ export class AlertsWebhookService {
     }
 
     const transitions = await this.alertEvents.record(incoming);
-    this.announce(transitions, context);
+    this.announce(transitions, context, await this.moveWindows(transitions));
 
     return { received: true, alerts: alerts.length, resolved: resolvedCount };
   }
@@ -132,12 +139,36 @@ export class AlertsWebhookService {
   private announce(
     transitions: AlertTransition[],
     context: ResolutionContext,
+    moves: MoveWindow[],
   ): void {
     for (const { kind, event } of transitions) {
+      if (heldForMove(event, moves)) {
+        this.logger.log(
+          `[alert] ${kind} ${event.alertname} → ${event.applicationSlug}: a copy a move is still building, not announced`,
+        );
+        continue;
+      }
       const ownerUserId = event.applicationId
         ? (context.owners.get(event.applicationId) ?? null)
         : null;
       void this.routing.deliver(kind, event, { ownerUserId });
+    }
+  }
+
+  /** A lookup that fails costs a false alarm, never a missed one. */
+  private async moveWindows(
+    transitions: AlertTransition[],
+  ): Promise<MoveWindow[]> {
+    const appIds = transitions
+      .map(({ event }) => event.applicationId)
+      .filter((id): id is string => Boolean(id));
+    try {
+      return await this.movingCopies.windowsFor(appIds);
+    } catch (error) {
+      this.logger.warn(
+        `[alert] moves not checked, announcing as usual: ${(error as Error)?.message ?? error}`,
+      );
+      return [];
     }
   }
 
@@ -283,8 +314,14 @@ export class AlertsWebhookService {
     alerts: AlertmanagerAlertDto[],
     context: ResolutionContext,
   ): Promise<void> {
-    const slugs = this.distinct(alerts, 'application', applicationSlugOf);
-    if (slugs.length === 0) return;
+    const named = this.distinct(alerts, 'application', applicationSlugOf);
+    if (named.length === 0) return;
+    const slugs = [
+      ...new Set([
+        ...named,
+        ...named.map(databaseSlugOfPooler).filter((s): s is string => !!s),
+      ]),
+    ];
 
     const apps = await this.applications.find({
       select: ['id', 'slug', 'k8sNamespace', 'userId'],
@@ -362,15 +399,41 @@ export class AlertsWebhookService {
   ): ResolvedSubject {
     if (!slug) return {};
     const app =
-      (namespace
-        ? context.byNamespaceSlug.get(`${namespace}/${slug}`)
-        : undefined) ?? context.bySlug.get(slug);
+      this.lookupSlug(context, slug, namespace) ??
+      this.lookupPoolerDatabase(context, slug, namespace);
     if (!app) return { applicationSlug: slug, namespace };
     return {
       applicationId: app.id,
       applicationSlug: app.slug,
       namespace: app.k8sNamespace,
     };
+  }
+
+  private lookupSlug(
+    context: ResolutionContext,
+    slug: string,
+    namespace?: string,
+  ): ApplicationEntity | undefined {
+    return (
+      (namespace
+        ? context.byNamespaceSlug.get(`${namespace}/${slug}`)
+        : undefined) ?? context.bySlug.get(slug)
+    );
+  }
+
+  /**
+   * A database's pooler is not an application of its own: its workload is named
+   * after the database, which owns it, so its alerts go to the database's owner.
+   * Only in the database's namespace, since the pooler always runs beside it.
+   */
+  private lookupPoolerDatabase(
+    context: ResolutionContext,
+    slug: string,
+    namespace?: string,
+  ): ApplicationEntity | undefined {
+    const database = databaseSlugOfPooler(slug);
+    if (!database || !namespace) return undefined;
+    return context.byNamespaceSlug.get(`${namespace}/${database}`);
   }
 
   /**

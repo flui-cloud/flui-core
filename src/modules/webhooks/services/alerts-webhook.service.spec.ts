@@ -17,6 +17,7 @@ import { ApplicationTrafficService } from '../../observability/services/applicat
 import { AlertEventsService } from '../../observability/services/alert-events.service';
 import { AlertRoutingService } from '../../observability/services/alert-routing.service';
 import { AlertmanagerWebhookDto } from '../dto/alertmanager-webhook.dto';
+import { MovingCopiesService } from './moving-copies.service';
 
 const TOKEN = 'super-secret-token';
 
@@ -67,6 +68,10 @@ describe('AlertsWebhookService', () => {
         },
         { provide: AlertEventsService, useValue: { record } },
         { provide: AlertRoutingService, useValue: { deliver: routed } },
+        {
+          provide: MovingCopiesService,
+          useValue: { windowsFor: jest.fn().mockResolvedValue([]) },
+        },
       ],
     }).compile();
 
