@@ -14,6 +14,15 @@ export const MEMORY_PROTECTION_FILE =
   '/etc/rancher/k3s/config.yaml.d/50-flui-memory.yaml';
 export const MEMORY_PROTECTION_LABEL = 'flui.cloud/memory-protection';
 export const POD_MAX_PIDS = 4096;
+/**
+ * Threads kept out of the pods' reach. Without them the kubelet lets the pods
+ * together take every thread the kernel allows, and a few pods that fork
+ * without end leave K3s, containerd and SSH unable to start one. There is no
+ * eviction on free threads on purpose: tried on K3s, the kubelet evicted other
+ * pods, the platform's among them, before the one that forked.
+ */
+export const SYSTEM_RESERVED_PIDS = 2048;
+export const KUBE_RESERVED_PIDS = 4096;
 
 const MI = 1024 * 1024;
 
@@ -141,10 +150,10 @@ flui_memory_recipe() {
 }
 flui_memory_config() {
   flui_memory_recipe "$1" "$2"
-  echo '# Written by Flui: memory kept for the system and K3s, and where pods start to be evicted.'
+  echo '# Written by Flui: memory and threads kept for the system and K3s, and where pods start to be evicted.'
   echo 'kubelet-arg+:'
-  printf '  - "system-reserved=memory=%sMi"\n' "$system"
-  printf '  - "kube-reserved=memory=%sMi"\n' "$kube"
+  printf '  - "system-reserved=memory=%sMi,pid=${SYSTEM_RESERVED_PIDS}"\n' "$system"
+  printf '  - "kube-reserved=memory=%sMi,pid=${KUBE_RESERVED_PIDS}"\n' "$kube"
   printf '  - "eviction-hard=memory.available<%sMi,nodefs.available<5%%,imagefs.available<5%%"\n' "$hard"
   printf '  - "eviction-soft=memory.available<%sMi"\n' "$soft"
   echo '  - "eviction-soft-grace-period=memory.available=10s"'

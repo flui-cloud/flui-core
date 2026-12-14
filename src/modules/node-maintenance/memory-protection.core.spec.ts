@@ -67,10 +67,10 @@ describe('memory protection recipe', () => {
   it('writes the kubelet arguments K3s reads at start', () => {
     expect(runShell('flui_memory_config server 11960')).toBe(
       [
-        '# Written by Flui: memory kept for the system and K3s, and where pods start to be evicted.',
+        '# Written by Flui: memory and threads kept for the system and K3s, and where pods start to be evicted.',
         'kubelet-arg+:',
-        '  - "system-reserved=memory=768Mi"',
-        '  - "kube-reserved=memory=2048Mi"',
+        '  - "system-reserved=memory=768Mi,pid=2048"',
+        '  - "kube-reserved=memory=2048Mi,pid=4096"',
         '  - "eviction-hard=memory.available<1024Mi,nodefs.available<5%,imagefs.available<5%"',
         '  - "eviction-soft=memory.available<2048Mi"',
         '  - "eviction-soft-grace-period=memory.available=10s"',

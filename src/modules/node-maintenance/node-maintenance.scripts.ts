@@ -88,6 +88,27 @@ export interface BaselineOptions {
   securityUpdates: boolean;
 }
 
+/**
+ * Puts IPv6 resolvers ahead of the IPv4 ones in the DNS file the install
+ * wrote, on a node that reaches them. A server losing a few IPv4 packets loses
+ * one lookup in thirty, and every lost lookup is an image download that fails.
+ * Only the install's default resolvers are changed: a node whose owner opted
+ * out has no such file, and one given resolvers of its own keeps them.
+ */
+export const IPV6_RESOLVERS_STEP = `DNS_PIN=\${FLUI_DNS_PIN:-/etc/systemd/resolved.conf.d/99-flui-dns.conf}
+DNS6="2606:4700:4700::1111 2001:4860:4860::8888"
+if [ -f "$DNS_PIN" ] && grep -qx 'DNS=1.1.1.1 8.8.8.8' "$DNS_PIN" \\
+  && ip -6 route show default 2>/dev/null | grep -q . \\
+  && command -v bash >/dev/null 2>&1 \\
+  && { timeout 5 bash -c 'exec 3<>/dev/tcp/2606:4700:4700::1111/53' 2>/dev/null \\
+    || timeout 5 bash -c 'exec 3<>/dev/tcp/2001:4860:4860::8888/53' 2>/dev/null; }; then
+  awk -v first="$DNS6" '/^DNS=/ { sub(/^DNS=/, "DNS=" first " ") } { print }' "$DNS_PIN" > "$DNS_PIN.flui" \\
+    && mv "$DNS_PIN.flui" "$DNS_PIN" \\
+    && systemctl restart systemd-resolved \\
+    && log "names resolve through IPv6 resolvers first"
+fi
+`;
+
 export const DEFAULT_BASELINE: BaselineOptions = { securityUpdates: true };
 
 export function nodeBaselineScript(
@@ -193,6 +214,7 @@ systemctl daemon-reload
 systemctl enable --now flui-metadata-guard.timer >/dev/null 2>&1 || log "could not start the metadata guard"
 /usr/local/lib/flui/metadata-guard.sh && log "pods cannot reach the metadata service"
 
+${IPV6_RESOLVERS_STEP}
 EXPORTER=/etc/systemd/system/node-exporter.service
 if [ -f "$EXPORTER" ] && ! grep -qE -- '--collector.textfile.directory=${NODE_STATUS_DIR}( |$)' "$EXPORTER"; then
   if grep -q -- '--collector.textfile.directory=' "$EXPORTER"; then
