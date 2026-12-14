@@ -185,7 +185,11 @@ function setup(
     }),
     discard: jest.fn(async () => undefined),
   };
-  const volumes = { warm: jest.fn(), copy: jest.fn() };
+  const volumes = {
+    warm: jest.fn(),
+    prepareDestination: jest.fn(),
+    copy: jest.fn(),
+  };
   const processor = new (AppMigrationProcessor as any)(
     migRepo,
     opRepo,

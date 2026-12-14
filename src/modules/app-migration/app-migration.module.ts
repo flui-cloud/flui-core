@@ -14,6 +14,8 @@ import { AppMigrationProcessor } from './processors/app-migration.processor';
 import { AppMigrationController } from './controllers/app-migration.controller';
 import { APP_MIGRATION_QUEUE } from './app-migration.constants';
 import { AppVolumeTransferService } from './services/app-volume-transfer.service';
+import { CopyImageWarmupService } from './services/copy-image-warmup.service';
+import { SharedInfrastructureModule } from '../infrastructure/shared/shared-infrastructure.module';
 import { BackupPolicyEntity } from '../backups/entities/backup-policy.entity';
 import { BackupDestinationEntity } from '../backups/entities/backup-destination.entity';
 
@@ -32,12 +34,14 @@ import { BackupDestinationEntity } from '../backups/entities/backup-destination.
     BullModule.registerQueue({ name: APP_MIGRATION_QUEUE }),
     ApplicationsModule,
     DnsModule,
+    SharedInfrastructureModule,
   ],
   controllers: [AppMigrationController],
   providers: [
     AppMigrationService,
     AppMigrationProcessor,
     AppVolumeTransferService,
+    CopyImageWarmupService,
   ],
   exports: [AppMigrationService, AppVolumeTransferService],
 })

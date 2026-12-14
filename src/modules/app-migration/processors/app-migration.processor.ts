@@ -174,7 +174,12 @@ export class AppMigrationProcessor {
           ? { ...mig.provisionOverrides, replicas: 0 }
           : mig.provisionOverrides,
       );
-      if (plan) await this.volumes.warm(app, plan, mig.userId);
+      if (plan) {
+        await Promise.all([
+          this.volumes.warm(app, plan, mig.userId),
+          this.volumes.prepareDestination(app, plan, mig.targetClusterId),
+        ]);
+      }
     } catch (err: any) {
       await this.workloads.teardownDestination(app, mig);
       await this.record.fail(mig, err);

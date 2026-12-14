@@ -13,6 +13,7 @@ import { VolumeBackupRestoreService } from '../../applications/services/volume-b
 import { VolumeBackupsService } from '../../applications/services/volume-backups.service';
 import { BackupDestinationEntity } from '../../backups/entities/backup-destination.entity';
 import { BackupPolicyEntity } from '../../backups/entities/backup-policy.entity';
+import { CopyImageWarmupService } from './copy-image-warmup.service';
 
 export interface VolumeTransferPlan {
   destinationId: string;
@@ -24,7 +25,8 @@ export interface VolumeTransferPlan {
  * destination: a kopia snapshot on the source, restored into the claim the
  * workload will use on the destination. The repository is the application's
  * own, so a snapshot taken while it still runs makes the one taken after it
- * stops incremental, and the stop lasts only as long as the last changes take.
+ * stops incremental. A volume the running application holds open is refused
+ * that early snapshot, and then the whole volume moves during the stop.
  */
 @Injectable()
 export class AppVolumeTransferService {
@@ -40,6 +42,7 @@ export class AppVolumeTransferService {
     private readonly claims: ApplicationVolumeClaimsService,
     private readonly materializer: ApplicationMaterializerService,
     private readonly placement: DedicatedPlacementService,
+    private readonly copyImage: CopyImageWarmupService,
   ) {}
 
   hasVolumes(app: ApplicationEntity): boolean {
@@ -83,6 +86,20 @@ export class AppVolumeTransferService {
         );
       }
     }
+  }
+
+  /** While the source still serves, so the stop does not wait for a download. */
+  async prepareDestination(
+    app: ApplicationEntity,
+    plan: VolumeTransferPlan,
+    targetClusterId: string,
+  ): Promise<void> {
+    await this.copyImage.warm({
+      kubeconfig: await this.materializer.kubeconfigOf(targetClusterId),
+      namespace: app.k8sNamespace,
+      appId: app.id,
+      nodeName: plan.dedicatedNodeName,
+    });
   }
 
   /** The source must be stopped: what is copied here is what the destination starts from. */

@@ -60,6 +60,7 @@ function setup(opts: { volumes: boolean; dnsStuck?: boolean }) {
     } as any,
     {
       warm: jest.fn(async () => undefined),
+      prepareDestination: jest.fn(async () => undefined),
       copy: jest.fn(async () => new Promise((r) => setTimeout(r, 30))),
     } as any,
     { findOne: jest.fn(async () => null) } as any,

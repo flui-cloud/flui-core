@@ -84,6 +84,11 @@ function setup(opts: { copyFails?: boolean } = {}) {
     warm: jest.fn(async () => {
       calls.push('warm');
     }),
+    prepareDestination: jest.fn(
+      async (_app: unknown, _plan: unknown, cluster: string) => {
+        calls.push(`image:${cluster}`);
+      },
+    ),
     copy: jest.fn(async () => {
       calls.push('copy');
       if (opts.copyFails) throw new Error('bucket unreachable');
@@ -111,6 +116,7 @@ describe('moving an application with volumes', () => {
     expect(calls).toEqual([
       `materialize:${DST}:0`,
       'warm',
+      `image:${DST}`,
       `scale:${SRC}:0`,
       `stopped:${SRC}`,
       'copy',
@@ -146,7 +152,7 @@ describe('moving an application with volumes', () => {
     mig.cutoverMode = AppCutoverMode.MANUAL;
     await processor.run({ data: { migrationId: mig.id } } as any);
 
-    expect(calls).toEqual([`materialize:${DST}:0`, 'warm']);
+    expect(calls).toEqual([`materialize:${DST}:0`, 'warm', `image:${DST}`]);
     expect(mig.status).toBe(AppMigrationStatus.READY);
   });
 });
