@@ -1,10 +1,8 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import {
   ClusterEntity,
-  ClusterStatus,
-  ClusterType,
   isControlClusterType,
 } from '../entities/cluster.entity';
 import { ManagementAddressResolver } from '../../shared/services/management-address.resolver';
@@ -18,6 +16,10 @@ import {
   HostTarget,
   deriveHostTargets,
 } from '../../../providers/core/host/host-targets';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../utils/live-control-cluster.util';
 
 const VECTOR_CONFIG = '/etc/vector/vector.toml';
 /** vmagent is a K3s auto-deploy manifest: K3s re-applies this file over any API edit. */
@@ -304,13 +306,12 @@ export class TelemetryEndpointReconciler {
   }
 
   private async resolveControl(): Promise<ClusterEntity | null> {
-    const candidates = await this.clusterRepository.find({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
-      order: { createdAt: 'DESC' },
+    const [control] = await this.clusterRepository.find({
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
+      take: 1,
     });
-    return candidates.find((c) => c.status !== ClusterStatus.DELETED) ?? null;
+    return control ?? null;
   }
 
   private ingestPort(): number {

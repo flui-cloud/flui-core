@@ -77,12 +77,14 @@ export class ControlRestoreSourceService {
     clusterId: string,
     toId: string,
   ): Promise<number> {
+    // One placeholder compared with the uuid column and with JSON text gets
+    // typed uuid by PostgreSQL, and the text comparison has no operator.
     const applications = await this.appRepo
       .createQueryBuilder('a')
-      .where('a."clusterId" = :id', { id: clusterId })
+      .where('a."clusterId" = :clusterId', { clusterId })
       .orWhere(
-        `a."metadata"::jsonb -> 'rebuild' ->> 'from' = :id AND a."metadata"::jsonb -> 'rebuild' ->> 'to' = :to`,
-        { id: clusterId, to: toId },
+        `a."metadata"::jsonb -> 'rebuild' ->> 'from' = :ledgerFrom AND a."metadata"::jsonb -> 'rebuild' ->> 'to' = :ledgerTo`,
+        { ledgerFrom: clusterId, ledgerTo: toId },
       )
       .getMany();
     return applications.filter(isRebuildable).length;

@@ -34,6 +34,10 @@ import {
   attachmentOf,
   serverIdOf,
 } from '../utils/firewall-attachment';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../clusters/utils/live-control-cluster.util';
 
 @Injectable()
 export class FirewallReconciliationService {
@@ -236,10 +240,8 @@ export class FirewallReconciliationService {
    *  CONTROL wins over a legacy OBSERVABILITY row, then the most recent. */
   async resolveControlEgressIps(): Promise<string[]> {
     const candidates = await this.clusterRepository.find({
-      where: [
-        { clusterType: ClusterType.CONTROL },
-        { clusterType: ClusterType.OBSERVABILITY },
-      ],
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
       relations: ['nodes'],
     });
     const control = [...candidates].sort((a, b) => {

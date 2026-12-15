@@ -1,14 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { RELEASE } from '../../../config/release.config';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { ApplicationCategory } from '../../applications/enums/application-category.enum';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
-import {
-  ClusterEntity,
-  ClusterType,
-} from '../../infrastructure/clusters/entities/cluster.entity';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import {
@@ -31,6 +28,10 @@ import {
   isReleaseVersion,
 } from '../utils/version-compare';
 import { migrationsBetween } from '../utils/release-range.util';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 /**
  * Answers "is this installation behind, and what would catching up move".
@@ -250,9 +251,8 @@ export class PlatformUpdatesService {
     // Legacy rows still say `observability` for the control cluster — the same
     // pair every other "which cluster is the control cluster" lookup reads.
     return this.clusterRepository.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
     });
   }
 

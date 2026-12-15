@@ -1,9 +1,10 @@
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import type { AppConfigService } from '../../applications/services/app-config.service';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import {
-  ClusterEntity,
-  CONTROL_CLUSTER_TYPES,
-} from '../../infrastructure/clusters/entities/cluster.entity';
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 export const API_CONFIG_READER = 'GUEST_INFERENCE_API_CONFIG_READER';
 
@@ -18,7 +19,8 @@ export function controlApiConfigReader(
 ): ApiConfigReader {
   return async () => {
     const control = await clusters.findOne({
-      where: { clusterType: In([...CONTROL_CLUSTER_TYPES]) },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
       select: { id: true },
     });
     if (!control) return {};

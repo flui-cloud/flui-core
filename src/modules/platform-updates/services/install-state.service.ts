@@ -1,10 +1,7 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
-import {
-  ClusterEntity,
-  CONTROL_CLUSTER_TYPES,
-} from '../../infrastructure/clusters/entities/cluster.entity';
+import { Repository } from 'typeorm';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { MasterKind } from './bootstrap-files.service';
 import { MasterAccess } from '../interfaces/install-values.interface';
@@ -26,6 +23,10 @@ import {
   remoteWriteOf,
   routeHostsOf,
 } from '../utils/install-candidates.util';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 const ADDED_ANNOTATION = 'flui.cloud/install-values-added';
 
@@ -185,9 +186,8 @@ export class InstallStateService {
   async workloadRemoteWrites(kubeconfig: string): Promise<string[]> {
     const control = await this.clusterRepository
       .findOne({
-        where: {
-          clusterType: In([...CONTROL_CLUSTER_TYPES]),
-        },
+        where: liveControlWhere(),
+        order: LIVE_CONTROL_ORDER,
       })
       .catch(() => null);
     return nonEmpty([

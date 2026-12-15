@@ -32,6 +32,10 @@ import { FirewallDesiredStateService } from './firewall-desired-state.service';
 import { FirewallReconciliationService } from './firewall-reconciliation.service';
 import { managementNetworkOn } from '../../networking/management-network.state';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../clusters/utils/live-control-cluster.util';
 
 /** Marks the dynamic, cluster-topology-derived rules this service owns. */
 const PEER_RULE_PREFIX = 'flui:xprovider:';
@@ -184,10 +188,8 @@ export class CrossProviderFirewallService {
    *  firewall-less BYOS control is still resolved. */
   private async resolveControlCluster(): Promise<ClusterEntity | undefined> {
     const candidates = await this.clusterRepository.find({
-      where: [
-        { clusterType: ClusterType.CONTROL },
-        { clusterType: ClusterType.OBSERVABILITY },
-      ],
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
       relations: ['nodes'],
     });
     return this.pickControlCluster(candidates);

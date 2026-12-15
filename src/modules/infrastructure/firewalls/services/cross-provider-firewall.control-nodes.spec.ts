@@ -67,9 +67,13 @@ function build(live: unknown[]) {
     } as any,
     { updateAndApplyRules: apply } as any,
     {
-      find: jest.fn(async (opts?: { where?: unknown }) =>
-        opts?.where && !Array.isArray(opts.where) ? [workload] : [control],
-      ),
+      find: jest.fn(async (opts?: { where?: unknown }) => {
+        const types = (opts?.where as { clusterType?: { value?: unknown } })
+          ?.clusterType?.value;
+        const controlLookup =
+          Array.isArray(types) && types.includes(ClusterType.CONTROL);
+        return opts?.where && !controlLookup ? [workload] : [control];
+      }),
     } as any,
     new ManagementAddressResolver(),
     {

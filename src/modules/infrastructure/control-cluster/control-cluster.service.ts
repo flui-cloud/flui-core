@@ -8,7 +8,6 @@ import * as crypto from 'node:crypto';
 import {
   ClusterEntity,
   ClusterStatus,
-  ClusterType,
 } from '../clusters/entities/cluster.entity';
 import {
   K3S_DEFAULT_VERSION,
@@ -19,6 +18,11 @@ import { ClustersService } from '../clusters/clusters.service';
 import { KubernetesService } from '../shared/services/kubernetes.service';
 import { GrafanaDatasourceService } from 'src/modules/grafana/services/grafana-datasource.service';
 import { RELEASE } from 'src/config/release.config';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+  notRetiredWhere,
+} from '../clusters/utils/live-control-cluster.util';
 
 export interface ObservabilityEndpoints {
   prometheus?: string;
@@ -313,18 +317,9 @@ export class ControlClusterService {
   async getControlCluster(): Promise<ClusterEntity | null> {
     // First try to find by clusterType (new + legacy values)
     const clusterByType = await this.clusterRepository.findOne({
-      where: [
-        { clusterType: ClusterType.CONTROL },
-        { clusterType: ClusterType.OBSERVABILITY },
-      ],
+      where: liveControlWhere(),
       relations: ['nodes'],
-      // Deterministic on purpose. A control plane rebuilt from a platform
-      // backup carries the OLD installation's control row in the restored dump
-      // alongside the row the fresh install just seeded — and without an order
-      // this findOne picks whichever Postgres happens to return, which half the
-      // time is a dead master with an unreachable IP. Newest wins: the row this
-      // installation created for itself.
-      order: { createdAt: 'DESC' },
+      order: LIVE_CONTROL_ORDER,
     });
 
     if (clusterByType) {
@@ -334,11 +329,13 @@ export class ControlClusterService {
     // Fallback to legacy metadata.purpose for backward compatibility
     return await this.clusterRepository.findOne({
       where: {
+        ...notRetiredWhere(),
         metadata: Raw(
           (alias) => `${alias} ->> 'purpose' IN ('control', 'observability')`,
         ),
       },
       relations: ['nodes'],
+      order: LIVE_CONTROL_ORDER,
     });
   }
 

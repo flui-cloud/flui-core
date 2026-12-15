@@ -977,8 +977,8 @@ describe('ClusterRebuildService, restoring onto a new control cluster', () => {
         let clusterId = '';
         const qb: Record<string, unknown> = {};
         qb.where = jest.fn(
-          (_sql: string, p: { fromId?: string; id?: string }) => {
-            clusterId = p.fromId ?? p.id ?? '';
+          (_sql: string, p: { fromId?: string; clusterId?: string }) => {
+            clusterId = p.fromId ?? p.clusterId ?? '';
             return qb;
           },
         );

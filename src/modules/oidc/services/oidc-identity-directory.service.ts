@@ -8,7 +8,7 @@ import {
   NotImplementedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import * as crypto from 'node:crypto';
 import {
   IdentityRole,
@@ -25,15 +25,16 @@ import {
   InviteLink,
   ListIdentityUsersQuery,
 } from '../../auth/interfaces/identity-directory.interface';
-import {
-  ClusterEntity,
-  ClusterType,
-} from '../../infrastructure/clusters/entities/cluster.entity';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import {
   OidcProviderAdminClient,
   resolveProviderPublicHost,
 } from './oidc-provider-admin.service';
 import { buildSystemNipHostname } from '../../dns/utils/nip-hostname.util';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 const FLUI_PROJECT_NAME = 'Flui';
 const FLUI_ADMIN_USERNAME_PREFIX = 'flui-admin';
@@ -331,9 +332,8 @@ export class OidcIdentityDirectory implements IIdentityDirectory {
     const publicHost = resolveProviderPublicHost();
     if (publicHost) return { pat, hostHeader: publicHost };
     const cluster = await this.clusterRepo.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
     });
     if (!cluster?.masterIpAddress) {
       throw new InternalServerErrorException(

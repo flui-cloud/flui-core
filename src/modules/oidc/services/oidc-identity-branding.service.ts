@@ -6,15 +6,12 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { IIdentityBranding } from '../../auth/interfaces/identity-branding.interface';
-import {
-  ClusterEntity,
-  ClusterType,
-} from '../../infrastructure/clusters/entities/cluster.entity';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import {
   BrandingAssetKind,
   OidcProviderAdminClient,
@@ -23,6 +20,10 @@ import {
 import { OidcLoginTextsClient } from './oidc-login-texts.client';
 import { LOGIN_TEXTS_REVISION } from './oidc-login-texts';
 import { buildSystemNipHostname } from '../../dns/utils/nip-hostname.util';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 const VERSION_KEY = 'flui-branding-version';
 const ASSET_FILES: Array<{ kind: BrandingAssetKind; fileName: string }> = [
@@ -222,9 +223,8 @@ export class OidcIdentityBranding implements IIdentityBranding {
     const publicHost = resolveProviderPublicHost();
     if (publicHost) return { pat, hostHeader: publicHost };
     const cluster = await this.clusterRepo.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
     });
     if (!cluster?.masterIpAddress) {
       throw new InternalServerErrorException(

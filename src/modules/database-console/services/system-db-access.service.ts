@@ -1,16 +1,17 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
-import {
-  ClusterEntity,
-  ClusterType,
-} from '../../infrastructure/clusters/entities/cluster.entity';
+import { Repository } from 'typeorm';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import {
   CONSOLE_TARGET_ABSENT,
   foundationReachOf,
 } from '../constants/platform-foundations';
 import { DbConnectionInfo } from '../interfaces/db-connection';
 import { SystemDbAuditService } from './system-db-audit.service';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 /**
  * Turns a foundation key into the coordinates a native client needs, and does
@@ -55,9 +56,8 @@ export class SystemDbAccessService {
     // still say `observability` for it — the same pair every other lookup of
     // "which cluster is the control cluster" reads.
     const control = await this.clusterRepository.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
     });
     if (!control) {
       this.audit.emit({

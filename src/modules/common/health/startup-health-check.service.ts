@@ -1,19 +1,23 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Raw, Repository } from 'typeorm';
+import { Raw, Repository } from 'typeorm';
 import Redis from 'ioredis';
 import { execSync } from 'node:child_process';
 import {
   ClusterEntity,
   ClusterStatus,
-  ClusterType,
 } from '../../infrastructure/clusters/entities/cluster.entity';
 import { DeploymentMode } from './enums/deployment-mode.enum';
 import {
   HealthCheckResult,
   StartupCheckResult,
 } from './interfaces/health-check-result.interface';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+  notRetiredWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 @Injectable()
 export class StartupHealthCheckService {
@@ -196,13 +200,15 @@ export class StartupHealthCheckService {
     try {
       const cluster = await this.clusterRepository.findOne({
         where: [
-          { clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]) },
+          liveControlWhere(),
           {
+            ...notRetiredWhere(),
             metadata: Raw((alias) => `${alias} ->> 'purpose' = :purpose`, {
               purpose: 'observability',
             }),
           },
         ],
+        order: LIVE_CONTROL_ORDER,
         relations: ['nodes'],
       });
 

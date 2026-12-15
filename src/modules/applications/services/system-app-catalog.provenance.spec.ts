@@ -67,6 +67,7 @@ describe('discovery carries the declared provenance into the row', () => {
           cat: ApplicationCategory,
         ) =>
           cat === ApplicationCategory.SYSTEM ? (options.existing ?? []) : [],
+        findBySlug: async () => null,
         create: async (data: Record<string, unknown>) => {
           created.push(data);
           return { id: 'app-1', ...data };

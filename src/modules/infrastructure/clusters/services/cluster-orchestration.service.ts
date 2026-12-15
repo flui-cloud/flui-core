@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { ConfigService } from '@nestjs/config';
@@ -79,6 +79,7 @@ import {
   encryptsSecrets,
   NODE_ARGS_ANNOTATION,
 } from '../utils/secrets-encryption.util';
+import { liveControlWhere } from '../utils/live-control-cluster.util';
 
 // A server first syncs etcd from the cluster, so it is given longer than a worker.
 const SERVER_JOIN_TIMEOUT_MS = 600_000;
@@ -2189,9 +2190,7 @@ export class ClusterOrchestrationService {
       this.logger.debug('🔍 Searching for control cluster in database...');
 
       const obsCluster = await this.clusterRepository.findOne({
-        where: {
-          clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-        },
+        where: liveControlWhere(),
         order: {
           createdAt: 'DESC', // Get most recent if multiple exist
         },

@@ -3,11 +3,10 @@ import { dump as dumpYaml } from 'js-yaml';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bull';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import {
   ClusterEntity,
   ClusterStatus,
-  CONTROL_CLUSTER_TYPES,
 } from '../../infrastructure/clusters/entities/cluster.entity';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
@@ -29,6 +28,7 @@ import { kopiaBucketPrefix } from '../utils/destination-layout.util';
 import { BackupDestinationEntity } from '../entities/backup-destination.entity';
 import { BackupArtifactLocationEntity } from '../entities/backup-artifact-location.entity';
 import { KopiaReplicationJobData } from '../services/kopia-replication.service';
+import { liveControlWhere } from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 function isKopiaReplication(data: unknown): data is KopiaReplicationJobData {
   return (data as KopiaReplicationJobData | null)?.mode === 'kopia-repository';
@@ -164,10 +164,7 @@ export class ReplicateBackupProcessor {
     dstPrefix: string;
   }): Promise<boolean> {
     const obsCluster = await this.clusterRepo.findOne({
-      where: {
-        clusterType: In([...CONTROL_CLUSTER_TYPES]),
-        status: ClusterStatus.READY,
-      },
+      where: liveControlWhere({ status: ClusterStatus.READY }),
       order: { createdAt: 'DESC' },
     });
     if (!obsCluster) {

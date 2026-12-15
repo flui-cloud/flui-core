@@ -1,11 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import * as k8s from '@kubernetes/client-node';
-import {
-  ClusterEntity,
-  ClusterType,
-} from '../../infrastructure/clusters/entities/cluster.entity';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { pinnedTagForRepository } from '../../../config/release.config';
@@ -20,6 +17,10 @@ import {
   MasterAccess,
   ProvenRead,
 } from '../interfaces/install-values.interface';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 export type DeclaredImageOutcome =
   /** A manifest was rewritten to name this tag. */
@@ -299,9 +300,8 @@ export class DeclaredImageService {
   /** A platform update is always about the cluster this API runs on. */
   private async controlCluster(): Promise<ClusterEntity | null> {
     return this.clusterRepository.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
       relations: ['nodes'],
     });
   }

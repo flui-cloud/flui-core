@@ -8,13 +8,16 @@ import { In, Repository } from 'typeorm';
 import {
   ClusterEntity,
   ClusterStatus,
-  CONTROL_CLUSTER_TYPES,
   isControlClusterType,
 } from '../../infrastructure/clusters/entities/cluster.entity';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { MasterKind } from './bootstrap-files.service';
 import { MasterAccess } from '../interfaces/install-values.interface';
 import { ClusterRef } from '../utils/upgrade-plan.util';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 const GONE = new Set<ClusterStatus>([
   ClusterStatus.DELETING,
@@ -64,9 +67,8 @@ export class MasterAccessService {
 
   async controlMaster(): Promise<MasterAccess> {
     const cluster = await this.clusterRepository.findOne({
-      where: {
-        clusterType: In([...CONTROL_CLUSTER_TYPES]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
       relations: ['nodes'],
     });
     if (!cluster?.kubeconfigEncrypted) {

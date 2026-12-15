@@ -5,11 +5,8 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
-import {
-  ClusterEntity,
-  ClusterType,
-} from '../../infrastructure/clusters/entities/cluster.entity';
+import { Repository } from 'typeorm';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { AppEndpointEntity } from '../../dns/entities/app-endpoint.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
@@ -38,6 +35,10 @@ import {
   isWindowExpired,
 } from '../utils/identity-console-gate.core';
 import { IdentityConsoleStatusDto } from '../dto/identity-console.dto';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 export interface IdentityConsoleActor {
   userId?: string | null;
@@ -264,9 +265,8 @@ export class IdentityConsoleService {
     ConsoleGateTarget & { kubeconfig: string }
   > {
     const cluster = await this.clusters.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
     });
     if (!cluster?.kubeconfigEncrypted) {
       throw new ConsoleGateTargetError(

@@ -1,11 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
-import {
-  ClusterEntity,
-  ClusterStatus,
-  ClusterType,
-} from '../entities/cluster.entity';
+import { Repository } from 'typeorm';
+import { ClusterEntity, ClusterStatus } from '../entities/cluster.entity';
 import { HostCommandService } from '../../../providers/core/host/host-command.service';
 import { deriveHostTargets } from '../../../providers/core/host/host-targets';
 import { WireGuardPeerService } from '../../networking/services/wireguard-peer.service';
@@ -16,6 +12,7 @@ import {
   buildFluiAccessScript,
   fluiAccessSources,
 } from '../../networking/flui-access';
+import { liveControlWhere } from '../utils/live-control-cluster.util';
 
 /** The control's addresses as they are now, read the same way for a boot script and for a running node. */
 export async function readFluiAccessSources(
@@ -23,9 +20,7 @@ export async function readFluiAccessSources(
   wgPeers: Pick<WireGuardPeerService, 'controlPeers'>,
 ): Promise<string[]> {
   const control = await clusters.findOne({
-    where: {
-      clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-    },
+    where: liveControlWhere(),
     relations: ['nodes'],
     order: { createdAt: 'DESC' },
   });

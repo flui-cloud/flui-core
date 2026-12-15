@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ManagementAddressResolver } from '../../shared/services/management-address.resolver';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import {
   BOOTSTRAP_CONFIG,
   installedReleaseOf,
@@ -63,6 +63,10 @@ import {
 import { HostnameMode } from '../../../dns/enums/hostname-mode.enum';
 import { managementNetworkOn } from '../../networking/management-network.state';
 import type { OperationWarning } from '../processors/control-hub-hooks';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../utils/live-control-cluster.util';
 
 /** What a cluster across three locations changes in its creation; nothing for a standard one. */
 // Bull does not stop a job past its timeout, it runs a second one beside it;
@@ -436,7 +440,7 @@ export class ClusterCreationService {
    */
   private async environmentSubnet(): Promise<VNetSubnetEntity | null> {
     const control = await this.clusterRepository.findOne({
-      where: { clusterType: ClusterType.CONTROL },
+      where: liveControlWhere({ clusterType: ClusterType.CONTROL }),
       order: { createdAt: 'ASC' },
     });
     const declaredId = (
@@ -539,9 +543,8 @@ export class ClusterCreationService {
     provider: string,
   ): Promise<WorkloadProviderVerdict> {
     const control = await this.clusterRepository.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
     });
     const overlayEnabled = managementNetworkOn();
     const envSubnet = await this.environmentSubnet();
@@ -614,9 +617,8 @@ export class ClusterCreationService {
       return;
     }
     const control = await this.clusterRepository.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
     });
 
     throw new BadRequestException({

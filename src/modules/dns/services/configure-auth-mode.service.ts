@@ -5,11 +5,8 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
-import {
-  ClusterEntity,
-  ClusterType,
-} from '../../infrastructure/clusters/entities/cluster.entity';
+import { Repository } from 'typeorm';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
@@ -19,6 +16,10 @@ import { ConfigureAuthModeResultDto } from '../dto/configure-auth-mode-result.dt
 import { ApiKeyService } from '../../auth/services/api-key.service';
 import { SERVICE_IDENTITY } from '../../auth/constants/service-identities';
 import { DashboardConfigService } from '../../platform-updates/web-config/dashboard-config.service';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 @Injectable()
 export class ConfigureAuthModeService {
@@ -41,9 +42,8 @@ export class ConfigureAuthModeService {
   ): Promise<ConfigureAuthModeResultDto> {
     // Auth config is platform-wide — always targets the control cluster
     const cluster = await this.clusterRepository.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
     });
     if (!cluster) {
       throw new NotFoundException(

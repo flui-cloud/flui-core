@@ -1,10 +1,7 @@
 import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
-import {
-  ClusterEntity,
-  ClusterType,
-} from '../../infrastructure/clusters/entities/cluster.entity';
+import { Repository } from 'typeorm';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { OidcProviderAdminClient } from '../../oidc/services/oidc-provider-admin.service';
@@ -15,6 +12,10 @@ import {
   IDP_AGENT_SCOPE_ROLES,
   IDP_COARSE_ROLES,
 } from '../../iam/utils/idp-role-source';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 const FLUI_PROJECT_NAME = 'Flui';
 const FLUI_ADMIN_ROLE = 'admin';
@@ -141,9 +142,8 @@ export class OidcBootstrapService {
     issuer: string;
   } | null> {
     const cluster = await this.clusterRepository.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
     });
     if (!cluster) return null;
     const issuer = process.env.OIDC_ISSUER ?? process.env.ZITADEL_ISSUER ?? '';
@@ -200,9 +200,8 @@ export class OidcBootstrapService {
    */
   async bootstrap(): Promise<OidcBootstrapResult> {
     const cluster = await this.clusterRepository.findOne({
-      where: {
-        clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      },
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
     });
     if (!cluster) {
       throw new BadRequestException('Control cluster not registered yet');
@@ -349,9 +348,8 @@ export class OidcBootstrapService {
     if (this.cachedPublicOidc?.clientId) return this.cachedPublicOidc;
     try {
       const cluster = await this.clusterRepository.findOne({
-        where: {
-          clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-        },
+        where: liveControlWhere(),
+        order: LIVE_CONTROL_ORDER,
       });
       if (!cluster?.kubeconfigEncrypted) return {};
       const kubeconfig = await this.getKubeconfig(cluster);

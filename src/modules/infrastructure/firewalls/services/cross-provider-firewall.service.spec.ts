@@ -95,7 +95,11 @@ describe('CrossProviderFirewallService', () => {
     // firewall fixtures; tests for firewall-less controls override this.
     memberClusters = [];
     clusterFind = jest.fn(async (opts?: { where?: unknown }) => {
-      if (opts?.where && !Array.isArray(opts.where)) return memberClusters;
+      const types = (opts?.where as { clusterType?: { value?: unknown } })
+        ?.clusterType?.value;
+      const controlLookup =
+        Array.isArray(types) && types.includes(ClusterType.CONTROL);
+      if (opts?.where && !controlLookup) return memberClusters;
       const fws: ClusterFirewallEntity[] = (await list()) ?? [];
       return fws
         .map((f) => f.cluster)

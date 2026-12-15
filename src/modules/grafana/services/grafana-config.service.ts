@@ -1,13 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import {
   ClusterEntity,
-  ClusterType,
   ClusterStatus,
 } from '../../infrastructure/clusters/entities/cluster.entity';
 import { buildSystemNipHostname } from '../../dns/utils/nip-hostname.util';
+import { liveControlWhere } from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 /**
  * Service for retrieving Grafana configuration and credentials
@@ -144,10 +144,7 @@ export class GrafanaConfigService {
   async getControlCluster(): Promise<ClusterEntity | null> {
     try {
       const obsCluster = await this.clusterRepository.findOne({
-        where: {
-          clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-          status: ClusterStatus.READY,
-        },
+        where: liveControlWhere({ status: ClusterStatus.READY }),
         order: { createdAt: 'DESC' },
       });
 

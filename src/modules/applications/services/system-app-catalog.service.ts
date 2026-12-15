@@ -19,7 +19,7 @@ import { KubernetesService } from '../../infrastructure/shared/services/kubernet
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { AppResourcesRepository } from '../repositories/app-resources.repository';
-import { RawManifestSourceConfig } from '../interfaces/source-config.interface';
+import { adoptRetiredRow, systemAppRow } from './system-app-row';
 import {
   SYSTEM_APP_CATALOG,
   SystemAppDefinition,
@@ -35,7 +35,6 @@ import {
 import { ApplicationResourceKind } from '../enums/application-resource-kind.enum';
 import { ApplicationCategory } from '../enums/application-category.enum';
 import { ApplicationKind } from '../enums/application-kind.enum';
-import { ApplicationStatus } from '../enums/application-status.enum';
 import { ApplicationExposure } from '../enums/application-exposure.enum';
 import { ApplicationResourceStatus } from '../enums/application-resource-status.enum';
 import { ReconciliationStatus } from '../../infrastructure/shared/enums/reconciliation-status.enum';
@@ -61,6 +60,15 @@ export class SystemAppCatalogService {
     @InjectRepository(InfrastructureOperationEntity)
     private readonly operations?: Repository<InfrastructureOperationEntity>,
   ) {}
+
+  private get adoption() {
+    return {
+      applications: this.applicationsRepository,
+      clusters: this.clusterRepository,
+      resources: this.appResourcesRepository,
+      logger: this.logger,
+    };
+  }
 
   getCatalogForClusterType(clusterType: string): SystemAppDefinition[] {
     // 'control' is the renamed 'observability'; the catalog still uses the old name.
@@ -172,37 +180,15 @@ export class SystemAppCatalogService {
           appDef.port ||
           null;
 
-        const app = await this.applicationsRepository.create({
-          name: appDef.name,
-          slug,
-          description: appDef.description,
-          category: ApplicationCategory.SYSTEM,
-          kind: ApplicationKind.SYSTEM,
-          sourceType: appDef.sourceType,
+        const fields = systemAppRow(
+          appDef,
           clusterId,
-          k8sNamespace: appDef.k8sNamespace,
-          port: resolvedPort,
-          status: ApplicationStatus.RUNNING,
-          exposure: appDef.exposure ?? ApplicationExposure.CLUSTER,
-          reconciliationStatus: ReconciliationStatus.IN_SYNC,
-          lastReconciliationAt: new Date(),
-          sourceConfig: {
-            type: 'raw_manifest',
-            manifests: [],
-          } as RawManifestSourceConfig,
-          systemProtected: true,
-          ownerKind: provenance.ownerKind,
-          ownerRef: provenance.ownerRef,
-          labels: {
-            app: appDef.k8sAppLabel,
-            'app.kubernetes.io/managed-by': 'flui-cloud',
-          },
-          // System apps are deployed out-of-band (bootstrap scripts / Helm), so Flui
-          // does not own their manifests. Drift is expected and auto-heal is impossible
-          // because no desiredManifest is stored during discovery — we observe readiness
-          // but suppress drift alerts. Policy can be overridden later per-app if needed.
-          metadata: { driftPolicy: 'ignore' },
-        });
+          resolvedPort,
+          provenance,
+        );
+        const app =
+          (await adoptRetiredRow(this.adoption, slug, clusterId, fields)) ??
+          (await this.applicationsRepository.create(fields));
 
         // Discover the current container image for system apps with a known
         // image source. Populates app.imageRef so the versioning UI can show

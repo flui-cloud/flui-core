@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
 import {
   ClusterNodeEntity,
   NodeStatus,
@@ -8,7 +8,6 @@ import {
 import {
   ClusterEntity,
   ClusterStatus,
-  ClusterType,
   isControlClusterType,
 } from '../../clusters/entities/cluster.entity';
 import { ManagementAddressResolver } from '../../shared/services/management-address.resolver';
@@ -35,6 +34,7 @@ import {
   JUMP_UNCHANGED_MARKER,
   buildJumpHostScript,
 } from '../jump-host';
+import { liveControlWhere } from '../../clusters/utils/live-control-cluster.util';
 
 export interface ControlNodeState {
   nodeId: string;
@@ -189,10 +189,7 @@ export async function findControlHub(
   logger: Logger,
 ): Promise<ControlHub | undefined> {
   const control = await clusters.findOne({
-    where: {
-      clusterType: In([ClusterType.CONTROL, ClusterType.OBSERVABILITY]),
-      status: ClusterStatus.READY,
-    },
+    where: liveControlWhere({ status: ClusterStatus.READY }),
     relations: ['nodes'],
     order: { createdAt: 'ASC' },
   });

@@ -1,8 +1,8 @@
 import {
   ClusterEntity,
-  ClusterStatus,
   isControlClusterType,
 } from '../entities/cluster.entity';
+import { RETIRED_CLUSTER_STATUSES } from './live-control-cluster.util';
 import { ApplicationEntity } from '../../../applications/entities/application.entity';
 import { ApplicationStatus } from '../../../applications/enums/application-status.enum';
 import { ApplicationKind } from '../../../applications/enums/application-kind.enum';
@@ -15,9 +15,7 @@ export function isControl(cluster: ClusterEntity): boolean {
 /** Somebody said it is gone: the restore's retire step, a delete, or a rebuild. */
 export function isRetired(cluster: ClusterEntity): boolean {
   return (
-    !!cluster.deletedAt ||
-    cluster.status === ClusterStatus.DELETED ||
-    cluster.status === ClusterStatus.LOST
+    !!cluster.deletedAt || RETIRED_CLUSTER_STATUSES.includes(cluster.status)
   );
 }
 
