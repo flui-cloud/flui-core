@@ -8,6 +8,7 @@ import {
   ENCRYPTION_KEY_UNAVAILABLE_VAR,
   EncryptionKeyUnavailableError,
   openWithPlatformKey,
+  platformKeyFingerprint,
   sealWithPlatformKey,
 } from '../platform-cipher';
 
@@ -135,7 +136,7 @@ export class EncryptionService {
   }
 
   private fingerprintOf(key: Buffer): string {
-    return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+    return platformKeyFingerprint(key);
   }
 
   /**

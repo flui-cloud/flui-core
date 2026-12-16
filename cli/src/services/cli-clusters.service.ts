@@ -34,7 +34,7 @@ import { ProviderFactory } from 'src/modules/providers/services/provider.factory
 import { FirewallProviderFactory } from 'src/modules/providers/core/factories/firewall-provider.factory';
 import { belongsToContext } from '../lib/context-stamp';
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
-import { parsePlatformKeyHex } from 'src/modules/shared/encryption/platform-cipher';
+import { readRestoreEncryptionKey } from '../lib/restore-encryption-key';
 import { PLATFORM_KEY_FIELD } from '../lib/vault/encryption-key-migration';
 import { requireOpenVault } from '../lib/vault/require-vault';
 import { resolveSshMode } from '../lib/ssh-mode';
@@ -1028,17 +1028,7 @@ export class CliClustersService {
    * profile keeps its own key, which is what opens everything else it holds.
    */
   private restoredPlatformKey(): string | null {
-    const fromEnv = process.env.FLUI_RESTORE_ENCRYPTION_KEY?.trim();
-    if (!fromEnv) return null;
-    if (!parsePlatformKeyHex(fromEnv)) {
-      throw new Error(
-        'FLUI_RESTORE_ENCRYPTION_KEY must be the 64-character hex key from install-keys.env',
-      );
-    }
-    this.logger.log(
-      'Using the encryption key from FLUI_RESTORE_ENCRYPTION_KEY (rebuilding an existing installation)',
-    );
-    return fromEnv.toLowerCase();
+    return readRestoreEncryptionKey();
   }
 
   /**

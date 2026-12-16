@@ -32,6 +32,11 @@ export function parsePlatformKeyHex(hex: string | undefined): Buffer | null {
   return Buffer.from(trimmed, 'hex');
 }
 
+/** Names a key without revealing it, as platform backups record it. */
+export function platformKeyFingerprint(key: Buffer): string {
+  return crypto.createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
+
 export function sealWithPlatformKey(key: Buffer, plaintext: string): string {
   const iv = crypto.randomBytes(16);
   const cipher = crypto.createCipheriv(ALGORITHM, key, iv);

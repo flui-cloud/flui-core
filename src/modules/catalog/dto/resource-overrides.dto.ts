@@ -11,10 +11,10 @@ import { Type } from 'class-transformer';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 // Kubernetes CPU: "250m" (millicores) or plain number ("1", "2.5")
-const CPU_PATTERN = /^(\d+m|\d+(\.\d+)?)$/;
+export const CPU_PATTERN = /^(\d+m|\d+(\.\d+)?)$/;
 
 // Kubernetes memory: [0-9]+ with optional binary (Ki,Mi,Gi,Ti) or decimal (K,M,G,T) suffix
-const MEMORY_PATTERN = /^\d+(\.\d+)?(Ki|Mi|Gi|Ti|K|M|G|T)?$/;
+export const MEMORY_PATTERN = /^\d+(\.\d+)?(Ki|Mi|Gi|Ti|K|M|G|T)?$/;
 
 export class ResourceOverrideCpuDto {
   @ApiPropertyOptional({

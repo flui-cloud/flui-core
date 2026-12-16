@@ -18,6 +18,10 @@ import {
   parseDependencyChoices,
   parseInstallOptions,
 } from '../../lib/install-options';
+import {
+  parseResourceOverrides,
+  withResourceFlagsHint,
+} from '../../lib/resource-overrides';
 
 function colorStatus(status: string): string {
   switch (status) {
@@ -55,6 +59,7 @@ export default class CatalogInstallCmd extends Command {
     '<%= config.bin %> <%= command.id %> postgresql --option pooler=false',
     '<%= config.bin %> <%= command.id %> postgresql --option poolerSessionMode=true',
     '<%= config.bin %> <%= command.id %> debezium --dependency kafka=new',
+    '<%= config.bin %> <%= command.id %> postgresql --memory-limit 1Gi --memory-request 256Mi',
   ];
   static readonly args = {
     slug: Args.string({
@@ -90,6 +95,22 @@ export default class CatalogInstallCmd extends Command {
       multiple: true,
       description:
         'For a block that needs another one, as alias=new (install a dedicated one) or alias=<application id> (reuse one already running). Debezium: kafka',
+    }),
+    'memory-limit': Flags.string({
+      description:
+        'Most memory the app may use, e.g. 1Gi. The capacity check counts this. Omitted: the size the app declares',
+    }),
+    'memory-request': Flags.string({
+      description:
+        'Memory set aside for the app, e.g. 256Mi. Omitted: the size the app declares',
+    }),
+    'cpu-limit': Flags.string({
+      description:
+        'Most CPU the app may use, e.g. 1 or 500m. Omitted: the size the app declares',
+    }),
+    'cpu-request': Flags.string({
+      description:
+        'CPU set aside for the app, e.g. 100m. The capacity check counts this. Omitted: the size the app declares',
     }),
     'skip-endpoint': Flags.boolean({
       default: false,
@@ -128,6 +149,15 @@ export default class CatalogInstallCmd extends Command {
     const catalog = CatalogClient.fromConfig();
 
     const options = parseInstallOptions(flags.option);
+    const resourceOverrides = parseResourceOverrides(flags);
+    if (
+      resourceOverrides &&
+      !(await catalog.resourceOverridesSupported(args.slug))
+    ) {
+      this.error(
+        `${args.slug} installs several parts at the sizes it declares, so the memory and CPU flags do not apply to it.`,
+      );
+    }
     const userInputs = parsePairs(flags.input) ?? {};
     if (process.stdin.isTTY && !flags.json) {
       await this.askMissingInputs(catalog, args.slug, userInputs);
@@ -136,20 +166,25 @@ export default class CatalogInstallCmd extends Command {
     const projectId = flags.project
       ? await ProjectClient.fromConfig().resolveId(flags.project)
       : undefined;
-    let install = await catalog.install(args.slug, {
-      clusterId: cluster.id,
-      projectId,
-      displayName: flags.name ?? args.slug,
-      domain: flags.domain,
-      skipEndpoint: flags['skip-endpoint'],
-      authMode: flags.auth as InstallCatalogAppInput['authMode'],
-      identityInstallId: flags.identity,
-      dependencyChoices: parseDependencyChoices(flags.dependency),
-      allowMasterPlacement: flags['allow-master-placement'],
-      userInputs: Object.keys(userInputs).length ? userInputs : undefined,
-      envOverrides: parsePairs(flags.env),
-      options,
-    });
+    let install = await catalog
+      .install(args.slug, {
+        clusterId: cluster.id,
+        projectId,
+        displayName: flags.name ?? args.slug,
+        domain: flags.domain,
+        skipEndpoint: flags['skip-endpoint'],
+        authMode: flags.auth as InstallCatalogAppInput['authMode'],
+        identityInstallId: flags.identity,
+        dependencyChoices: parseDependencyChoices(flags.dependency),
+        allowMasterPlacement: flags['allow-master-placement'],
+        userInputs: Object.keys(userInputs).length ? userInputs : undefined,
+        envOverrides: parsePairs(flags.env),
+        options,
+        resourceOverrides,
+      })
+      .catch(async (err: unknown) => {
+        throw await this.withCapacityHint(catalog, args.slug, err);
+      });
 
     if (flags.wait) {
       install = await this.pollUntilSettled(catalog, install, flags.timeout);
@@ -184,6 +219,21 @@ export default class CatalogInstallCmd extends Command {
     );
 
     if (install.status === 'FAILED') this.exit(1);
+  }
+
+  private async withCapacityHint(
+    catalog: CatalogClient,
+    slug: string,
+    err: unknown,
+  ): Promise<unknown> {
+    if (!(err instanceof Error)) return err;
+    const hinted = withResourceFlagsHint(err.message);
+    if (hinted === err.message) return err;
+    const resizable = await catalog
+      .resourceOverridesSupported(slug)
+      .catch(() => false);
+    if (resizable) err.message = hinted;
+    return err;
   }
 
   /**

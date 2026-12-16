@@ -1,6 +1,7 @@
 import { ApiClient } from './api-client';
 import { ConfigStorage } from './config-storage';
 import { DependencyChoiceInput } from './install-options';
+import type { ResourceOverridesInput } from './resource-overrides';
 import type { UdpPortsView } from './udp-ports';
 
 export interface CatalogApp {
@@ -56,6 +57,7 @@ export interface InstallCatalogAppInput {
   authMode?: 'native' | 'oidc' | 'proxy' | 'none';
   identityInstallId?: string;
   dependencyChoices?: DependencyChoiceInput[];
+  resourceOverrides?: ResourceOverridesInput;
 }
 
 /**
@@ -109,6 +111,14 @@ export class CatalogClient {
       userInputPrompts?: CatalogInputPrompt[];
     }>(`/catalog/${encodeURIComponent(slug)}`);
     return detail.userInputPrompts ?? [];
+  }
+
+  /** False for a stack, whose parts always install at the sizes it declares. */
+  async resourceOverridesSupported(slug: string): Promise<boolean> {
+    const detail = await this.api.get<{
+      resourceOverridesSupported?: boolean;
+    }>(`/catalog/${encodeURIComponent(slug)}`);
+    return detail.resourceOverridesSupported !== false;
   }
 
   async udpPorts(slug: string, clusterId: string): Promise<UdpPortsView> {

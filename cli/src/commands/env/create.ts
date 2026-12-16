@@ -22,6 +22,7 @@ import { ApiClient } from '../../lib/api-client';
 import { ConfigStorage } from '../../lib/config-storage';
 import { isCompoundProvider } from '../../lib/provider-credential-schemas';
 import { printContextBanner } from '../../lib/context-banner';
+import { restoreKeyNotice } from '../../lib/restore-encryption-key';
 import {
   getEffectiveRelease,
   formatReleaseOverrideBanner,
@@ -525,6 +526,13 @@ export default class EnvCreate extends Command {
 
     try {
       requireOpenVault();
+    } catch (error) {
+      this.error((error as Error).message, { exit: 1 });
+    }
+
+    try {
+      const restoreKey = restoreKeyNotice();
+      if (restoreKey) this.log(chalk.cyan(restoreKey));
     } catch (error) {
       this.error((error as Error).message, { exit: 1 });
     }
