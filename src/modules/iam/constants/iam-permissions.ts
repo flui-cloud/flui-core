@@ -13,9 +13,13 @@ export const IAM_PERMISSION = {
   CLUSTER_READ: 'cluster:read',
   CLUSTER_MANAGE: 'cluster:manage',
   /**
-   * Destroy a cluster — `DELETE /infrastructure/clusters/:id` and nothing else.
-   * `stop`/`start` deliberately stay with the section: they are reversible and
-   * calling them "destroy" would be a name that lies.
+   * The acts that cannot be undone: destroying a cluster
+   * (`DELETE /infrastructure/clusters/:id`), releasing what the installation
+   * published before it is destroyed (`/infrastructure/installation/release`),
+   * and deleting a destination together with its backups
+   * (`/backup-destinations/:id/with-data`). `stop`/`start` deliberately stay
+   * with the section: they are reversible and calling them "destroy" would be a
+   * name that lies.
    */
   CLUSTER_DESTROY: 'cluster:destroy',
   IAM_ASSIGN_ROLE: 'iam:assign-role',

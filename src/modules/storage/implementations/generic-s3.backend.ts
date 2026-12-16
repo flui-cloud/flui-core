@@ -187,6 +187,68 @@ export class GenericS3Backend implements IBackupStorageBackend {
     await client.send(new DeleteBucketCommand({ Bucket: creds.bucket }));
   }
 
+  async abortUploadsUnder(
+    creds: StorageBackendCredentials,
+    prefix: string,
+  ): Promise<number> {
+    const client = this.buildClient(creds);
+    let aborted = 0;
+    let keyMarker: string | undefined;
+    let uploadIdMarker: string | undefined;
+    let page;
+    do {
+      page = await client.send(
+        new ListMultipartUploadsCommand({
+          Bucket: creds.bucket,
+          Prefix: prefix,
+          KeyMarker: keyMarker,
+          UploadIdMarker: uploadIdMarker,
+        }),
+      );
+      for (const upload of page.Uploads ?? []) {
+        await client.send(
+          new AbortMultipartUploadCommand({
+            Bucket: creds.bucket,
+            Key: upload.Key,
+            UploadId: upload.UploadId,
+          }),
+        );
+        aborted += 1;
+      }
+      keyMarker = page.NextKeyMarker;
+      uploadIdMarker = page.NextUploadIdMarker;
+    } while (page.IsTruncated);
+    return aborted;
+  }
+
+  /**
+   * Refuses rather than empties: the bucket may hold what another installation
+   * of the same account wrote, and the provider's own refusal of a non-empty
+   * bucket is the last word on that.
+   */
+  async deleteBucketIfEmpty(
+    creds: StorageBackendCredentials,
+  ): Promise<boolean> {
+    const client = this.buildClient(creds);
+    const objects = await client.send(
+      new ListObjectsV2Command({ Bucket: creds.bucket, MaxKeys: 1 }),
+    );
+    if ((objects.Contents ?? []).length > 0) return false;
+    const uploads = await client.send(
+      new ListMultipartUploadsCommand({ Bucket: creds.bucket, MaxUploads: 1 }),
+    );
+    if ((uploads.Uploads ?? []).length > 0) return false;
+    try {
+      await client.send(new DeleteBucketCommand({ Bucket: creds.bucket }));
+      return true;
+    } catch (err: any) {
+      if (err?.name === 'BucketNotEmpty' || err?.Code === 'BucketNotEmpty') {
+        return false;
+      }
+      throw err;
+    }
+  }
+
   async presignDownload(
     creds: StorageBackendCredentials,
     key: string,

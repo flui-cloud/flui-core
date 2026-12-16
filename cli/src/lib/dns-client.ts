@@ -139,6 +139,20 @@ export class DnsClient {
   }
 
   /**
+   * Withdraw the records Flui published for the cluster in the zone, then
+   * unbind it. Refused (409) while application addresses still use the zone.
+   */
+  async removeAssignment(
+    clusterId: string,
+    assignmentId: string,
+  ): Promise<void> {
+    await this.api.delete(
+      `/clusters/${encodeURIComponent(clusterId)}` +
+        `/dns-zone/${encodeURIComponent(assignmentId)}`,
+    );
+  }
+
+  /**
    * Re-apply what the cluster needs for the zone: the DNS-01 credentials, the
    * issuer solvers covering every assigned zone, and the wildcard record.
    *

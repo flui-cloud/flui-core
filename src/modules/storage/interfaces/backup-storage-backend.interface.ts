@@ -73,4 +73,13 @@ export interface IBackupStorageBackend {
   ): Promise<string>;
 
   toRcloneRemote(creds: StorageBackendCredentials): RcloneRemoteConfig;
+
+  /** Abandons the uploads left half-way under `prefix` (not joined to pathPrefix). */
+  abortUploadsUnder?(
+    creds: StorageBackendCredentials,
+    prefix: string,
+  ): Promise<number>;
+
+  /** Deletes the bucket only when nothing is left in it; false when something is. */
+  deleteBucketIfEmpty?(creds: StorageBackendCredentials): Promise<boolean>;
 }

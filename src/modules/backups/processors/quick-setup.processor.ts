@@ -236,6 +236,7 @@ export class QuickSetupProcessor {
       costPerGbMonthCents: listPriceFor(provider)?.centsPerGbMonth ?? null,
       metadata: {
         autoProvisioned: true,
+        bucketCreatedByFlui: !result.alreadyExisted,
         layout: ENGINE_PREFIXED_LAYOUT,
         ...(listPriceFor(provider) ? { costSource: 'list-price' } : {}),
       },

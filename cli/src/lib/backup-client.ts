@@ -19,8 +19,13 @@ import {
   VeleroFootprint,
   HeartbeatStatus,
 } from './backup-client.types';
+import type {
+  DestinationReleasePlan,
+  DestinationReleaseResult,
+} from '../../../src/modules/backups/utils/destination-release.util';
 
 export * from './backup-client.types';
+export type { DestinationReleasePlan, DestinationReleaseResult };
 
 export class BackupClient {
   private readonly api: ApiClient;
@@ -131,6 +136,21 @@ export class BackupClient {
 
   async deleteDestination(id: string): Promise<{ ok: boolean }> {
     return this.api.delete(`/backup-destinations/${id}`);
+  }
+
+  /** What deleting the destination with its data would remove. Read-only. */
+  async getDestinationReleasePlan(id: string): Promise<DestinationReleasePlan> {
+    return this.api.get(`/backup-destinations/${id}/with-data/plan`, {
+      timeoutMs: 5 * 60_000,
+    });
+  }
+
+  async deleteDestinationWithData(
+    id: string,
+  ): Promise<DestinationReleaseResult> {
+    return this.api.delete(`/backup-destinations/${id}/with-data`, {
+      timeout: 30 * 60_000,
+    });
   }
 
   // ─── Policies ────────────────────────────────────────────────────────────

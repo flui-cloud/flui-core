@@ -8,7 +8,7 @@ import {
   OnApplicationBootstrap,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, LessThan, Not, Repository } from 'typeorm';
+import { In, IsNull, LessThan, Not, Repository } from 'typeorm';
 import { ClusterDnsZoneEntity } from '../entities/cluster-dns-zone.entity';
 import { DnsZoneEntity } from '../entities/dns-zone.entity';
 import { AppEndpointEntity } from '../entities/app-endpoint.entity';
@@ -54,6 +54,7 @@ import {
 import { AcmeResolversService } from './acme-resolvers.service';
 import { acmeResolverSentence } from '../utils/acme-resolvers.core';
 import { findPlatformEndpoint } from '../utils/platform-endpoint.util';
+import { ClusterDnsReleaseService } from './cluster-dns-release.service';
 
 type SolverType = 'http01' | 'dns01' | 'combined' | null;
 
@@ -105,6 +106,7 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
     @Inject('ICredentialProvider')
     private readonly credentialProvider: ICredentialProvider,
     private readonly acmeResolvers: AcmeResolversService,
+    private readonly dnsRelease: ClusterDnsReleaseService,
   ) {}
 
   /**
@@ -554,12 +556,59 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
     return assignment;
   }
 
-  async removeAssignment(assignmentId: string): Promise<void> {
+  async removeAssignment(
+    assignmentId: string,
+    clusterId?: string,
+  ): Promise<void> {
     const assignment = await this.getById(assignmentId);
+    if (clusterId && assignment.clusterId !== clusterId) {
+      throw new NotFoundException(
+        `Cluster DNS zone assignment ${assignmentId} not found`,
+      );
+    }
+    await this.withdrawBeforeRemoving([assignment]);
     await this.clusterDnsZoneRepository.remove(assignment);
     this.logger.log(
       `Removed DNS zone assignment ${assignmentId} from cluster ${assignment.clusterId}`,
     );
+  }
+
+  /**
+   * Once the row is gone nothing can tell which records in the zone were this
+   * cluster's, so they are withdrawn first. Best effort: a provider that does
+   * not answer leaves records behind, never the assignment in place.
+   */
+  private async withdrawBeforeRemoving(
+    assignments: ClusterDnsZoneEntity[],
+  ): Promise<void> {
+    const published = await this.appEndpointRepository.find({
+      where: { clusterDnsZoneId: In(assignments.map((a) => a.id)) },
+      select: { id: true, fqdn: true },
+    });
+    if (published.length > 0) {
+      const names = published.slice(0, 5).map((e) => e.fqdn);
+      const more = published.length > names.length ? ', …' : '';
+      throw new ConflictException(
+        `${published.length} application address${published.length === 1 ? ' is' : 'es are'} still published under this zone: ${names.join(', ')}${more}. ` +
+          'Remove those addresses, or give them another one, before unassigning the zone.',
+      );
+    }
+    for (const assignment of assignments) {
+      try {
+        const outcome = await this.dnsRelease.release([assignment.cluster], {
+          zoneId: assignment.dnsZoneId,
+        });
+        for (const failure of outcome.failed) {
+          this.logger.warn(
+            `Could not withdraw ${failure.fqdn} before unassigning zone ${assignment.dnsZone?.zoneName}: ${failure.error}`,
+          );
+        }
+      } catch (error) {
+        this.logger.warn(
+          `Could not withdraw the records of cluster ${assignment.clusterId} in zone ${assignment.dnsZone?.zoneName}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
   }
 
   async removeZoneFromCluster(clusterId: string): Promise<void> {
@@ -569,6 +618,7 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
         `No DNS zone assigned to cluster ${clusterId}`,
       );
     }
+    await this.withdrawBeforeRemoving(assignments);
     await this.clusterDnsZoneRepository.remove(assignments);
     this.logger.log(
       `Removed ${assignments.length} DNS zone assignment(s) from cluster ${clusterId}`,

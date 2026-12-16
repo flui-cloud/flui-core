@@ -811,11 +811,16 @@ export class ClusterDnsZoneController {
     summary: 'Remove all DNS zone assignments from a cluster',
     description:
       'Backward-compat endpoint removing every DNS zone assigned to the ' +
-      'cluster. Prefer DELETE /:assignmentId for selective removal.',
+      'cluster, after withdrawing the records Flui published there. Prefer ' +
+      'DELETE /:assignmentId for selective removal.',
   })
   @ApiParam({ name: 'clusterId', description: 'Cluster ID' })
   @ApiResponse({ status: 204, description: 'All zone assignments removed' })
   @ApiResponse({ status: 404, description: 'No DNS zone assigned to cluster' })
+  @ApiResponse({
+    status: 409,
+    description: 'Application addresses are still published under a zone',
+  })
   async removeZone(@Param('clusterId') clusterId: string): Promise<void> {
     await this.clusterDnsZoneService.removeZoneFromCluster(clusterId);
   }
@@ -828,16 +833,23 @@ export class ClusterDnsZoneController {
   @ApiOperation({
     summary: 'Remove a single DNS zone assignment from a cluster',
     description:
-      'Remove one DNS zone assignment. Endpoints that were matching ' +
-      'this zone will become BYOD (user manages DNS externally).',
+      'Withdraws the records Flui published for the cluster in this zone ' +
+      '(its wildcard and the records labelled with the cluster), then ' +
+      'removes the assignment. Refused while application addresses are ' +
+      'still published under the zone.',
   })
   @ApiParam({ name: 'clusterId', description: 'Cluster ID' })
   @ApiParam({ name: 'assignmentId', description: 'Assignment ID' })
   @ApiResponse({ status: 204, description: 'Zone assignment removed' })
   @ApiResponse({ status: 404, description: 'Assignment not found' })
+  @ApiResponse({
+    status: 409,
+    description: 'Application addresses are still published under the zone',
+  })
   async removeAssignment(
+    @Param('clusterId') clusterId: string,
     @Param('assignmentId') assignmentId: string,
   ): Promise<void> {
-    await this.clusterDnsZoneService.removeAssignment(assignmentId);
+    await this.clusterDnsZoneService.removeAssignment(assignmentId, clusterId);
   }
 }

@@ -1374,11 +1374,10 @@ export class ClustersController {
     };
   }
 
-  // The only route in the product that carries `cluster:destroy`. The section
-  // says *which area*; this says *how deep*, and deleting a cluster is the most
-  // destructive act Flui has. `stop`/`start` deliberately do not carry it: they
-  // are reversible, and a name that says "destroy" over a reversible action is a
-  // name that lies.
+  // The section says *which area*; `cluster:destroy` says *how deep*, and
+  // deleting a cluster is the most destructive act Flui has. `stop`/`start`
+  // deliberately do not carry it: they are reversible, and a name that says
+  // "destroy" over a reversible action is a name that lies.
   @Delete(':id')
   @RequireSection('infrastructure')
   @RequirePermission(IAM_PERMISSION.CLUSTER_DESTROY)

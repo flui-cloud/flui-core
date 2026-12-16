@@ -55,6 +55,7 @@ import { ScalingModule } from './modules/scaling/scaling.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { AuthzModule } from './modules/authz/authz.module';
 import { BackupsModule } from './modules/backups/backups.module';
+import { InstallationReleaseModule } from './modules/installation-release/installation-release.module';
 import { FleetModule } from './modules/fleet/fleet.module';
 import { DbLifecycleModule } from './modules/db-lifecycle/db-lifecycle.module';
 import { PostgresHaModule } from './modules/postgres-ha/postgres-ha.module';
@@ -174,6 +175,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     AuthzModule,
     StorageModule,
     BackupsModule,
+    InstallationReleaseModule,
     FleetModule,
     DbLifecycleModule,
     PostgresHaModule,

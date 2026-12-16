@@ -332,7 +332,7 @@ export class DnsZoneReconciliationService {
    * precisely the screen where a person goes to find out whether it is.
    */
   /**
-   * Withdraw `*.<cluster>` once that cluster is gone.
+   * Withdraw `*.<cluster>` once that cluster is gone, or is leaving the zone.
    *
    * Without it a lost cluster's wildcard keeps answering with the address of a
    * machine that is off: every name under it black-holes, and a later cluster
@@ -367,8 +367,9 @@ export class DnsZoneReconciliationService {
     for (const record of existing) {
       await provider.deleteRecord(zone.providerZoneId, record.recordId);
     }
+    await this.fanOutDeleteToReplicas(zone, wanted.name, wanted.type);
     this.logger.log(
-      `[dns-wildcard] withdrew ${state.fqdn} → ${state.actualValue}; the cluster it named is gone`,
+      `[dns-wildcard] withdrew ${state.fqdn} → ${state.actualValue}`,
     );
     return { ...state, status: 'absent', actualValue: null };
   }
@@ -376,6 +377,7 @@ export class DnsZoneReconciliationService {
   async inspectClusterWildcard(
     assignment: ClusterDnsZoneEntity,
     zone: DnsZoneEntity,
+    listed?: DnsRecordInfo[],
   ): Promise<ClusterWildcardStatus> {
     const wanted = clusterWildcardRecord(assignment, zone);
     if (!wanted) {
@@ -396,10 +398,11 @@ export class DnsZoneReconciliationService {
     };
 
     try {
-      const provider = this.dnsProviderFactory.getDnsProviderOrFail(
-        zone.dnsProvider,
-      );
-      const records = await provider.listRecords(zone.providerZoneId);
+      const records =
+        listed ??
+        (await this.dnsProviderFactory
+          .getDnsProviderOrFail(zone.dnsProvider)
+          .listRecords(zone.providerZoneId));
       const existing = records
         .filter((r) => r.name === wanted.name && r.type === wanted.type)
         .map((r) => r.value);

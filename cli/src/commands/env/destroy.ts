@@ -14,6 +14,7 @@ import {
 import { ConfigStorage } from '../../lib/config-storage';
 import { ProfileManager } from '../../lib/profile-manager';
 import { confirmByTypingPrompt } from '../../lib/prompts';
+import * as releaseStep from '../../lib/installation-release-step';
 import { VnetProvisioningService } from '../../lib/services/vnet-provisioning.service';
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
 import { ClusterEntity } from 'src/modules/infrastructure/clusters/entities/cluster.entity';
@@ -24,7 +25,7 @@ export default class EnvDestroy extends Command {
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
-    '<%= config.bin %> <%= command.id %> --force',
+    '<%= config.bin %> <%= command.id %> --force --keep-backups',
     {
       description:
         'BYOS: de-register the cluster but leave Flui running on the host',
@@ -70,6 +71,7 @@ export default class EnvDestroy extends Command {
       description:
         'BYOS purge: SSH private key (default: the key the install used, else ~/.flui/ssh/id_rsa).',
     }),
+    ...releaseStep.RELEASE_FLAGS,
   };
 
   // Drop config tied to the deleted cluster: registration, API endpoint and key.
@@ -450,6 +452,13 @@ export default class EnvDestroy extends Command {
 
       const purgeTarget = wantPurge ? this.preparePurge(cluster, flags) : null;
 
+      const release = await releaseStep.prepareRelease({
+        localCluster: cluster,
+        flags,
+        dryRun: flags['dry-run'],
+      });
+      if (release.kind === 'stop') return;
+
       if (flags['dry-run']) {
         await this.handleDryRun(app, purgeTarget, !!flags['remove-access']);
         return;
@@ -463,6 +472,10 @@ export default class EnvDestroy extends Command {
       }
 
       this.snapshotContext();
+
+      if (release.kind === 'release') {
+        if (!(await releaseStep.runRelease(release.ready))) return;
+      }
 
       if (purgeTarget) {
         await this.runHostPurge(

@@ -486,7 +486,9 @@ describe('DnsZoneReconciliationService.retractClusterWildcardRecord', () => {
     r.dnsProviderFactory = {
       getDnsProviderOrFail: jest.fn(() => provider),
     };
-    return { service, provider };
+    const fanOut = jest.fn(async () => undefined);
+    r.fanOutDeleteToReplicas = fanOut;
+    return { service, provider, fanOut };
   }
 
   it('withdraws the record it published itself', async () => {
@@ -501,6 +503,14 @@ describe('DnsZoneReconciliationService.retractClusterWildcardRecord', () => {
     expect(state.status).toBe('absent');
   });
 
+  it('withdraws it from the zone replicas too', async () => {
+    const h = build({ value: '10.0.0.1' });
+
+    await h.service.retractClusterWildcardRecord(assignment(), zone);
+
+    expect(h.fanOut).toHaveBeenCalledWith(zone, '*.workload-lost', 'A');
+  });
+
   it('leaves a name someone else pointed elsewhere', async () => {
     // `foreign` is a decision somebody made; withdrawing it would take down
     // whatever they aimed it at.
@@ -512,6 +522,7 @@ describe('DnsZoneReconciliationService.retractClusterWildcardRecord', () => {
     );
 
     expect(h.provider.deleteRecord).not.toHaveBeenCalled();
+    expect(h.fanOut).not.toHaveBeenCalled();
     expect(state.status).toBe('foreign');
   });
 

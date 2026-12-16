@@ -24,6 +24,12 @@ import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { DataDoor } from '../../iam/decorators/data-door.decorator';
+import { InstallationKeys } from '../../iam/decorators/installation-keys.decorator';
+import { DestinationReleaseService } from '../services/destination-release.service';
+import {
+  DestinationReleasePlan,
+  DestinationReleaseResult,
+} from '../utils/destination-release.util';
 
 @ApiTags('Backups')
 @ApiBearerAuth()
@@ -33,6 +39,7 @@ export class BackupDestinationsController {
   constructor(
     private readonly service: BackupDestinationsService,
     private readonly presets: ObjectStoragePresetsService,
+    private readonly destinationRelease: DestinationReleaseService,
   ) {}
 
   private userId(req: Request): string {
@@ -108,5 +115,35 @@ export class BackupDestinationsController {
   async remove(@Param('id') id: string) {
     await this.service.delete(id);
     return { ok: true };
+  }
+
+  // Deleting backups cannot be undone, so it asks for what destroying a
+  // cluster asks, which no agent scope carries — not the `cluster:manage` of
+  // the record-only delete above.
+  @Get(':id/with-data/plan')
+  @RequirePermission(IAM_PERMISSION.CLUSTER_DESTROY)
+  @ApiOperation({
+    summary: 'What deleting this destination with its data would remove',
+    description:
+      'Read-only. The objects under the destination folder, the backups recorded there, and whether the bucket would go too.',
+  })
+  async withDataPlan(@Param('id') id: string): Promise<DestinationReleasePlan> {
+    return this.destinationRelease.plan(id);
+  }
+
+  @Delete(':id/with-data')
+  @RequirePermission(IAM_PERMISSION.CLUSTER_DESTROY)
+  @InstallationKeys()
+  @ApiOperation({
+    summary: 'Delete a destination Flui provisioned, with its data',
+    description:
+      'Deletes the objects under the destination folder, removes the backup policies that write there first, ' +
+      'deletes the bucket when Flui created it and nothing else is left in it, then the destination. ' +
+      'Refused for a destination Flui did not provision.',
+  })
+  async removeWithData(
+    @Param('id') id: string,
+  ): Promise<DestinationReleaseResult> {
+    return this.destinationRelease.release(id);
   }
 }

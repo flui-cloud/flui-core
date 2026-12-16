@@ -63,6 +63,7 @@ import { ClusterDnsZoneController } from './controllers/cluster-dns-zone.control
 import { AppEndpointController } from './controllers/app-endpoint.controller';
 import { SanCertificateController } from './controllers/san-certificate.controller';
 import { ClusterDnsGateway } from './gateway/cluster-dns.gateway';
+import { ClusterDnsReleaseService } from './services/cluster-dns-release.service';
 import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-config.module';
 
 @Module({
@@ -109,6 +110,7 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
     ClusterDnsGateway,
     ClusterAuthzInstallRepository,
     ClusterDnsCleanupService,
+    ClusterDnsReleaseService,
     EndpointModeResolverService,
     EndpointHostGuardService,
     TenancySubdomainService,
@@ -143,6 +145,7 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
     SystemIngressService,
     ClusterDnsGateway,
     ClusterDnsCleanupService,
+    ClusterDnsReleaseService,
     EndpointModeResolverService,
     EndpointHostGuardService,
     TenancySubdomainService,
