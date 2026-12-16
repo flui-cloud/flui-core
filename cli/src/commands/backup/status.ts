@@ -42,7 +42,12 @@ interface FleetStatus {
     failedJobsLast24h: number;
   };
   lastSuccessfulBackupAt?: string;
-  alerts: Array<{ severity: string; message: string; items?: AlertItem[] }>;
+  alerts: Array<{
+    severity: string;
+    code?: string;
+    message: string;
+    items?: AlertItem[];
+  }>;
   clusters?: Array<{
     clusterId: string;
     name: string;
@@ -156,8 +161,12 @@ export default class BackupStatus extends Command {
     if (s.failedJobsLast24h > 0) {
       this.log(chalk.red(`  Failed runs (24h)       ${s.failedJobsLast24h}`));
     }
+    const firstPending = status.alerts.some(
+      (a) => a.code === 'FIRST_BACKUP_PENDING',
+    );
+    const none = firstPending ? chalk.dim('none yet') : chalk.red('never');
     this.log(
-      `  Last successful backup  ${status.lastSuccessfulBackupAt?.replace('T', ' ').slice(0, 19) ?? chalk.red('never')}`,
+      `  Last successful backup  ${status.lastSuccessfulBackupAt?.replace('T', ' ').slice(0, 19) ?? none}`,
     );
 
     if (status.alerts.length > 0) {

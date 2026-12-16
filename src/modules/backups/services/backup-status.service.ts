@@ -31,6 +31,8 @@ import {
 
 export type StatusSeverity = 'ok' | 'info' | 'warning' | 'critical';
 
+const STALE_AFTER_MS = 36 * 60 * 60 * 1000;
+
 export interface StatusAlert {
   severity: StatusSeverity;
   code: string;
@@ -183,6 +185,11 @@ export class BackupStatusService {
       }
     }
 
+    const protectedSince = this.protectedSince(
+      userPolicies.filter(isActive),
+      clusters,
+    );
+
     const clusterStates = await this.clusterStates(clusters);
     const needsDecision = clusterStates.reduce(
       (n, c) => n + c.needsDecision.length,
@@ -210,6 +217,7 @@ export class BackupStatusService {
         ?.lastHealthError,
       failedJobsLast24h,
       lastSuccessfulBackupAt,
+      protectedSince,
       now,
     });
 
@@ -239,6 +247,28 @@ export class BackupStatusService {
       cta,
       generatedAt: now.toISOString(),
     };
+  }
+
+  /**
+   * When the first scheduled backup could have run: the earliest moment an
+   * active policy and its live cluster both existed. A restored policy pointed
+   * at a new cluster starts with that cluster.
+   */
+  private protectedSince(
+    activePolicies: BackupPolicyEntity[],
+    clusters: ClusterEntity[],
+  ): Date | undefined {
+    const clusterCreated = new Map(clusters.map((c) => [c.id, c.createdAt]));
+    const starts = activePolicies
+      .filter((p) => clusterCreated.has(p.clusterId))
+      .map((p) =>
+        Math.max(
+          p.createdAt?.getTime() ?? 0,
+          clusterCreated.get(p.clusterId)?.getTime() ?? 0,
+        ),
+      )
+      .filter((t) => t > 0);
+    return starts.length ? new Date(Math.min(...starts)) : undefined;
   }
 
   private async clusterStates(
@@ -297,6 +327,7 @@ export class BackupStatusService {
     failedDestinationReason?: string;
     failedJobsLast24h: number;
     lastSuccessfulBackupAt?: Date;
+    protectedSince?: Date;
     now: Date;
   }): StatusAlert[] {
     const alerts: StatusAlert[] = [];
@@ -370,21 +401,8 @@ export class BackupStatusService {
         ctaPath: '/management/backup/jobs',
       });
     }
-    if (
-      input.clustersWithBackups > 0 &&
-      (!input.lastSuccessfulBackupAt ||
-        input.now.getTime() - input.lastSuccessfulBackupAt.getTime() >
-          36 * 60 * 60 * 1000)
-    ) {
-      alerts.push({
-        severity: 'warning',
-        code: 'STALE_BACKUPS',
-        message:
-          'No backup has completed in 36 hours. The scheduler may be stopped, or the destinations unreachable.',
-        ctaLabel: 'Diagnose',
-        ctaPath: '/management/backup/jobs',
-      });
-    }
+    const freshness = this.freshnessAlert(input);
+    if (freshness) alerts.push(freshness);
     if (alerts.length === 0) {
       alerts.push({
         severity: 'ok',
@@ -393,6 +411,40 @@ export class BackupStatusService {
       });
     }
     return alerts;
+  }
+
+  /**
+   * No recent backup is a fault only once one was due: backups turned on less
+   * than a window ago are still waiting for their first run.
+   */
+  private freshnessAlert(input: {
+    clustersWithBackups: number;
+    lastSuccessfulBackupAt?: Date;
+    protectedSince?: Date;
+    now: Date;
+  }): StatusAlert | undefined {
+    if (input.clustersWithBackups === 0) return undefined;
+    const now = input.now.getTime();
+    const last = input.lastSuccessfulBackupAt?.getTime();
+    if (last !== undefined && now - last <= STALE_AFTER_MS) return undefined;
+    const since = input.protectedSince?.getTime();
+    if (since !== undefined && now - since <= STALE_AFTER_MS) {
+      return {
+        severity: 'info',
+        code: 'FIRST_BACKUP_PENDING',
+        message: 'First backup pending: backups were turned on recently.',
+        ctaLabel: 'Open history',
+        ctaPath: '/management/backup/jobs',
+      };
+    }
+    return {
+      severity: 'warning',
+      code: 'STALE_BACKUPS',
+      message:
+        'No backup has completed in 36 hours. The scheduler may be stopped, or the destinations unreachable.',
+      ctaLabel: 'Diagnose',
+      ctaPath: '/management/backup/jobs',
+    };
   }
 
   private aggregateSeverity(alerts: StatusAlert[]): StatusSeverity {
