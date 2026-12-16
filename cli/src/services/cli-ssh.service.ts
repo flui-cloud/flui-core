@@ -293,18 +293,22 @@ export class CliSshService {
     host: string;
     username?: string;
     port?: number;
-    forwards: Array<{
-      localPort: number;
-      remotePort: number;
-      remoteHost?: string;
-    }>;
+    forwards: LocalForward[];
     remoteCommand?: string;
     onReady?: () => void;
     /** Number of `Forwarding from …` lines expected on stderr before declaring readiness. */
     expectedForwardLines?: number;
     /** Reach the host through the control, on its Flui network address. */
     jump?: { host: string; user: string; port: number };
-  }): Promise<{ status: number | null; signal: NodeJS.Signals | null }> {
+    /** Keep ssh's own output off the terminal; it comes back in `output`. */
+    quiet?: boolean;
+    /** Closes the session, for a tunnel the caller holds open while it works. */
+    stop?: AbortSignal;
+  }): Promise<{
+    status: number | null;
+    signal: NodeJS.Signals | null;
+    output?: string;
+  }> {
     const username = opts.username ?? 'root';
     const { privateKeyPath, certificatePath, cleanup } =
       await this.generateEphemeralKeypair();
@@ -338,8 +342,7 @@ export class CliSshService {
     ];
 
     for (const f of opts.forwards) {
-      const remoteHost = f.remoteHost ?? '127.0.0.1';
-      args.push('-L', `${f.localPort}:${remoteHost}:${f.remotePort}`);
+      args.push('-L', localForwardSpec(f));
     }
 
     if (!opts.remoteCommand) {
@@ -358,6 +361,9 @@ export class CliSshService {
       };
       process.on('SIGINT', onSignal);
       process.on('SIGTERM', onSignal);
+      const onStop = () => onSignal('SIGTERM');
+      opts.stop?.addEventListener('abort', onStop, { once: true });
+      let captured = '';
 
       // Forward output to terminal AND watch for the kubectl readiness marker
       // ("Forwarding from 127.0.0.1:<port>"). Fire onReady once we have seen
@@ -372,7 +378,8 @@ export class CliSshService {
       ) => {
         let buffer = '';
         stream.on('data', (chunk: Buffer) => {
-          sink.write(chunk);
+          if (opts.quiet) captured = (captured + chunk.toString()).slice(-2000);
+          else sink.write(chunk);
           buffer += chunk.toString('utf-8');
           let idx;
           while ((idx = buffer.indexOf('\n')) !== -1) {
@@ -411,8 +418,13 @@ export class CliSshService {
         if (readyTimer) clearTimeout(readyTimer);
         process.off('SIGINT', onSignal);
         process.off('SIGTERM', onSignal);
+        opts.stop?.removeEventListener('abort', onStop);
         cleanup();
-        resolve({ status, signal });
+        resolve(
+          opts.quiet
+            ? { status, signal, output: captured }
+            : { status, signal },
+        );
       });
     });
   }
@@ -1096,6 +1108,19 @@ export class CliSshService {
 
     return { cleanup };
   }
+}
+
+export interface LocalForward {
+  localPort: number;
+  remotePort: number;
+  remoteHost?: string;
+  /** Without it ssh binds every loopback address and succeeds if any one binds. */
+  bindAddress?: string;
+}
+
+export function localForwardSpec(f: LocalForward): string {
+  const bind = f.bindAddress ? `${f.bindAddress}:` : '';
+  return `${bind}${f.localPort}:${f.remoteHost ?? '127.0.0.1'}:${f.remotePort}`;
 }
 
 /**

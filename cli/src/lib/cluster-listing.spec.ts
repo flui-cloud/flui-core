@@ -20,7 +20,7 @@ jest.mock('./api-client', () => {
 });
 
 import { ApiError } from './api-client';
-import { listClusters } from './cluster-listing';
+import { findClusterById, listClusters } from './cluster-listing';
 import { resolveClusterRef } from './resolve-cluster';
 
 describe('listClusters', () => {
@@ -90,5 +90,24 @@ describe('listClusters', () => {
       'control-x-worker-2',
     ]);
     expect(clusters[0].nodes?.[0].ipAddress).toBe('203.0.113.10');
+  });
+});
+
+describe('findClusterById', () => {
+  beforeEach(() => get.mockReset());
+
+  it('asks for the cluster on its own, so a deleted one is found too', async () => {
+    get.mockResolvedValue({ id: 'c0', name: 'control-a', status: 'deleted' });
+    await expect(findClusterById('c0')).resolves.toEqual({
+      id: 'c0',
+      name: 'control-a',
+      status: 'deleted',
+    });
+    expect(get).toHaveBeenCalledWith('/infrastructure/clusters/c0');
+  });
+
+  it('answers null for a cluster the API does not know', async () => {
+    get.mockRejectedValue(new ApiError('Cluster c0 not found', 404, {}));
+    await expect(findClusterById('c0')).resolves.toBeNull();
   });
 });

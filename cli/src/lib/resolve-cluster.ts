@@ -1,6 +1,9 @@
 import { CliClusterRepository } from './repositories/cli-cluster.repository';
-import { ClusterEntity } from 'src/modules/infrastructure/clusters/entities/cluster.entity';
-import { listClusters } from './cluster-listing';
+import {
+  ClusterEntity,
+  ClusterStatus,
+} from 'src/modules/infrastructure/clusters/entities/cluster.entity';
+import { findClusterById, listClusters } from './cluster-listing';
 
 export interface ResolvedCluster {
   id: string;
@@ -11,6 +14,36 @@ export interface ResolvedCluster {
 export interface ClusterRef {
   id: string;
   name: string;
+  /** Deleted, as a control is once a restore replaces it; only read by id. */
+  retired?: boolean;
+}
+
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * An id the live listing does not carry, asked for on its own. A retired
+ * cluster is returned only to a caller that only reads its records.
+ */
+async function clusterOutsideListing(
+  ref: string,
+  allowRetired: boolean,
+): Promise<ClusterRef | null> {
+  if (!UUID_RE.test(ref)) return null;
+  const cluster = await findClusterById(ref);
+  if (!cluster) return null;
+  if (
+    cluster.status !== ClusterStatus.DELETED &&
+    cluster.status !== ClusterStatus.LOST
+  ) {
+    return { id: cluster.id, name: cluster.name };
+  }
+  if (!allowRetired) {
+    throw new Error(
+      `Cluster ${cluster.name} (${cluster.id}) is retired. Its applications can still be listed with \`flui app list --cluster ${cluster.id}\`.`,
+    );
+  }
+  return { id: cluster.id, name: cluster.name, retired: true };
 }
 
 /**
@@ -18,11 +51,26 @@ export interface ClusterRef {
  * only in the control cluster's database and never in this CLI's local store.
  * Returns the reference alone — callers needing the stored entity (kubeconfig,
  * K3s token, BYOS host) must use {@link resolveCluster}, which is local-only.
+ * With `allowRetired`, a deleted cluster's id resolves too, marked retired.
  */
 export async function resolveClusterRef(
   clusterFlag?: string,
+  opts: { allowRetired?: boolean } = {},
 ): Promise<ClusterRef> {
   const { clusters, apiError } = await listClusters();
+
+  if (clusterFlag) {
+    const needle = clusterFlag.toLowerCase();
+    const match = clusters.find(
+      (c) => c.id === clusterFlag || c.name.toLowerCase() === needle,
+    );
+    if (match) return { id: match.id, name: match.name };
+    const byId = await clusterOutsideListing(
+      clusterFlag,
+      opts.allowRetired === true,
+    );
+    if (byId) return byId;
+  }
 
   if (clusters.length === 0) {
     const why = apiError ? ` (API lookup failed: ${apiError})` : '';
@@ -30,21 +78,14 @@ export async function resolveClusterRef(
   }
 
   if (clusterFlag) {
-    const needle = clusterFlag.toLowerCase();
-    const match = clusters.find(
-      (c) => c.id === clusterFlag || c.name.toLowerCase() === needle,
+    const degraded = apiError
+      ? `\nWorkload clusters could not be listed: ${apiError}`
+      : '';
+    throw new Error(
+      `Cluster "${clusterFlag}" not found. Available clusters:\n` +
+        clusters.map((c) => `  • ${c.name}  (${c.id})`).join('\n') +
+        degraded,
     );
-    if (!match) {
-      const degraded = apiError
-        ? `\nWorkload clusters could not be listed: ${apiError}`
-        : '';
-      throw new Error(
-        `Cluster "${clusterFlag}" not found. Available clusters:\n` +
-          clusters.map((c) => `  • ${c.name}  (${c.id})`).join('\n') +
-          degraded,
-      );
-    }
-    return { id: match.id, name: match.name };
   }
 
   if (clusters.length === 1) {

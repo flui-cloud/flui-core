@@ -43,8 +43,10 @@ export default class AppList extends Command {
     const spinner = ora('Fetching applications...').start();
 
     try {
-      const { id: clusterId } = await resolveClusterRef(target.cluster);
-      const service = await CliAppService.create(clusterId);
+      const cluster = await resolveClusterRef(target.cluster, {
+        allowRetired: true,
+      });
+      const service = await CliAppService.create(cluster.id);
       const groups = await service.listAppGroups();
 
       spinner.stop();
@@ -61,7 +63,10 @@ export default class AppList extends Command {
         return;
       }
 
-      console.log(chalk.cyan('\n  Applications\n'));
+      const retired = cluster.retired ? chalk.dim(' (retired)') : '';
+      console.log(
+        `\n  ${chalk.cyan('Applications on')} ${cluster.name}${retired}\n`,
+      );
       console.log(
         chalk.dim(
           `  ${'NAME'.padEnd(30)} ${'SLUG'.padEnd(26)} ${'STATUS'.padEnd(14)} ${'REPLICAS'.padEnd(10)} ${'KIND'.padEnd(12)} ${'EXPOSURE'.padEnd(10)} LAST DEPLOY`,

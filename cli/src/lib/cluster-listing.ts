@@ -70,6 +70,30 @@ export async function listClusters(): Promise<ClusterListing> {
   }
 }
 
+/**
+ * One cluster by id, whatever its state. The listing leaves out a deleted
+ * cluster, yet a control retired by a restore still has applications on record.
+ * Null when it does not exist or cannot be asked for.
+ */
+export async function findClusterById(
+  id: string,
+): Promise<ClusterSummary | null> {
+  try {
+    const storage = new ConfigStorage();
+    const apiKey = storage.getApiKey();
+    if (!apiKey) return null;
+    return await new ApiClient({
+      baseUrl: storage.getApiUrlOrThrow(),
+      apiKey,
+    }).get<ClusterSummary>(
+      `/infrastructure/clusters/${encodeURIComponent(id)}`,
+    );
+  } catch (error) {
+    if (isVisitorRefusal(error)) throw error;
+    return null;
+  }
+}
+
 /** A visit that ended is not a missing cluster: it must reach the person as it is. */
 function isVisitorRefusal(error: unknown): boolean {
   return (

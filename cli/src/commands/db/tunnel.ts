@@ -16,6 +16,11 @@ import {
   SYSTEM_DB_TARGET_NAMES,
 } from '../../lib/system-db-target';
 import { engineProfile, CliEngineProfile } from '../../lib/db-engine';
+import {
+  TUNNEL_HOST,
+  assertTunnelPortFree,
+  pickTunnelPort,
+} from '../../lib/tunnel-local-port';
 
 interface DbConnectionInfo {
   engine: string;
@@ -25,6 +30,14 @@ interface DbConnectionInfo {
   podLabelSelector: string;
   clusterId: string;
   remotePort: number;
+}
+
+interface ResolvedDatabase {
+  info: DbConnectionInfo;
+  label: string;
+  secretName: string;
+  secretKeys: string[];
+  profile: CliEngineProfile;
 }
 
 export default class DbTunnel extends Command {
@@ -60,7 +73,7 @@ export default class DbTunnel extends Command {
     }),
     'local-port': Flags.integer({
       description:
-        'Local port to bind on 127.0.0.1 (default: 55432 for Postgres, 53306 for MariaDB)',
+        'Local port to bind on 127.0.0.1; refused if another program holds it (default: 55432 for Postgres, 53306 for MariaDB, or the next free port)',
     }),
     retry: Flags.boolean({
       description:
@@ -81,38 +94,15 @@ export default class DbTunnel extends Command {
       const api = new ApiClient({ baseUrl: apiUrl, apiKey });
       const { clusters, apiError } = await listClusters();
 
-      // A reserved name is answered before any application lookup: the two
-      // foundations are not rows anybody owns, and the web console refuses both.
-      const system = systemDbTarget(args.app);
-      let info: DbConnectionInfo;
-      let label: string;
-      let secretName: string;
-      let secretKeys: string[];
-      let profile: CliEngineProfile;
-
-      if (system) {
-        info = await api.get<DbConnectionInfo>(
-          `/system/db/${system.key}/connection-info`,
+      const { info, label, secretName, secretKeys, profile } =
+        await this.resolveDatabase(api, args.app, () =>
+          this.pickCluster(clusters, flags.cluster, apiError),
         );
-        label = system.key;
-        secretName = system.secretName;
-        secretKeys = system.secretKeys;
-        profile = engineProfile(info.engine);
-      } else {
-        const cluster = this.pickCluster(clusters, flags.cluster, apiError);
-        const appService = await CliAppService.create(cluster.id);
-        const app = await appService.getAppByName(args.app);
-        // Coordinates + owner credentials (admin, audited server-side).
-        info = await api.get<DbConnectionInfo>(
-          `/applications/${app.id}/db/connection-info`,
-        );
-        label = app.slug;
-        profile = engineProfile(info.engine);
-        secretName = `${app.slug}-secret`;
-        secretKeys = profile.secretPasswordKeys;
-      }
-
-      const localPort = flags['local-port'] ?? profile.defaultLocalPort;
+      const { localPort, remoteForwardPort } = await this.choosePorts(
+        spinner,
+        flags['local-port'],
+        profile.defaultLocalPort,
+      );
 
       // The DB may live on a different cluster than the one used to list apps.
       const dbCluster = clusters.find((c) => c.id === info.clusterId);
@@ -147,7 +137,7 @@ export default class DbTunnel extends Command {
       const remoteCommand = this.buildRemoteCommand(
         info.namespace,
         info.podLabelSelector,
-        localPort,
+        remoteForwardPort,
         info.remotePort,
       );
 
@@ -174,6 +164,7 @@ export default class DbTunnel extends Command {
         while (!userExit) {
           attempt += 1;
           if (attempt > 1) {
+            await assertTunnelPortFree(localPort);
             console.log(
               chalk.yellow(`\n↻ Reconnecting (attempt ${attempt})...\n`),
             );
@@ -189,7 +180,13 @@ export default class DbTunnel extends Command {
             username: sshTarget.user,
             port: sshTarget.port,
             jump: 'jump' in sshTarget ? sshTarget.jump : undefined,
-            forwards: [{ localPort, remotePort: localPort }],
+            forwards: [
+              {
+                localPort,
+                remotePort: remoteForwardPort,
+                bindAddress: TUNNEL_HOST,
+              },
+            ],
             remoteCommand,
             expectedForwardLines: 1,
             onReady: () =>
@@ -218,6 +215,64 @@ export default class DbTunnel extends Command {
   // Dashboard-created workload clusters exist only in the control cluster's
   // database, so resolve against the API-merged listing — the local store holds
   // only the clusters this CLI created.
+  /**
+   * A reserved name is answered before any application lookup: the two
+   * foundations are not rows anybody owns, and the web console refuses both.
+   */
+  private async resolveDatabase(
+    api: ApiClient,
+    name: string,
+    pickCluster: () => ClusterSummary,
+  ): Promise<ResolvedDatabase> {
+    const system = systemDbTarget(name);
+    if (system) {
+      const info = await api.get<DbConnectionInfo>(
+        `/system/db/${system.key}/connection-info`,
+      );
+      return {
+        info,
+        label: system.key,
+        secretName: system.secretName,
+        secretKeys: system.secretKeys,
+        profile: engineProfile(info.engine),
+      };
+    }
+    const appService = await CliAppService.create(pickCluster().id);
+    const app = await appService.getAppByName(name);
+    // Coordinates + owner credentials (admin, audited server-side).
+    const info = await api.get<DbConnectionInfo>(
+      `/applications/${app.id}/db/connection-info`,
+    );
+    const profile = engineProfile(info.engine);
+    return {
+      info,
+      label: app.slug,
+      secretName: `${app.slug}-secret`,
+      secretKeys: profile.secretPasswordKeys,
+      profile,
+    };
+  }
+
+  /**
+   * The port the master forwards on stays the one asked for; only the local
+   * end moves when the default is taken on this machine.
+   */
+  private async choosePorts(
+    spinner: ReturnType<typeof ora>,
+    requested: number | undefined,
+    fallback: number,
+  ): Promise<{ localPort: number; remoteForwardPort: number }> {
+    const remoteForwardPort = requested ?? fallback;
+    const localPort = await pickTunnelPort({ requested, fallback });
+    if (localPort !== remoteForwardPort) {
+      spinner.info(
+        `${TUNNEL_HOST}:${remoteForwardPort} is in use on this machine; the tunnel listens on ${TUNNEL_HOST}:${localPort} instead.`,
+      );
+      spinner.start('Resolving database...');
+    }
+    return { localPort, remoteForwardPort };
+  }
+
   private pickCluster(
     clusters: ClusterSummary[],
     wanted: string | undefined,
@@ -271,7 +326,7 @@ export default class DbTunnel extends Command {
     profile: CliEngineProfile,
   ): void {
     const enc = encodeURIComponent(password);
-    const url = `${profile.urlScheme}://${info.user}:${enc}@127.0.0.1:${localPort}/${info.database}`;
+    const url = `${profile.urlScheme}://${info.user}:${enc}@${TUNNEL_HOST}:${localPort}/${info.database}`;
     const client = profile.clientHint(
       info.user,
       info.database,
@@ -279,7 +334,7 @@ export default class DbTunnel extends Command {
       password,
     );
     console.log(chalk.green('\n✅ Tunnel up. Connect a client to:\n'));
-    console.log(`   ${chalk.bold('Host:')}     127.0.0.1`);
+    console.log(`   ${chalk.bold('Host:')}     ${TUNNEL_HOST}`);
     console.log(`   ${chalk.bold('Port:')}     ${localPort}`);
     console.log(`   ${chalk.bold('Database:')} ${info.database}`);
     console.log(`   ${chalk.bold('User:')}     ${info.user}`);
