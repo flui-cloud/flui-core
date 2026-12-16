@@ -7,19 +7,40 @@ import { pipeline } from 'node:stream/promises';
 import ora from 'ora';
 import { BackupClient } from '../../../lib/backup-client';
 import { printContextBanner } from '../../../lib/context-banner';
+import { promptMaskedInput } from '../../../lib/prompts';
+import {
+  completeBackups,
+  pickBackup,
+  regionFromEndpoint,
+} from '../../../lib/platform-backup-objects';
+import { GenericS3Backend } from 'src/modules/storage/implementations/generic-s3.backend';
+import { StorageBackendProvider } from 'src/modules/storage/enums/storage-backend-provider.enum';
+import { StorageBackendCredentials } from 'src/modules/storage/interfaces/backup-storage-backend.interface';
+import { trimSlashes } from 'src/modules/backups/utils/destination-layout.util';
+
+interface BackupLinks {
+  jobId: string;
+  createdAt: string;
+  files: Array<{ kind: string; name: string; url: string; sizeBytes: number }>;
+}
+
+const LINK_TTL_SECONDS = 900;
 
 export default class BackupPlatformDownload extends Command {
   static readonly description =
-    'Fetch the two files of a platform backup — the key bundle and the control-plane dump — to open them with `flui backup platform restore`. Flui hands out short-lived links, so the storage credentials never leave the API. The files stay sealed to your key.';
+    'Fetch the two files of a platform backup — the key bundle and the control-plane dump — to open them with `flui backup platform restore`. Flui hands out short-lived links, so the storage credentials never leave the API. The files stay sealed to your key. ' +
+    'When the installation is gone, --bucket reads the backup straight from the bucket instead, with the storage keys in FLUI_STORAGE_ACCESS_KEY and FLUI_STORAGE_SECRET_KEY (asked for when unset).';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> --job <backup-job-id> --out ./rebuild-input',
+    '<%= config.bin %> <%= command.id %> --bucket <bucket> --endpoint https://<object-storage-endpoint> --out ./rebuild-input',
   ];
 
   static readonly flags = {
     job: Flags.string({
-      description: 'The backup job to fetch. Defaults to the newest.',
+      description:
+        'The backup job to fetch. Defaults to the newest. With --bucket, the timestamp of the run as the bucket names it.',
     }),
     out: Flags.string({
       description:
@@ -30,6 +51,28 @@ export default class BackupPlatformDownload extends Command {
       description: 'Overwrite files already in --out',
     }),
     json: Flags.boolean({ default: false }),
+    bucket: Flags.string({
+      description:
+        'Read from this bucket directly, without the installation: for when it is gone',
+    }),
+    endpoint: Flags.string({
+      description: 'Object storage endpoint of --bucket',
+      dependsOn: ['bucket'],
+    }),
+    region: Flags.string({
+      description:
+        'Signing region of --endpoint, when it cannot be told from the address',
+      dependsOn: ['bucket'],
+    }),
+    prefix: Flags.string({
+      description: 'Path prefix the backup destination writes under, if any',
+      dependsOn: ['bucket'],
+    }),
+    installation: Flags.string({
+      description:
+        'Installation (control cluster id) whose backup to fetch, when the bucket holds several',
+      dependsOn: ['bucket'],
+    }),
   };
 
   async run(): Promise<void> {
@@ -38,9 +81,9 @@ export default class BackupPlatformDownload extends Command {
 
     const spinner = flags.json ? null : ora('Asking for the links...').start();
     try {
-      const links = await BackupClient.fromConfig().platformBackupLinks(
-        flags.job,
-      );
+      const links = flags.bucket
+        ? await this.linksFromBucket(flags)
+        : await BackupClient.fromConfig().platformBackupLinks(flags.job);
       const outDir = path.resolve(
         flags.out ?? `flui-platform-backup-${links.jobId.slice(0, 8)}`,
       );
@@ -80,6 +123,79 @@ export default class BackupPlatformDownload extends Command {
       spinner?.fail('Could not fetch the platform backup');
       this.error((error as Error).message, { exit: 1 });
     }
+  }
+
+  private async linksFromBucket(flags: {
+    bucket?: string;
+    endpoint?: string;
+    region?: string;
+    prefix?: string;
+    installation?: string;
+    job?: string;
+  }): Promise<BackupLinks> {
+    if (!flags.endpoint) {
+      throw new Error('--bucket needs the object storage --endpoint too.');
+    }
+    const endpoint = /^https?:\/\//.test(flags.endpoint)
+      ? flags.endpoint
+      : `https://${flags.endpoint}`;
+    const region = flags.region ?? regionFromEndpoint(endpoint);
+    if (!region) {
+      throw new Error(
+        `Cannot tell the signing region of ${endpoint}; pass it with --region.`,
+      );
+    }
+    const creds: StorageBackendCredentials = {
+      provider: StorageBackendProvider.GENERIC_S3,
+      endpoint,
+      region,
+      bucket: flags.bucket as string,
+      accessKey:
+        process.env.FLUI_STORAGE_ACCESS_KEY ||
+        (await promptMaskedInput('Storage access key: ')),
+      secretKey:
+        process.env.FLUI_STORAGE_SECRET_KEY ||
+        (await promptMaskedInput('Storage secret key: ')),
+    };
+    const storage = new GenericS3Backend();
+    const root = trimSlashes(flags.prefix);
+    const prefix = root ? `${root}/` : '';
+    const keys: string[] = [];
+    let token: string | undefined;
+    do {
+      const page = await storage.listObjects(
+        creds,
+        `${prefix}platform/`,
+        token,
+      );
+      keys.push(...page.keys);
+      token = page.hasMore ? page.continuationToken : undefined;
+    } while (token);
+
+    const run = pickBackup(completeBackups(keys), {
+      installation: flags.installation,
+      stamp: flags.job,
+    });
+    const link = (key: string) =>
+      storage.presignDownload(creds, key, LINK_TTL_SECONDS);
+    return {
+      jobId: `${run.installation.slice(0, 8)}-${run.stamp}`,
+      createdAt: run.stamp,
+      files: [
+        {
+          kind: 'keys',
+          name: run.bundleKey,
+          url: await link(run.bundleKey),
+          sizeBytes: 0,
+        },
+        {
+          kind: 'db',
+          name: run.dumpKey,
+          url: await link(run.dumpKey),
+          sizeBytes: 0,
+        },
+      ],
+    };
   }
 
   private async fetchTo(url: string, target: string): Promise<number> {

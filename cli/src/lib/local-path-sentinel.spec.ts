@@ -239,6 +239,9 @@ const LOCAL_PATH: Record<string, LocalPathEntry> = {
   'commands/env/scale-master.ts': {
     why: 'Resizes the very host that carries the API and its database, powering it off in the middle.',
   },
+  'commands/backup/platform/apply.ts': {
+    why: 'Replaces the database the API runs on, with the API stopped for the length of the load. It acts on the fresh installation of this profile, with keys from a backup opened on this machine.',
+  },
 
   // ── recovery: the premise is that something is already broken ──────────────
   'commands/env/status.ts': {
@@ -386,12 +389,12 @@ describe('the local path is a list somebody wrote down', () => {
    * asking the closed door for that service is the net loss. Two more have no
    * route at all.
    */
-  it('has twenty of the forty-nine deciding over HTTP', () => {
+  it('has twenty of the fifty deciding over HTTP', () => {
     const viaApi = Object.entries(LOCAL_PATH)
       .filter(([, entry]) => entry.viaApi)
       .map(([file]) => file);
     expect({ total: measured.length, viaApi: viaApi.length }).toEqual({
-      total: 49,
+      total: 50,
       viaApi: 20,
     });
   });
@@ -441,6 +444,10 @@ describe('what the local path still resolves out of its own container', () => {
       'Same, for a developer’s .env.local.',
     'commands/env/refresh-kubeconfig.ts  ::  EncryptionService':
       'Same, to reach the master over SSH and fetch the real kubeconfig.',
+    'commands/backup/platform/apply.ts  ::  EncryptionService':
+      'Decrypts the kubeconfig held in this machine’s store, and seals the restored masterkey back into it.',
+    'commands/backup/platform/apply.ts  ::  KubernetesService':
+      'Loads the backup into the fresh installation’s database and puts its keys back while the API is stopped: no route can serve a load that replaces the database behind it.',
     'commands/dns/cleanup.ts  ::  HetznerDnsService':
       'Deletes records belonging to a cluster that no longer answers.',
   };

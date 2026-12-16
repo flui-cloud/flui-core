@@ -11,6 +11,10 @@ import {
   writeSecureKeys,
 } from '../../../lib/platform-dump';
 import { ProfileManager } from '../../../lib/profile-manager';
+import {
+  RESTORE_MANIFEST_FILE,
+  restoreManifest,
+} from '../../../lib/platform-apply/opened-backup';
 import { SealedPlatformIdentity } from '../../../lib/vault/sealed-platform-identity';
 
 // age-encryption is ESM-only; the Function indirection keeps a genuine dynamic
@@ -111,7 +115,13 @@ export default class BackupPlatformRestore extends Command {
 
     const envPath = this.writeInstallKeys(outDir, manifest);
     const retirePath = this.writeRetireSql(outDir, manifest);
-    const written = [sqlPath, envPath, retirePath];
+    const manifestPath = path.join(outDir, RESTORE_MANIFEST_FILE);
+    fs.writeFileSync(
+      manifestPath,
+      JSON.stringify(restoreManifest(manifest), null, 2),
+      { mode: 0o600 },
+    );
+    const written = [sqlPath, envPath, retirePath, manifestPath];
 
     const secrets = manifest.clusterSecrets ?? [];
     if (secrets.length) {
@@ -176,9 +186,8 @@ export default class BackupPlatformRestore extends Command {
     if (manifest.sshKeyEncryptionKey) {
       envLines.push(
         '#',
-        '# This one is minted on the master by the bootstrap and cannot be passed to',
-        '# `env create`. Put it into the flui-secrets Secret after the install, then',
-        '# restart flui-api — see the runbook.',
+        '# These are minted inside the cluster and cannot be passed to `env create`.',
+        '# `flui backup platform apply` puts them back after the install.',
         `SSH_KEY_ENCRYPTION_KEY=${manifest.sshKeyEncryptionKey}`,
       );
     }
@@ -281,6 +290,9 @@ export default class BackupPlatformRestore extends Command {
     );
     this.log(`   ${chalk.dim('taken')} ${manifest.createdAt}`);
     this.log(
+      `   ${chalk.dim('key fingerprint')} ${manifest.encryptionKeyFingerprint}`,
+    );
+    this.log(
       `   ${chalk.dim('databases')} ${manifest.databases.join(', ') || '—'}`,
     );
     this.log('');
@@ -311,21 +323,23 @@ export default class BackupPlatformRestore extends Command {
       this.log('');
     }
 
+    const from = path.relative(process.cwd(), outDir) || '.';
+    const exportKey = chalk.cyan(
+      `export $(grep FLUI_RESTORE_ENCRYPTION_KEY ${from}/install-keys.env)`,
+    );
+    const apply = chalk.cyan(`flui backup platform apply --from ${from}`);
     const steps = [
-      `give it the keys in ${chalk.cyan('install-keys.env')} before first boot`,
-      `load ${chalk.cyan('flui-control-plane.sql')} into its Postgres`,
-      ...(secrets.length
-        ? [`re-apply the Secrets in ${chalk.cyan('cluster-secrets.json')}`]
-        : []),
+      `create the fresh installation with the original key: ${exportKey}, then ${chalk.cyan('flui env create')}`,
+      `turn it into this one: ${apply}`,
       ...(manifest.secureKeys?.length
         ? [
             `put the files of ${chalk.cyan('secure-keys/')} into the API's key directory (/secure/keys), keeping their permissions`,
           ]
         : []),
-      `run ${chalk.cyan('retire-old-control-row.sql')}`,
+      `sign in as this installation's administrator: ${chalk.cyan('flui auth login')}`,
       `bring back the applications that ran on the old control cluster: ${chalk.cyan('flui cluster rebuild-control --plan')}, then without ${chalk.cyan('--plan')}`,
     ];
-    this.log(`   ${chalk.bold('Next')}, on the fresh installation:`);
+    this.log(`   ${chalk.bold('Next')}:`);
     steps.forEach((step, i) => this.log(`     ${i + 1}. ${step}`));
     this.log('');
     this.log(

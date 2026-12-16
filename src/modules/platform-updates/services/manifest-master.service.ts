@@ -162,8 +162,10 @@ export class ManifestMasterService {
   ): Promise<string[]> {
     if (!SAFE_NAME.test(file)) throw new Error(`Unsafe manifest name: ${file}`);
     const keys = Object.keys(values);
-    if (!keys.every((k) => /^[A-Z][A-Z0-9_]*$/.test(k))) {
-      throw new Error('Secret keys must be upper-case identifiers');
+    if (!keys.every((k) => /^[A-Za-z][A-Za-z0-9_-]*$/.test(k))) {
+      throw new Error(
+        'Secret keys must be letters, digits, underscores and hyphens',
+      );
     }
     const logs = await this.runJob(
       kubeconfig,
