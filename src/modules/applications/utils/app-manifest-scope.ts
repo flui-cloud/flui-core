@@ -75,7 +75,11 @@ function asksForDataPriority(value: unknown): boolean {
  */
 export async function applyAppManifest(
   kubernetes: {
-    applyManifest(kubeconfig: string, yaml: string): Promise<unknown>;
+    applyManifest(
+      kubeconfig: string,
+      yaml: string,
+      options?: { pruneDroppedFields?: boolean },
+    ): Promise<unknown>;
   },
   kubeconfig: string,
   yaml: string,
@@ -89,5 +93,7 @@ export async function applyAppManifest(
   if (asksForDataPriority(documents)) {
     await kubernetes.applyManifest(kubeconfig, APP_DATA_PRIORITY_MANIFEST);
   }
-  await kubernetes.applyManifest(kubeconfig, yaml);
+  await kubernetes.applyManifest(kubeconfig, yaml, {
+    pruneDroppedFields: true,
+  });
 }

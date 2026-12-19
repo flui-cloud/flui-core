@@ -158,10 +158,17 @@ export class ApplicationReleaseService {
       digest: metadata.digest ?? this.extractDigestFromImageRef(imageRef),
       previousImageRef: metadata.previousImageRef ?? null,
       buildId: metadata.buildId ?? null,
-      failureReason: metadata.failureReason ?? null,
+      failureReason: metadata.failureReason ?? this.failedWith(op),
       startedAt: op.createdAt,
       completedAt: op.completedAt ?? null,
     };
+  }
+
+  /** A deploy that failed before any rollout says why in the operation only. */
+  private failedWith(op: InfrastructureOperationEntity): string | null {
+    return op.status === OperationStatus.FAILED
+      ? (op.errorMessage ?? null)
+      : null;
   }
 
   private extractDigestFromImageRef(

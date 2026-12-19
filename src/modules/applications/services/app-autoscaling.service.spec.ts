@@ -122,6 +122,7 @@ describe('bringing the cluster to the stored range', () => {
     expect(kubernetes.applyManifest).toHaveBeenCalledWith(
       'kubeconfig',
       'kind: HorizontalPodAutoscaler\nmetadata:\n  namespace: user-x',
+      { pruneDroppedFields: true },
     );
   });
 

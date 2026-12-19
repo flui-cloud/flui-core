@@ -71,7 +71,7 @@ export default class AppRedeploy extends Command {
       );
       console.log(
         chalk.dim(
-          `\n  Run "flui app release ${args.name} --watch" to follow rollout.\n`,
+          `\n  Run "flui app releases ${args.name}" to see how the rollout went.\n`,
         ),
       );
     } catch (error: any) {

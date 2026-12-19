@@ -22,6 +22,11 @@ import {
   imagesStillDownloading,
 } from '../utils/image-download.util';
 import { runningPodForDatabase } from '../utils/database-pod.util';
+import {
+  previousApplied,
+  prunesDroppedFields,
+  withDroppedFieldsRemoved,
+} from '../utils/merge-patch-removals.util';
 import { NODE_PROBE_IMAGE } from '../../../../config/platform-images.config';
 
 export interface ContainerResources {
@@ -299,6 +304,7 @@ export class KubernetesService {
   async applyManifest(
     kubeconfigContent: string,
     manifestYaml: string,
+    options: { pruneDroppedFields?: boolean } = {},
   ): Promise<any[]> {
     const client = this.objectApi(kubeconfigContent);
     const specs = k8s.loadAllYaml(manifestYaml);
@@ -330,8 +336,15 @@ export class KubernetesService {
         // Use MergePatch because CRDs (e.g. cert-manager ClusterIssuer) do not
         // support the default StrategicMergePatch content type.
         if (await this.alreadyExists(client, spec, error)) {
+          const body =
+            options.pruneDroppedFields && prunesDroppedFields(spec.kind)
+              ? withDroppedFieldsRemoved(
+                  await this.previousAppliedOf(client, spec),
+                  spec as Record<string, unknown>,
+                )
+              : spec;
           const patchResponse = await client.patch(
-            spec,
+            body as typeof spec,
             undefined,
             undefined,
             undefined,
@@ -352,6 +365,18 @@ export class KubernetesService {
     }
 
     return results;
+  }
+
+  private async previousAppliedOf(
+    client: k8s.KubernetesObjectApi,
+    spec: k8s.KubernetesObject,
+  ): Promise<Record<string, unknown> | null> {
+    try {
+      const live = await client.read(spec as any);
+      return previousApplied((live as any)?.body ?? live);
+    } catch {
+      return null;
+    }
   }
 
   /**

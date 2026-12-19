@@ -42,6 +42,25 @@ describe('applyAppManifest', () => {
     expect(await applied(yaml)).toEqual([yaml]);
   });
 
+  it('removes from the live object what the application no longer renders, and only for its own manifest', async () => {
+    const calls: { yaml: string; prune?: boolean }[] = [];
+    const yaml = statefulSet(APP_DATA_PRIORITY_CLASS);
+    await applyAppManifest(
+      {
+        applyManifest: async (_k, m, options) => {
+          calls.push({ yaml: m, prune: options?.pruneDroppedFields });
+        },
+      },
+      'kubeconfig',
+      yaml,
+      'shop',
+    );
+    expect(calls).toEqual([
+      { yaml: APP_DATA_PRIORITY_MANIFEST, prune: undefined },
+      { yaml, prune: true },
+    ]);
+  });
+
   it('still refuses what an application cannot create', async () => {
     await expect(
       applied(
