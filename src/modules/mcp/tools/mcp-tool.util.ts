@@ -31,6 +31,7 @@ import {
   ESTIMATE_WITHHELD_NOTE,
   ProposalRefusal,
   absoluteDecisionUrl,
+  agentDecisionUrl,
 } from '../../action-cycle/action-cycle.core';
 
 /** A tool result in MCP's content shape. */
@@ -595,7 +596,9 @@ function awaitingApproval(
   proposal: ProposalRefusal,
   message: string,
 ): ToolResult | InputRequiredResult {
-  const approveUrl = absoluteDecisionUrl(proposal, ctx.dashboardUrl);
+  const decisionUrl = absoluteDecisionUrl(proposal, ctx.dashboardUrl);
+  const approveUrl =
+    ctx.surface === 'mcp' ? agentDecisionUrl(decisionUrl) : decisionUrl;
   if (
     ctx.clientElicitsUrl &&
     !answeredInRound(ctx.mcpReq, APPROVAL_INPUT_KEY)

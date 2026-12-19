@@ -442,7 +442,7 @@ describe('MCP endpoint on the wire', () => {
     }) => {
       expect(result.isError).toBeUndefined();
       expect(result.content[0].text).toContain(
-        'This needs your approval: open https://console.test/agents/requests/p-9 and approve it',
+        'This needs your approval: open https://console.test/agents/requests/p-9?from=agent and approve it',
       );
       expect(JSON.parse(result.content[1].text)).toEqual(
         expect.objectContaining({
@@ -474,7 +474,7 @@ describe('MCP endpoint on the wire', () => {
       expect(result.resultType).toBe('input_required');
       expect(result.inputRequests.approved.params.mode).toBe('url');
       expect(result.inputRequests.approved.params.url).toBe(
-        'https://console.test/agents/requests/p-9',
+        'https://console.test/agents/requests/p-9?from=agent',
       );
     });
 

@@ -412,6 +412,18 @@ export function absoluteDecisionUrl(
   return proposalDecisionUrl(dashboardUrl, proposal.proposalId);
 }
 
+export const FROM_AGENT_QUERY = { name: 'from', value: 'agent' } as const;
+
+/**
+ * The decision page for a person an external agent sent there: the dashboard
+ * sends them back to the agent and closes the tab once they have answered.
+ */
+export function agentDecisionUrl(decisionUrl: string): string {
+  const url = new URL(decisionUrl);
+  url.searchParams.set(FROM_AGENT_QUERY.name, FROM_AGENT_QUERY.value);
+  return url.toString();
+}
+
 /**
  * What an agent is told when a request carries a price it is not shown.
  *

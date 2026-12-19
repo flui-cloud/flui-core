@@ -270,6 +270,44 @@ describe('a pending request, seen from the agent side', () => {
       );
     });
 
+    it('marks it as sent by an agent on the MCP surface, in both forms', async () => {
+      const elicited = await runGated(
+        ctx({ surface: 'mcp' }),
+        'app_deploy',
+        MCP_SCOPE.APP_WRITE,
+        () => Promise.reject(pending()),
+      );
+      expect(
+        (
+          elicited as unknown as {
+            inputRequests: Record<string, { params: { url: string } }>;
+          }
+        ).inputRequests.approved.params.url,
+      ).toBe('https://console.test/agents/requests/p-1?from=agent');
+
+      const told = await runGated(
+        ctx({ surface: 'mcp', clientElicitsUrl: false }),
+        'app_deploy',
+        MCP_SCOPE.APP_WRITE,
+        () => Promise.reject(pending()),
+      );
+      expect(fields(told).approveUrl).toBe(
+        'https://console.test/agents/requests/p-1?from=agent',
+      );
+    });
+
+    it('leaves it unmarked for the assistant inside the dashboard', async () => {
+      const result = await runGated(
+        ctx({ surface: 'assistant', clientElicitsUrl: false }),
+        'app_deploy',
+        MCP_SCOPE.APP_WRITE,
+        () => Promise.reject(pending()),
+      );
+      expect(fields(result).approveUrl).toBe(
+        'https://console.test/agents/requests/p-1',
+      );
+    });
+
     it('builds it from the dashboard when the API stated none', async () => {
       const result = await runGated(
         ctx({ dashboardUrl: 'https://app.flui.test' }),

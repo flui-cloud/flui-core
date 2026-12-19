@@ -2,6 +2,7 @@ import {
   ACTION_PROPOSAL_CODE,
   PROPOSAL_STATUS,
   absoluteDecisionUrl,
+  agentDecisionUrl,
   argsDigest,
   bindingOf,
   composeSentence,
@@ -343,6 +344,18 @@ describe('the decision page link', () => {
         'https://elsewhere.test',
       ),
     ).toBe('https://app.flui.cloud/agents/requests/p-1');
+  });
+
+  it('marks the page an external agent sends a person to', () => {
+    expect(agentDecisionUrl('https://app.flui.cloud/agents/requests/p-1')).toBe(
+      'https://app.flui.cloud/agents/requests/p-1?from=agent',
+    );
+  });
+
+  it('keeps a query the API already put on the page', () => {
+    expect(
+      agentDecisionUrl('https://app.flui.cloud/agents/requests/p-1?x=1'),
+    ).toBe('https://app.flui.cloud/agents/requests/p-1?x=1&from=agent');
   });
 
   it('makes a relative decideUrl absolute against the dashboard', () => {

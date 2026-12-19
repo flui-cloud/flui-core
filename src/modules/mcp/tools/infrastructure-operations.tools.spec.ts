@@ -406,7 +406,7 @@ describe('a pending request on a machine-room call', () => {
     expect((result as { isError?: boolean }).isError).toBeUndefined();
     const relayed = (result as { content: { text: string }[] }).content;
     expect(relayed[0].text).toContain(
-      'open https://console.test/agents/requests/p-9 and approve it',
+      'open https://console.test/agents/requests/p-9?from=agent and approve it',
     );
     expect(relayed[0].text).toContain('cost estimate attached');
     expect(JSON.parse(relayed[1].text).status).toBe('approval_required');
