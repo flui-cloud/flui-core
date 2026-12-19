@@ -3,10 +3,14 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { ApiClient } from '../../lib/api-client';
 import {
-  RebuildPlan,
   appsToAttempt,
+  blockingRefusals,
   followRebuild,
+  FORCE_FLAG_DESCRIPTION,
+  printForcedPastCapacity,
   printRebuildPlan,
+  printRefusals,
+  RebuildPlan,
 } from '../../lib/cluster-rebuild-view';
 import { ConfigStorage } from '../../lib/config-storage';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
@@ -43,6 +47,10 @@ export default class ClusterRebuild extends Command {
         'Also rebuild applications that were not running when the cluster was lost',
       default: false,
     }),
+    force: Flags.boolean({
+      description: FORCE_FLAG_DESCRIPTION,
+      default: false,
+    }),
     yes: Flags.boolean({
       char: 'y',
       description: 'Skip the confirmation',
@@ -74,12 +82,13 @@ export default class ClusterRebuild extends Command {
     const plan = await this.readPlan(apiClient, from.id, to.id);
     printRebuildPlan(plan, flags['include-stopped']);
 
-    if (plan.refusals.length > 0) {
-      console.log(chalk.red('\n  The rebuild cannot start:\n'));
-      for (const r of plan.refusals) console.log(chalk.red(`    • ${r}`));
+    const blocking = blockingRefusals(plan, flags.force);
+    if (blocking.length > 0) {
+      printRefusals(plan, blocking, 'rebuild', flags.force);
       console.log('');
       this.exit(1);
     }
+    printForcedPastCapacity(plan, flags.force);
 
     const willAttempt = appsToAttempt(plan, flags['include-stopped']);
     if (willAttempt.length === 0) {
@@ -95,12 +104,10 @@ export default class ClusterRebuild extends Command {
       return;
     }
 
-    const operationId = await this.queue(
-      apiClient,
-      from.id,
-      to.id,
-      flags['include-stopped'],
-    );
+    const operationId = await this.queue(apiClient, from.id, to.id, {
+      includeStopped: flags['include-stopped'],
+      force: flags.force,
+    });
 
     if (flags['no-wait']) {
       console.log(
@@ -115,7 +122,7 @@ export default class ClusterRebuild extends Command {
       apiClient,
       operationId,
       to.name,
-      `flui cluster rebuild ${args.cluster} --to ${flags.to}`,
+      `flui cluster rebuild ${args.cluster} --to ${flags.to}${flags.force ? ' --force' : ''}`,
     );
     if (!ok) this.exit(1);
   }
@@ -150,7 +157,7 @@ export default class ClusterRebuild extends Command {
     apiClient: ApiClient,
     fromId: string,
     toId: string,
-    includeStopped: boolean,
+    opts: { includeStopped: boolean; force: boolean },
   ): Promise<string> {
     const spinner = ora('Queuing the rebuild…').start();
     try {
@@ -159,7 +166,8 @@ export default class ClusterRebuild extends Command {
         applications: number;
       }>(`/infrastructure/clusters/${fromId}/rebuild`, {
         to: toId,
-        includeStopped,
+        includeStopped: opts.includeStopped,
+        ...(opts.force ? { force: true } : {}),
       });
       spinner.succeed(
         `Queued — ${queued.applications} application(s), operation ${queued.operation_id}`,

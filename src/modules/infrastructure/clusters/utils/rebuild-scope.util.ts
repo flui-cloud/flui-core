@@ -7,6 +7,7 @@ import { ApplicationEntity } from '../../../applications/entities/application.en
 import { ApplicationStatus } from '../../../applications/enums/application-status.enum';
 import { ApplicationKind } from '../../../applications/enums/application-kind.enum';
 import { isPlatformOwned } from '../../../applications/constants/app-provenance';
+import { RebuildPlan } from '../interfaces/cluster-rebuild.interface';
 
 export function isControl(cluster: ClusterEntity): boolean {
   return isControlClusterType(cluster.clusterType);
@@ -53,4 +54,13 @@ export function parseMemoryMi(value?: string): number {
     default:
       return Math.round(n);
   }
+}
+
+/** What stops a rebuild: every refusal, less the capacity one when the person passed force. */
+export function blockingRefusals(
+  plan: Pick<RebuildPlan, 'refusals' | 'capacityRefusal'>,
+  force = false,
+): string[] {
+  if (!force || !plan.capacityRefusal) return plan.refusals;
+  return plan.refusals.filter((refusal) => refusal !== plan.capacityRefusal);
 }

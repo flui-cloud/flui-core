@@ -23,6 +23,7 @@ export interface RebuildPlan {
   to: { id: string; name: string; status: string };
   apps: RebuildPlanApp[];
   refusals: string[];
+  capacityRefusal?: string;
   warnings: string[];
   capacity?: {
     requiredCpuMillis: number;
@@ -40,6 +41,46 @@ interface ResultApp {
   error?: string;
   endpointMoved?: { from: string; to: string }[];
   notes?: string[];
+}
+
+export const FORCE_FLAG_DESCRIPTION =
+  'Start even when the capacity check refuses it. The check counts memory limits, not what the applications set aside, so an application may be stopped for memory if it reaches its limit';
+
+export { blockingRefusals } from './rebuild-refusals';
+
+export function printRefusals(
+  plan: RebuildPlan,
+  blocking: string[],
+  verb: string,
+  force = false,
+): void {
+  console.log(chalk.red(`\n  The ${verb} cannot start:\n`));
+  for (const r of blocking) console.log(chalk.red(`    • ${r}`));
+  if (blocking.length === 1 && blocking[0] === plan.capacityRefusal) {
+    console.log(
+      chalk.dim(
+        `\n    To ${verb} anyway, pass --force: an application may then be stopped for memory when it reaches its limit.`,
+      ),
+    );
+  } else if (force && plan.capacity?.fits === false && !plan.capacityRefusal) {
+    console.log(
+      chalk.dim(
+        `\n    This installation's API does not take --force for a ${verb} yet: update the installation, then run it again.`,
+      ),
+    );
+  }
+}
+
+export function printForcedPastCapacity(
+  plan: RebuildPlan,
+  force: boolean,
+): void {
+  if (!force || !plan.capacityRefusal) return;
+  console.log(
+    chalk.yellow(
+      '\n  ⚠ Starting anyway (--force): the capacity check counts memory limits, not what the applications set aside, so an application may be stopped for memory when it reaches its limit.',
+    ),
+  );
 }
 
 /** The applications a run will attempt with these flags. */

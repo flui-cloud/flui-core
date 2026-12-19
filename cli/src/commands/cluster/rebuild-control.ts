@@ -3,10 +3,14 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { ApiClient } from '../../lib/api-client';
 import {
+  FORCE_FLAG_DESCRIPTION,
   RebuildPlan,
   appsToAttempt,
+  blockingRefusals,
   followRebuild,
+  printForcedPastCapacity,
   printRebuildPlan,
+  printRefusals,
 } from '../../lib/cluster-rebuild-view';
 import { ConfigStorage } from '../../lib/config-storage';
 import { confirmPrompt } from '../../lib/prompts';
@@ -38,6 +42,7 @@ export default class ClusterRebuildControl extends Command {
     '<%= config.bin %> <%= command.id %> --plan',
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> --from control-cluster --include-stopped --yes',
+    '<%= config.bin %> <%= command.id %> --force',
   ];
 
   static readonly flags = {
@@ -52,6 +57,10 @@ export default class ClusterRebuildControl extends Command {
     'include-stopped': Flags.boolean({
       description:
         'Also restore applications that were not running when that control cluster was lost',
+      default: false,
+    }),
+    force: Flags.boolean({
+      description: FORCE_FLAG_DESCRIPTION,
       default: false,
     }),
     yes: Flags.boolean({
@@ -86,7 +95,9 @@ export default class ClusterRebuildControl extends Command {
 
     printRebuildPlan(plan, flags['include-stopped'], 'Restore');
 
-    if (plan.refusals.length > 0) this.refuse(plan);
+    const blocking = blockingRefusals(plan, flags.force);
+    if (blocking.length > 0) this.refuse(plan, blocking, flags.force);
+    printForcedPastCapacity(plan, flags.force);
 
     const willAttempt = appsToAttempt(plan, flags['include-stopped']);
     if (willAttempt.length === 0) {
@@ -102,11 +113,10 @@ export default class ClusterRebuildControl extends Command {
       return;
     }
 
-    const operationId = await this.queueRestore(
-      apiClient,
-      plan,
-      flags['include-stopped'],
-    );
+    const operationId = await this.queueRestore(apiClient, plan, {
+      includeStopped: flags['include-stopped'],
+      force: flags.force,
+    });
 
     if (flags['no-wait']) {
       console.log(
@@ -121,14 +131,17 @@ export default class ClusterRebuildControl extends Command {
       apiClient,
       operationId,
       plan.to.name,
-      `flui cluster rebuild-control --from ${plan.from.id}`,
+      `flui cluster rebuild-control --from ${plan.from.id}${flags.force ? ' --force' : ''}`,
     );
     if (!ok) this.exit(1);
   }
 
-  private refuse(plan: ControlRestorePlan): never {
-    console.log(chalk.red('\n  The restore cannot start:\n'));
-    for (const r of plan.refusals) console.log(chalk.red(`    • ${r}`));
+  private refuse(
+    plan: ControlRestorePlan,
+    blocking: string[],
+    force: boolean,
+  ): never {
+    printRefusals(plan, blocking, 'restore', force);
     if (plan.candidates.length > 1) {
       console.log('');
       for (const c of plan.candidates) {
@@ -160,7 +173,7 @@ export default class ClusterRebuildControl extends Command {
   private async queueRestore(
     apiClient: ApiClient,
     plan: ControlRestorePlan,
-    includeStopped: boolean,
+    opts: { includeStopped: boolean; force: boolean },
   ): Promise<string> {
     const queueSpinner = ora('Queuing the restore…').start();
     try {
@@ -169,7 +182,8 @@ export default class ClusterRebuildControl extends Command {
         applications: number;
       }>('/infrastructure/clusters/control-restore', {
         from: plan.from.id,
-        includeStopped,
+        includeStopped: opts.includeStopped,
+        ...(opts.force ? { force: true } : {}),
       });
       queueSpinner.succeed(
         `Queued — ${queued.applications} application(s), operation ${queued.operation_id}`,

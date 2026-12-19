@@ -19,6 +19,8 @@ export interface RebuildClusterJobData {
   fromId: string;
   toId: string;
   includeStopped: boolean;
+  /** Absent on jobs queued before it existed. */
+  force?: boolean;
   /** Absent on jobs queued before the control restore existed. */
   mode?: RebuildMode;
 }
@@ -44,7 +46,7 @@ export class ClusterRebuildProcessor {
 
   @Process('rebuild-cluster')
   async handle(job: Job<RebuildClusterJobData>): Promise<void> {
-    const { operationId, userId, fromId, toId, includeStopped, mode } =
+    const { operationId, userId, fromId, toId, includeStopped, force, mode } =
       job.data;
     await this.operationRepo.update(
       { id: operationId },
@@ -54,6 +56,7 @@ export class ClusterRebuildProcessor {
     try {
       const result = await this.rebuild.execute(userId, fromId, toId, {
         includeStopped,
+        force,
         mode,
         onProgress: (done) => this.report(operationId, done),
       });

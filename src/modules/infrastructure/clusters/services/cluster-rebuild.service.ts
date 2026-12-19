@@ -62,6 +62,7 @@ import {
   refusedControlPlan,
 } from '../utils/control-restore.util';
 import {
+  blockingRefusals,
   isPlatformComponent,
   isRebuildable,
   isRetired,
@@ -214,14 +215,16 @@ export class ClusterRebuildService {
       );
       return undefined;
     });
+    let capacityRefusal: string | undefined;
     if (capacity && !capacity.fits) {
-      refusals.push(
+      capacityRefusal =
         `The destination does not have room for all ${apps.length} applications ` +
-          `(needs ${capacity.requiredCpuMillis}m CPU and ${capacity.requiredMemoryMi}Mi, ` +
-          `has ${capacity.availableCpuMillis}m and ${capacity.availableMemoryMi}Mi). ` +
-          'Checked for the whole set, because a rebuild that fits app by app and ' +
-          'runs out halfway leaves half a cluster.',
-      );
+        `(needs ${capacity.requiredCpuMillis}m CPU and ${capacity.requiredMemoryMi}Mi, ` +
+        `has ${capacity.availableCpuMillis}m and ${capacity.availableMemoryMi}Mi). ` +
+        'Checked for the whole set, because a rebuild that fits app by app and ' +
+        'runs out halfway leaves half a cluster. Memory is counted at each ' +
+        "application's limit, not at what it sets aside.";
+      refusals.push(capacityRefusal);
     }
 
     return {
@@ -230,6 +233,7 @@ export class ClusterRebuildService {
       to: { id: to.id, name: to.name, status: to.status },
       apps: planned,
       refusals,
+      ...(capacityRefusal ? { capacityRefusal } : {}),
       warnings,
       capacity,
     };
@@ -262,7 +266,7 @@ export class ClusterRebuildService {
 
   async startControlRestore(
     userId: string,
-    opts: { fromId?: string; includeStopped?: boolean } = {},
+    opts: { fromId?: string; includeStopped?: boolean; force?: boolean } = {},
   ): Promise<InfrastructureOperationEntity> {
     const resolved = await this.controlSources.resolve(opts.fromId);
     if ('refusal' in resolved) {
@@ -270,6 +274,7 @@ export class ClusterRebuildService {
     }
     return this.start(userId, resolved.from.id, resolved.to.id, {
       includeStopped: opts.includeStopped,
+      force: opts.force,
       mode: 'control',
     });
   }
@@ -322,12 +327,17 @@ export class ClusterRebuildService {
     userId: string,
     fromId: string,
     toId: string,
-    opts: { includeStopped?: boolean; mode?: RebuildMode } = {},
+    opts: {
+      includeStopped?: boolean;
+      force?: boolean;
+      mode?: RebuildMode;
+    } = {},
   ): Promise<InfrastructureOperationEntity> {
     const mode = opts.mode ?? 'workload';
     const plan = await this.planBetween(fromId, toId, mode);
-    if (plan.refusals.length > 0) {
-      throw new BadRequestException(plan.refusals.join(' '));
+    const blocking = blockingRefusals(plan, opts.force);
+    if (blocking.length > 0) {
+      throw new BadRequestException(blocking.join(' '));
     }
 
     const from = await this.mustFindCluster(fromId, 'from');
@@ -358,6 +368,9 @@ export class ClusterRebuildService {
           toClusterName: to.name,
           mode,
           includeStopped: opts.includeStopped ?? false,
+          ...(opts.force && plan.capacityRefusal
+            ? { forcedPastCapacity: plan.capacityRefusal }
+            : {}),
           apps: [],
           estimatedDurationInSeconds: 180 * Math.max(willAttempt.length, 1),
         },
@@ -372,6 +385,7 @@ export class ClusterRebuildService {
         fromId: from.id,
         toId: to.id,
         includeStopped: opts.includeStopped ?? false,
+        force: opts.force ?? false,
         mode,
       },
       { attempts: 1, timeout: REBUILD_JOB_TIMEOUT_MS },
@@ -416,13 +430,15 @@ export class ClusterRebuildService {
     toId: string,
     opts: {
       includeStopped?: boolean;
+      force?: boolean;
       mode?: RebuildMode;
       onProgress?: (done: RebuildResultApp[]) => Promise<void>;
     } = {},
   ): Promise<RebuildResult> {
     const plan = await this.planBetween(fromId, toId, opts.mode ?? 'workload');
-    if (plan.refusals.length > 0) {
-      throw new BadRequestException(plan.refusals.join(' '));
+    const blocking = blockingRefusals(plan, opts.force);
+    if (blocking.length > 0) {
+      throw new BadRequestException(blocking.join(' '));
     }
 
     const from = await this.mustFindCluster(fromId, 'from');

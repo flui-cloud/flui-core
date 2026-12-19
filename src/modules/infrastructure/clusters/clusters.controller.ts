@@ -449,7 +449,8 @@ export class ClustersController {
     summary:
       'Restore the previous control cluster’s applications onto this one',
     description:
-      'Runs the plan first and refuses with 400 if it has any refusal. Then, per application ' +
+      'Runs the plan first and refuses with 400 if it has any refusal, except the capacity one ' +
+      'when `force` is set. Then, per application ' +
       'and dependencies first: re-point the records, put the data back, deploy, load a dump, ' +
       're-point the endpoints, re-arm its backups. Never rolls back — a re-run continues each ' +
       'application from where it stopped. Returns an operation to follow.',
@@ -464,7 +465,11 @@ export class ClustersController {
     const userId = (req.user as AuthenticatedUser | undefined)?.userId ?? '';
     const operation = await this.clusterRebuildService.startControlRestore(
       userId,
-      { fromId: dto.from, includeStopped: dto.includeStopped },
+      {
+        fromId: dto.from,
+        includeStopped: dto.includeStopped,
+        force: dto.force,
+      },
     );
     return {
       operation_id: operation.id,
@@ -502,7 +507,8 @@ export class ClustersController {
   @ApiOperation({
     summary: 'Re-materialise a lost cluster’s applications onto a live one',
     description:
-      'Runs the plan first and refuses with 400 if it has any refusal, so a ' +
+      'Runs the plan first and refuses with 400 if it has any refusal, except the ' +
+      'capacity one when `force` is set, so a ' +
       'reason reaches the caller instead of a job. Then, per application: ' +
       're-point the records, put the data back, deploy, re-point the endpoints. ' +
       'Never rolls back — a partial rebuild is an honest state a re-run ' +
@@ -522,7 +528,7 @@ export class ClustersController {
       userId,
       clusterId,
       dto.to,
-      { includeStopped: dto.includeStopped },
+      { includeStopped: dto.includeStopped, force: dto.force },
     );
     return {
       operation_id: operation.id,

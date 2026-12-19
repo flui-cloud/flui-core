@@ -72,6 +72,11 @@ export interface RebuildPlan {
   apps: RebuildPlanApp[];
   /** Reasons the whole rebuild cannot start. Empty means it can. */
   refusals: string[];
+  /**
+   * The one refusal `force` passes over, also listed in `refusals`: the
+   * destination has no room by the measure of declared memory limits.
+   */
+  capacityRefusal?: string;
   /** True of the whole rebuild, and not disqualifying. The person decides. */
   warnings: string[];
   capacity?: {

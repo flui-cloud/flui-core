@@ -21,6 +21,18 @@ export class RebuildClusterDto {
   @IsOptional()
   @IsBoolean()
   includeStopped?: boolean;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    description:
+      'Start even when the destination has no room by the capacity check, which counts ' +
+      "each application's memory limit, not what it sets aside: an application may then " +
+      'be stopped for memory when it reaches its limit. Passes over that refusal only.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
 }
 
 export class RebuildClusterSideDto {
@@ -137,6 +149,13 @@ export class RebuildPlanResponseDto {
   refusals: string[];
 
   @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiPropertyOptional({
+    description:
+      'Set when the destination has no room by the capacity check: the one refusal `force` passes over, also listed in `refusals`',
+  })
+  capacityRefusal?: string;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
   @ApiProperty({
     type: [String],
     description: 'True of the whole rebuild and not disqualifying',
@@ -183,6 +202,18 @@ export class ControlRestoreDto {
   @IsOptional()
   @IsBoolean()
   includeStopped?: boolean;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    description:
+      'Start even when the destination has no room by the capacity check, which counts ' +
+      "each application's memory limit, not what it sets aside: an application may then " +
+      'be stopped for memory when it reaches its limit. Passes over that refusal only.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
 }
 
 export class PreviousControlDto {

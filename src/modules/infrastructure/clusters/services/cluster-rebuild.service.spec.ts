@@ -195,6 +195,74 @@ describe('ClusterRebuildService.plan', () => {
     expect(plan.capacity?.fits).toBe(false);
   });
 
+  describe('force', () => {
+    const tooBig = [
+      {
+        id: 'a',
+        resources: { cpu: { request: '1' }, memory: { limit: '6Gi' } },
+      },
+      {
+        id: 'b',
+        resources: { cpu: { request: '1' }, memory: { limit: '6Gi' } },
+      },
+    ];
+    function startable(service: ClusterRebuildService) {
+      const queue = { add: jest.fn(async () => undefined) };
+      const rec = service as unknown as Record<string, unknown>;
+      rec.infrastructureQueue = queue;
+      rec.operationRepo = {
+        findOne: jest.fn(async () => null),
+        create: jest.fn((row: Record<string, unknown>) => row),
+        save: jest.fn(async (row: Record<string, unknown>) => ({
+          ...row,
+          id: 'op-1',
+        })),
+      };
+      return queue;
+    }
+
+    it('names the capacity refusal apart, so force can pass over it alone', async () => {
+      const plan = await make({ from: lostSource, apps: tooBig }).plan(
+        'from-1',
+        'to-1',
+      );
+      expect(plan.capacityRefusal).toMatch(/does not have room for all 2/);
+      expect(plan.refusals).toContain(plan.capacityRefusal);
+    });
+
+    it('refuses without force and starts with it, recording that it was forced', async () => {
+      const service = make({ from: lostSource, apps: tooBig });
+      const queue = startable(service);
+
+      await expect(service.start('u', 'from-1', 'to-1')).rejects.toThrow(
+        /does not have room for all 2/,
+      );
+      expect(queue.add).not.toHaveBeenCalled();
+
+      const op = await service.start('u', 'from-1', 'to-1', { force: true });
+      expect(op.metadata).toMatchObject({
+        forcedPastCapacity: expect.stringMatching(/does not have room/),
+      });
+      expect(queue.add).toHaveBeenCalledWith(
+        'rebuild-cluster',
+        expect.objectContaining({ force: true }),
+        expect.anything(),
+      );
+    });
+
+    it('does not pass over any other refusal', async () => {
+      const service = make({
+        from: { ...lostSource },
+        apps: tooBig,
+        sourceReachable: true,
+      });
+      startable(service);
+      await expect(
+        service.start('u', 'from-1', 'to-1', { force: true }),
+      ).rejects.toThrow(/still reachable/);
+    });
+  });
+
   it('blocks an application pinned to a node the destination lacks', async () => {
     // Left alone it becomes a nodeSelector nothing satisfies, and the pod
     // waits forever rather than failing.
