@@ -18,8 +18,15 @@ import {
 import {
   CLUSTER_GONE_REASON,
   PolicyClusterVerdict,
+  platformPolicyHome,
   policyClusterVerdict,
+  resumedOnLiveCluster,
 } from '../utils/policy-cluster.util';
+import { BackupEngineClass } from '../enums/backup-engine-class.enum';
+import {
+  LIVE_CONTROL_ORDER,
+  liveControlWhere,
+} from '../../infrastructure/clusters/utils/live-control-cluster.util';
 
 @Injectable()
 export class BackupPolicyScheduler implements OnApplicationBootstrap {
@@ -38,6 +45,7 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
   @Cron(CronExpression.EVERY_MINUTE)
   async tick(): Promise<void> {
     const now = new Date();
+    await this.adoptPlatformPoliciesOrLog(now);
     const due = await this.policyRepo.find({
       where: {
         enabled: true,
@@ -145,11 +153,13 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
    * There was no such helper and no caller.
    */
   onApplicationBootstrap(): void {
-    void this.retireGoneClusterPolicies().catch((err: Error) =>
-      this.logger.error(
-        `[backup-scheduler] retiring policies of deleted clusters failed: ${err.message}`,
-      ),
-    );
+    void this.adoptPlatformPoliciesOrLog(new Date())
+      .then(() => this.retireGoneClusterPolicies())
+      .catch((err: Error) =>
+        this.logger.error(
+          `[backup-scheduler] retiring policies of deleted clusters failed: ${err.message}`,
+        ),
+      );
     void this.closeDeletedSourcePolicies().catch((err: Error) =>
       this.logger.error(
         `[backup-scheduler] pausing policies of deleted applications failed: ${err.message}`,
@@ -181,6 +191,59 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
           `[backup-scheduler] backfill failed policy=${p.id}: ${err?.message}`,
         );
       }
+    }
+  }
+
+  /**
+   * A platform restore retires the old control cluster's row, and the policy
+   * of the platform backup still names it. Left there it is paused as gone at
+   * the next start, and the restored installation backs itself up no more.
+   * Run on every tick too, because at boot the new control cluster's row may
+   * not be written yet.
+   */
+  async adoptPlatformPolicies(now = new Date()): Promise<number> {
+    const policies = await this.policyRepo.find({
+      where: { engineClass: BackupEngineClass.PLATFORM },
+    });
+    if (policies.length === 0) return 0;
+    const live = await this.clusterRepo.findOne({
+      where: liveControlWhere(),
+      order: LIVE_CONTROL_ORDER,
+    });
+    const clusters = await this.clustersOf(policies);
+    let adopted = 0;
+    for (const policy of policies) {
+      const home = platformPolicyHome(
+        policy,
+        clusters.get(policy.clusterId) ?? null,
+        live?.id ?? null,
+      );
+      if (!home) continue;
+      const resumed = resumedOnLiveCluster(policy, now);
+      await this.policyRepo.update(
+        { id: policy.id },
+        {
+          clusterId: home,
+          ...(resumed
+            ? { ...resumed, nextRunAt: resumed.nextRunAt ?? (null as never) }
+            : {}),
+        },
+      );
+      this.logger.warn(
+        `[backup-scheduler] platform policy=${policy.id} moved from the retired control cluster ${policy.clusterId} to ${home}${resumed ? ', resumed' : ''}`,
+      );
+      adopted++;
+    }
+    return adopted;
+  }
+
+  private async adoptPlatformPoliciesOrLog(now: Date): Promise<void> {
+    try {
+      await this.adoptPlatformPolicies(now);
+    } catch (err) {
+      this.logger.error(
+        `[backup-scheduler] moving the platform policy to the live control cluster failed: ${(err as Error).message}`,
+      );
     }
   }
 

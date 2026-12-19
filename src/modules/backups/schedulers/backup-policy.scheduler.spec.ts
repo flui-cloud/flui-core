@@ -294,3 +294,78 @@ describe('BackupPolicyScheduler, a policy whose application is gone', () => {
     expect(h.saved[0]).toMatchObject({ enabled: false, status: 'paused' });
   });
 });
+
+/**
+ * After a platform restore the API paused the platform policy at its first
+ * start, because it still named the old control cluster the restore had
+ * retired: the restored installation backed itself up no more.
+ */
+describe('BackupPolicyScheduler, the platform policy after a platform restore', () => {
+  function make(policy: Record<string, unknown>, live: { id: string } | null) {
+    const scheduler = Object.create(
+      BackupPolicyScheduler.prototype,
+    ) as BackupPolicyScheduler;
+    const r = scheduler as unknown as Record<string, unknown>;
+    const updated: { where: unknown; patch: Record<string, unknown> }[] = [];
+    r.logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
+    r.policyRepo = {
+      find: jest.fn(async () => [policy]),
+      update: jest.fn(
+        async (where: unknown, patch: Record<string, unknown>) => {
+          updated.push({ where, patch });
+        },
+      ),
+    };
+    r.clusterRepo = {
+      findOne: jest.fn(async () => live),
+      find: jest.fn(async () => [
+        { id: 'old-control', status: 'deleted', deletedAt: new Date() },
+      ]),
+    };
+    return { scheduler, updated };
+  }
+
+  const platformPolicy = (metadata: Record<string, unknown>) => ({
+    id: 'platform-1',
+    clusterId: 'old-control',
+    engineClass: 'platform',
+    cronSchedule: '0 2 * * *',
+    enabled: false,
+    status: 'paused',
+    metadata,
+  });
+
+  it('moves it to the live control cluster and lifts the pause the loss caused', async () => {
+    const h = make(platformPolicy({ pausedReason: 'cluster_gone' }), {
+      id: 'new-control',
+    });
+
+    await expect(h.scheduler.adoptPlatformPolicies()).resolves.toBe(1);
+
+    expect(h.updated).toHaveLength(1);
+    expect(h.updated[0].patch).toMatchObject({
+      clusterId: 'new-control',
+      enabled: true,
+      status: 'active',
+      metadata: {},
+    });
+    expect(h.updated[0].patch.nextRunAt).toBeInstanceOf(Date);
+  });
+
+  it('moves it but keeps a pause a person chose', async () => {
+    const h = make(platformPolicy({ pausedReason: 'by_hand' }), {
+      id: 'new-control',
+    });
+
+    await h.scheduler.adoptPlatformPolicies();
+
+    expect(h.updated[0].patch).toEqual({ clusterId: 'new-control' });
+  });
+
+  it('waits while the new control cluster has no row yet', async () => {
+    const h = make(platformPolicy({ pausedReason: 'cluster_gone' }), null);
+
+    await expect(h.scheduler.adoptPlatformPolicies()).resolves.toBe(0);
+    expect(h.updated).toHaveLength(0);
+  });
+});

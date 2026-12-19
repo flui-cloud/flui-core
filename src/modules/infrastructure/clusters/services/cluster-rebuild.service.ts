@@ -27,6 +27,7 @@ import { EndpointModeResolverService } from '../../../dns/services/endpoint-mode
 import { ClusterDnsZoneEntity } from '../../../dns/entities/cluster-dns-zone.entity';
 import { CatalogInstallEntity } from '../../../catalog/entities/catalog-install.entity';
 import { BackupPolicyEntity } from '../../../backups/entities/backup-policy.entity';
+import { resumedOnLiveCluster } from '../../../backups/utils/policy-cluster.util';
 import { KubernetesService } from '../../shared/services/kubernetes.service';
 import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
 import { ApplicationDeployService } from '../../../applications/services/application-deploy.service';
@@ -478,7 +479,10 @@ export class ClusterRebuildService {
       await opts.onProgress?.(results);
     }
 
-    const movedPolicies = await this.repointClusterWidePolicies(fromId, to.id);
+    const movedPolicies = [
+      ...(await this.repointClusterWidePolicies(fromId, to.id)),
+      ...(await this.resumePoliciesPausedForTheLoss(to.id)),
+    ];
 
     const attempted = results.filter((r) => r.phase !== 'skipped');
     return {
@@ -490,6 +494,35 @@ export class ClusterRebuildService {
         attempted.length > 0 &&
         attempted.every((r) => r.phase === 'reconciled'),
     };
+  }
+
+  /**
+   * The scheduler pauses every policy whose cluster was deleted, and after a
+   * platform restore that is every policy of the old control cluster, at the
+   * first start of the new API. Moved onto the destination, the pause no
+   * longer has a reason and the applications that came back would be
+   * protected by nothing.
+   */
+  private async resumePoliciesPausedForTheLoss(
+    toId: string,
+  ): Promise<string[]> {
+    const now = new Date();
+    const onDestination = await this.policyRepo.find({
+      where: { clusterId: toId },
+    });
+    const resumed: string[] = [];
+    for (const policy of onDestination) {
+      const fields = resumedOnLiveCluster(policy, now);
+      if (!fields) continue;
+      await this.policyRepo.update(
+        { id: policy.id },
+        { ...fields, nextRunAt: fields.nextRunAt ?? (null as never) },
+      );
+      resumed.push(
+        `${policy.engineClass} schedule ${policy.id.slice(0, 8)} resumed`,
+      );
+    }
+    return resumed;
   }
 
   /**
