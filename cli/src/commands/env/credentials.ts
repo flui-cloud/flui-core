@@ -61,17 +61,12 @@ export default class EnvCredentials extends Command {
     baseDomain: string,
   ): {
     domain: string;
-    masterkey: string;
     adminTempPassword: string;
   } | null {
     if (clusterMeta?.authMode !== 'oidc') return null;
     const domain = clusterMeta?.zitadelDomain || `auth.${baseDomain}`;
     return {
       domain,
-      masterkey: this.tryDecrypt(
-        encryptionService,
-        clusterMeta?.zitadelMasterkeyEncrypted,
-      ),
       adminTempPassword: this.tryDecrypt(
         encryptionService,
         clusterMeta?.zitadelAdminTempPasswordEncrypted,
@@ -147,9 +142,6 @@ export default class EnvCredentials extends Command {
             adminPassword: zitadelRaw.adminTempPassword
               ? this.redact(zitadelRaw.adminTempPassword, show)
               : '',
-            masterkey: zitadelRaw.masterkey
-              ? this.redact(zitadelRaw.masterkey, show)
-              : '',
             audience: clusterMeta?.zitadelAudience || '',
           }
         : null;
@@ -176,7 +168,6 @@ export default class EnvCredentials extends Command {
                 audience: zitadel.audience || '(configure after first setup)',
                 adminUsername: zitadel.adminUsername,
                 adminPassword: zitadel.adminPassword || '(not available)',
-                masterkey: zitadel.masterkey || '(not available)',
               },
             }),
           },
@@ -206,7 +197,6 @@ export default class EnvCredentials extends Command {
       domain: string;
       adminUsername: string;
       adminPassword: string;
-      masterkey: string;
       audience: string;
     } | null,
   ): void {
@@ -245,7 +235,7 @@ export default class EnvCredentials extends Command {
         `     ${chalk.dim('Admin Password:')} ${chalk.yellow(zitadel.adminPassword || 'N/A')}`,
       );
       console.log(
-        `     ${chalk.dim('Masterkey:')}      ${chalk.yellow(zitadel.masterkey || 'N/A')}`,
+        `     ${chalk.dim('Masterkey:')}      ${chalk.dim('kept by Flui and carried by the platform backup')}`,
       );
       console.log(
         `     ${chalk.dim('Audience (API):')} ${chalk.dim(zitadel.audience || '(set after the identity provider bootstrap)')}`,
