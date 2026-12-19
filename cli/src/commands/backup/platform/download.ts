@@ -9,6 +9,11 @@ import { BackupClient } from '../../../lib/backup-client';
 import { printContextBanner } from '../../../lib/context-banner';
 import { promptMaskedInput } from '../../../lib/prompts';
 import {
+  bucketStorageKeys,
+  StorageKeys,
+} from '../../../lib/bucket-storage-keys';
+import { ConfigStorage } from '../../../lib/config-storage';
+import {
   completeBackups,
   pickBackup,
   regionFromEndpoint,
@@ -29,7 +34,7 @@ const LINK_TTL_SECONDS = 900;
 export default class BackupPlatformDownload extends Command {
   static readonly description =
     'Fetch the two files of a platform backup — the key bundle and the control-plane dump — to open them with `flui backup platform restore`. Flui hands out short-lived links, so the storage credentials never leave the API. The files stay sealed to your key. ' +
-    'When the installation is gone, --bucket reads the backup straight from the bucket instead, with the storage keys in FLUI_STORAGE_ACCESS_KEY and FLUI_STORAGE_SECRET_KEY (asked for when unset).';
+    'When the installation is gone, --bucket reads the backup straight from the bucket instead, with the keys of the bucket: FLUI_STORAGE_ACCESS_KEY and FLUI_STORAGE_SECRET_KEY when both are set, otherwise, for a Scaleway bucket, the Scaleway key stored in the profile (`flui config set scaleway`); asked for when neither has them.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
@@ -79,10 +84,13 @@ export default class BackupPlatformDownload extends Command {
     const { flags } = await this.parse(BackupPlatformDownload);
     if (!flags.json) printContextBanner();
 
+    const storageKeys = flags.bucket
+      ? await this.storageKeys(flags.endpoint)
+      : null;
     const spinner = flags.json ? null : ora('Asking for the links...').start();
     try {
-      const links = flags.bucket
-        ? await this.linksFromBucket(flags)
+      const links = storageKeys
+        ? await this.linksFromBucket(flags, storageKeys)
         : await BackupClient.fromConfig().platformBackupLinks(flags.job);
       const outDir = path.resolve(
         flags.out ?? `flui-platform-backup-${links.jobId.slice(0, 8)}`,
@@ -125,14 +133,34 @@ export default class BackupPlatformDownload extends Command {
     }
   }
 
-  private async linksFromBucket(flags: {
-    bucket?: string;
-    endpoint?: string;
-    region?: string;
-    prefix?: string;
-    installation?: string;
-    job?: string;
-  }): Promise<BackupLinks> {
+  private async storageKeys(endpoint?: string): Promise<StorageKeys> {
+    if (!endpoint) {
+      this.error('--bucket needs the object storage --endpoint too.', {
+        exit: 1,
+      });
+    }
+    return bucketStorageKeys(endpoint, {
+      env: process.env,
+      scalewayKeyInProfile: () =>
+        new ConfigStorage().getCredentials(
+          'scaleway',
+        ) as Partial<StorageKeys> | null,
+      ask: promptMaskedInput,
+      say: (line) => this.log(chalk.dim(line)),
+    });
+  }
+
+  private async linksFromBucket(
+    flags: {
+      bucket?: string;
+      endpoint?: string;
+      region?: string;
+      prefix?: string;
+      installation?: string;
+      job?: string;
+    },
+    storageKeys: StorageKeys,
+  ): Promise<BackupLinks> {
     if (!flags.endpoint) {
       throw new Error('--bucket needs the object storage --endpoint too.');
     }
@@ -150,12 +178,7 @@ export default class BackupPlatformDownload extends Command {
       endpoint,
       region,
       bucket: flags.bucket as string,
-      accessKey:
-        process.env.FLUI_STORAGE_ACCESS_KEY ||
-        (await promptMaskedInput('Storage access key: ')),
-      secretKey:
-        process.env.FLUI_STORAGE_SECRET_KEY ||
-        (await promptMaskedInput('Storage secret key: ')),
+      ...storageKeys,
     };
     const storage = new GenericS3Backend();
     const root = trimSlashes(flags.prefix);

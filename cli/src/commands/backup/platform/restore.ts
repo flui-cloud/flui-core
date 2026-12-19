@@ -323,7 +323,8 @@ export default class BackupPlatformRestore extends Command {
       this.log('');
     }
 
-    const from = path.relative(process.cwd(), outDir) || '.';
+    const inside = path.relative(process.cwd(), outDir);
+    const from = inside.startsWith('..') ? outDir : inside || '.';
     const exportKey = chalk.cyan(
       `export $(grep FLUI_RESTORE_ENCRYPTION_KEY ${from}/install-keys.env)`,
     );

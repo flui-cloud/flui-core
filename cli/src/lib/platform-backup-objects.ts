@@ -52,12 +52,30 @@ export function pickBackup(
   return candidates[0];
 }
 
+export type StorageProvider = 'scaleway' | 'hetzner' | 'aws';
+
+const STORAGE_HOSTS: ReadonlyArray<{
+  provider: StorageProvider;
+  host: RegExp;
+}> = [
+  { provider: 'scaleway', host: /^s3\.([a-z0-9-]+)\.scw\.cloud$/ },
+  { provider: 'hetzner', host: /^([a-z0-9-]+)\.your-objectstorage\.com$/ },
+  { provider: 'aws', host: /^s3\.([a-z0-9-]+)\.amazonaws\.com$/ },
+];
+
+/** The provider and signing region an object storage address belongs to, when it is one Flui knows. */
+export function storageAtEndpoint(
+  endpoint: string,
+): { provider: StorageProvider; region: string } | undefined {
+  const host = endpoint.replace(/^https?:\/\//, '').split('/')[0];
+  for (const { provider, host: pattern } of STORAGE_HOSTS) {
+    const region = pattern.exec(host)?.[1];
+    if (region) return { provider, region };
+  }
+  return undefined;
+}
+
 /** The signing region of the object storage services Flui provisions buckets on. */
 export function regionFromEndpoint(endpoint: string): string | undefined {
-  const host = endpoint.replace(/^https?:\/\//, '').split('/')[0];
-  return (
-    /^s3\.([a-z0-9-]+)\.scw\.cloud$/.exec(host)?.[1] ??
-    /^([a-z0-9-]+)\.your-objectstorage\.com$/.exec(host)?.[1] ??
-    /^s3\.([a-z0-9-]+)\.amazonaws\.com$/.exec(host)?.[1]
-  );
+  return storageAtEndpoint(endpoint)?.region;
 }
