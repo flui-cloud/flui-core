@@ -51,6 +51,7 @@ export interface InstallCatalogAppInput {
   exposure?: string;
   skipEndpoint?: boolean;
   allowMasterPlacement?: boolean;
+  force?: boolean;
   userInputs?: Record<string, string>;
   envOverrides?: Record<string, string>;
   options?: Record<string, boolean>;

@@ -19,8 +19,9 @@ import {
   parseInstallOptions,
 } from '../../lib/install-options';
 import {
+  isCapacityRefusal,
   parseResourceOverrides,
-  withResourceFlagsHint,
+  withCapacityFlagsHint,
 } from '../../lib/resource-overrides';
 
 function colorStatus(status: string): string {
@@ -130,6 +131,11 @@ export default class CatalogInstallCmd extends Command {
       description:
         'Let dedicated-storage components run on the control-plane node, for a cluster with no worker',
     }),
+    force: Flags.boolean({
+      default: false,
+      description:
+        'Install even when the capacity check refuses it. The check counts memory limits, not what the app sets aside, so the app may be stopped for memory if it reaches its limit',
+    }),
     wait: Flags.boolean({
       default: false,
       description: 'Poll until the install leaves PENDING/INSTALLING',
@@ -177,6 +183,7 @@ export default class CatalogInstallCmd extends Command {
         identityInstallId: flags.identity,
         dependencyChoices: parseDependencyChoices(flags.dependency),
         allowMasterPlacement: flags['allow-master-placement'],
+        force: flags.force,
         userInputs: Object.keys(userInputs).length ? userInputs : undefined,
         envOverrides: parsePairs(flags.env),
         options,
@@ -226,13 +233,11 @@ export default class CatalogInstallCmd extends Command {
     slug: string,
     err: unknown,
   ): Promise<unknown> {
-    if (!(err instanceof Error)) return err;
-    const hinted = withResourceFlagsHint(err.message);
-    if (hinted === err.message) return err;
+    if (!(err instanceof Error) || !isCapacityRefusal(err.message)) return err;
     const resizable = await catalog
       .resourceOverridesSupported(slug)
       .catch(() => false);
-    if (resizable) err.message = hinted;
+    err.message = withCapacityFlagsHint(err.message, resizable);
     return err;
   }
 

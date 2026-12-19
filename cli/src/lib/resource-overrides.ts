@@ -94,10 +94,24 @@ function requestAndLimit(
   return { ...(request && { request }), ...(limit && { limit }) };
 }
 
-/** The API's capacity refusal, with the flags that install the app smaller. */
-export function withResourceFlagsHint(message: string): string {
-  if (!message.startsWith('Not enough capacity on the cluster to install ')) {
-    return message;
-  }
-  return `${message} To install it smaller, pass lower sizes, for example --memory-limit 1Gi --memory-request 256Mi --cpu-request 100m.`;
+const CAPACITY_REFUSAL = 'Not enough capacity on the cluster to install ';
+
+/**
+ * The API's capacity refusal, with the flags that get past it: lower sizes when
+ * the app takes them, and --force, since the check counts memory limits rather
+ * than what the app sets aside.
+ */
+export function withCapacityFlagsHint(
+  message: string,
+  resizable: boolean,
+): string {
+  if (!message.startsWith(CAPACITY_REFUSAL)) return message;
+  const smaller = resizable
+    ? ' To install it smaller, pass lower sizes, for example --memory-limit 1Gi --memory-request 256Mi --cpu-request 100m.'
+    : '';
+  return `${message}${smaller} To install it anyway, pass --force: the app may then be stopped for memory at its peak.`;
+}
+
+export function isCapacityRefusal(message: string): boolean {
+  return message.startsWith(CAPACITY_REFUSAL);
 }

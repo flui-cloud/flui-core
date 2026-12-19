@@ -1,6 +1,6 @@
 import {
   parseResourceOverrides,
-  withResourceFlagsHint,
+  withCapacityFlagsHint,
 } from './resource-overrides';
 
 describe('parseResourceOverrides', () => {
@@ -61,17 +61,24 @@ describe('request and limit together', () => {
   });
 });
 
-describe('withResourceFlagsHint', () => {
-  it('names the flags on a capacity refusal', () => {
-    expect(
-      withResourceFlagsHint(
-        'Not enough capacity on the cluster to install PostgreSQL: it needs about 250m CPU and up to 2048Mi memory at peak.',
-      ),
-    ).toMatch(/--memory-limit 1Gi/);
+describe('withCapacityFlagsHint', () => {
+  const refusal =
+    'Not enough capacity on the cluster to install PostgreSQL: it needs about 250m CPU and up to 2048Mi memory at peak.';
+
+  it('names the size flags and --force when the app takes sizes', () => {
+    const hinted = withCapacityFlagsHint(refusal, true);
+    expect(hinted).toMatch(/--memory-limit 1Gi/);
+    expect(hinted).toMatch(/pass --force/);
+  });
+
+  it('names only --force when the app installs at its own sizes', () => {
+    const hinted = withCapacityFlagsHint(refusal, false);
+    expect(hinted).not.toMatch(/--memory-limit/);
+    expect(hinted).toMatch(/pass --force/);
   });
 
   it('leaves any other error as it was', () => {
-    expect(withResourceFlagsHint('Cluster not found')).toBe(
+    expect(withCapacityFlagsHint('Cluster not found', true)).toBe(
       'Cluster not found',
     );
   });
