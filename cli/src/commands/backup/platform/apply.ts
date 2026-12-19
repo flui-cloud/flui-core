@@ -1,5 +1,6 @@
 import * as path from 'node:path';
-import { Command, Flags } from '@oclif/core';
+import { Command, Errors, Flags } from '@oclif/core';
+import { describeError } from 'src/modules/shared/utils/error.util';
 import chalk from 'chalk';
 import ora, { Ora } from 'ora';
 import { getNestApp, closeNestApp } from '../../../lib/nest-app';
@@ -151,7 +152,18 @@ export default class BackupPlatformApply extends Command {
         this.log('');
         this.exit(1);
       }
-      throw err;
+      if (err instanceof Errors.CLIError || err instanceof Errors.ExitError) {
+        throw err;
+      }
+      this.log('');
+      this.log(chalk.red(`   ${describeError(err)}`));
+      this.log(
+        chalk.dim(
+          '   Read `flui env status` before running the command again: it says whether the API is still up.',
+        ),
+      );
+      this.log('');
+      this.exit(1);
     } finally {
       tunnel?.close();
       await closeNestApp();

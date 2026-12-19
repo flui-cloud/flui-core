@@ -1503,8 +1503,9 @@ export class KubernetesService {
   }
 
   /**
-   * Streaming exec in a pod: pipe the command's stdout into `streams.stdout` and/or feed
-   * `streams.stdin` to its stdin. Resolves on a Success exit, rejects with stderr otherwise.
+   * Streaming exec in a pod: pipe the command's stdout into `streams.stdout`, its stderr also into
+   * `streams.stderr`, and/or feed `streams.stdin` to its stdin. Resolves on a Success exit, rejects
+   * with stderr otherwise.
    * Unlike execInPod (which buffers all output into a string) this never holds the payload in
    * memory — required for logical DB dump (stdout → HTTP) and restore (HTTP → stdin).
    */
@@ -1513,7 +1514,11 @@ export class KubernetesService {
     namespace: string,
     labelSelector: string,
     command: string[],
-    streams: { stdin?: Readable | null; stdout?: Writable | null },
+    streams: {
+      stdin?: Readable | null;
+      stdout?: Writable | null;
+      stderr?: Writable | null;
+    },
     containerName?: string,
   ): Promise<void> {
     const kc = this.loadKubeconfig(kubeconfigContent);
@@ -1536,6 +1541,11 @@ export class KubernetesService {
       const stderrStream = new Writable({
         write(chunk, _enc, cb) {
           stderr += chunk.toString();
+          streams.stderr?.write(chunk);
+          cb();
+        },
+        final(cb) {
+          streams.stderr?.end();
           cb();
         },
       });

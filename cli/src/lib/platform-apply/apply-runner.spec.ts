@@ -31,6 +31,7 @@ class FakeControlPlane implements ControlPlane {
   authMode = 'oidc';
   state = '0|0|0|0';
   loadOutput = 'ERROR:  current user cannot be dropped';
+  retiredCount = '1';
   ready = true;
 
   async readSecret(name: string) {
@@ -46,7 +47,7 @@ class FakeControlPlane implements ControlPlane {
     if (sql.includes('NOT IN')) return this.state;
     if (sql.startsWith('UPDATE')) {
       this.calls.push('retire');
-      return '1';
+      return this.retiredCount;
     }
     if (sql.includes('ALTER ROLE')) this.calls.push('role-passwords');
     if (sql.includes('ALLOW_CONNECTIONS false')) this.calls.push('quiesce');
@@ -185,6 +186,22 @@ describe('applyBackup', () => {
         progress,
       ),
     ).rejects.toBeInstanceOf(ApplyStopped);
+    expect(cp.calls.some((c) => c.startsWith('patch'))).toBe(false);
+    expect(cp.calls).not.toContain('scale flui-api 1');
+  });
+
+  it('leaves everything stopped when the load brought no record of the previous control cluster', async () => {
+    const cp = new FakeControlPlane();
+    cp.loadOutput = '';
+    cp.retiredCount = '0';
+    await expect(
+      applyBackup(
+        cp,
+        backup(),
+        { ownClusterId: OWN, authMode: 'oidc' },
+        progress,
+      ),
+    ).rejects.toThrow(`The load left no record of ${OLD}`);
     expect(cp.calls.some((c) => c.startsWith('patch'))).toBe(false);
     expect(cp.calls).not.toContain('scale flui-api 1');
   });

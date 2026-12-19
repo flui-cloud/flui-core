@@ -158,16 +158,25 @@ export class KubeControlPlane implements ControlPlane {
     const out = new LineCollector((line) =>
       /\b(ERROR|FATAL|PANIC):/.test(line),
     );
+    // Not through `sh -c 'exec psql …'`: on the Alpine database image psql
+    // started that way exits at once without reading stdin, and the load
+    // changes nothing.
     await this.kube.execStream(
       this.kubeconfig,
       NAMESPACE,
       DATABASE_SELECTOR,
       [
-        'sh',
-        '-c',
-        `exec psql -U ${PLATFORM_DB_USER} -d postgres -X -q -v ON_ERROR_STOP=0 2>&1`,
+        'psql',
+        '-U',
+        PLATFORM_DB_USER,
+        '-d',
+        'postgres',
+        '-X',
+        '-q',
+        '-v',
+        'ON_ERROR_STOP=0',
       ],
-      { stdin: fs.createReadStream(sqlPath), stdout: out },
+      { stdin: fs.createReadStream(sqlPath), stdout: null, stderr: out },
       DATABASE_CONTAINER,
     );
     return out.text();

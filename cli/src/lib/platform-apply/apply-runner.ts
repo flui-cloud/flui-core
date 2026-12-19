@@ -60,8 +60,8 @@ export async function applyBackup(
     await cp.psql(PLATFORM_DB, retirePreviousControlSql(backup.masterEnvId)),
   );
   if (retired.at(-1) !== '1') {
-    warnings.push(
-      `The backup holds no record of ${backup.masterEnvId}; there was nothing to retire.`,
+    throw new ApplyStopped(
+      `The load left no record of ${backup.masterEnvId}, which the backup holds: the backup did not reach the database. The API and the identity provider stay stopped; run the command again.`,
     );
   }
   progress.done(retiring);
