@@ -1,10 +1,11 @@
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
+import { noteRebuildStep } from '../../../lib/rebuild/rebuild-record';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import ora from 'ora';
+import ora, { type Ora } from 'ora';
 import { BackupClient } from '../../../lib/backup-client';
 import { printContextBanner } from '../../../lib/context-banner';
 import { promptMaskedInput } from '../../../lib/prompts';
@@ -26,6 +27,7 @@ import { trimSlashes } from 'src/modules/backups/utils/destination-layout.util';
 interface BackupLinks {
   jobId: string;
   createdAt: string;
+  installation?: string;
   files: Array<{ kind: string; name: string; url: string; sizeBytes: number }>;
 }
 
@@ -81,6 +83,56 @@ export default class BackupPlatformDownload extends Command {
     }),
   };
 
+  private async fetchAll(
+    files: Array<{
+      kind: string;
+      name: string;
+      url: string;
+      sizeBytes: number;
+    }>,
+    outDir: string,
+    force: boolean,
+    spinner: Ora | null,
+  ): Promise<Array<{ kind: string; path: string; bytes: number }>> {
+    const written: Array<{ kind: string; path: string; bytes: number }> = [];
+    for (const file of files) {
+      const target = path.join(outDir, path.basename(file.name));
+      if (fs.existsSync(target) && !force) {
+        throw new Error(
+          `${target} already exists. Pass --force to overwrite, or pick another --out.`,
+        );
+      }
+      if (spinner) spinner.text = `Fetching ${file.name}...`;
+      const bytes = await this.fetchTo(file.url, target);
+      if (file.sizeBytes > 0 && bytes !== file.sizeBytes) {
+        throw new Error(
+          `${file.name}: got ${bytes} bytes, the backup recorded ${file.sizeBytes}.`,
+        );
+      }
+      written.push({ kind: file.kind, path: target, bytes });
+    }
+    return written;
+  }
+
+  private noteFound(
+    flags: { bucket?: string; endpoint?: string },
+    links: { createdAt: string; installation?: string | null },
+    written: Array<{ kind: string; path: string }>,
+  ): void {
+    noteRebuildStep(
+      'find',
+      {
+        bucket: flags.bucket ?? '',
+        endpoint: flags.endpoint ?? '',
+        installation: links.installation ?? '',
+        takenAt: links.createdAt,
+        bundle: written.find((w) => w.kind === 'keys')?.path ?? '',
+        dump: written.find((w) => w.kind === 'db')?.path ?? '',
+      },
+      { opens: true },
+    );
+  }
+
   async run(): Promise<void> {
     const { flags } = await this.parse(BackupPlatformDownload);
     if (!flags.json) printContextBanner();
@@ -98,24 +150,14 @@ export default class BackupPlatformDownload extends Command {
       );
       fs.mkdirSync(outDir, { recursive: true, mode: 0o700 });
 
-      const written: Array<{ kind: string; path: string; bytes: number }> = [];
-      for (const file of links.files) {
-        const target = path.join(outDir, path.basename(file.name));
-        if (fs.existsSync(target) && !flags.force) {
-          throw new Error(
-            `${target} already exists. Pass --force to overwrite, or pick another --out.`,
-          );
-        }
-        if (spinner) spinner.text = `Fetching ${file.name}...`;
-        const bytes = await this.fetchTo(file.url, target);
-        if (file.sizeBytes > 0 && bytes !== file.sizeBytes) {
-          throw new Error(
-            `${file.name}: got ${bytes} bytes, the backup recorded ${file.sizeBytes}.`,
-          );
-        }
-        written.push({ kind: file.kind, path: target, bytes });
-      }
+      const written = await this.fetchAll(
+        links.files,
+        outDir,
+        flags.force,
+        spinner,
+      );
       spinner?.stop();
+      if (flags.bucket) this.noteFound(flags, links, written);
 
       if (flags.json) {
         this.log(
@@ -205,6 +247,7 @@ export default class BackupPlatformDownload extends Command {
     return {
       jobId: `${run.installation.slice(0, 8)}-${run.stamp}`,
       createdAt: run.stamp,
+      installation: run.installation,
       files: [
         {
           kind: 'keys',

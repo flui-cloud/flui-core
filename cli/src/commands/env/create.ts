@@ -35,7 +35,15 @@ import {
 } from '../../services/cli-domain-install.service';
 import { isCompoundProvider } from '../../lib/provider-credential-schemas';
 import { printContextBanner } from '../../lib/context-banner';
-import { restoreKeyNotice } from '../../lib/restore-encryption-key';
+import {
+  readRestoreEncryptionKey,
+  restoreKeyNotice,
+} from '../../lib/restore-encryption-key';
+import { noteRebuildStep } from '../../lib/rebuild/rebuild-record';
+import {
+  parsePlatformKeyHex,
+  platformKeyFingerprint,
+} from 'src/modules/shared/encryption/platform-cipher';
 import {
   getEffectiveRelease,
   formatReleaseOverrideBanner,
@@ -1563,6 +1571,7 @@ export default class EnvCreate extends Command {
               adminEmail,
               acmeStaging,
             );
+            noteRebuiltInstallation(cluster?.id);
           }
 
           console.log(
@@ -1845,4 +1854,15 @@ async function switchFluiNetworkOff(
       ),
     );
   }
+}
+
+/** A new installation made with the key of a lost one is a step of its rebuild. */
+function noteRebuiltInstallation(clusterId: string | undefined): void {
+  const key = readRestoreEncryptionKey();
+  if (!key || !clusterId) return;
+  noteRebuildStep('create', {
+    profile: ProfileManager.getActiveProfile(),
+    clusterId,
+    fingerprint: platformKeyFingerprint(parsePlatformKeyHex(key)),
+  });
 }

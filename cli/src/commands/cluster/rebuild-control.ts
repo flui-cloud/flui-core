@@ -1,4 +1,5 @@
 import { Command, Flags } from '@oclif/core';
+import { noteRebuildStep } from '../../lib/rebuild/rebuild-record';
 import chalk from 'chalk';
 import ora from 'ora';
 import { ApiClient } from '../../lib/api-client';
@@ -93,6 +94,11 @@ export default class ClusterRebuildControl extends Command {
       this.error(error.response?.data?.message ?? error.message, { exit: 1 });
     }
 
+    if (!flags.from && plan.candidates.length === 0) {
+      this.nothingToBringBack(plan);
+      return;
+    }
+
     printRebuildPlan(plan, flags['include-stopped'], 'Restore');
 
     const blocking = blockingRefusals(plan, flags.force);
@@ -107,7 +113,14 @@ export default class ClusterRebuildControl extends Command {
       return;
     }
 
-    if (flags.plan) return;
+    if (flags.plan) {
+      noteRebuildStep(
+        'plan',
+        { from: plan.from.id, to: plan.to.id },
+        { after: 'apply' },
+      );
+      return;
+    }
 
     if (!flags.yes && !(await this.confirmRestore(plan, willAttempt.length))) {
       return;
@@ -117,6 +130,7 @@ export default class ClusterRebuildControl extends Command {
       includeStopped: flags['include-stopped'],
       force: flags.force,
     });
+    noteRebuildStep('rebuild', { operationId }, { after: 'apply' });
 
     if (flags['no-wait']) {
       console.log(
@@ -196,6 +210,18 @@ export default class ClusterRebuildControl extends Command {
   }
 
   /** A retired control is not in the cluster list, so a name is matched against the plan's own candidates. */
+  /** A lost installation that ran no applications of its own is rebuilt once its platform backup is applied. */
+  private nothingToBringBack(plan: ControlRestorePlan): void {
+    console.log(
+      chalk.green(
+        `\n  ✔ No earlier control cluster had applications recorded on it: ${plan.to.name} has nothing to bring back.\n`,
+      ),
+    );
+    const facts = { from: '', to: plan.to.id, applications: '0' };
+    noteRebuildStep('plan', facts, { after: 'apply' });
+    noteRebuildStep('rebuild', { operationId: '' }, { after: 'apply' });
+  }
+
   private async readPlan(
     apiClient: ApiClient,
     from?: string,

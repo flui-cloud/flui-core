@@ -1,4 +1,5 @@
 import { Command, Flags } from '@oclif/core';
+import { RebuildJournal } from '../../lib/rebuild/rebuild-record';
 import * as http from 'node:http';
 import * as crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
@@ -390,6 +391,7 @@ export default class AuthLogin extends Command {
     clearVisitorSession(storage);
 
     this.log('');
+    noteRebuildLogin();
     this.log(chalk.green('✔ Login successful'));
     this.log(`  ${chalk.bold('Profile:')}  ${profile}`);
     this.log(`  ${chalk.bold('Key ID:')}   ${apiKey.id}`);
@@ -530,5 +532,15 @@ export default class AuthLogin extends Command {
         `Look around with any read command. This demo is read-only: install Flui on your own server for the full experience: ${INSTALL_FLUI_URL}`,
       ),
     );
+  }
+}
+
+/** Signing in after `apply` is the step that hands the CLI to the rebuilt installation. */
+function noteRebuildLogin(): void {
+  try {
+    const journal = new RebuildJournal();
+    if (journal.active()?.steps.apply) journal.note('login');
+  } catch {
+    /* the rebuild record is a cache */
   }
 }

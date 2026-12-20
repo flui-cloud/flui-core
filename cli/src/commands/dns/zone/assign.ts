@@ -1,4 +1,5 @@
 import { Args, Command, Flags } from '@oclif/core';
+import { noteRebuildStep } from '../../../lib/rebuild/rebuild-record';
 import chalk from 'chalk';
 import { DnsClient } from '../../../lib/dns-client';
 import { resolveClusterRef } from '../../../lib/resolve-cluster';
@@ -58,6 +59,11 @@ export default class DnsZoneAssign extends Command {
       certificateProvider: flags['certificate-provider'],
       wildcardCertificate: flags['wildcard-certificate'],
     });
+    noteRebuildStep(
+      'zones',
+      { zone: zone.zoneName, clusterId: cluster.id },
+      { after: 'apply' },
+    );
 
     if (flags.json) {
       this.log(JSON.stringify({ cluster, assignment }, null, 2));

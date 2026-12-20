@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import { noteRebuildStep } from '../../../lib/rebuild/rebuild-record';
 import { Command, Errors, Flags } from '@oclif/core';
 import { describeError } from 'src/modules/shared/utils/error.util';
 import chalk from 'chalk';
@@ -140,6 +141,7 @@ export default class BackupPlatformApply extends Command {
           backup.zitadelMasterkey,
         );
       }
+      noteRebuildStep('apply', { installation: backup.masterEnvId });
       this.report(backup, result);
     } catch (err) {
       spinner?.fail();

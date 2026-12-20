@@ -3,6 +3,11 @@ import * as path from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
+import { noteRebuildStep } from '../../../lib/rebuild/rebuild-record';
+import {
+  parsePlatformKeyHex,
+  platformKeyFingerprint,
+} from 'src/modules/shared/encryption/platform-cipher';
 import { promptMaskedInput } from '../../../lib/prompts';
 import {
   identitiesIn,
@@ -122,6 +127,14 @@ export default class BackupPlatformRestore extends Command {
       { mode: 0o600 },
     );
     const written = [sqlPath, envPath, retirePath, manifestPath];
+    noteRebuildStep('open', {
+      dir: outDir,
+      installation: manifest.masterEnvId,
+      takenAt: manifest.createdAt,
+      fingerprint: platformKeyFingerprint(
+        parsePlatformKeyHex(manifest.encryptionKey),
+      ),
+    });
 
     const secrets = manifest.clusterSecrets ?? [];
     if (secrets.length) {
