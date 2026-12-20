@@ -70,7 +70,8 @@ export default class BackupPlatformDownload extends Command {
       dependsOn: ['bucket'],
     }),
     prefix: Flags.string({
-      description: 'Path prefix the backup destination writes under, if any',
+      description:
+        'Path prefix the backup destination writes under. Without it, the whole bucket is searched',
       dependsOn: ['bucket'],
     }),
     installation: Flags.string({
@@ -182,18 +183,18 @@ export default class BackupPlatformDownload extends Command {
     };
     const storage = new GenericS3Backend();
     const root = trimSlashes(flags.prefix);
-    const prefix = root ? `${root}/` : '';
-    const keys: string[] = [];
-    let token: string | undefined;
-    do {
-      const page = await storage.listObjects(
-        creds,
-        `${prefix}platform/`,
-        token,
-      );
-      keys.push(...page.keys);
-      token = page.hasMore ? page.continuationToken : undefined;
-    } while (token);
+    const listAll = async (prefix: string): Promise<string[]> => {
+      const keys: string[] = [];
+      let token: string | undefined;
+      do {
+        const page = await storage.listObjects(creds, prefix, token);
+        keys.push(...page.keys);
+        token = page.hasMore ? page.continuationToken : undefined;
+      } while (token);
+      return keys;
+    };
+    let keys = await listAll(root ? `${root}/platform/` : 'platform/');
+    if (!root && completeBackups(keys).length === 0) keys = await listAll('');
 
     const run = pickBackup(completeBackups(keys), {
       installation: flags.installation,

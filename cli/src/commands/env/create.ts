@@ -28,6 +28,7 @@ import {
   systemHostsOf,
 } from '../../lib/domain-install';
 import { adoptDomain } from '../../lib/domain-adoption';
+import { InstallProgressView } from '../../lib/install-progress-view';
 import {
   CliDomainInstallService,
   DomainRefusal,
@@ -157,6 +158,11 @@ export default class EnvCreate extends Command {
         'With --image-registry flui, where the registry keeps images: "volume" on the control cluster, or "s3", a bucket you connect after the installation with `flui registry storage connect` (needed to run more than one copy of the registry)',
       options: ['volume', 's3'],
       default: 'volume',
+    }),
+    verbose: Flags.boolean({
+      description:
+        'Show the full installation log instead of one line per step',
+      default: false,
     }),
     domain: Flags.string({
       description:
@@ -1426,8 +1432,10 @@ export default class EnvCreate extends Command {
         // Start background poller immediately (independent of SSH)
         // This ensures reconciliation runs even if SSH setup fails
         let shouldExit = false;
+        let installView: InstallProgressView | null = null;
 
         const onReconcile = async (): Promise<void> => {
+          installView?.stop();
           const cluster = await controlService.getControlCluster();
           const masterIp = cluster?.masterIpAddress;
           const hosts = cluster ? systemHostsOf(cluster) : null;
@@ -1672,21 +1680,19 @@ export default class EnvCreate extends Command {
           process.exit(0);
         }
 
-        // Phase 4: Stream cloud-init-output logs
+        // Phase 4: Follow the installation step by step
         const logPath = '/var/log/cloud-init-output.log';
-
+        installView = new InstallProgressView(clusterId, flags.verbose);
         console.log(
-          chalk.cyan('\n📋 Streaming cloud-init-output from master node\n'),
+          chalk.dim(
+            `\n   Full log: ${installView.logPath}${flags.verbose ? '' : ' (or rerun with --verbose)'}\n`,
+          ),
         );
-        console.log(chalk.dim(`   Node: master (${masterIp})`));
-        console.log(chalk.dim(`   Log: ${logPath}`));
-        console.log(chalk.dim(`   Press Ctrl+C to stop\n`));
-        console.log(chalk.dim('─'.repeat(80)));
 
         let sshCleanup: (() => void) | null = null;
 
         const exitHandler = (): void => {
-          console.log(chalk.dim('\n\n' + '─'.repeat(80)));
+          installView?.stop();
           console.log(chalk.yellow('\nStopping log stream...\n'));
           if (pollerHandle) {
             pollerHandle.stop();
@@ -1701,7 +1707,14 @@ export default class EnvCreate extends Command {
         process.on('SIGTERM', exitHandler);
 
         try {
-          const stream = await sshService.streamRemoteLog(masterIp, logPath);
+          const view = installView;
+          const stream = await sshService.streamRemoteLog(
+            masterIp,
+            logPath,
+            'root',
+            22,
+            (chunk) => view.push(chunk),
+          );
           sshCleanup = stream.cleanup;
 
           // Keep streaming until reconciliation completes or Ctrl+C
@@ -1721,6 +1734,7 @@ export default class EnvCreate extends Command {
           await closeNestApp();
           process.exit(0);
         } catch (error) {
+          installView?.stop();
           console.log(chalk.red('\n❌ SSH Stream Error:\n'));
           console.log(`   ${error.message}\n`);
           console.log(chalk.yellow('Troubleshooting:'));
