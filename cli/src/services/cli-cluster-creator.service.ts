@@ -20,7 +20,6 @@ import { ProviderFactory } from 'src/modules/providers/services/provider.factory
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
 import { EncryptionService } from 'src/modules/shared/encryption/services/encryption.service';
 import { CliK3sScriptService } from './cli-k3s-script.service';
-import { buildNipBaseDomain } from '../lib/nip-base-domain.util';
 import { LabelService } from 'src/modules/infrastructure/shared/services/label.service';
 import {
   CONTEXT_LABEL,
@@ -47,6 +46,8 @@ import { resolveClusterSshTarget } from '../lib/cluster-ssh-target';
 import { checkTcpPort } from '../lib/utils/tcp-port';
 import { resolveSshMode, revokeAuthorizedKeyCommand } from '../lib/ssh-mode';
 import { emitEvent } from '../lib/progress-events';
+import { domainInstallOf, systemHostsOf } from '../lib/domain-install';
+import { CliDomainInstallService } from './cli-domain-install.service';
 
 interface BootstrapKey {
   keyId: string;
@@ -108,7 +109,34 @@ export class CliClusterCreatorService {
     private readonly cliLoggerService: CliLoggerService,
     private readonly vnetRepository: CliVnetRepository,
     private readonly purgeService: CliByosPurgeService,
+    private readonly domainInstallService: CliDomainInstallService,
   ) {}
+
+  /**
+   * The installer asks for the platform certificate within minutes of first
+   * boot, so the names must answer publicly by then.
+   */
+  private async publishDomainRecords(
+    opId: string,
+    cluster: ClusterEntity,
+    ip: string,
+  ): Promise<void> {
+    const install = domainInstallOf(cluster.metadata);
+    if (!install) return;
+    const { web, api, auth } = install.hosts;
+    this.log(opId, `Pointing ${web}, ${api} and ${auth} to ${ip}...`);
+    await this.domainInstallService.writeRecords(install, ip);
+    try {
+      await this.domainInstallService.waitForPublicDns(install, ip, 900_000);
+      this.log(opId, '✅ The platform names answer on public DNS');
+    } catch (error) {
+      this.log(
+        opId,
+        `⚠ ${(error as Error).message} The certificate is retried until they do.`,
+        'WARN',
+      );
+    }
+  }
 
   /** Log to both NestJS stdout and operation log file */
   private log(
@@ -222,6 +250,7 @@ export class CliClusterCreatorService {
         providerScalewaySecretKey,
         providerOvhAccessKey,
         providerOvhSecretKey,
+        dnsHetznerApiKey,
         providerRegions,
         zitadelMasterkey,
         zitadelDbAdminPassword,
@@ -297,11 +326,13 @@ export class CliClusterCreatorService {
         providerScalewaySecretKey,
         providerOvhAccessKey,
         providerOvhSecretKey,
+        dnsHetznerApiKey,
         providerRegions,
         clusterRegion: cluster.region,
         instanceType: cluster.nodeSize,
         clusterFirewallId: firewallId || '',
         nipIoCertEnabled: !clusterMeta?.zitadelDomain,
+        domainInstall: domainInstallOf(clusterMeta),
         acmeStaging: !!clusterMeta?.acmeStaging,
         useLatest: !!clusterMeta?.useLatest,
         imageRegistry: clusterMeta?.imageRegistry,
@@ -408,6 +439,7 @@ export class CliClusterCreatorService {
         name: masterServerName,
       });
       this.log(opId, `Master node created: ${masterServer.ipAddress}`);
+      await this.publishDomainRecords(opId, cluster, masterServer.ipAddress);
 
       // Step 2: Wait for observability stack to be ready
       this.log(opId, 'Waiting for observability stack deployment...');
@@ -417,7 +449,7 @@ export class CliClusterCreatorService {
       await this.waitForObservabilityStackReady(
         masterServer.ipAddress,
         1800000, // 30 min timeout (deployment can take time)
-        cluster.nipHostnameToken,
+        systemHostsOf(cluster).web,
       );
 
       this.log(opId, '✅ Observability stack is fully deployed and ready');
@@ -450,6 +482,7 @@ export class CliClusterCreatorService {
           providerScalewaySecretKey,
           providerOvhAccessKey,
           providerOvhSecretKey,
+          dnsHetznerApiKey,
           providerRegions,
           clusterRegion: cluster.region,
           instanceType: cluster.nodeSize,
@@ -819,7 +852,11 @@ export class CliClusterCreatorService {
         clusterRegion: cluster.region,
         instanceType: cluster.nodeSize,
         masterPublicIp: publicIp,
+        providerScalewayAccessKey: decrypted.providerScalewayAccessKey,
+        providerScalewaySecretKey: decrypted.providerScalewaySecretKey,
+        dnsHetznerApiKey: decrypted.dnsHetznerApiKey,
         nipIoCertEnabled: !clusterMeta?.zitadelDomain,
+        domainInstall: domainInstallOf(clusterMeta),
         acmeStaging: !!clusterMeta?.acmeStaging,
         useLatest: !!clusterMeta?.useLatest,
         imageRegistry: clusterMeta?.imageRegistry,
@@ -828,6 +865,8 @@ export class CliClusterCreatorService {
         sharedStorage: undefined,
         byosSshPort: port,
       });
+
+      await this.publishDomainRecords(opId, cluster, publicIp);
 
       this.log(opId, `Running bootstrap on ${user}@${byos.host}:${port} ...`);
       operation.currentStepIndex = 2;
@@ -881,7 +920,7 @@ export class CliClusterCreatorService {
         await this.waitForObservabilityStackReady(
           publicIp,
           1800000,
-          cluster.nipHostnameToken,
+          systemHostsOf({ ...cluster, masterIpAddress: publicIp }).web,
         );
 
         // Fetch kubeconfig over the operator's SSH target (port-aware — the
@@ -916,8 +955,9 @@ export class CliClusterCreatorService {
             {
               fluiApiKey: decrypted.fluiApiKey,
               providerToken: '',
-              providerScalewayAccessKey: '',
-              providerScalewaySecretKey: '',
+              providerScalewayAccessKey: decrypted.providerScalewayAccessKey,
+              providerScalewaySecretKey: decrypted.providerScalewaySecretKey,
+              dnsHetznerApiKey: decrypted.dnsHetznerApiKey,
               providerOvhAccessKey: '',
               providerOvhSecretKey: '',
               providerRegions: '',
@@ -1129,11 +1169,13 @@ export class CliClusterCreatorService {
         providerScalewaySecretKey: decrypted.providerScalewaySecretKey,
         providerOvhAccessKey: decrypted.providerOvhAccessKey,
         providerOvhSecretKey: decrypted.providerOvhSecretKey,
+        dnsHetznerApiKey: decrypted.dnsHetznerApiKey,
         providerRegions: decrypted.providerRegions,
         clusterRegion: cluster.region,
         instanceType: cluster.nodeSize,
         clusterFirewallId: clusterMeta?.firewallId || '',
         nipIoCertEnabled: !clusterMeta?.zitadelDomain,
+        domainInstall: domainInstallOf(clusterMeta),
         acmeStaging: !!clusterMeta?.acmeStaging,
         useLatest: !!clusterMeta?.useLatest,
         imageRegistry: clusterMeta?.imageRegistry,
@@ -1180,7 +1222,7 @@ export class CliClusterCreatorService {
       await this.waitForObservabilityStackReady(
         cluster.masterIpAddress,
         1800000,
-        cluster.nipHostnameToken,
+        systemHostsOf(cluster).web,
       );
 
       operation.currentStep = OperationStep.CLUSTER_REINSTALL_FINALIZE;
@@ -1207,6 +1249,7 @@ export class CliClusterCreatorService {
         providerScalewaySecretKey: decrypted.providerScalewaySecretKey,
         providerOvhAccessKey: decrypted.providerOvhAccessKey,
         providerOvhSecretKey: decrypted.providerOvhSecretKey,
+        dnsHetznerApiKey: decrypted.dnsHetznerApiKey,
         providerRegions: decrypted.providerRegions,
         clusterRegion: cluster.region,
         instanceType: cluster.nodeSize,
@@ -1446,7 +1489,7 @@ export class CliClusterCreatorService {
       const raw =
         cfg.getApiUrl() ||
         (cluster.masterIpAddress
-          ? `https://api.${buildNipBaseDomain(cluster.masterIpAddress, cluster.nipHostnameToken)}`
+          ? `https://${systemHostsOf(cluster).api}`
           : '');
       if (!raw || !fluiApiKey) return null;
       const baseUrl = raw.replace(/\/api\/v1\/?$/, '');
@@ -1740,6 +1783,7 @@ export class CliClusterCreatorService {
     providerScalewaySecretKey: string;
     providerOvhAccessKey: string;
     providerOvhSecretKey: string;
+    dnsHetznerApiKey: string;
   } {
     const storage = new ConfigStorage();
     let fromVault = {
@@ -1774,9 +1818,24 @@ export class CliClusterCreatorService {
       fromVault.providerToken = storage.getToken(provider) || '';
     }
 
+    const dnsProvider = domainInstallOf(meta)?.dnsProvider;
+    let dnsHetznerApiKey = '';
+    if (dnsProvider === 'hetzner' && provider !== 'hetzner') {
+      dnsHetznerApiKey = storage.getToken('hetzner') || '';
+    }
+    if (dnsProvider === 'scaleway' && provider !== 'scaleway') {
+      const creds = storage.getCredentials('scaleway') as {
+        accessKey?: string;
+        secretKey?: string;
+      } | null;
+      fromVault.providerScalewayAccessKey = creds?.accessKey || '';
+      fromVault.providerScalewaySecretKey = creds?.secretKey || '';
+    }
+
     const legacy = (field: string): string =>
       meta[field] ? tryDecrypt(meta[field]) : '';
     return {
+      dnsHetznerApiKey,
       providerToken:
         fromVault.providerToken || legacy('providerTokenEncrypted'),
       providerScalewayAccessKey:
@@ -1805,6 +1864,7 @@ export class CliClusterCreatorService {
     providerScalewaySecretKey: string;
     providerOvhAccessKey: string;
     providerOvhSecretKey: string;
+    dnsHetznerApiKey: string;
     providerRegions: string;
     zitadelMasterkey: string;
     zitadelDbAdminPassword: string;
@@ -2020,23 +2080,31 @@ export class CliClusterCreatorService {
   private async waitForObservabilityStackReady(
     masterIp: string,
     timeout: number,
-    nipHostnameToken?: string | null,
+    webHost: string,
   ): Promise<void> {
     const startTime = Date.now();
-    const baseDomain = buildNipBaseDomain(masterIp, nipHostnameToken);
-    const healthUrl = `https://app.${baseDomain}/`;
+    const healthUrl = `https://${webHost}/`;
     let lastStatus = '';
 
-    this.logger.log(`Polling health endpoint: ${healthUrl}`);
+    this.logger.log(`Polling health endpoint: ${healthUrl} at ${masterIp}`);
     this.logger.log(`Timeout: ${timeout / 1000}s (${timeout / 60000} minutes)`);
 
     const agent = new https.Agent({ rejectUnauthorized: false });
-    const checkUrl = (url: string): Promise<number | null> =>
+    const checkUrl = (): Promise<number | null> =>
       new Promise((resolve) => {
-        const req = https.get(url, { agent }, (res) => {
-          resolve(res.statusCode ?? null);
-          res.resume();
-        });
+        const req = https.get(
+          {
+            host: masterIp,
+            path: '/',
+            servername: webHost,
+            headers: { Host: webHost },
+            agent,
+          },
+          (res) => {
+            resolve(res.statusCode ?? null);
+            res.resume();
+          },
+        );
         req.setTimeout(8000, () => {
           req.destroy();
           resolve(null);
@@ -2045,7 +2113,7 @@ export class CliClusterCreatorService {
       });
 
     while (Date.now() - startTime < timeout) {
-      const status = await checkUrl(healthUrl);
+      const status = await checkUrl();
 
       if (status !== null && status >= 200 && status < 400) {
         this.logger.log(
@@ -2140,6 +2208,7 @@ export class CliClusterCreatorService {
       providerScalewaySecretKey: string;
       providerOvhAccessKey: string;
       providerOvhSecretKey: string;
+      dnsHetznerApiKey?: string;
       providerRegions: string;
       clusterRegion: string;
       instanceType: string;
@@ -2186,10 +2255,11 @@ export class CliClusterCreatorService {
       const data: Record<string, string> = {
         ...ca,
         FLUI_CLI_API_KEY: b64(bootstrap.fluiApiKey),
-        PROVIDER_HETZNER_API_KEY:
+        PROVIDER_HETZNER_API_KEY: b64(
           bootstrap.provider === 'hetzner'
-            ? b64(bootstrap.providerToken)
-            : b64(''),
+            ? bootstrap.providerToken
+            : bootstrap.dnsHetznerApiKey || '',
+        ),
         PROVIDER_SCALEWAY_ACCESS_KEY: b64(
           bootstrap.providerScalewayAccessKey || '',
         ),

@@ -11,7 +11,7 @@ import { ClusterStatus } from 'src/modules/infrastructure/clusters/entities/clus
 import { printContextBanner } from '../../lib/context-banner';
 import { ConfigStorage } from '../../lib/config-storage';
 import { resolveClusterSshTarget } from '../../lib/cluster-ssh-target';
-import { buildNipBaseDomain } from '../../lib/nip-base-domain.util';
+import { systemHostsOf } from '../../lib/domain-install';
 import { httpAddressProbe, settleApiUrl } from '../../lib/api-address';
 
 export default class EnvStatus extends Command {
@@ -231,11 +231,12 @@ export default class EnvStatus extends Command {
   private async settleProfileApiUrl(cluster: {
     masterIpAddress?: string | null;
     nipHostnameToken?: string | null;
+    metadata?: unknown;
   }): Promise<void> {
     const storage = new ConfigStorage();
     const current = storage.getApiUrl();
     const nip = cluster.masterIpAddress
-      ? `https://api.${buildNipBaseDomain(cluster.masterIpAddress, cluster.nipHostnameToken)}/api/v1`
+      ? `https://${systemHostsOf(cluster).api}/api/v1`
       : null;
     const settled = await settleApiUrl(
       [current, nip],

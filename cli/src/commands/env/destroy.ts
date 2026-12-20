@@ -1,4 +1,6 @@
 import * as os from 'node:os';
+import { domainInstallOf } from '../../lib/domain-install';
+import { CliDomainInstallService } from '../../services/cli-domain-install.service';
 import * as path from 'node:path';
 import { Command, Flags } from '@oclif/core';
 import { INestApplication } from '@nestjs/common';
@@ -328,6 +330,31 @@ export default class EnvDestroy extends Command {
     }
   }
 
+  private async releaseDomainNames(
+    app: INestApplication,
+    cluster: { masterIpAddress?: string | null; metadata?: unknown },
+  ): Promise<void> {
+    const install = domainInstallOf(cluster.metadata);
+    if (!install || !cluster.masterIpAddress) return;
+    const spinner = ora(
+      `Removing the platform names under ${install.domain}...`,
+    ).start();
+    try {
+      const removed = await app
+        .get(CliDomainInstallService)
+        .removeRecords(install, cluster.masterIpAddress);
+      spinner.succeed(
+        removed.length
+          ? `Removed ${removed.join(', ')}`
+          : `No platform name under ${install.domain} pointed at this installation`,
+      );
+    } catch (error) {
+      spinner.warn(
+        `The platform names under ${install.domain} were not removed: ${(error as Error).message}`,
+      );
+    }
+  }
+
   private async finalizeDestroy(
     app: INestApplication,
     controlService: CliControlClusterService,
@@ -486,6 +513,7 @@ export default class EnvDestroy extends Command {
         );
       }
 
+      await this.releaseDomainNames(app, cluster);
       await this.finalizeDestroy(app, controlService, !!purgeTarget);
     } catch (error) {
       spinner.fail('Failed to destroy cluster');

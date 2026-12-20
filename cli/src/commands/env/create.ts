@@ -6,7 +6,6 @@ import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import ora from 'ora';
 import { getNestApp, closeNestApp } from '../../lib/nest-app';
-import { buildNipBaseDomain } from '../../lib/nip-base-domain.util';
 import { CliControlClusterService } from '../../services/cli-control-cluster.service';
 import { CliSshService } from '../../services/cli-ssh.service';
 import { CliClusterCreatorService } from '../../services/cli-cluster-creator.service';
@@ -20,6 +19,19 @@ import { CONTROL_FIREWALL_RULES } from '../../lib/templates/firewall-rules';
 import { VnetProvisioningService } from '../../lib/services/vnet-provisioning.service';
 import { ApiClient } from '../../lib/api-client';
 import { ConfigStorage } from '../../lib/config-storage';
+import { ProfileManager } from '../../lib/profile-manager';
+import {
+  DomainDnsProvider,
+  DomainInstall,
+  domainInstallOf,
+  normalizeDomain,
+  systemHostsOf,
+} from '../../lib/domain-install';
+import { adoptDomain } from '../../lib/domain-adoption';
+import {
+  CliDomainInstallService,
+  DomainRefusal,
+} from '../../services/cli-domain-install.service';
 import { isCompoundProvider } from '../../lib/provider-credential-schemas';
 import { printContextBanner } from '../../lib/context-banner';
 import { restoreKeyNotice } from '../../lib/restore-encryption-key';
@@ -146,6 +158,25 @@ export default class EnvCreate extends Command {
       options: ['volume', 's3'],
       default: 'volume',
     }),
+    domain: Flags.string({
+      description:
+        'Serve the platform on your own domain instead of a generated address, for example example.com or stage.example.com. The domain must be hosted at Hetzner or Scaleway and the provider connected in this profile. Flui checks the names are free before creating anything and points them to the server.',
+    }),
+    'dashboard-name': Flags.string({
+      description:
+        'With --domain, the name of the dashboard under the domain (default: dashboard)',
+      dependsOn: ['domain'],
+    }),
+    'api-name': Flags.string({
+      description:
+        'With --domain, the name of the API under the domain (default: api)',
+      dependsOn: ['domain'],
+    }),
+    'auth-name': Flags.string({
+      description:
+        'With --domain, the name of the sign-in service under the domain (default: auth)',
+      dependsOn: ['domain'],
+    }),
     'acme-staging': Flags.boolean({
       description:
         "Use Let's Encrypt staging endpoint (untrusted cert, no rate limits) — useful while iterating to avoid burning prod quota",
@@ -225,6 +256,92 @@ export default class EnvCreate extends Command {
         ? configStorage.hasCredentials(p)
         : configStorage.hasToken(p),
     );
+  }
+
+  private domainDnsProviders(
+    configStorage: ConfigStorage,
+  ): DomainDnsProvider[] {
+    const providers: DomainDnsProvider[] = [];
+    if (configStorage.hasToken('hetzner')) providers.push('hetzner');
+    if (configStorage.hasCredentials('scaleway')) providers.push('scaleway');
+    return providers;
+  }
+
+  private async prepareDomain(
+    app: any,
+    flags: Record<string, any>,
+    configStorage: ConfigStorage,
+  ): Promise<DomainInstall | undefined> {
+    if (!flags.domain) return undefined;
+    const spinner = ora(`Checking ${flags.domain}...`).start();
+    try {
+      const install = await app.get(CliDomainInstallService).prepare({
+        domain: normalizeDomain(flags.domain),
+        names: {
+          dashboard: flags['dashboard-name'],
+          api: flags['api-name'],
+          auth: flags['auth-name'],
+        },
+        dnsProviders: this.domainDnsProviders(configStorage),
+        envName: ProfileManager.getActiveProfile(),
+      });
+      spinner.succeed(
+        `${install.domain}: zone ${install.providerZone} at ${install.dnsProvider}, names free`,
+      );
+      for (const [label, host] of [
+        ['Dashboard', install.hosts.web],
+        ['API', install.hosts.api],
+        ['Sign-in', install.hosts.auth],
+      ]) {
+        console.log(chalk.dim(`   ${label.padEnd(10)} https://${host}`));
+      }
+      return install;
+    } catch (error) {
+      spinner.fail(`${flags.domain} cannot be used`);
+      const proposals = error instanceof DomainRefusal ? error.proposals : [];
+      const commands = proposals.map((p) => '   flui env create --domain ' + p);
+      const hint = commands.length
+        ? `\n\nFree alternatives:\n${commands.join('\n')}`
+        : '';
+      this.error(`${(error as Error).message}${hint}`, { exit: 1 });
+    }
+  }
+
+  private async adoptDomainZone(
+    cluster: { id: string; metadata?: unknown } | null,
+    apiBaseUrl: string,
+    apiKey: string | undefined,
+    acmeEmail: string | undefined,
+    acmeStaging: boolean,
+  ): Promise<void> {
+    const install = domainInstallOf(cluster?.metadata);
+    if (!cluster || !install) return;
+    if (!apiKey) {
+      console.log(
+        chalk.yellow(
+          `⚠ ${install.domain} was not handed to the installation: no API key. Run: flui dns zone assign ${install.domain} --cluster ${cluster.id}`,
+        ),
+      );
+      return;
+    }
+    const spinner = ora(
+      `Publishing applications under ${install.domain}...`,
+    ).start();
+    try {
+      await adoptDomain({
+        apiBaseUrl,
+        apiKey,
+        clusterId: cluster.id,
+        install,
+        acmeEmail,
+        acmeStaging,
+      });
+      spinner.succeed(`Applications are published under ${install.domain}`);
+    } catch (error) {
+      spinner.warn(
+        `${install.domain} was not handed to the installation (${(error as Error).message}). Retry with: flui dns zone assign ${install.domain} --cluster ${cluster.id}`,
+      );
+    }
   }
 
   private resolveKeyPath(flag?: string): string {
@@ -314,6 +431,12 @@ export default class EnvCreate extends Command {
         return;
       }
 
+      const domainInstall = await this.prepareDomain(
+        app,
+        flags,
+        new ConfigStorage(),
+      );
+
       let keyPath = '';
       try {
         const access = await sshService.ensureKeyAccess({
@@ -369,7 +492,7 @@ export default class EnvCreate extends Command {
         } else {
           refuseToAsk(
             'the admin email',
-            'Set it first with "flui config set-preference email <address>".',
+            'Set it first with "flui config set email <address>".',
           );
           adminEmail = await promptInput({
             message: "Admin email (used for Let's Encrypt and notifications)",
@@ -402,6 +525,7 @@ export default class EnvCreate extends Command {
         useLatest: !!flags.latest,
         imageRegistry: flags['image-registry'],
         imageRegistryStorage: flags['image-registry-storage'],
+        domainInstall,
       });
       spinner.succeed('Installation started');
 
@@ -557,7 +681,7 @@ export default class EnvCreate extends Command {
       } else if (configured.length > 1) {
         refuseToAsk(
           'which of the configured providers to use',
-          'Pass --provider <hetzner|scaleway>.',
+          'Pass --provider <hetzner|scaleway|ovh>.',
         );
         const picked = await selectConfiguredProvider(configured);
         if (!picked) this.exit(1);
@@ -625,6 +749,7 @@ export default class EnvCreate extends Command {
         state: 'completed',
         percent: 5,
       });
+      const domainInstall = await this.prepareDomain(app, flags, configStorage);
 
       // 3. Resolve admin email (prompt if not set, then persist)
       const emailResolver = new PreferencesResolver(configStorage);
@@ -636,7 +761,7 @@ export default class EnvCreate extends Command {
         spinner.stop();
         refuseToAsk(
           'the admin email',
-          'Set it first with "flui config set-preference email <address>".',
+          'Set it first with "flui config set email <address>".',
         );
         adminEmail = await promptInput({
           message: "Admin email (used for Let's Encrypt and notifications)",
@@ -1145,6 +1270,7 @@ export default class EnvCreate extends Command {
           sshMode: flags['ssh-mode'] as SshMode,
           imageRegistry: flags['image-registry'],
           imageRegistryStorage: flags['image-registry-storage'],
+          domainInstall,
         },
       );
 
@@ -1282,15 +1408,12 @@ export default class EnvCreate extends Command {
 
         const readyCluster = await controlService.getControlCluster();
         if (readyCluster?.masterIpAddress) {
-          const baseDomain = buildNipBaseDomain(
-            readyCluster.masterIpAddress,
-            readyCluster.nipHostnameToken,
-          );
+          const hosts = systemHostsOf(readyCluster);
           // Every path that learns the URL records it, so the profile never
           // has to fall back on reading clusters.json — a fallback that only
           // works while the first entry there happens to be the right one.
-          configStorage.saveApiUrl(`https://api.${baseDomain}/api/v1`);
-          emitEvent({ type: 'ready', endpoint: baseDomain });
+          configStorage.saveApiUrl(`https://${hosts.api}/api/v1`);
+          emitEvent({ type: 'ready', endpoint: hosts.base });
         }
 
         console.log('');
@@ -1307,11 +1430,10 @@ export default class EnvCreate extends Command {
         const onReconcile = async (): Promise<void> => {
           const cluster = await controlService.getControlCluster();
           const masterIp = cluster?.masterIpAddress;
-          const nipToken = cluster?.nipHostnameToken;
-          const baseDomain = buildNipBaseDomain(masterIp ?? '', nipToken);
+          const hosts = cluster ? systemHostsOf(cluster) : null;
 
-          if (masterIp) {
-            const certUrl = `https://auth.${baseDomain}`;
+          if (masterIp && hosts) {
+            const certUrl = `https://${hosts.auth}`;
             console.log(
               chalk.dim(
                 `\n→ Waiting for website certificate (Let's Encrypt)...`,
@@ -1354,7 +1476,7 @@ export default class EnvCreate extends Command {
                 ),
               );
               configStorage.recordAcmeIssuance({
-                domains: `auth/api/app.${baseDomain}`,
+                domains: `${hosts.auth}, ${hosts.api}, ${hosts.web}`,
                 server: acmeStaging ? 'staging' : 'production',
               });
             } else {
@@ -1365,7 +1487,8 @@ export default class EnvCreate extends Command {
               );
             }
 
-            const apiBaseUrl = `https://api.${baseDomain}`;
+            const apiBaseUrl = `https://${hosts.api}`;
+            configStorage.saveApiUrl(`${apiBaseUrl}/api/v1`);
 
             const fluiApiKey = cluster
               ? (app.get(CliClusterCreatorService).getClusterApiKey(cluster) ??
@@ -1424,6 +1547,14 @@ export default class EnvCreate extends Command {
                 );
               }
             }
+
+            await this.adoptDomainZone(
+              cluster,
+              apiBaseUrl,
+              fluiApiKey,
+              adminEmail,
+              acmeStaging,
+            );
           }
 
           console.log(
@@ -1436,10 +1567,8 @@ export default class EnvCreate extends Command {
             ),
           );
 
-          if (masterIp) {
-            console.log(
-              `   ${chalk.bold('Frontend:')} https://app.${baseDomain}`,
-            );
+          if (hosts) {
+            console.log(`   ${chalk.bold('Frontend:')} https://${hosts.web}`);
           }
 
           console.log(chalk.bold('\n   To retrieve your credentials, run:'));

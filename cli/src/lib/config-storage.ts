@@ -7,7 +7,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { ProfileManager } from './profile-manager';
-import { buildNipBaseDomain } from './nip-base-domain.util';
+import { systemHostsOf } from './domain-install';
 import {
   open as openSealed,
   seal as sealValue,
@@ -509,11 +509,7 @@ export class ConfigStorage {
         const clusters = JSON.parse(readFileSync(clustersPath, 'utf-8'));
         const cluster = Array.isArray(clusters) ? clusters[0] : null;
         if (cluster?.masterIpAddress) {
-          const base = buildNipBaseDomain(
-            cluster.masterIpAddress,
-            cluster.nipHostnameToken,
-          );
-          return `https://api.${base}/api/v1`;
+          return `https://${systemHostsOf(cluster).api}/api/v1`;
         }
       }
     } catch {

@@ -7,7 +7,7 @@ import {
   ReconciliationResult,
 } from '../lib/services/reconciliation.service';
 import { ConfigStorage } from '../lib/config-storage';
-import { buildNipBaseDomain } from '../lib/nip-base-domain.util';
+import { systemHostsOf } from '../lib/domain-install';
 import { CliClusterRepository } from '../lib/repositories/cli-cluster.repository';
 
 export default class Reconcile extends Command {
@@ -55,11 +55,7 @@ export default class Reconcile extends Command {
         });
 
         if (cluster?.masterIpAddress) {
-          const base = buildNipBaseDomain(
-            cluster.masterIpAddress,
-            cluster.nipHostnameToken,
-          );
-          apiUrl = `https://api.${base}/api/v1`;
+          apiUrl = `https://${systemHostsOf(cluster).api}/api/v1`;
           configStorage.saveApiUrl(apiUrl);
           spinner.text = `Auto-detected API URL: ${apiUrl}`;
         }

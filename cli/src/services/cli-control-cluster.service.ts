@@ -6,7 +6,7 @@ import {
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
 import { CliClusterRepository } from '../lib/repositories/cli-cluster.repository';
 import { getEffectiveRelease } from '../config/release-override';
-import { buildNipBaseDomain } from '../lib/nip-base-domain.util';
+import { DomainInstall, systemHostsOf } from '../lib/domain-install';
 import { CliNodeRepository } from '../lib/repositories/cli-node.repository';
 import { CliClustersService } from './cli-clusters.service';
 import { CliOperationRepository } from '../lib/repositories/cli-operation.repository';
@@ -110,16 +110,15 @@ export class CliControlClusterService {
       return {};
     }
 
-    const ip = cluster.masterIpAddress;
-    const baseDomain = buildNipBaseDomain(ip, cluster.nipHostnameToken);
+    const hosts = systemHostsOf(cluster);
     return {
       prometheus: `cluster-internal (kubectl port-forward -n flui-system svc/prometheus 9090)`,
       grafana: `cluster-internal (kubectl port-forward -n flui-system svc/grafana 3000)`,
       loki: `cluster-internal (kubectl port-forward -n flui-system svc/loki 3100)`,
       postgres: `cluster-internal (kubectl port-forward -n flui-system svc/postgres 5432)`,
       redis: `cluster-internal (kubectl port-forward -n flui-system svc/redis 6379)`,
-      fluiApi: `https://api.${baseDomain}`,
-      fluiWeb: `https://app.${baseDomain}`,
+      fluiApi: `https://${hosts.api}`,
+      fluiWeb: `https://${hosts.web}`,
     };
   }
 
@@ -152,6 +151,7 @@ export class CliControlClusterService {
       sshMode?: SshMode;
       imageRegistry?: string;
       imageRegistryStorage?: string;
+      domainInstall?: DomainInstall;
     },
   ): Promise<string> {
     // Pin the install to the CLI release (bootstrap ref + image tags), unless
@@ -180,6 +180,7 @@ export class CliControlClusterService {
         useLatest,
         imageRegistry: options?.imageRegistry,
         imageRegistryStorage: options?.imageRegistryStorage,
+        domainInstall: options?.domainInstall,
         sshMode: options?.sshMode ?? 'ca',
         platformVersion: release.version,
         componentVersions: release.images,
@@ -205,6 +206,7 @@ export class CliControlClusterService {
     useLatest?: boolean;
     imageRegistry?: string;
     imageRegistryStorage?: string;
+    domainInstall?: DomainInstall;
   }): Promise<string> {
     const useLatest = opts.useLatest ?? false;
     const release = getEffectiveRelease(useLatest);
@@ -224,6 +226,7 @@ export class CliControlClusterService {
         useLatest,
         imageRegistry: opts.imageRegistry,
         imageRegistryStorage: opts.imageRegistryStorage,
+        domainInstall: opts.domainInstall,
         platformVersion: release.version,
         componentVersions: release.images,
         bootstrapRef: release.bootstrapRef,

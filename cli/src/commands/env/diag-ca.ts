@@ -4,7 +4,7 @@ import { SealedCa } from '../../lib/vault/sealed-ca';
 import chalk from 'chalk';
 import ora from 'ora';
 import { getNestApp, closeNestApp } from '../../lib/nest-app';
-import { buildNipBaseDomain } from '../../lib/nip-base-domain.util';
+import { systemHostsOf } from '../../lib/domain-install';
 import { CliControlClusterService } from '../../services/cli-control-cluster.service';
 import { CliSshService } from '../../services/cli-ssh.service';
 import { printContextBanner } from '../../lib/context-banner';
@@ -213,11 +213,7 @@ export default class EnvDiagCA extends Command {
     console.log(chalk.bold('\n4. API CA Status Endpoint:'));
     spinner.start('Checking API CA status...');
     try {
-      const baseDomain = buildNipBaseDomain(
-        cluster.masterIpAddress,
-        cluster.nipHostnameToken,
-      );
-      const apiUrl = `https://api.${baseDomain}/api/v1/access/ca/status`;
+      const apiUrl = `https://${systemHostsOf(cluster).api}/api/v1/access/ca/status`;
       const apiResponse = await sshService.sshExec(
         ssh.host,
         `curl -s -f ${apiUrl} 2>&1`,

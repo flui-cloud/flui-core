@@ -215,6 +215,14 @@ export class DnsClient {
     return this.api.get('/dns/zones');
   }
 
+  /** Registers a zone held by the provider, or a domain inside one. */
+  async registerZone(input: {
+    zoneName: string;
+    dnsProvider: DnsProviderName;
+  }): Promise<DnsZone> {
+    return this.api.post('/dns/zones', input);
+  }
+
   async listReplicas(zoneId: string): Promise<DnsReplica[]> {
     return this.api.get(`/dns/zones/${zoneId}/replicas`);
   }

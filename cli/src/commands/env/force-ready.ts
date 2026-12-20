@@ -2,7 +2,7 @@ import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import ora from 'ora';
 import { getNestApp, closeNestApp } from '../../lib/nest-app';
-import { buildNipBaseDomain } from '../../lib/nip-base-domain.util';
+import { systemHostsOf } from '../../lib/domain-install';
 import { CliControlClusterService } from '../../services/cli-control-cluster.service';
 import { CliClusterRepository } from '../../lib/repositories/cli-cluster.repository';
 import { CliOperationRepository } from '../../lib/repositories/cli-operation.repository';
@@ -230,12 +230,9 @@ export default class EnvForceReady extends Command {
 
       // Show access info
       console.log(chalk.cyan('📌 Access Information:\n'));
-      const baseDomain = buildNipBaseDomain(
-        cluster.masterIpAddress,
-        cluster.nipHostnameToken,
-      );
-      console.log(`   ${chalk.bold('Flui Web:')}  https://app.${baseDomain}`);
-      console.log(`   ${chalk.bold('Flui API:')}  https://api.${baseDomain}`);
+      const hosts = systemHostsOf(cluster);
+      console.log(`   ${chalk.bold('Flui Web:')}  https://${hosts.web}`);
+      console.log(`   ${chalk.bold('Flui API:')}  https://${hosts.api}`);
       console.log('');
     } catch (error) {
       spinner.fail('Failed to force cluster status');

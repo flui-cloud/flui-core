@@ -3,7 +3,7 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { getNestApp, closeNestApp } from '../../lib/nest-app';
 import { printContextBanner } from '../../lib/context-banner';
-import { buildNipBaseDomain } from '../../lib/nip-base-domain.util';
+import { systemHostsOf } from '../../lib/domain-install';
 import { CliControlClusterService } from '../../services/cli-control-cluster.service';
 import { EncryptionService } from 'src/modules/shared/encryption/services/encryption.service';
 import { EncryptionKeyUnavailableError } from 'src/modules/shared/encryption/platform-cipher';
@@ -58,13 +58,13 @@ export default class EnvCredentials extends Command {
   private resolveZitadel(
     clusterMeta: any,
     encryptionService: EncryptionService,
-    baseDomain: string,
+    authHost: string,
   ): {
     domain: string;
     adminTempPassword: string;
   } | null {
     if (clusterMeta?.authMode !== 'oidc') return null;
-    const domain = clusterMeta?.zitadelDomain || `auth.${baseDomain}`;
+    const domain = authHost;
     return {
       domain,
       adminTempPassword: this.tryDecrypt(
@@ -118,7 +118,7 @@ export default class EnvCredentials extends Command {
       const api = endpoints.fluiApi || 'N/A';
 
       const clusterMeta = cluster.metadata as any;
-      const baseDomain = buildNipBaseDomain(masterIp, cluster.nipHostnameToken);
+      const hosts = systemHostsOf(cluster);
 
       const adminEmail = clusterMeta?.adminEmail || 'admin@flui.cloud';
       const adminPasswordRaw = this.tryDecrypt(
@@ -129,7 +129,7 @@ export default class EnvCredentials extends Command {
       const zitadelRaw = this.resolveZitadel(
         clusterMeta,
         encryptionService,
-        baseDomain,
+        hosts.auth,
       );
 
       const show = flags['show-secrets'];

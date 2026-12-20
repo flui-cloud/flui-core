@@ -21,6 +21,7 @@ import { EncryptionModule } from 'src/modules/shared/encryption/encryption.modul
 import { KubernetesService } from 'src/modules/infrastructure/shared/services/kubernetes.service';
 import { LabelService } from 'src/modules/infrastructure/shared/services/label.service';
 import { CliK3sScriptService } from '../services/cli-k3s-script.service';
+import { CliDomainInstallService } from '../services/cli-domain-install.service';
 import { CliClusterCreatorService } from '../services/cli-cluster-creator.service';
 import { CliClustersService } from '../services/cli-clusters.service';
 import { CliControlClusterService } from '../services/cli-control-cluster.service';
@@ -111,6 +112,7 @@ import { CommonModule } from 'src/modules/common/common.module';
     // CLI-specific services
     CliK3sScriptService,
     CliClusterCreatorService,
+    CliDomainInstallService,
 
     // Provide a Bull Queue that executes operations asynchronously via background worker
     // Instead of queuing to Bull/Redis, we spawn a detached background process
@@ -229,6 +231,7 @@ import { CommonModule } from 'src/modules/common/common.module';
   ],
   exports: [
     CliControlClusterService,
+    CliDomainInstallService,
     CliClustersService,
     KubernetesService,
     LabelService,

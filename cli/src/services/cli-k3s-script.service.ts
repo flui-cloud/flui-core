@@ -1,3 +1,4 @@
+import { DomainInstall, domainScriptEnv } from '../lib/domain-install';
 import { Injectable, Logger } from '@nestjs/common';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
@@ -76,6 +77,8 @@ export interface K3sMasterConfig {
    *  firewall's anti-lockout rule, which is applied before k3s starts. */
   byosSshPort?: number;
   nipIoCertEnabled?: boolean;
+  domainInstall?: DomainInstall | null;
+  dnsHetznerApiKey?: string;
   acmeStaging?: boolean;
   imageRegistry?: string;
   imageRegistryStorage?: string;
@@ -230,7 +233,8 @@ export class CliK3sScriptService {
           ZITADEL_MASTERKEY: config.zitadelMasterkey || '',
           ZITADEL_DB_ADMIN_PASSWORD: config.zitadelDbAdminPassword || '',
           ZITADEL_DB_USER_PASSWORD: config.zitadelDbUserPassword || '',
-          ZITADEL_DOMAIN: config.zitadelDomain || '',
+          ZITADEL_DOMAIN:
+            config.domainInstall?.hosts.auth || config.zitadelDomain || '',
           ZITADEL_ADMIN_EMAIL:
             config.zitadelAdminEmail || config.adminEmail || '',
           ZITADEL_ADMIN_TEMP_PASSWORD: config.zitadelAdminTempPassword || '',
@@ -239,13 +243,16 @@ export class CliK3sScriptService {
           SSH_CA_PRIVATE_KEY: config.caPrivateKey || '',
           FLUI_NIP_IO_CERT_ENABLED: config.nipIoCertEnabled ? 'true' : '',
           FLUI_ACME_STAGING: config.acmeStaging ? 'true' : '',
+          ...domainScriptEnv(config.domainInstall),
           FLUI_IMAGE_REGISTRY: config.imageRegistry === 'flui' ? 'flui' : '',
           FLUI_REGISTRY_STORAGE_BACKEND:
             config.imageRegistryStorage === 's3' ? 's3' : '',
           // BootstrapSeeder vars — available at envsubst time so API reads them at first boot
           FLUI_CLI_API_KEY: config.fluiApiKey || '',
           PROVIDER_HETZNER_API_KEY:
-            config.provider === 'hetzner' ? config.providerApiKey || '' : '',
+            config.provider === 'hetzner'
+              ? config.providerApiKey || ''
+              : config.dnsHetznerApiKey || '',
           PROVIDER_SCALEWAY_ACCESS_KEY: config.providerScalewayAccessKey || '',
           PROVIDER_SCALEWAY_SECRET_KEY: config.providerScalewaySecretKey || '',
           PROVIDER_OVH_ACCESS_KEY: config.providerOvhAccessKey || '',
