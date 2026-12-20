@@ -198,7 +198,7 @@ export class ClusterDnsReleaseService {
     }
     if (selection.withdraw.length === 0) return;
 
-    const provider = this.dnsProviders.getDnsProviderOrFail(zone.dnsProvider);
+    const provider = this.dnsProviders.forZoneOrFail(zone);
     const deleted: DnsRecordInfo[] = [];
     const failedNames = new Set<string>();
     for (const record of selection.withdraw) {
@@ -260,7 +260,7 @@ export class ClusterDnsReleaseService {
       let error: string | null = null;
       try {
         records = await this.dnsProviders
-          .getDnsProviderOrFail(zone.dnsProvider)
+          .forZoneOrFail(zone)
           .listRecords(zone.providerZoneId);
       } catch (err) {
         error = describeError(err);

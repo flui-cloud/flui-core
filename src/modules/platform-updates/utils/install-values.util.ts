@@ -130,6 +130,50 @@ export function withConfirmed(
   return { values, unproven };
 }
 
+const HOST_LABELS = {
+  FLUI_API_HOST: (base: string) => `api.${base}`,
+  FLUI_WEB_HOST: (base: string) => `app.${base}`,
+  FLUI_AUTH_HOST: (base: string) => `auth.${base}`,
+  FLUI_WEB_APEX_HOST: (base: string) => base,
+};
+
+/**
+ * The control-plane names as the templates wrote them before they were values
+ * of their own, offered for every base domain already a candidate.
+ */
+export function withHostCandidates(
+  candidates: Record<string, string[]>,
+): Record<string, string[]> {
+  const bases = candidates.FLUI_BASE_DOMAIN ?? [];
+  const out = { ...candidates };
+  for (const [name, of] of Object.entries(HOST_LABELS)) {
+    out[name] = [...new Set([...(out[name] ?? []), ...bases.map(of)])];
+  }
+  return out;
+}
+
+/**
+ * The control-plane names of an installation recorded before they were values.
+ * A file rendered by those templates cannot prove them, so they are derived
+ * from the proven base domain exactly as those templates wrote them, and an
+ * update renders the names the installation already answers on. A name some
+ * file tried and could not prove is left missing rather than guessed.
+ */
+export function withDerivedHosts(
+  values: Record<string, string>,
+  unproven: Record<string, string> = {},
+): Record<string, string> {
+  const base = values.FLUI_BASE_DOMAIN;
+  if (!base) return values;
+  const derived: Record<string, string> = {};
+  for (const [name, of] of Object.entries(HOST_LABELS)) {
+    if (values[name] === undefined && unproven[name] === undefined) {
+      derived[name] = of(base);
+    }
+  }
+  return { ...derived, ...values };
+}
+
 /** `manifests/SECRETS`: variable → every `namespace/secret/key` it lives at. */
 export function parseSecretsIndex(text: string): Map<string, string[]> {
   const out = new Map<string, string[]>();

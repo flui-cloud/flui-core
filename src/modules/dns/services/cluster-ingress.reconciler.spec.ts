@@ -88,7 +88,7 @@ function setup(opts: {
     assignments as never,
     kubernetes as never,
     { decrypt: (v: string) => v } as never,
-    { getDnsProviderOrFail: () => provider } as never,
+    { forZoneOrFail: () => provider } as never,
     zoneReconciliation as never,
   );
   return { reconciler, provider, clusters };

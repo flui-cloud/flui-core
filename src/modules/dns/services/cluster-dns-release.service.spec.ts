@@ -87,7 +87,7 @@ function build(setup: Setup = {}) {
     { find: jest.fn(async () => [zone]) } as never,
     { find: jest.fn(async () => setup.assignments ?? []) } as never,
     endpoints as never,
-    { getDnsProviderOrFail: jest.fn(() => provider) } as never,
+    { forZoneOrFail: jest.fn(() => provider) } as never,
     zoneReconciliation as never,
   );
   return { service, provider, zoneReconciliation, endpoints };

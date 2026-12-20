@@ -9,6 +9,7 @@ import {
   secretBearingFiles,
   tagForSlot,
   withConfirmed,
+  withDerivedHosts,
 } from './install-values.util';
 import { sha256 } from './manifest-eligibility.util';
 import { renderManifestFile } from './manifest-render.util';
@@ -234,6 +235,10 @@ ifTemplates('proving against the real templates', () => {
   it('recovers the values and the TLS binding of a nip.io control master', () => {
     const truth = {
       FLUI_BASE_DOMAIN: 'royal-gecko-72.1-2-3-4.nip.io',
+      FLUI_API_HOST: 'api.royal-gecko-72.1-2-3-4.nip.io',
+      FLUI_WEB_HOST: 'app.royal-gecko-72.1-2-3-4.nip.io',
+      FLUI_AUTH_HOST: 'auth.royal-gecko-72.1-2-3-4.nip.io',
+      FLUI_WEB_APEX_HOST: 'royal-gecko-72.1-2-3-4.nip.io',
       FLUI_API_IMAGE_TAG: '0.13.0-rc.8',
       FLUI_WEB_IMAGE_TAG: '0.13.0-rc.8',
       AUTH_MODE: 'local',
@@ -313,5 +318,32 @@ ifInstaller('the installer writing a recorded value', () => {
     const value = 'a"b\\c\nd\te\rf\u0001g\u001fh\u001bi é';
     expect(JSON.parse(run(value))).toBe(value);
     expect(run('plain')).toBe('"plain"');
+  });
+});
+
+describe('the control-plane names of an installation recorded before they were values', () => {
+  it('are derived as the templates of that time wrote them', () => {
+    expect(
+      withDerivedHosts({ FLUI_BASE_DOMAIN: 'tok.1-2-3-4.nip.io' }),
+    ).toEqual({
+      FLUI_BASE_DOMAIN: 'tok.1-2-3-4.nip.io',
+      FLUI_API_HOST: 'api.tok.1-2-3-4.nip.io',
+      FLUI_WEB_HOST: 'app.tok.1-2-3-4.nip.io',
+      FLUI_AUTH_HOST: 'auth.tok.1-2-3-4.nip.io',
+      FLUI_WEB_APEX_HOST: 'tok.1-2-3-4.nip.io',
+    });
+  });
+
+  it('never replace a name the installer recorded', () => {
+    expect(
+      withDerivedHosts({
+        FLUI_BASE_DOMAIN: 'stage.example.com',
+        FLUI_WEB_HOST: 'dashboard.stage.example.com',
+      }).FLUI_WEB_HOST,
+    ).toBe('dashboard.stage.example.com');
+  });
+
+  it('derive nothing without a base domain', () => {
+    expect(withDerivedHosts({ OTHER: 'x' })).toEqual({ OTHER: 'x' });
   });
 });

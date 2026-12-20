@@ -4,7 +4,10 @@ import { Repository } from 'typeorm';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
-import { OidcProviderAdminClient } from '../../oidc/services/oidc-provider-admin.service';
+import {
+  OidcProviderAdminClient,
+  resolveProviderHost,
+} from '../../oidc/services/oidc-provider-admin.service';
 import { OidcIdentityBranding } from '../../oidc/services/oidc-identity-branding.service';
 import { buildSystemNipHostname } from '../../dns/utils/nip-hostname.util';
 import { DashboardConfigService } from '../../platform-updates/web-config/dashboard-config.service';
@@ -60,24 +63,48 @@ const FLUI_PROJECT_ROLES: ReadonlyArray<{ key: string; displayName: string }> =
 /** Frontend dev server URLs registered as additional redirect targets. */
 const FLUI_WEB_DEV_ORIGINS = ['http://localhost:4200'];
 
-const buildWebRedirectUris = (
+/**
+ * The dashboard's own address: the one the installer gave it, nip.io only for
+ * an installation that never had one.
+ */
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === '/') end--;
+  return url.slice(0, end);
+}
+
+const webOrigin = (
   masterIp: string,
   token?: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): string =>
+  withoutTrailingSlashes(env.FRONTEND_URL?.trim() ?? '') ||
+  `https://${buildSystemNipHostname('app', masterIp, token)}`;
+
+export const buildWebRedirectUris = (
+  masterIp: string,
+  token?: string | null,
+  env: NodeJS.ProcessEnv = process.env,
 ): string[] => [
-  `https://${buildSystemNipHostname('app', masterIp, token)}/auth/callback`,
-  ...FLUI_WEB_DEV_ORIGINS.map((o) => `${o}/auth/callback`),
+  ...new Set([
+    `${webOrigin(masterIp, token, env)}/auth/callback`,
+    ...FLUI_WEB_DEV_ORIGINS.map((o) => `${o}/auth/callback`),
+  ]),
 ];
 
-const buildWebPostLogoutUris = (
+export const buildWebPostLogoutUris = (
   masterIp: string,
   token?: string | null,
+  env: NodeJS.ProcessEnv = process.env,
 ): string[] => {
-  const base = `https://${buildSystemNipHostname('app', masterIp, token)}`;
+  const base = webOrigin(masterIp, token, env);
   return [
-    base,
-    `${base}/login?loggedOut=true`,
-    ...FLUI_WEB_DEV_ORIGINS,
-    ...FLUI_WEB_DEV_ORIGINS.map((o) => `${o}/login?loggedOut=true`),
+    ...new Set([
+      base,
+      `${base}/login?loggedOut=true`,
+      ...FLUI_WEB_DEV_ORIGINS,
+      ...FLUI_WEB_DEV_ORIGINS.map((o) => `${o}/login?loggedOut=true`),
+    ]),
   ];
 };
 
@@ -211,11 +238,7 @@ export class OidcBootstrapService {
     }
 
     const kubeconfig = await this.getKubeconfig(cluster);
-    const providerDomain = buildSystemNipHostname(
-      'auth',
-      cluster.masterIpAddress,
-      cluster.nipHostnameToken,
-    );
+    const providerDomain = resolveProviderHost(cluster);
     const issuer = `https://${providerDomain}`;
 
     const ready = await this.oidcProvider.isReady(providerDomain);

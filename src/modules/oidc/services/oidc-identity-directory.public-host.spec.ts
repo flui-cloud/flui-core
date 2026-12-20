@@ -1,7 +1,10 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
 import { OidcIdentityDirectory } from './oidc-identity-directory.service';
-import { resolveProviderPublicHost } from './oidc-provider-admin.service';
+import {
+  resolveProviderHost,
+  resolveProviderPublicHost,
+} from './oidc-provider-admin.service';
 
 const USER = { id: 'u-1', userName: 'ada@example.com' };
 
@@ -83,5 +86,21 @@ describe('resolveProviderPublicHost', () => {
       resolveProviderPublicHost({ ZITADEL_ISSUER: ' http://auth.local:8080 ' }),
     ).toBe('auth.local:8080');
     expect(resolveProviderPublicHost({})).toBe('');
+  });
+});
+
+describe('resolveProviderHost', () => {
+  const cluster = { masterIpAddress: '203.0.113.7', nipHostnameToken: null };
+
+  it('names the provider by its issuer on an installation born on a domain', () => {
+    expect(
+      resolveProviderHost(cluster, {
+        OIDC_ISSUER: 'https://auth.stage.example.com',
+      }),
+    ).toBe('auth.stage.example.com');
+  });
+
+  it('falls back to the nip.io name when no issuer was ever set', () => {
+    expect(resolveProviderHost(cluster, {})).toMatch(/^auth\..*nip\.io$/);
   });
 });

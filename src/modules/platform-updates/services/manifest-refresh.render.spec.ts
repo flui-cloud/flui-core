@@ -29,6 +29,10 @@ const releaseImage = (rel: string): string =>
 
 const TRUTH = {
   FLUI_BASE_DOMAIN: 'royal-gecko-72.1-2-3-4.nip.io',
+  FLUI_API_HOST: 'api.royal-gecko-72.1-2-3-4.nip.io',
+  FLUI_WEB_HOST: 'app.royal-gecko-72.1-2-3-4.nip.io',
+  FLUI_AUTH_HOST: 'auth.royal-gecko-72.1-2-3-4.nip.io',
+  FLUI_WEB_APEX_HOST: 'royal-gecko-72.1-2-3-4.nip.io',
   FLUI_API_IMAGE_TAG: '0.13.0',
   FLUI_WEB_IMAGE_TAG: '0.13.0',
   AUTH_MODE: 'local',
@@ -288,8 +292,12 @@ ifTemplates('a refresh that renders templated files', () => {
     expect(plan.valuesUnavailable).toBeUndefined();
     expect(by['09-flui-api.yaml'].action).toBe('replace');
     expect(by['09-flui-api.yaml'].renderedWith).toEqual([
+      'FLUI_API_HOST',
       'FLUI_API_IMAGE_TAG',
+      'FLUI_AUTH_HOST',
       'FLUI_BASE_DOMAIN',
+      'FLUI_WEB_APEX_HOST',
+      'FLUI_WEB_HOST',
     ]);
     expect(by['10-flui-web.yaml'].action).toBe('unchanged');
     expect(by['12-flui-web-config.yaml'].action).toBe('unchanged');

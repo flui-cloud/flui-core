@@ -120,7 +120,10 @@ describe('DnsZoneReconciliationService.ensureClusterWildcardRecord', () => {
       null as never,
       null as never,
       null as never,
-      { getDnsProviderOrFail: () => provider } as never,
+      {
+        getDnsProviderOrFail: () => provider,
+        forZoneOrFail: () => provider,
+      } as never,
       sandboxOff,
     );
     return { service, createRecord, updateRecord, setRecordValues };
@@ -232,7 +235,7 @@ describe('DnsZoneReconciliationService.ensureWildcardRecord', () => {
       null as never,
       null as never,
       {
-        getDnsProviderOrFail: () => ({
+        forZoneOrFail: () => ({
           listRecords: jest.fn().mockResolvedValue(records),
           createRecord,
         }),
@@ -399,6 +402,7 @@ describe('DnsZoneReconciliationService.inspectClusterWildcard', () => {
       null as never,
       {
         getDnsProviderOrFail: () => ({ listRecords, createRecord }),
+        forZoneOrFail: () => ({ listRecords, createRecord }),
       } as never,
       sandboxOff,
     );
@@ -485,6 +489,7 @@ describe('DnsZoneReconciliationService.retractClusterWildcardRecord', () => {
     r.logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
     r.dnsProviderFactory = {
       getDnsProviderOrFail: jest.fn(() => provider),
+      forZoneOrFail: jest.fn(() => provider),
     };
     const fanOut = jest.fn(async () => undefined);
     r.fanOutDeleteToReplicas = fanOut;

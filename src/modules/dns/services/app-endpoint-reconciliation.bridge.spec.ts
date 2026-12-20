@@ -97,7 +97,7 @@ function setup(
     { findOne: jest.fn(async ({ where }: any) => clusters[where.id]) } as never,
     kube as never,
     { decrypt: (v: string) => v } as never,
-    { getDnsProviderOrFail: () => provider } as never,
+    { forZoneOrFail: () => provider } as never,
     acme as never,
     endpoints as never,
     zones as never,

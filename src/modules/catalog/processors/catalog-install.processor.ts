@@ -96,9 +96,11 @@ import {
   ProjectsService,
 } from '../../projects/projects.service';
 import { SandboxTenantEntity } from '../../sandbox/entities/sandbox-tenant.entity';
-import { OidcProviderAdminClient } from '../../oidc/services/oidc-provider-admin.service';
+import {
+  OidcProviderAdminClient,
+  resolveProviderHost,
+} from '../../oidc/services/oidc-provider-admin.service';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
-import { buildSystemNipHostname } from '../../dns/utils/nip-hostname.util';
 import { stripTrailingSlashes } from '../../../common/utils/url.util';
 import { randomInt, randomUUID } from 'node:crypto';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
@@ -621,11 +623,7 @@ export class CatalogInstallProcessor {
       where: { id: install.clusterId },
     });
     if (!cluster?.masterIpAddress) return null;
-    const providerDomain = buildSystemNipHostname(
-      'auth',
-      cluster.masterIpAddress,
-      cluster.nipHostnameToken,
-    );
+    const providerDomain = resolveProviderHost(cluster);
     return { pat, providerDomain };
   }
 
@@ -672,11 +670,7 @@ export class CatalogInstallProcessor {
       );
       return null;
     }
-    const providerDomain = buildSystemNipHostname(
-      'auth',
-      cluster.masterIpAddress,
-      cluster.nipHostnameToken,
-    );
+    const providerDomain = resolveProviderHost(cluster);
     const project = await this.oidcProvider.findProjectByName(
       pat,
       providerDomain,

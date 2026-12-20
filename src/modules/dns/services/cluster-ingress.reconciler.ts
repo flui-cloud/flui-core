@@ -155,7 +155,7 @@ export class ClusterIngressReconciler {
   ): Promise<number> {
     const zone = assignment.dnsZone;
     if (!zone) return 0;
-    const provider = this.dnsProviders.getDnsProviderOrFail(zone.dnsProvider);
+    const provider = this.dnsProviders.forZoneOrFail(zone);
     let actual: ZoneRecord[];
     try {
       actual = await provider.listRecords(zone.providerZoneId);

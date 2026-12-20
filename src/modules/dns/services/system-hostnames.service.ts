@@ -343,7 +343,7 @@ export class SystemHostnamesService {
     zone: DnsZoneEntity,
     choice: ResolvedChoice,
   ): Promise<void> {
-    const provider = this.dnsProviderFactory.getDnsProvider(zone.dnsProvider);
+    const provider = this.dnsProviderFactory.forZone(zone);
     if (!provider) return;
 
     let records: Awaited<ReturnType<typeof provider.listRecords>>;

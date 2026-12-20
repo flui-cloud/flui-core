@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { HttpService } from '@nestjs/axios';
+import { buildSystemNipHostname } from '../../dns/utils/nip-hostname.util';
 import { firstValueFrom } from 'rxjs';
 
 const DEFAULT_INTERNAL_URL =
@@ -26,6 +27,24 @@ export function resolveProviderPublicHost(
     .trim()
     .replace(/^https?:\/\//, '')
     .split('/')[0];
+}
+
+/**
+ * The issuer names the provider on an installation born on a domain; nip.io is
+ * only the fallback for one that has never had an issuer set.
+ */
+export function resolveProviderHost(
+  cluster: { masterIpAddress?: string; nipHostnameToken?: string | null },
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  return (
+    resolveProviderPublicHost(env) ||
+    buildSystemNipHostname(
+      'auth',
+      cluster.masterIpAddress ?? '',
+      cluster.nipHostnameToken,
+    )
+  );
 }
 
 export function resolveProviderJwksUri(): string {

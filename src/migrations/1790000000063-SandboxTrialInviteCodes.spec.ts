@@ -23,9 +23,8 @@ describe('SandboxTrialInviteCodes1790000000063', () => {
     expect(down[1]).toContain('DROP COLUMN IF EXISTS "inviteCodeHash"');
   });
 
-  it('runs last, right after guests leave the showcase', () => {
+  it('runs right after guests leave the showcase', () => {
     const at = migrations.indexOf(SandboxTrialInviteCodes1790000000063);
     expect(migrations[at - 1].name).toBe('GuestsLeaveShowcase1790000000062');
-    expect(at).toBe(migrations.length - 1);
   });
 });

@@ -33,7 +33,7 @@ describe('AppEndpointReconciliationService.writePrimaryRecord', () => {
     holding = false,
   ) {
     const factory = {
-      getDnsProviderOrFail: jest.fn().mockReturnValue(dnsProvider),
+      forZoneOrFail: jest.fn().mockReturnValue(dnsProvider),
     };
     // Only the provider factory is exercised by this path.
     const service = new AppEndpointReconciliationService(
@@ -275,7 +275,7 @@ describe('AppEndpointReconciliationService.deleteEndpointResources', () => {
       k8s as never,
       { decrypt: jest.fn().mockReturnValue('kubeconfig') } as never,
       {
-        getDnsProviderOrFail: jest.fn().mockReturnValue({ deleteRecord }),
+        forZoneOrFail: jest.fn().mockReturnValue({ deleteRecord }),
       } as never,
       null as never,
       appEndpoints as never,
@@ -408,7 +408,7 @@ describe('AppEndpointReconciliationService.reconcileDnsRecord', () => {
       null as never,
       null as never,
       null as never,
-      { getDnsProviderOrFail: () => dnsProvider } as never,
+      { forZoneOrFail: () => dnsProvider } as never,
       null as never,
       null as never,
       null as never,

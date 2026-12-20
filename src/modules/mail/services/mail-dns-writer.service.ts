@@ -350,7 +350,7 @@ export class MailDnsWriterService implements DnsWriter {
       .sort((a, b) => b.zoneName.length - a.zoneName.length);
 
     for (const zone of candidates) {
-      const provider = this.dnsProviders.getDnsProvider(zone.dnsProvider);
+      const provider = this.dnsProviders.forZone(zone);
       if (provider) return { zone, provider };
       this.logger.warn(
         `Zone ${zone.zoneName} is on ${zone.dnsProvider}, which has no DNS provider registered.`,

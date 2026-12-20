@@ -64,7 +64,7 @@ async function build(
         provide: getRepositoryToken(DnsZoneEntity),
         useValue: { find: jest.fn(async () => zones) },
       },
-      { provide: DnsProviderFactory, useValue: { getDnsProvider: () => dns } },
+      { provide: DnsProviderFactory, useValue: { forZone: () => dns } },
     ],
   }).compile();
   return moduleRef.get(MailDnsWriterService);

@@ -486,9 +486,7 @@ export class WildcardCertificateService {
     scope: string,
   ): Promise<void> {
     try {
-      const dnsProvider = this.dnsProviderFactory.getDnsProviderOrFail(
-        dnsZone.dnsProvider,
-      );
+      const dnsProvider = this.dnsProviderFactory.forZoneOrFail(dnsZone);
       const records = await dnsProvider.listRecords(dnsZone.providerZoneId);
       const acmeLabel = '_acme-challenge';
       const rootZone = dnsZone.zoneName.toLowerCase();

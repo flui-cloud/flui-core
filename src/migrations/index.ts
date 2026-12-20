@@ -120,6 +120,7 @@ import { SandboxTrials1790000000060 } from './1790000000060-SandboxTrials';
 import { SandboxSettings1790000000061 } from './1790000000061-SandboxSettings';
 import { GuestsLeaveShowcase1790000000062 } from './1790000000062-GuestsLeaveShowcase';
 import { SandboxTrialInviteCodes1790000000063 } from './1790000000063-SandboxTrialInviteCodes';
+import { DnsZoneProviderZoneName1790000000064 } from './1790000000064-DnsZoneProviderZoneName';
 
 // Explicit array, not a dist glob: nest build webpack-bundles to one file,
 // so a `dist/migrations/*.js` glob resolves to nothing at runtime.
@@ -247,4 +248,5 @@ export const migrations = [
   SandboxSettings1790000000061,
   GuestsLeaveShowcase1790000000062,
   SandboxTrialInviteCodes1790000000063,
+  DnsZoneProviderZoneName1790000000064,
 ];

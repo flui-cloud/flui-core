@@ -21,6 +21,8 @@ import {
   proveInstallValues,
   secretBearingFiles,
   withConfirmed,
+  withDerivedHosts,
+  withHostCandidates,
 } from '../utils/install-values.util';
 import { placeholdersIn } from '../utils/manifest-render.util';
 import { seenFor } from '../utils/confirmed-values.util';
@@ -29,7 +31,6 @@ import {
   mostProvenRef,
   pinRunningTags,
   proofFilesFor,
-  provableNames,
   provenTransforms,
   reconstructionReason,
   valuesToAdd,
@@ -173,17 +174,19 @@ export class InstallValuesService {
     }
     const proof = proveInstallValues({
       files: proofFilesFor(onMaster, perRef, record),
-      candidates,
+      candidates: withHostCandidates(candidates),
       ingressTls: record.transforms.ingressTls ?? {
         secretName: SYSTEM_TLS_SECRET,
       },
       secretVariables,
     });
 
-    const { values, unproven } = withConfirmed(
+    const confirmed = withConfirmed(
       record,
       pinRunningTags(proof, slots, running),
     );
+    const values = withDerivedHosts(confirmed.values, confirmed.unproven);
+    const { unproven } = confirmed;
     const transforms = provenTransforms(
       record.transforms.ingressTls || proof.ingressTlsFiles.length === 0
         ? record.transforms

@@ -116,6 +116,16 @@ export function candidateValues(
     ),
   ];
 
+  const hostOf = (url?: string) =>
+    url?.replace(/^https?:\/\//, '').split('/', 1)[0] || undefined;
+  const onBases = (label: string) =>
+    baseDomains.map((d) => (d ? `${label}.${d}` : null));
+  const webHosts = [
+    hostOf(apiConfig.FRONTEND_URL),
+    hostOf(env.FRONTEND_URL),
+    ...onBases('app'),
+  ];
+
   const out: Record<string, Array<string | null | undefined>> = {
     CLUSTER_ID: [cluster.id, env.CLUSTER_ID],
     CLUSTER_NAME: [cluster.name, env.CLUSTER_NAME],
@@ -137,6 +147,19 @@ export function candidateValues(
     ],
     NIP_HOSTNAME_TOKEN: ['', token],
     FLUI_BASE_DOMAIN: baseDomains,
+    FLUI_API_HOST: [
+      hostOf(apiConfig.API_BASE_URL),
+      hostOf(env.API_BASE_URL),
+      ...routeHosts.filter((h) => h.startsWith('api.')),
+      ...onBases('api'),
+    ],
+    FLUI_WEB_HOST: webHosts,
+    FLUI_AUTH_HOST: [
+      hostOf(apiConfig.OIDC_ISSUER),
+      hostOf(env.OIDC_ISSUER),
+      ...onBases('auth'),
+    ],
+    FLUI_WEB_APEX_HOST: [...baseDomains, ...webHosts],
     AUTH_MODE: [apiConfig.AUTH_MODE, env.AUTH_MODE, 'local', 'oidc'],
     // The installer names the identity provider auth.<base domain>; a domain
     // moved later leaves that address only in the files it rendered.

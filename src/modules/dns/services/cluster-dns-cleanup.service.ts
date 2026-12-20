@@ -32,7 +32,7 @@ export class ClusterDnsCleanupService {
     zone: DnsZoneEntity,
     clusterId: string,
   ): Promise<number> {
-    const provider = this.dnsProviderFactory.getDnsProvider(zone.dnsProvider);
+    const provider = this.dnsProviderFactory.forZone(zone);
     if (!provider) return 0;
 
     let records;

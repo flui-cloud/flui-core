@@ -132,7 +132,7 @@ function build(opts: Opts = {}) {
       }),
     } as never,
     { assertClaimable } as never,
-    { getDnsProvider: jest.fn(() => ({ listRecords })) } as never,
+    { forZone: jest.fn(() => ({ listRecords })) } as never,
   );
   return { service, listRecords, assertClaimable };
 }

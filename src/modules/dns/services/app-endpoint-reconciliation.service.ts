@@ -712,9 +712,7 @@ export class AppEndpointReconciliationService {
     if (!endpoint.dnsRecordId || !endpoint.clusterDnsZone) return;
     const dnsZone = endpoint.clusterDnsZone.dnsZone;
     try {
-      const dnsProvider = this.dnsProviderFactory.getDnsProviderOrFail(
-        dnsZone.dnsProvider,
-      );
+      const dnsProvider = this.dnsProviderFactory.forZoneOrFail(dnsZone);
       await dnsProvider.deleteRecord(
         dnsZone.providerZoneId,
         endpoint.dnsRecordId,
@@ -744,9 +742,7 @@ export class AppEndpointReconciliationService {
     const dnsZone = endpoint.clusterDnsZone?.dnsZone;
     if (!dnsZone || endpoint.hostnameMode === HostnameMode.IP) return null;
     const cluster = await this.getCluster(endpoint.clusterId);
-    const provider = this.dnsProviderFactory.getDnsProviderOrFail(
-      dnsZone.dnsProvider,
-    );
+    const provider = this.dnsProviderFactory.forZoneOrFail(dnsZone);
     const records = await provider.listRecords(dnsZone.providerZoneId);
     const recordName = resolveRecordName(endpoint.fqdn, dnsZone.zoneName);
     const type = endpoint.dnsRecordType ?? DnsRecordType.A;
@@ -987,9 +983,7 @@ export class AppEndpointReconciliationService {
     const dnsZone = endpoint.clusterDnsZone.dnsZone;
     let primaryDeleteError: unknown;
     try {
-      const dnsProvider = this.dnsProviderFactory.getDnsProviderOrFail(
-        dnsZone.dnsProvider,
-      );
+      const dnsProvider = this.dnsProviderFactory.forZoneOrFail(dnsZone);
       const recordName = resolveRecordName(endpoint.fqdn, dnsZone.zoneName);
       const values = await this.findRecordsByNameType(
         dnsProvider,
@@ -1459,9 +1453,7 @@ export class AppEndpointReconciliationService {
     recordValues: string[],
     ttl: number,
   ): Promise<DnsRecordInfo> {
-    const dnsProvider = this.dnsProviderFactory.getDnsProviderOrFail(
-      dnsZone.dnsProvider,
-    );
+    const dnsProvider = this.dnsProviderFactory.forZoneOrFail(dnsZone);
 
     const labels = {
       'managed-by': 'flui-cloud',
@@ -1537,9 +1529,7 @@ export class AppEndpointReconciliationService {
     const wildcardName = ['*', ...labels.slice(1)].join('.');
 
     try {
-      const dnsProvider = this.dnsProviderFactory.getDnsProviderOrFail(
-        dnsZone.dnsProvider,
-      );
+      const dnsProvider = this.dnsProviderFactory.forZoneOrFail(dnsZone);
       const records = await dnsProvider.listRecords(dnsZone.providerZoneId);
       const wildcard = records.filter(
         (r) => r.name === wildcardName && r.type === recordType,

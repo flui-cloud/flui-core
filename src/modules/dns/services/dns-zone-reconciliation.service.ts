@@ -303,9 +303,7 @@ export class DnsZoneReconciliationService {
     const wanted = clusterWildcardRecord(assignment, zone);
     if (!wanted) return state;
 
-    const provider = this.dnsProviderFactory.getDnsProviderOrFail(
-      zone.dnsProvider,
-    );
+    const provider = this.dnsProviderFactory.forZoneOrFail(zone);
     await provider.setRecordValues({
       zoneId: zone.providerZoneId,
       type: wanted.type,
@@ -353,9 +351,7 @@ export class DnsZoneReconciliationService {
     const wanted = clusterWildcardRecord(assignment, zone);
     if (!wanted) return state;
 
-    const provider = this.dnsProviderFactory.getDnsProviderOrFail(
-      zone.dnsProvider,
-    );
+    const provider = this.dnsProviderFactory.forZoneOrFail(zone);
     const records = await provider.listRecords(zone.providerZoneId);
     const existing = records.filter(
       (r) => r.name === wanted.name && r.type === wanted.type,
@@ -401,7 +397,7 @@ export class DnsZoneReconciliationService {
       const records =
         listed ??
         (await this.dnsProviderFactory
-          .getDnsProviderOrFail(zone.dnsProvider)
+          .forZoneOrFail(zone)
           .listRecords(zone.providerZoneId));
       const existing = records
         .filter((r) => r.name === wanted.name && r.type === wanted.type)
@@ -441,9 +437,7 @@ export class DnsZoneReconciliationService {
     zone: DnsZoneEntity,
     wanted: ExpectedDnsRecord,
   ): Promise<'published' | 'present' | 'foreign' | 'unknown'> {
-    const provider = this.dnsProviderFactory.getDnsProviderOrFail(
-      zone.dnsProvider,
-    );
+    const provider = this.dnsProviderFactory.forZoneOrFail(zone);
 
     let existing: DnsRecordInfo | undefined;
     try {
@@ -574,7 +568,12 @@ export class DnsZoneReconciliationService {
    * cluster master IP (label-free, value-predicated — safe on Scaleway too).
    */
   async reconcileTarget(
-    target: { dnsProvider: DnsProvider; providerZoneId: string },
+    target: {
+      dnsProvider: DnsProvider;
+      providerZoneId: string;
+      zoneName?: string;
+      providerZoneName?: string | null;
+    },
     plan: ZoneReconcilePlan,
     opts?: { dryRun?: boolean },
   ): Promise<ReplicaDiffReport> {
@@ -592,9 +591,13 @@ export class DnsZoneReconciliationService {
     let provider: IDnsProvider;
     let actual: DnsRecordInfo[];
     try {
-      provider = this.dnsProviderFactory.getDnsProviderOrFail(
-        target.dnsProvider,
-      );
+      provider = target.zoneName
+        ? this.dnsProviderFactory.forZoneOrFail({
+            dnsProvider: target.dnsProvider,
+            zoneName: target.zoneName,
+            providerZoneName: target.providerZoneName,
+          })
+        : this.dnsProviderFactory.getDnsProviderOrFail(target.dnsProvider);
       actual = await provider.listRecords(target.providerZoneId);
     } catch (err) {
       report.errors.push(err instanceof Error ? err.message : String(err));
@@ -756,7 +759,12 @@ export class DnsZoneReconciliationService {
     const plan = await this.buildExpectation(zone);
 
     const primary = await this.reconcileTarget(
-      { dnsProvider: zone.dnsProvider, providerZoneId: zone.providerZoneId },
+      {
+        dnsProvider: zone.dnsProvider,
+        providerZoneId: zone.providerZoneId,
+        zoneName: zone.zoneName,
+        providerZoneName: zone.providerZoneName,
+      },
       plan,
     );
     this.logReport(zone.zoneName, 'primary', primary);

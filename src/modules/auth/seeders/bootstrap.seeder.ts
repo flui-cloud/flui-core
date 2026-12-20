@@ -41,6 +41,7 @@ import {
   PROVIDER_BOOTSTRAP_SEEDER_REGISTRY,
   ProviderBootstrapSeederRegistration,
 } from '../../providers/core/tokens';
+import type { ProviderBootstrapCredentials } from '../../providers/core/interfaces/provider-bootstrap-seeder.interface';
 import { FirewallDesiredStateService } from '../../infrastructure/firewalls/services/firewall-desired-state.service';
 import { FirewallProviderFactory } from '../../providers/core/factories/firewall-provider.factory';
 import { BillingIntervalsService } from '../../infrastructure/clusters/services/billing-intervals.service';
@@ -368,28 +369,8 @@ export class BootstrapSeeder implements OnModuleInit {
       );
       return;
     }
-
-    const existingToken = await this.apiTokenRepo.findOne({
-      where: { provider: cloudProvider, is_active: true },
-    });
-    if (existingToken) {
-      this.logger.debug(`Provider token for ${cloudProvider} already seeded`);
-    } else {
-      await this.apiTokenRepo.save({
-        provider: cloudProvider,
-        credential_type: credentials.credentialType,
-        label: credentials.label,
-        notes:
-          credentials.notes ||
-          'Auto-seeded from flui-secrets at cluster bootstrap',
-        encrypted_token: this.keyStorage.encryptKeyToString(credentials.token),
-        encrypted_access_key: credentials.accessKey
-          ? this.keyStorage.encryptKeyToString(credentials.accessKey)
-          : undefined,
-        is_active: true,
-      });
-      this.logger.log(`✅ Provider credentials seeded (${cloudProvider})`);
-    }
+    await this.seedProviderToken(cloudProvider, credentials);
+    await this.seedOtherProviderTokens(cloudProvider);
 
     const existingConfig = await this.providerConfigRepo.findOne({
       where: { provider: cloudProvider },
@@ -416,6 +397,46 @@ export class BootstrapSeeder implements OnModuleInit {
       metadata: { source: 'bootstrap-seeder' },
     });
     this.logger.log(`✅ Provider configuration seeded (${cloudProvider})`);
+  }
+
+  private async seedProviderToken(
+    provider: CloudProvider,
+    credentials: ProviderBootstrapCredentials,
+  ): Promise<void> {
+    const existingToken = await this.apiTokenRepo.findOne({
+      where: { provider, is_active: true },
+    });
+    if (existingToken) {
+      this.logger.debug(`Provider token for ${provider} already seeded`);
+      return;
+    }
+    await this.apiTokenRepo.save({
+      provider,
+      credential_type: credentials.credentialType,
+      label: credentials.label,
+      notes:
+        credentials.notes ||
+        'Auto-seeded from flui-secrets at cluster bootstrap',
+      encrypted_token: this.keyStorage.encryptKeyToString(credentials.token),
+      encrypted_access_key: credentials.accessKey
+        ? this.keyStorage.encryptKeyToString(credentials.accessKey)
+        : undefined,
+      is_active: true,
+    });
+    this.logger.log(`✅ Provider credentials seeded (${provider})`);
+  }
+
+  /**
+   * A second provider's key handed over at install — the one holding the DNS
+   * zone of an installation born on a domain. Only the key is kept: whether
+   * that provider also builds clusters is decided later, by a person.
+   */
+  private async seedOtherProviderTokens(primary: CloudProvider): Promise<void> {
+    for (const { provider, service } of this.bootstrapSeeders ?? []) {
+      if (provider === primary) continue;
+      const credentials = service.buildCredentials(process.env);
+      if (credentials) await this.seedProviderToken(provider, credentials);
+    }
   }
 
   private findSeeder(provider: CloudProvider) {

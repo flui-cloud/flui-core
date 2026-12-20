@@ -22,6 +22,11 @@ export class DnsZoneEntity {
   @Column({ type: 'varchar' })
   zoneName: string;
 
+  // The provider's own zone when this one is a name inside it (stage.example.com
+  // kept in example.com); null when the provider holds this zone itself.
+  @Column({ type: 'varchar', nullable: true })
+  providerZoneName?: string | null;
+
   @Column({ type: 'enum', enum: DnsProvider })
   dnsProvider: DnsProvider;
 

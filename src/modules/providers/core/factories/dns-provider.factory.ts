@@ -2,6 +2,7 @@ import { Injectable, Inject, Optional, Logger } from '@nestjs/common';
 import { DnsProvider } from '../../enums/dns-provider.enum';
 import { IDnsProvider } from '../../interfaces/dns-provider.interface';
 import { DNS_PROVIDER_REGISTRY, DnsProviderRegistration } from '../tokens';
+import { ZoneScopedDnsProvider } from '../zone-scoped-dns-provider';
 
 @Injectable()
 export class DnsProviderFactory {
@@ -48,6 +49,33 @@ export class DnsProviderFactory {
       );
     }
     return dnsProvider;
+  }
+
+  /**
+   * The provider as a Flui zone sees it: names relative to the zone, even when
+   * the zone is kept inside a larger one of the provider.
+   */
+  forZone(zone: {
+    dnsProvider: DnsProvider;
+    zoneName: string;
+    providerZoneName?: string | null;
+  }): IDnsProvider | null {
+    const provider = this.getDnsProvider(zone.dnsProvider);
+    if (!provider || !zone.providerZoneName) return provider;
+    return new ZoneScopedDnsProvider(
+      provider,
+      zone.zoneName,
+      zone.providerZoneName,
+    );
+  }
+
+  forZoneOrFail(zone: {
+    dnsProvider: DnsProvider;
+    zoneName: string;
+    providerZoneName?: string | null;
+  }): IDnsProvider {
+    this.getDnsProviderOrFail(zone.dnsProvider);
+    return this.forZone(zone) as IDnsProvider;
   }
 
   getSupportedProviders(): DnsProvider[] {

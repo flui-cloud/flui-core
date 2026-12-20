@@ -36,20 +36,26 @@ export class DnsZoneService {
     );
 
     let providerZoneId = dto.providerZoneId;
+    let providerZoneName: string | null = null;
 
     if (!providerZoneId) {
-      const zone = await dnsProvider.getZoneByName(dto.zoneName);
-      if (!zone) {
+      const found = await this.findProviderZone(dnsProvider, dto.zoneName);
+      if (!found) {
         throw new BadRequestException(
           `Zone ${dto.zoneName} not found in provider ${dto.dnsProvider}. ` +
-            `Make sure the zone exists in your DNS provider account before registering it here.`,
+            `Make sure the zone, or a zone that contains it, exists in your DNS provider account before registering it here.`,
         );
       }
-      providerZoneId = zone.zoneId;
+      providerZoneId = found.zoneId;
+      if (found.zoneName !== dto.zoneName) providerZoneName = found.zoneName;
     }
 
     const existing = await this.dnsZoneRepository.findOne({
-      where: { providerZoneId, dnsProvider: dto.dnsProvider },
+      where: {
+        providerZoneId,
+        dnsProvider: dto.dnsProvider,
+        zoneName: dto.zoneName,
+      },
     });
 
     if (existing) {
@@ -61,11 +67,25 @@ export class DnsZoneService {
     const zone = this.dnsZoneRepository.create({
       providerZoneId,
       zoneName: dto.zoneName,
+      providerZoneName,
       dnsProvider: dto.dnsProvider,
       description: dto.description ?? null,
     });
 
     return await this.dnsZoneRepository.save(zone);
+  }
+
+  private async findProviderZone(
+    dnsProvider: { getZoneByName(name: string): Promise<DnsZoneInfo | null> },
+    zoneName: string,
+  ): Promise<{ zoneId: string; zoneName: string } | null> {
+    const labels = zoneName.replace(/\.$/, '').split('.');
+    for (let i = 0; i < labels.length - 1; i++) {
+      const candidate = labels.slice(i).join('.');
+      const zone = await dnsProvider.getZoneByName(candidate);
+      if (zone) return { zoneId: zone.zoneId, zoneName: candidate };
+    }
+    return null;
   }
 
   async listZones(): Promise<DnsZoneEntity[]> {
