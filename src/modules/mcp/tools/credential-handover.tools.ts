@@ -416,11 +416,11 @@ export const CREDENTIAL_HANDOVER_TOOLS: ToolDef[] = [
 
   defineTool({
     name: 'provider_credentials_request',
-    routes: ['GET /management/providers'],
+    routes: ['GET /management/providers', 'GET /management/configurations'],
     description:
-      'Ask a PERSON to supply or replace an infrastructure provider credential (Hetzner, Scaleway and the rest) — needed before a cluster can be created, and the same credential a DNS zone on that provider uses. ' +
+      'Ask a PERSON to supply or replace an infrastructure provider credential (Hetzner, Scaleway and the rest) — needed before a cluster can be created, for backups kept on a second provider, and the same credential a DNS zone on that provider uses. ' +
       'The provider key is a credential: you must never hold or relay it, and there is no argument for it here. ' +
-      'Returns which providers are configured and which are not. This one has no command: the person does it in the dashboard, and you relay where.',
+      'Returns which providers are connected and a `flui provider connect` command for the person to run; the dashboard does the same under Administration → Providers.',
     scope: MCP_SCOPE.INFRA_READ,
     inputSchema: {
       provider: z
@@ -429,23 +429,34 @@ export const CREDENTIAL_HANDOVER_TOOLS: ToolDef[] = [
         .describe('Which provider to ask about. Never a credential.'),
     },
     run: async (args, ctx) => {
-      const providers = await ctx.api.get<
-        Array<{
-          name?: string;
-          id?: string;
-          configured?: boolean;
-          enabled?: boolean;
-        }>
-      >('/management/providers');
-      const all = Array.isArray(providers) ? providers : [];
-      const seen = all.map((p) => ({
-        provider: p.name ?? p.id,
-        configured: p.configured ?? false,
-        enabled: p.enabled ?? false,
-      }));
+      const [definitions, configurations] = await Promise.all([
+        ctx.api.get<Array<{ id?: string; enabled?: boolean }>>(
+          '/management/providers',
+        ),
+        ctx.api.get<Array<{ provider?: string; status?: string }>>(
+          '/management/configurations',
+        ),
+      ]);
+      const connected = new Map(
+        (Array.isArray(configurations) ? configurations : []).map((c) => [
+          c.provider,
+          c.status,
+        ]),
+      );
+      const seen = (Array.isArray(definitions) ? definitions : [])
+        .filter((d) => d.enabled !== false)
+        .map((d) => ({
+          provider: d.id,
+          configured: connected.has(d.id),
+          status: connected.get(d.id) ?? null,
+        }));
       const asked = args.provider
         ? seen.find((p) => p.provider === args.provider)
         : undefined;
+      const replace = asked?.configured ? ' --replace' : '';
+      const command = args.provider
+        ? `flui provider connect ${args.provider}${replace}`
+        : 'flui provider connect <provider>';
 
       return {
         providers: seen,
@@ -453,9 +464,9 @@ export const CREDENTIAL_HANDOVER_TOOLS: ToolDef[] = [
           ? { provider: args.provider, configured: asked?.configured ?? false }
           : {}),
         note: `A provider credential is stored encrypted and is never readable back. ${STOP_AND_CARRY_ON}`,
-        ...inTheDashboard(
-          'Management → Providers',
-          'they choose the provider and paste its key there',
+        ...runCommand(
+          command,
+          args.provider ? `Connect ${args.provider}` : 'Connect a provider',
         ),
       };
     },

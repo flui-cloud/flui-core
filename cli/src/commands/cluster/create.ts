@@ -15,6 +15,7 @@ import {
 import { installOnOwnedHost } from '../../lib/owned-host-install-command';
 import { closeNestApp, getNestApp } from '../../lib/nest-app';
 import { CliSshService } from '../../services/cli-ssh.service';
+import { operationStepLine } from '../../lib/operation-step-line';
 
 const BYOS = 'byos';
 
@@ -460,11 +461,7 @@ export default class ClusterCreate extends Command {
         totalSteps: number;
         metadata?: any;
       }>(`/infrastructure/operations/${operationId}`);
-      const pct =
-        op.totalSteps > 0
-          ? Math.round((op.currentStepIndex / op.totalSteps) * 100)
-          : 0;
-      waitSpinner.text = `Creating cluster… ${pct}% (step ${op.currentStepIndex}/${op.totalSteps})`;
+      waitSpinner.text = `Creating cluster… ${operationStepLine(op)}`;
 
       if (op.status === 'COMPLETED') {
         waitSpinner.succeed(chalk.green(`Cluster "${clusterName}" created`));

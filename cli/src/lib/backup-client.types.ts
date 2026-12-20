@@ -153,8 +153,9 @@ export interface QuickSetupOptions {
   primary: {
     provider: string;
     ready: boolean;
-    needsScalewayConnection?: boolean;
+    needsConnection?: boolean;
     reason?: string;
+    message?: string;
   };
 }
 

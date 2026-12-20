@@ -6,6 +6,7 @@ import { ConfigStorage } from '../../lib/config-storage';
 import { listClusters } from '../../lib/cluster-listing';
 import { confirmByTypingPrompt } from '../../lib/prompts';
 import { GIVE_BACK_PASSWORD_NOTE } from '../../lib/own-server-give-back';
+import { operationStepLine } from '../../lib/operation-step-line';
 
 const POLL_INTERVAL_MS = 5000;
 const MAX_WAIT_MS = 600_000;
@@ -198,14 +199,10 @@ export default class ClusterDestroy extends Command {
         totalSteps: number;
         metadata?: any;
       }>(`/infrastructure/operations/${operationId}`);
-      const pct =
-        op.totalSteps > 0
-          ? Math.round((op.currentStepIndex / op.totalSteps) * 100)
-          : 0;
       const givenBack = op.metadata?.givenBack as GivenBack[] | undefined;
       waitSpinner.text = givenBack?.length
         ? `Deleting cluster… ${op.metadata.message}`
-        : `Deleting cluster… ${pct}% (step ${op.currentStepIndex}/${op.totalSteps})`;
+        : `Deleting cluster… ${operationStepLine(op)}`;
 
       if (op.status === 'COMPLETED') {
         waitSpinner.succeed(chalk.green(`Cluster "${clusterName}" destroyed`));

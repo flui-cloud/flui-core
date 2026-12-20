@@ -71,13 +71,13 @@ export default class BackupQuickSetup extends Command {
       // Not an error: the answer to "can this be set up" is no, and the reason
       // is the thing to act on.
       this.log(
-        `  Ready      ${chalk.yellow('no')} — ${options.primary.reason}`,
+        `  Ready      ${chalk.yellow('no')} — ${options.primary.message ?? options.primary.reason}`,
       );
-      if (options.primary.needsScalewayConnection) {
+      if (options.primary.needsConnection) {
         this.log('');
         this.log(
           chalk.dim(
-            '  Connect the provider that will hold the backups, then run this again.',
+            '  Connect the provider that will hold the backups with `flui provider connect <provider>` (or in the dashboard, under Administration → Providers), then run this again.',
           ),
         );
       }

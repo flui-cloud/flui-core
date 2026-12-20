@@ -1,6 +1,7 @@
 import chalk from 'chalk';
 import ora from 'ora';
 import { ApiClient } from './api-client';
+import { operationStepLine } from './operation-step-line';
 
 const POLL_INTERVAL_MS = 5000;
 const MAX_WAIT_MS = 3_600_000;
@@ -171,7 +172,7 @@ export async function followRebuild(
       currentStepIndex: number;
       totalSteps: number;
       errorMessage?: string;
-      metadata?: { apps?: ResultApp[] };
+      metadata?: { apps?: ResultApp[]; operationSteps?: unknown };
     };
     try {
       op = await apiClient.get(`/infrastructure/operations/${operationId}`);
@@ -186,7 +187,7 @@ export async function followRebuild(
       fresh.forEach(printResultApp);
       spinner.start();
     }
-    spinner.text = `Rebuilding… ${op.currentStepIndex}/${op.totalSteps}`;
+    spinner.text = `Rebuilding… ${operationStepLine(op)}`;
 
     if (op.status === 'COMPLETED') {
       spinner.stop();

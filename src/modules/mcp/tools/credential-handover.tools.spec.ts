@@ -66,7 +66,11 @@ const REPLIES: Record<string, unknown> = {
   '/repositories/github-app/packages-pat/status': { configured: false },
   '/mail/connections': [],
   '/backup-destinations': [],
-  '/management/providers': [{ name: 'hetzner', configured: false }],
+  '/management/providers': [
+    { id: 'hetzner', enabled: true },
+    { id: 'scaleway', enabled: true },
+  ],
+  '/management/configurations': [{ provider: 'hetzner', status: 'active' }],
   '/inference/connections': [],
   '/registry/storage': { backend: 's3', connected: false },
   '/registry/storage/buckets': [],
@@ -156,6 +160,7 @@ describe('what a hand-off hands back', () => {
     'mail_provider_request',
     'backup_destination_request',
     'registry_storage_request',
+    'provider_credentials_request',
     'sign_in_provider_request',
   ])('%s carries the relay-only instruction', async (name) => {
     const tool = CREDENTIAL_HANDOVER_TOOLS.find(
@@ -170,6 +175,21 @@ describe('what a hand-off hands back', () => {
    * would have carried two credentials into a shell history. The CLI now
    * prompts for them, and the command this hands over must not name them.
    */
+  it('reads which providers are connected from their configurations, and hands over the matching command', async () => {
+    const tool = CREDENTIAL_HANDOVER_TOOLS.find(
+      (t) => t.name === 'provider_credentials_request',
+    ) as ToolDef;
+    const result = await resultOf(tool);
+    expect(result.providers).toEqual([
+      { provider: 'hetzner', configured: true, status: 'active' },
+      { provider: 'scaleway', configured: false, status: null },
+    ]);
+    expect(result.configured).toBe(true);
+    expect((result.cliAction as { command: string }).command).toBe(
+      'flui provider connect hetzner --replace',
+    );
+  });
+
   it('never puts the object-storage keys in the relayed command', async () => {
     const tool = CREDENTIAL_HANDOVER_TOOLS.find(
       (t) => t.name === 'backup_destination_request',

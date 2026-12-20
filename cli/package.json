@@ -122,6 +122,9 @@
       "network": {
         "description": "Private networks: the ones a provider offers and the ones Flui builds"
       },
+      "provider": {
+        "description": "The cloud providers this installation holds a key for"
+      },
       "iam": {
         "description": "Access management: roles, grants (role bindings) and groups"
       },

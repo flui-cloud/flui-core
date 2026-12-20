@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
  * "never a credential inside a skill" rule made structural rather than
  * remembered.
  */
-export const AGENT_SKILL_VERSION = '1.6.0';
+export const AGENT_SKILL_VERSION = '1.7.0';
 
 /** What the agent stores it as. Claude Code and its kin read `SKILL.md`. */
 export const AGENT_SKILL_FILENAME = 'SKILL.md';
@@ -159,6 +159,21 @@ non-administrator is allowed on — until \`done\` is true, then report the real
 outcome. Never claim something finished before \`done\`, and on \`FAILED\` relay
 the exact \`error\` rather than retrying.
 
+## A push builds; a release is a separate decision
+
+For an application built from a repository, every push to its branch builds a
+new version and records it (\`app_releases\`). Whether that version is also
+released depends on one setting, \`deployOnPush\` in \`app_get\`:
+
+- **off** (the default): nothing changes on the running application until a
+  release is asked for with \`app_deploy\`. Do not tell anyone a push is live
+  because the build succeeded.
+- **on**: each new build is released as soon as it succeeds. A version
+  released by hand stays until the next push builds a newer one.
+
+\`app_auto_deploy\` changes the setting. Turning it on sends every future push
+straight to the running application: do it only when the person asked for it.
+
 ## Some calls wait for a person to approve them
 
 A call that changes something may come back with \`status\` set to
@@ -200,7 +215,7 @@ has a tool that asks for it without ever carrying it:
 \`sign_in_provider_request\` (GitHub or Google sign-in for a demo's guests) and
 \`user_invite_request\`. None of them has an argument that could hold a value.
 Each answers whether the thing is configured and hands back either a command to
-relay or the screen the person opens — three of them have no command yet and
+relay or the screen the person opens — two of them have no command yet and
 name a dashboard section instead, which is the whole answer for those, not a
 sign that something is missing. An invite link is itself a credential: it is
 never returned to you and never belongs in a transcript.

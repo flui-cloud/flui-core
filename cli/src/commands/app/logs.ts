@@ -4,15 +4,19 @@ import ora from 'ora';
 import { CliAppService } from '../../lib/services/cli-app.service';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
 import { envFlag, linkedAppTarget } from '../../lib/repo-link/linked-env';
+import { logsSince } from '../../lib/log-since';
 
 export default class AppLogs extends Command {
-  static readonly description = 'Fetch logs for an application';
+  static readonly description =
+    'Fetch logs for an application. Without --since it reads the last 24 hours. Each service declared in flui.yaml (a database, a cache) is an application of its own: pass its name to read its logs.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> my-api',
     '<%= config.bin %> <%= command.id %> my-api --level error',
     '<%= config.bin %> <%= command.id %> my-api --tail 500',
     '<%= config.bin %> <%= command.id %> my-api --search "connection refused"',
+    '<%= config.bin %> <%= command.id %> my-api --since 30m',
+    '<%= config.bin %> <%= command.id %> my-api --since 2026-12-20T09:00:00Z --stream stderr',
   ];
 
   static readonly args = {
@@ -44,6 +48,14 @@ export default class AppLogs extends Command {
       char: 's',
       description: 'Full-text search query',
     }),
+    since: Flags.string({
+      description:
+        'How far back to read: a duration (30m, 2h, 7d) or a date (default: 24h)',
+    }),
+    stream: Flags.string({
+      description: 'Only standard output or only standard error',
+      options: ['stdout', 'stderr'],
+    }),
     output: Flags.string({
       char: 'o',
       description: 'Output format',
@@ -59,6 +71,12 @@ export default class AppLogs extends Command {
       app: args.name,
       cluster: flags.cluster,
     }).catch((error: Error) => this.error(error.message));
+    let start: string | undefined;
+    try {
+      start = flags.since ? logsSince(flags.since) : undefined;
+    } catch (error) {
+      this.error((error as Error).message);
+    }
     const spinner = ora(`Fetching logs for "${target.app}"...`).start();
 
     try {
@@ -74,6 +92,8 @@ export default class AppLogs extends Command {
         level: flags.level,
         tail: flags.tail,
         search: flags.search,
+        stream: flags.stream,
+        start,
       });
 
       spinner.stop();

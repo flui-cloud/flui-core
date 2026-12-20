@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import ora from 'ora';
 import { CliNodeService } from '../../lib/services/cli-node.service';
 import { resolveCluster } from '../../lib/resolve-cluster';
+import { operationStepLine } from '../../lib/operation-step-line';
 
 const POLL_INTERVAL_MS = 4000;
 const MAX_WAIT_MS = 300_000; // 5 min
@@ -197,11 +198,7 @@ export default class NodeRemove extends Command {
   ): Promise<boolean> {
     try {
       const op = await service.getOperationStatus(operationId);
-      const pct =
-        op.totalSteps > 0
-          ? Math.round((op.currentStepIndex / op.totalSteps) * 100)
-          : 0;
-      waitSpinner.text = `Draining and deleting… ${pct}% (step ${op.currentStepIndex}/${op.totalSteps})`;
+      waitSpinner.text = `Draining and deleting… ${operationStepLine(op)}`;
 
       if (op.status === 'COMPLETED') {
         const warned = op.metadata?.warnings?.some(
