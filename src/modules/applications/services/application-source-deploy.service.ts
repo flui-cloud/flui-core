@@ -109,6 +109,7 @@ import {
 } from '../utils/endpoint-failure.util';
 import { EndpointDiagnosisService } from '../../scaling/services/endpoint-diagnosis.service';
 import { FluiRegistryPublisherService } from '../../flui-registry/services/flui-registry-publisher.service';
+import { manifestResourcesToApplication } from '../utils/manifest-resources.util';
 
 const ENDPOINT_SPEC_METADATA_KEY = 'flui.endpoint.spec';
 
@@ -1326,12 +1327,7 @@ export class ApplicationSourceDeployService {
   }
 
   private resolveResources(manifest: ApplicationManifest) {
-    const r = manifest.deploy.resources;
-    if (!r) return undefined;
-    if (r.requests || r.limits) {
-      return { requests: r.requests, limits: r.limits } as any;
-    }
-    return undefined;
+    return manifestResourcesToApplication(manifest.deploy.resources);
   }
 
   private async resolveSkipBuildImageRef(opts: {
