@@ -80,6 +80,7 @@ describe('permission groups — the taxonomy', () => {
         'app_alerts',
         'app_capacity_advice',
         'app_autoscale',
+        'app_auto_deploy',
         'app_availability',
         'app_backup_before_deploy',
         'app_backup_skip',

@@ -117,7 +117,7 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
     name: 'app_rollback',
     routes: ['POST /applications/:id/rollback'],
     description:
-      'Put an application back on a previous revision. Call it with just the application id to undo the most recent deploy — the last revision below the current one that did not fail is chosen and named in the answer. Pass revisionNumber (from app_events, which records every deploy and rollback) or buildId (from app_releases) to go somewhere specific. This starts a background operation: follow it with operation_status, passing applicationId, and do not tell anyone it is back until that says done.',
+      'Put an application back on a previous revision. Call it with just the application id to undo the most recent deploy — the last revision below the current one that did not fail is chosen and named in the answer. Pass revisionNumber (from app_events, which records every deploy and rollback) or buildId (from app_releases) to go somewhere specific. This starts a background operation: follow it with operation_status, passing applicationId, and do not tell anyone it is back until that says done. When the application follows its branch (deployOnPush in app_get), the next push builds and releases a newer version over it.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       id: z.string(),

@@ -249,6 +249,7 @@ describe('the tools whose request the chat can show', () => {
     // Asks; nothing opens until somebody approves it, and approving is in the cycle.
     'access_request_create',
     'app_autoscale',
+    'app_auto_deploy',
     // Adds a backup to a deploy, or stops adding one; the backups already
     // taken and the policies behind them are untouched either way.
     'app_backup_before_deploy',

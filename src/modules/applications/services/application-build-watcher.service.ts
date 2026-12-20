@@ -9,6 +9,7 @@ import {
   fluiWorkflowFileName,
 } from '../../repositories/services/github-workflow.service';
 import { ApplicationDeployService } from './application-deploy.service';
+import { ApplicationSourceDeployService } from './application-source-deploy.service';
 import { ApplicationEventsGateway } from '../gateway/application-events.gateway';
 import { ImageRegistryService } from '../../image-registry/services/image-registry.service';
 import { ApplicationEntity } from '../entities/application.entity';
@@ -62,6 +63,8 @@ export class ApplicationBuildWatcherService {
     private readonly operationRepository: Repository<InfrastructureOperationEntity>,
     @InjectRepository(AppBuildEntity)
     private readonly appBuildRepository: Repository<AppBuildEntity>,
+    @Inject(forwardRef(() => ApplicationSourceDeployService))
+    private readonly applicationSourceDeployService: ApplicationSourceDeployService,
   ) {}
 
   /**
@@ -222,14 +225,7 @@ export class ApplicationBuildWatcherService {
         return;
       }
 
-      const recentOp = await this.operationRepository.findOne({
-        where: {
-          resourceId: app.id,
-          operationType: OperationType.DEPLOY_APPLICATION,
-        },
-        order: { createdAt: 'DESC' },
-      });
-      if (recentOp && recentOp.metadata?.imageRef === imageRef) {
+      if (await this.wasEverRolledOut(app.id, imageRef)) {
         return;
       }
 
@@ -259,6 +255,11 @@ export class ApplicationBuildWatcherService {
       this.logger.log(
         `[build-watch] live build success for ${app.name} (${app.id}), triggering deploy with ${imageRef}`,
       );
+      await this.applicationSourceDeployService.reapplyManifestAtCommit(
+        app.id,
+        run.headSha,
+        branch,
+      );
       await this.applicationDeployService.triggerDeployWithImage(
         app.id,
         imageRef,
@@ -274,6 +275,25 @@ export class ApplicationBuildWatcherService {
         run,
       );
     }
+  }
+
+  /**
+   * A build is rolled out by following the branch once. A version a person
+   * deployed or rolled back to afterwards stands until the branch builds again.
+   */
+  private async wasEverRolledOut(
+    appId: string,
+    imageRef: string,
+  ): Promise<boolean> {
+    const count = await this.operationRepository
+      .createQueryBuilder('op')
+      .where('op.resourceId = :appId', { appId })
+      .andWhere('op.operationType = :type', {
+        type: OperationType.DEPLOY_APPLICATION,
+      })
+      .andWhere(`op.metadata->>'imageRef' = :imageRef`, { imageRef })
+      .getCount();
+    return count > 0;
   }
 
   /**

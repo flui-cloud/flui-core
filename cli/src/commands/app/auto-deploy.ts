@@ -4,17 +4,13 @@ import ora from 'ora';
 import { CliAppService } from '../../lib/services/cli-app.service';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
 
-/**
- * Reading and changing a policy that, until now, no surface could show.
- *
- * It decides whether the platform keeps the application on the newest
- * successful build of its branch. That matters most when it is on and you did
- * not know: a version deployed by hand is not refused, it is quietly replaced
- * by the next reconcile, which reads as "the rollback did not work".
- */
 export default class AppAutoDeploy extends Command {
   static readonly description =
-    'Show or change whether an application redeploys itself from its branch';
+    'Show or change whether each push to the branch releases itself.\n\n' +
+    'A push to the branch always builds a new version and records it. With auto-deploy off ' +
+    '(the default) that version waits for you to release it with "flui app redeploy". ' +
+    'With it on, each new build is released as soon as it succeeds; a version you release by ' +
+    'hand stays until the next push builds a newer one.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> my-api',
@@ -36,11 +32,13 @@ export default class AppAutoDeploy extends Command {
         'Cluster name or ID (default: auto-detect when only one cluster exists)',
     }),
     on: Flags.boolean({
-      description: 'Follow the branch: every successful build is rolled out',
+      description:
+        'Release every new successful build of the branch automatically',
       exclusive: ['off'],
     }),
     off: Flags.boolean({
-      description: 'Stop following the branch: releases become manual',
+      description:
+        'Record new builds without releasing them; you release by hand',
       exclusive: ['on'],
     }),
   };
@@ -105,13 +103,16 @@ export default class AppAutoDeploy extends Command {
     console.log(
       on
         ? chalk.dim(
-            `  Every successful build of the branch is rolled out. A version you deploy by\n` +
-              `  hand is replaced at the next reconcile, so turn this off before pinning one:\n` +
+            `  Each push to the branch builds a version and releases it once the build succeeds.\n` +
+              `  A version you release by hand stays until the next push. To stop following\n` +
+              `  the branch:\n` +
               `    flui app auto-deploy ${name} --off`,
           )
         : chalk.dim(
-            `  New builds are recorded but not rolled out. Deploy a version when you want it:\n` +
-              `    flui app versions ${name}`,
+            `  Each push to the branch builds a version and records it without releasing it.\n` +
+              `  List the versions and release the one you want:\n` +
+              `    flui app versions ${name}\n` +
+              `    flui app redeploy ${name} <version>`,
           ),
     );
     console.log('');

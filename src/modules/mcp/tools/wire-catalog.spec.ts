@@ -312,6 +312,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   scaling_group_get: { groupId: 'g1' },
   scaling_group_retry_purchase: { groupId: 'g1' },
   app_autoscale: { id: 'a1', enabled: true, min: 1, max: 3 },
+  app_auto_deploy: { id: 'a1', enabled: false },
   cluster_provider_check: { provider: 'scaleway' },
   management_network_status: {},
   management_network_set: { enabled: true },

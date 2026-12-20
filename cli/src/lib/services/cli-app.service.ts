@@ -614,9 +614,8 @@ export class CliAppService {
   /**
    * Turn continuous auto-deploy on or off for a git-build application.
    *
-   * With it on, the platform rolls out the newest successful build of the
-   * branch and a version chosen by hand is overwritten by the next reconcile —
-   * so this is the switch to reach for before pinning an older image.
+   * With it on, every new successful build of the branch is rolled out once.
+   * A version chosen by hand stands until the branch builds again.
    */
   async setDeployOnPush(appId: string, enabled: boolean): Promise<AppSummary> {
     return this.apiClient.patch<AppSummary>(`/applications/${appId}`, {

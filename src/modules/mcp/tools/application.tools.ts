@@ -237,7 +237,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
       'One application by id: status, image, replicas, access URL and any operation in progress.',
     routes: ['GET /applications/:id'],
     description:
-      'Get one application by id: status, config, image, replicas, access URL, and any in-flight deploy/rollback operation.',
+      'Get one application by id: status, config, image, replicas, access URL, whether each push to its branch releases itself (deployOnPush), and any in-flight deploy/rollback operation.',
     scope: MCP_SCOPE.APP_READ,
     inputSchema: { id: z.string() },
     // Over the wire: `GET /applications/:id` carries
@@ -257,6 +257,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
         exposure?: string;
         imageRef?: string;
         replicas?: number;
+        deployOnPush?: boolean;
         url?: string;
         internalUrl?: string;
         lastOperation?: { operationType?: string; status?: string };
@@ -270,6 +271,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
         exposure: d.exposure,
         imageRef: d.imageRef,
         replicas: d.replicas,
+        deployOnPush: d.deployOnPush,
         url: urlForModel(d),
         lastOperation: d.lastOperation
           ? {
@@ -562,7 +564,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
     name: 'app_deploy',
     routes: ['POST /applications/:id/deploy'],
     description:
-      'Trigger a deploy of an existing application. Provide a specific image/commit/build, or set useCurrentImage to redeploy the current one.',
+      'Trigger a deploy of an existing application. Provide a specific image/commit/build, or set useCurrentImage to redeploy the current one. A version deployed here stays until the next push to the branch builds a newer one when the application follows its branch (deployOnPush in app_get); say so when you pin an older version.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       id: z.string(),
@@ -593,6 +595,26 @@ export const APPLICATION_TOOLS: ToolDef[] = [
       return { ...op, applicationId: args.id };
     },
     forModel: operationView,
+  }),
+  defineTool({
+    name: 'app_auto_deploy',
+    summary:
+      'Turn on or off whether each push to an application’s branch releases itself.',
+    routes: ['PATCH /applications/:id'],
+    description:
+      'Turn on or off whether each push to the branch of an application built from a repository releases itself. A push always builds a new version and records it (app_releases). Off, the default: the version waits for a person or you to release it with app_deploy. On: each new build is released once it succeeds, and a version released by hand stays until the next push builds a newer one. Read the current setting with app_get (deployOnPush). Turning it on hands every future push straight to production, so do it only when the person asked for it.',
+    scope: MCP_SCOPE.APP_WRITE,
+    inputSchema: {
+      id: z.string(),
+      enabled: z.boolean(),
+    },
+    run: async (args, ctx) => {
+      const app = await ctx.api.patch<{ id?: string; deployOnPush?: boolean }>(
+        `/applications/${enc(args.id)}`,
+        { deployOnPush: args.enabled },
+      );
+      return { id: app.id, deployOnPush: app.deployOnPush };
+    },
   }),
   defineTool({
     name: 'app_scale',
