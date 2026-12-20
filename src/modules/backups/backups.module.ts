@@ -90,6 +90,8 @@ import { AppBackupDecisionService } from './services/app-backup-decision.service
 import { AppCoverageService } from './services/app-coverage.service';
 import { BackupClusterProtectionEntity } from './entities/backup-cluster-protection.entity';
 import { ClusterDecisionsService } from './services/cluster-decisions.service';
+import { PlatformReadinessService } from './services/platform-readiness.service';
+import { ClusterDnsZoneEntity } from '../dns/entities/cluster-dns-zone.entity';
 import { ClusterProtectionService } from './services/cluster-protection.service';
 import { ClusterProtectionProcessor } from './processors/cluster-protection.processor';
 import { ClusterProtectionScheduler } from './schedulers/cluster-protection.scheduler';
@@ -123,6 +125,7 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
       InfrastructureOperationEntity,
       ApplicationEntity,
       CatalogInstallEntity,
+      ClusterDnsZoneEntity,
       UserEntity,
     ]),
     BullModule.registerQueue({ name: BACKUP_QUEUE }),
@@ -202,6 +205,7 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     InstallationHealthService,
     PrometheusQueryService,
     ClusterDecisionsService,
+    PlatformReadinessService,
     ClusterProtectionService,
     ClusterProtectionProcessor,
     ClusterProtectionScheduler,

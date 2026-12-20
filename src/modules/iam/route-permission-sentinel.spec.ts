@@ -316,6 +316,9 @@ describe('every tool goes to a route that exists, under a scope that carries it'
     // space they take: instance configuration, under the same permission.
     'registry_storage_request → GET /registry/storage',
     'registry_storage_request → GET /registry/storage/buckets',
+    // Whether Flui can be rebuilt counts every cluster's undecided volumes and
+    // names the platform backup's destinations: an operator question.
+    'backup_platform_readiness → GET /backups/platform/readiness',
   ];
 
   /**

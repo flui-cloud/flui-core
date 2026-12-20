@@ -121,4 +121,16 @@ describe('SealedPlatformIdentity', () => {
       WrongPassphraseError,
     );
   });
+
+  it('remembers where the recovery copy went and for which key', () => {
+    unlock();
+    identity().store(IDENTITY, RECIPIENT);
+    expect(identity().recoveryCopy()).toBeNull();
+
+    identity().recordRecoveryCopy('/Volumes/usb/flui-recovery.age', RECIPIENT);
+    expect(identity().recoveryCopy()).toMatchObject({
+      recipient: RECIPIENT,
+      path: '/Volumes/usb/flui-recovery.age',
+    });
+  });
 });

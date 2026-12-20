@@ -10,9 +10,14 @@ import { BackupJobStatus } from '../enums/backup-job.enum';
 import { BackupPolicyStatus } from '../enums/backup-policy-status.enum';
 import { AlertEventEntity } from '../../observability/entities/alert-event.entity';
 import type { IncomingAlert } from '../../observability/services/alert-events.service';
+import {
+  READINESS_BLOCKERS,
+  type ReadinessCondition,
+} from '../utils/platform-readiness.util';
 
 export const BACKUP_FAILED_ALERT = 'FluiBackupFailed';
 export const BACKUP_MISSED_ALERT = 'FluiBackupMissed';
+export const PLATFORM_NOT_RECOVERABLE_ALERT = 'FluiPlatformNotRecoverable';
 
 function backupSummary(
   policyName: string,
@@ -177,6 +182,80 @@ export class BackupAlertService {
       },
       platform ? null : policy.userId,
     );
+  }
+
+  /**
+   * Two episodes for the whole installation: a critical one while the platform
+   * backup cannot run at all, a warning while it runs but a rebuild would come
+   * back short. Each opens on its first failing condition and closes when its
+   * conditions all hold; changes while it stays open are not news.
+   */
+  async settleReadiness(
+    failing: ReadinessCondition[],
+    now: Date = new Date(),
+  ): Promise<void> {
+    const blocking = failing.filter((c) => READINESS_BLOCKERS.includes(c.id));
+    const weak = failing.filter((c) => !READINESS_BLOCKERS.includes(c.id));
+    await this.settleReadinessEpisode(
+      'platform-readiness',
+      'critical',
+      blocking,
+      now,
+    );
+    await this.settleReadinessEpisode(
+      'platform-readiness-weak',
+      'warning',
+      weak,
+      now,
+    );
+  }
+
+  private async settleReadinessEpisode(
+    fingerprint: string,
+    severity: 'critical' | 'warning',
+    failing: ReadinessCondition[],
+    now: Date,
+  ): Promise<void> {
+    await this.inTurn(fingerprint, async () => {
+      const open = await this.events.findOne({
+        where: { fingerprint, status: 'firing' },
+        order: { startsAt: 'DESC' },
+      });
+      const broken = failing.length > 0;
+      if (broken === Boolean(open)) return;
+      const [summary, recovered] =
+        severity === 'critical'
+          ? [
+              'Flui could not be rebuilt from its backup',
+              'The platform backup can run again',
+            ]
+          : [
+              'A rebuild of Flui from its backup would come back short',
+              'A rebuild of Flui from its backup would bring everything back',
+            ];
+      await this.raise(
+        {
+          fingerprint,
+          status: broken ? 'firing' : 'resolved',
+          startsAt: open?.startsAt ?? now,
+          endsAt: broken ? null : now,
+          alertname: PLATFORM_NOT_RECOVERABLE_ALERT,
+          severity,
+          fluiKind: 'backup',
+          clusterId: null,
+          labels: { alertname: PLATFORM_NOT_RECOVERABLE_ALERT },
+          annotations: broken
+            ? {
+                summary: `${summary}: ${failing.map((c) => c.says).join('; ')}`,
+                description: failing
+                  .flatMap((c) => (c.fix ? [c.fix] : []))
+                  .join('\n'),
+              }
+            : { summary: recovered },
+        },
+        null,
+      );
+    });
   }
 
   private async raise(

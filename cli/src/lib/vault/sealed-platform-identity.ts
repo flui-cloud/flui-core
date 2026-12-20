@@ -34,11 +34,18 @@ export class PlatformIdentityMissingError extends Error {
  * cluster is gone, so the identity is also exported once as a recovery file
  * sealed with that same passphrase.
  */
+export interface RecoveryCopyRecord {
+  writtenAt: string;
+  recipient: string;
+  path: string;
+}
+
 export class SealedPlatformIdentity {
   private readonly dir: string;
   private readonly sealedPath: string;
   private readonly recipientPath: string;
   private readonly retiredDir: string;
+  private readonly recoveryPath: string;
 
   constructor(
     private readonly profile: string = ProfileManager.getActiveProfile(),
@@ -49,6 +56,7 @@ export class SealedPlatformIdentity {
     this.sealedPath = join(this.dir, 'identity.sealed');
     this.recipientPath = join(this.dir, 'recipient');
     this.retiredDir = join(this.dir, 'retired');
+    this.recoveryPath = join(this.dir, 'recovery.json');
   }
 
   exists(): boolean {
@@ -59,6 +67,29 @@ export class SealedPlatformIdentity {
     return existsSync(this.recipientPath)
       ? readFileSync(this.recipientPath, 'utf-8').trim()
       : null;
+  }
+
+  /** Where and when the last recovery copy was written, and for which key. */
+  recoveryCopy(): RecoveryCopyRecord | null {
+    if (!existsSync(this.recoveryPath)) return null;
+    try {
+      return JSON.parse(readFileSync(this.recoveryPath, 'utf-8'));
+    } catch {
+      return null;
+    }
+  }
+
+  recordRecoveryCopy(path: string, recipient: string): void {
+    const record: RecoveryCopyRecord = {
+      writtenAt: new Date().toISOString(),
+      recipient,
+      path,
+    };
+    atomicWrite(
+      this.recoveryPath,
+      `${JSON.stringify(record, null, 2)}\n`,
+      0o600,
+    );
   }
 
   identity(): string {

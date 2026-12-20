@@ -5,8 +5,17 @@ import {
   BackupPolicy,
   BackupPolicyActivity,
   HeartbeatStatus,
+  PlatformReadiness,
 } from '../../../lib/backup-client';
 import { printContextBanner } from '../../../lib/context-banner';
+import {
+  Condition,
+  readinessLines,
+  readinessVerdict,
+  workstationConditions,
+} from '../../../lib/platform-readiness';
+import { ProfileManager } from '../../../lib/profile-manager';
+import { SealedPlatformIdentity } from '../../../lib/vault/sealed-platform-identity';
 import {
   healthLine,
   runLines,
@@ -16,7 +25,7 @@ import {
 
 export default class BackupPlatformStatus extends Command {
   static readonly description =
-    "Show the master-resilience (platform) backup policies: operator recipient, dead-man's switch, schedule, next run, health and the last run.";
+    "Show the platform backup policies (operator recipient, dead-man's switch, schedule, next run, health, last run) and whether Flui could be rebuilt from its backup today, with the command that fixes each condition that does not hold.";
 
   static readonly flags = {
     json: Flags.boolean({ default: false }),
@@ -27,13 +36,15 @@ export default class BackupPlatformStatus extends Command {
     if (!flags.json) printContextBanner();
 
     const client = BackupClient.fromConfig();
-    const [policies, activities, heartbeat] = await Promise.all([
+    const [policies, activities, heartbeat, readiness] = await Promise.all([
       client.listPolicies(),
       client.listPolicyActivity(),
       client.heartbeat().catch(() => null),
+      client.platformReadiness().catch(() => null),
     ]);
     const platform = policies.filter((p) => p.engineClass === 'platform');
     const activityOf = new Map(activities.map((a) => [a.policyId, a]));
+    const conditions = this.conditions(platform, readiness);
 
     if (flags.json) {
       this.log(
@@ -44,6 +55,11 @@ export default class BackupPlatformStatus extends Command {
               activity: activityOf.get(p.id) ?? null,
             })),
             heartbeat,
+            readiness: {
+              ready: readinessVerdict(conditions, readiness !== null),
+              fromInstallation: readiness !== null,
+              conditions,
+            },
           },
           null,
           2,
@@ -52,16 +68,46 @@ export default class BackupPlatformStatus extends Command {
       return;
     }
 
-    if (platform.length === 0) {
-      this.log(chalk.yellow('\n   No platform backup policies.\n'));
-      return;
-    }
-
     this.log('');
+    if (platform.length === 0) {
+      this.log(chalk.yellow('   No platform backup policies.\n'));
+    }
     for (const p of platform) {
       this.printPolicy(p, activityOf.get(p.id) ?? null);
     }
     if (heartbeat) this.printHeartbeat(heartbeat);
+    for (const line of readinessLines(conditions, readiness !== null)) {
+      this.log(line);
+    }
+    if (!readiness) {
+      this.log(
+        chalk.dim(
+          '      What the installation checks could not be read: it needs an administrator, and a Flui recent enough to answer.',
+        ),
+      );
+    }
+    this.log('');
+  }
+
+  private conditions(
+    platform: BackupPolicy[],
+    readiness: PlatformReadiness | null,
+  ): Condition[] {
+    const policy = platform.find((p) => p.enabled !== false) ?? platform[0];
+    const vault = new SealedPlatformIdentity(ProfileManager.getActiveProfile());
+    return [
+      ...(readiness?.conditions ?? []),
+      ...workstationConditions({
+        vaultRecipient: vault.recipient(),
+        policy: policy
+          ? {
+              id: policy.id,
+              recipient: policy.metadata?.platform?.recipient ?? null,
+            }
+          : null,
+        recovery: vault.recoveryCopy(),
+      }),
+    ];
   }
 
   private printHeartbeat(h: HeartbeatStatus): void {

@@ -52,6 +52,15 @@ export const BACKUP_TOOLS: ToolDef[] = [
     run: (_args, ctx) => ctx.api.get('/backups/status'),
   }),
   defineTool({
+    name: 'backup_platform_readiness',
+    routes: ['GET /backups/platform/readiness'],
+    description:
+      'Whether Flui itself could be rebuilt from its platform backup today, if the control cluster were lost. `ready` is true only when every condition holds; each condition has an id (policy | destination | off-provider | recipient | fresh-backup | decisions), `ok`, a sentence (`says`) and, when false, `fix`: the command that makes it true. fresh-backup is false when an application, a backup policy or a domain was added after the last good platform backup. The platform key on the workstation is not visible here; `flui backup platform status` checks it. Administrators only. Use it to answer "could we recover Flui" or "is the platform backup enough".',
+    scope: MCP_SCOPE.BACKUP_READ,
+    inputSchema: {},
+    run: (_args, ctx) => ctx.api.get('/backups/platform/readiness'),
+  }),
+  defineTool({
     name: 'backup_coverage',
     routes: ['GET /fleet/backup-protection'],
     description:

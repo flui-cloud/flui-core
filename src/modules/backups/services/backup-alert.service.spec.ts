@@ -226,3 +226,59 @@ describe('a scheduled backup that never started', () => {
     expect(deliver.mock.calls[1][0]).toBe('resolved');
   });
 });
+
+describe('platform readiness', () => {
+  const noKey = {
+    id: 'recipient' as const,
+    ok: false,
+    says: 'No platform key is set',
+    fix: 'flui backup platform init',
+  };
+  const stale = {
+    id: 'fresh-backup' as const,
+    ok: false,
+    says: 'Something was added after the last good backup',
+    fix: 'flui backup job run --policy p1',
+  };
+
+  it('opens one critical episode for the administrators while the backup cannot run, and closes it when it can', async () => {
+    const h = harness(BackupEngineClass.PLATFORM);
+    await h.svc.settleReadiness([noKey]);
+    await h.svc.settleReadiness([noKey]);
+    await h.svc.settleReadiness([]);
+    expect(h.deliver.mock.calls.map((c) => c[0])).toEqual([
+      'fired',
+      'resolved',
+    ]);
+    expect(h.deliver.mock.calls[0][1]).toMatchObject({
+      alertname: 'FluiPlatformNotRecoverable',
+      severity: 'critical',
+      fingerprint: 'platform-readiness',
+    });
+    expect(h.deliver.mock.calls[0][1].annotations).toEqual({
+      summary:
+        'Flui could not be rebuilt from its backup: No platform key is set',
+      description: 'flui backup platform init',
+    });
+    expect(h.deliver.mock.calls[1][1].annotations.summary).toBe(
+      'The platform backup can run again',
+    );
+    expect(h.deliver.mock.calls[0][2]).toEqual({ ownerUserId: null });
+  });
+
+  it('only warns when the backup runs but a rebuild would come back short', async () => {
+    const h = harness(BackupEngineClass.PLATFORM);
+    await h.svc.settleReadiness([stale]);
+    expect(h.deliver).toHaveBeenCalledTimes(1);
+    expect(h.deliver.mock.calls[0][1]).toMatchObject({
+      severity: 'warning',
+      fingerprint: 'platform-readiness-weak',
+    });
+  });
+
+  it('records nothing while every condition holds', async () => {
+    const h = harness(BackupEngineClass.PLATFORM);
+    await h.svc.settleReadiness([]);
+    expect(h.record).not.toHaveBeenCalled();
+  });
+});

@@ -106,6 +106,7 @@ export default class BackupPlatformInit extends Command {
     } catch {
       /* best-effort — Windows/odd FS */
     }
+    vault.recordRecoveryCopy(outPath, recipient);
 
     if (flags.policy) await this.register(flags, recipient, outPath);
 

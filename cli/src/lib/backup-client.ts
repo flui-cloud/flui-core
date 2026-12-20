@@ -23,6 +23,13 @@ import type {
   DestinationReleasePlan,
   DestinationReleaseResult,
 } from '../../../src/modules/backups/utils/destination-release.util';
+import type { ReadinessCondition } from '../../../src/modules/backups/utils/platform-readiness.util';
+
+export interface PlatformReadiness {
+  ready: boolean;
+  checkedAt: string;
+  conditions: ReadinessCondition[];
+}
 
 export * from './backup-client.types';
 export type { DestinationReleasePlan, DestinationReleaseResult };
@@ -179,6 +186,10 @@ export class BackupClient {
 
   async listPolicyActivity(): Promise<BackupPolicyActivity[]> {
     return this.api.get('/backup-policies/activity');
+  }
+
+  async platformReadiness(): Promise<PlatformReadiness> {
+    return this.api.get('/backups/platform/readiness');
   }
 
   async heartbeat(): Promise<HeartbeatStatus> {
