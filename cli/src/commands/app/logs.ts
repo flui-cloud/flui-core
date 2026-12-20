@@ -1,10 +1,22 @@
 import { Args, Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import ora from 'ora';
-import { CliAppService } from '../../lib/services/cli-app.service';
+import {
+  CliAppService,
+  type AppLogEntry,
+  type AppLogsOptions,
+} from '../../lib/services/cli-app.service';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
 import { envFlag, linkedAppTarget } from '../../lib/repo-link/linked-env';
 import { logsSince } from '../../lib/log-since';
+import {
+  advance,
+  emptyCursor,
+  pastBoundary,
+  type FollowCursor,
+} from '../../lib/log-follow';
+
+const FOLLOW_INTERVAL_MS = 2000;
 
 export default class AppLogs extends Command {
   static readonly description =
@@ -17,6 +29,7 @@ export default class AppLogs extends Command {
     '<%= config.bin %> <%= command.id %> my-api --search "connection refused"',
     '<%= config.bin %> <%= command.id %> my-api --since 30m',
     '<%= config.bin %> <%= command.id %> my-api --since 2026-12-20T09:00:00Z --stream stderr',
+    '<%= config.bin %> <%= command.id %> my-api --follow',
   ];
 
   static readonly args = {
@@ -56,6 +69,12 @@ export default class AppLogs extends Command {
       description: 'Only standard output or only standard error',
       options: ['stdout', 'stderr'],
     }),
+    follow: Flags.boolean({
+      char: 'f',
+      default: false,
+      description:
+        'Keep printing new lines as they arrive, oldest first, until you stop it with Ctrl-C',
+    }),
     output: Flags.string({
       char: 'o',
       description: 'Output format',
@@ -88,13 +107,19 @@ export default class AppLogs extends Command {
       // application record, which is what the old `--namespace` flag claimed to
       // auto-detect and what the `container`/`app` label juggling above it was
       // working around.
-      const result = await service.getLogs(app.id, {
+      const query: AppLogsOptions = {
         level: flags.level,
         tail: flags.tail,
         search: flags.search,
         stream: flags.stream,
         start,
-      });
+      };
+      if (flags.follow) {
+        spinner.stop();
+        await this.follow(service, app.id, query, flags.output === 'json');
+        return;
+      }
+      const result = await service.getLogs(app.id, query);
 
       spinner.stop();
 
@@ -118,19 +143,7 @@ export default class AppLogs extends Command {
         : chalk.cyan(`\n  Logs for ${target.app} — ${result.count} lines\n`);
       console.log(header);
 
-      for (const entry of result.logs) {
-        const time = chalk.dim(
-          new Date(entry.timestamp)
-            .toISOString()
-            .replace('T', ' ')
-            .slice(0, 23),
-        );
-        const level = this.colorLevel(entry.level);
-        const pod = entry.pod
-          ? chalk.dim(`[${entry.pod.split('-').slice(-2).join('-')}]`)
-          : '';
-        console.log(`  ${time} ${level} ${pod} ${entry.message}`);
-      }
+      for (const entry of result.logs) this.printEntry(entry);
 
       console.log('');
       console.log(chalk.dim(`  Queried at: ${result.queried_at}`));
@@ -140,6 +153,66 @@ export default class AppLogs extends Command {
       console.log(chalk.red(`\n  Error: ${error.message}\n`));
       this.exit(1);
     }
+  }
+
+  private printEntry(entry: AppLogEntry): void {
+    const time = chalk.dim(
+      new Date(entry.timestamp).toISOString().replace('T', ' ').slice(0, 23),
+    );
+    const level = this.colorLevel(entry.level);
+    const pod = entry.pod
+      ? chalk.dim(`[${entry.pod.split('-').slice(-2).join('-')}]`)
+      : '';
+    console.log(`  ${time} ${level} ${pod} ${entry.message}`);
+  }
+
+  private async follow(
+    service: CliAppService,
+    appId: string,
+    query: AppLogsOptions,
+    json: boolean,
+  ): Promise<never> {
+    process.once('SIGINT', () => process.exit(0));
+    let cursor = emptyCursor();
+    let failing = false;
+    for (;;) {
+      try {
+        cursor = await this.readNewLines(service, appId, query, cursor, json);
+        failing = false;
+      } catch (error) {
+        if (!failing) {
+          console.error(
+            chalk.yellow(
+              `  Logs could not be read (${(error as Error).message}); trying again.`,
+            ),
+          );
+        }
+        failing = true;
+      }
+      await new Promise((r) => setTimeout(r, FOLLOW_INTERVAL_MS));
+    }
+  }
+
+  private async readNewLines(
+    service: CliAppService,
+    appId: string,
+    query: AppLogsOptions,
+    cursor: FollowCursor,
+    json: boolean,
+  ): Promise<FollowCursor> {
+    const first = cursor.since === null;
+    const result = await service.getLogs(appId, {
+      ...query,
+      start: cursor.since ?? query.start,
+      tail: first ? query.tail : 1000,
+    });
+    const next = advance(cursor, result.logs);
+    for (const entry of next.fresh) {
+      if (json) console.log(JSON.stringify(entry));
+      else this.printEntry(entry);
+    }
+    const cutShort = first && result.logs.length >= (query.tail ?? 0);
+    return cutShort ? pastBoundary(next.cursor) : next.cursor;
   }
 
   private colorLevel(level?: string): string {
