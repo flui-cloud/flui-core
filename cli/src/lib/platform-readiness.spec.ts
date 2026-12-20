@@ -36,7 +36,7 @@ describe('workstationConditions', () => {
       policy: null,
       recovery: null,
     });
-    expect(key).toMatchObject({ ok: false, fix: 'flui backup platform init' });
+    expect(key).toMatchObject({ ok: false, fix: 'flui backup platform setup' });
     expect(copy.ok).toBe(false);
   });
 
@@ -48,7 +48,7 @@ describe('workstationConditions', () => {
     });
     expect(key).toMatchObject({
       ok: false,
-      fix: 'flui backup platform init --policy p1',
+      fix: 'flui backup platform setup',
     });
   });
 
@@ -60,7 +60,7 @@ describe('workstationConditions', () => {
     })[1];
     expect(missing).toMatchObject({
       ok: false,
-      fix: 'flui backup platform init --force',
+      fix: 'flui backup platform setup',
     });
     const stale = workstationConditions({
       vaultRecipient: 'age1current',

@@ -50,7 +50,7 @@ describe('evaluatePlatformReadiness', () => {
   it('points a missing platform backup at enabling one, and a paused one at resuming it', () => {
     expect(byId({ ...ready(), policy: null }).policy).toMatchObject({
       ok: false,
-      fix: 'flui backup enable platform -D <destination>',
+      fix: 'flui backup platform setup',
     });
     const paused = { ...ready().policy!, enabled: false };
     expect(byId({ ...ready(), policy: paused }).policy).toMatchObject({
@@ -87,7 +87,7 @@ describe('evaluatePlatformReadiness', () => {
     const c = byId({ ...ready(), destinations: [] });
     expect(c.destination).toMatchObject({
       ok: false,
-      fix: 'flui backup quick-setup',
+      fix: 'flui backup platform setup',
     });
     expect(c['off-provider'].ok).toBe(false);
   });
@@ -96,7 +96,7 @@ describe('evaluatePlatformReadiness', () => {
     const policy = { ...ready().policy!, recipient: null };
     expect(byId({ ...ready(), policy }).recipient).toMatchObject({
       ok: false,
-      fix: 'flui backup platform init',
+      fix: 'flui backup platform setup',
     });
   });
 

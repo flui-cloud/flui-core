@@ -30,7 +30,7 @@ export interface PlatformReadinessInput {
   undecidedVolumes: number;
 }
 
-const STORAGE_OF_PROVIDER: Record<string, StorageBackendProvider> = {
+export const STORAGE_OF_PROVIDER: Record<string, StorageBackendProvider> = {
   hetzner: StorageBackendProvider.HETZNER_OBJECT_STORAGE,
   scaleway: StorageBackendProvider.SCALEWAY_OBJECT_STORAGE,
   ovh: StorageBackendProvider.OVH_OBJECT_STORAGE,
@@ -61,7 +61,7 @@ export function evaluatePlatformReadiness(
             : 'There is no platform backup',
           fix: policy
             ? `flui backup policy resume ${policy.id}`
-            : 'flui backup enable platform -D <destination>',
+            : 'flui backup platform setup',
         },
     destinations.length > 0
       ? {
@@ -73,7 +73,7 @@ export function evaluatePlatformReadiness(
           id: 'destination',
           ok: false,
           says: 'It has nowhere to write',
-          fix: 'flui backup quick-setup',
+          fix: 'flui backup platform setup',
         },
     offProvider(destinations.length, outside),
     policy?.recipient
@@ -86,7 +86,7 @@ export function evaluatePlatformReadiness(
           id: 'recipient',
           ok: false,
           says: 'No platform key is set, so the platform backup cannot run',
-          fix: 'flui backup platform init',
+          fix: 'flui backup platform setup',
         },
     freshness(input),
     input.undecidedVolumes === 0

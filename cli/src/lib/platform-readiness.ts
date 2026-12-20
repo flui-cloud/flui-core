@@ -29,7 +29,7 @@ function keyCondition({ vaultRecipient, policy }: WorkstationState): Condition {
       id: 'vault-key',
       ok: false,
       says: 'Your vault holds no platform backup key',
-      fix: 'flui backup platform init',
+      fix: 'flui backup platform setup',
     };
   }
   if (policy?.recipient && policy.recipient !== vaultRecipient) {
@@ -37,7 +37,7 @@ function keyCondition({ vaultRecipient, policy }: WorkstationState): Condition {
       id: 'vault-key',
       ok: false,
       says: 'The platform backup is sealed to a key your vault does not hold',
-      fix: `flui backup platform init --policy ${policy.id}`,
+      fix: 'flui backup platform setup',
     };
   }
   return {
@@ -56,7 +56,7 @@ function recoveryCondition({
       id: 'recovery-copy',
       ok: false,
       says: 'No recovery copy of the key exists yet',
-      fix: 'flui backup platform init',
+      fix: 'flui backup platform setup',
     };
   }
   if (!recovery) {
@@ -64,7 +64,7 @@ function recoveryCondition({
       id: 'recovery-copy',
       ok: false,
       says: 'No recovery copy of the key is recorded on this workstation',
-      fix: 'flui backup platform init --force',
+      fix: 'flui backup platform setup',
     };
   }
   if (recovery.recipient !== vaultRecipient) {

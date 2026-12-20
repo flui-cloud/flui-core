@@ -156,6 +156,11 @@ export default class BackupQuickSetup extends Command {
       .catch(() => null);
     printNeedsDecision(protection?.needsDecision ?? []);
     this.log(chalk.dim('  See what it covers: flui backup status'));
+    this.log(
+      chalk.dim(
+        '  Protect Flui itself, so it can be rebuilt if its own cluster is lost: flui backup platform setup',
+      ),
+    );
     this.log('');
   }
 }
