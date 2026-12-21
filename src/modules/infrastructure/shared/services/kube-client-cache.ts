@@ -93,6 +93,7 @@ export function newPooledKubeConfig(): k8s.KubeConfig {
       const user = this.getCurrentUser();
       if (
         !cluster?.server?.startsWith('https:') ||
+        isLoopback(cluster.server) ||
         cluster.proxyUrl ||
         user?.exec ||
         user?.authProvider
@@ -119,6 +120,16 @@ export function newPooledKubeConfig(): k8s.KubeConfig {
     }
   };
   return new pooledKubeConfigClass();
+}
+
+/**
+ * A loopback server is a tunnel opened by a command, never the API's own
+ * cluster. Over one, the library's fetch reads a chunked reply that ends in a
+ * later packet on a kept-alive socket as cut short ("Premature close").
+ */
+function isLoopback(server: string): boolean {
+  const host = new URL(server).hostname;
+  return host === 'localhost' || host === '[::1]' || host.startsWith('127.');
 }
 
 /** Close the keep-alive sockets of a KubeConfig leaving the cache. */

@@ -284,6 +284,14 @@ describe('pooled KubeConfig', () => {
     expect(await contextFor(kc).apply()).toEqual({ library: true });
   });
 
+  it.each(['https://127.0.0.1:16444', 'https://localhost:6443'])(
+    'leaves a tunnel on the loopback (%s) on the library agent',
+    async (server) => {
+      const kc = pooled(kubeconfig(server));
+      expect(await contextFor(kc).apply()).toEqual({ library: true });
+    },
+  );
+
   it('leaves plain-http clusters on the library agent', async () => {
     const kc = pooled(kubeconfig('http://10.0.0.1:8080'));
     expect(await contextFor(kc).apply()).toEqual({ library: true });
