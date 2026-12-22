@@ -224,7 +224,10 @@ export default class EnvRebuild extends Command {
         });
         return;
       case 'plan':
-        await flui('cluster:rebuild-control', ['--plan']);
+        await flui('cluster:rebuild-control', [
+          '--plan',
+          ...(flags.force ? ['--force'] : []),
+        ]);
         return;
       case 'rebuild':
         await flui('cluster:rebuild-control', [
@@ -233,7 +236,10 @@ export default class EnvRebuild extends Command {
         ]);
         return;
       case 'verify':
-        await flui('app:list', ['--cluster', facts('open').installation]);
+        await flui(
+          'app:list',
+          facts('plan').to ? ['--cluster', facts('plan').to] : [],
+        );
         new RebuildJournal().note('verify');
         return;
       case 'close':

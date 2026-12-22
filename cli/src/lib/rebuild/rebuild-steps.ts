@@ -37,7 +37,7 @@ const COMMANDS: Record<RebuildStepId, RebuildStep['command']> = {
   rebuild: () =>
     'flui cluster rebuild-control (add --force if the plan says there is not enough room)',
   verify: (r) =>
-    `flui app list --cluster ${fact(r, 'open', 'installation') ?? '<lost-control-cluster>'}`,
+    `flui app list --cluster ${fact(r, 'plan', 'to') ?? fact(r, 'create', 'clusterId') ?? '<new-control-cluster>'}`,
   close: (r) => {
     const files = [fact(r, 'find', 'bundle'), fact(r, 'find', 'dump')].filter(
       Boolean,

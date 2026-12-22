@@ -43,6 +43,15 @@ describe('rebuild steps', () => {
     );
   });
 
+  it('checks the applications on the new control cluster, not the lost one', () => {
+    const r = record({
+      open: { at: 't', facts: { installation: 'lost-id' } },
+      plan: { at: 't', facts: { from: 'lost-id', to: 'new-id' } },
+    });
+    const verify = REBUILD_STEPS.find((s) => s.id === 'verify')!;
+    expect(verify.command(r)).toBe('flui app list --cluster new-id');
+  });
+
   it('applies the downloaded backup, never a plaintext folder', () => {
     const facts = {
       bundle: '/d/keybundle.age',
