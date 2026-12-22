@@ -26,3 +26,10 @@ export function isOclifExit(error: unknown): boolean {
     typeof (error as { oclif?: { exit?: unknown } }).oclif?.exit === 'number'
   );
 }
+
+/** The code a failed command ends with: the one a step already chose, else 1. */
+export function failureExitCode(error: unknown): number {
+  return isOclifExit(error)
+    ? (error as { oclif: { exit: number } }).oclif.exit
+    : 1;
+}

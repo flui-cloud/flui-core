@@ -86,7 +86,11 @@ import { SshMode } from '../../lib/ssh-mode';
 import { PREFERENCES } from '../../config/preferences-schema';
 import { contextLabelPair, contextTag } from '../../lib/context-stamp';
 import { requireOpenVault } from '../../lib/vault/require-vault';
-import { isOclifExit, refusedKeyHint } from '../../lib/provider-refusal';
+import {
+  failureExitCode,
+  isOclifExit,
+  refusedKeyHint,
+} from '../../lib/provider-refusal';
 
 /** After the cluster answers, how long the rest of the installation may take before the command stops waiting. */
 const INSTALL_FINISH_TIMEOUT_MS = 20 * 60_000;
@@ -1834,6 +1838,7 @@ export default class EnvCreate extends Command {
       // A step that already said what went wrong and called `this.exit()`:
       // clean up as below, but do not report the exit itself as the error.
       const exiting = isOclifExit(error);
+      process.exitCode = failureExitCode(error);
       if (!exiting) spinner.fail('Failed to create control cluster');
       emitEvent({
         type: 'failed',

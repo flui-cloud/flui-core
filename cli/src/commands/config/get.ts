@@ -42,6 +42,16 @@ export default class ConfigGet extends Command {
       this.exit(1);
     }
 
+    if (kind === 'system') {
+      const apiUrl = new ConfigStorage().getApiUrl();
+      console.log(
+        apiUrl
+          ? `${chalk.bold(args.key)} = ${apiUrl}`
+          : chalk.yellow(`\n'${args.key}' is not set\n`),
+      );
+      return;
+    }
+
     const resolver = new PreferencesResolver(new ConfigStorage());
     const resolved = resolver.resolve(args.key as PreferenceKey);
 
