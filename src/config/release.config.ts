@@ -34,7 +34,7 @@ export interface ReleaseManifest {
 }
 
 export const RELEASE: ReleaseManifest = {
-  version: '0.16.0-rc.26',
+  version: '0.16.0-rc.27',
   // A commit ref, not a tag: the manifests pinned by digest, nodes kept patched
   // with pods off the metadata service, the updated platform components,
   // cert-manager with its DNS webhooks in a module the platform update runs on
@@ -42,14 +42,15 @@ export const RELEASE: ReleaseManifest = {
   // every node counted with alerts on them, K3s started with memory and
   // threads kept for the system and itself, the node status in a folder
   // node_exporter can read on own servers, and an alert on a node that keeps
-  // failing image downloads.
-  bootstrapRef: '085663f',
+  // failing image downloads, and a final marker the CLI waits for before it
+  // calls an installation ready.
+  bootstrapRef: '102affe',
   images: {
     // Release tags: the tag build is what makes an image exist under the
-    // release's own name. Both repositories are tagged `v0.16.0-rc.26`, so a
+    // release's own name. Both repositories are tagged `v0.16.0-rc.27`, so a
     // rollout never waits on a pull that cannot succeed.
-    fluiApi: '0.16.0-rc.26',
-    fluiWeb: '0.16.0-rc.26',
+    fluiApi: '0.16.0-rc.27',
+    fluiWeb: '0.16.0-rc.27',
     // Pinned by its own version, not the platform's: 0.8.x is the sign-in
     // relay that asks the API and serves the trial notice page, which this
     // API's gateway and sandbox installs expect.
@@ -107,7 +108,7 @@ export interface KnowledgeSources {
 
 export const KNOWLEDGE_SOURCES: KnowledgeSources = {
   docsRepo: 'dawit-io/flui-docs',
-  docsRef: 'edbf9a5a6303a6a4605f8f0231d9d29d60a93ac5',
+  docsRef: 'f91432831f218648fb7770de45dced315c7dad31',
   specRepo: 'flui-cloud/flui-spec',
   specRef: 'v0.13.0',
 };
