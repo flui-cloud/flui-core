@@ -11,6 +11,7 @@ import {
   parseDestinations,
   printEnabled,
   profileFor,
+  sameProviderMetadata,
   recordedSchedule,
 } from '../../../lib/backup-enable';
 
@@ -76,6 +77,7 @@ export default class BackupEnablePlatform extends Command {
         enabled: flags.enabled,
         destinations,
         profile: profileFor(destinations),
+        ...sameProviderMetadata(flags['same-provider']),
       });
       // Sealing is configured after the policy exists, so a policy that failed
       // to be created never leaves a recipient recorded against nothing.

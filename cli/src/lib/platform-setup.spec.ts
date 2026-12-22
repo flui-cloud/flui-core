@@ -53,9 +53,55 @@ describe('planPlatformSetup', () => {
       destinations: [local],
     });
     expect(plan.blocked?.fix).toBe(
-      'flui provider connect <provider>, then flui backup quick-setup',
+      'flui provider connect <provider>, then flui backup quick-setup; or keep it there: flui backup platform setup --same-provider',
     );
     expect(plan.steps).toEqual([]);
+  });
+
+  it('writes at the provider of the control cluster when the person accepts it, and records that', () => {
+    const plan = planPlatformSetup({
+      ...done(),
+      policy: null,
+      destinations: [local],
+      acceptSameProvider: true,
+    });
+    expect(plan.blocked).toBeUndefined();
+    expect(plan.steps[0]).toMatchObject({
+      kind: 'create',
+      destinationId: 'd-hz',
+      sameProvider: true,
+    });
+  });
+
+  it('still prefers a destination outside the provider of the control cluster when one exists', () => {
+    const plan = planPlatformSetup({
+      ...done(),
+      policy: null,
+      acceptSameProvider: true,
+    });
+    expect(plan.steps[0]).toMatchObject({
+      destinationId: 'd-scw',
+      sameProvider: false,
+    });
+  });
+
+  it('stops on a policy that writes only at the provider of the control cluster, as after a rebuild there, until the person chooses', () => {
+    const rebuilt = {
+      ...done(),
+      policy: { ...done().policy!, destinationIds: ['d-hz'] },
+    };
+    expect(planPlatformSetup(rebuilt).blocked?.says).toContain(
+      'writes only to hetzner',
+    );
+    expect(kinds({ ...rebuilt, acceptSameProvider: true })).toEqual([
+      'accept-same-provider',
+    ]);
+    expect(
+      planPlatformSetup({
+        ...rebuilt,
+        policy: { ...rebuilt.policy, sameProviderAccepted: true },
+      }),
+    ).toEqual({ steps: [] });
   });
 
   it('uses the destination asked for, and says so when it does not exist', () => {
@@ -64,10 +110,14 @@ describe('planPlatformSetup', () => {
       policy: null,
       chosenDestination: 'local',
     });
-    expect(chosen.steps[0]).toMatchObject({
-      kind: 'create',
-      destinationId: 'd-hz',
-    });
+    expect(chosen.blocked?.says).toContain('local is at hetzner');
+    expect(
+      planPlatformSetup({
+        ...done(),
+        policy: null,
+        chosenDestination: 'offsite',
+      }).steps[0],
+    ).toMatchObject({ kind: 'create', destinationId: 'd-scw' });
     expect(
       planPlatformSetup({ ...done(), policy: null, chosenDestination: 'nope' })
         .blocked?.says,

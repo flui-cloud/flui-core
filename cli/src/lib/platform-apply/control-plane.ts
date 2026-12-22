@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 export const API = 'flui-api';
 export const IDENTITY = 'zitadel';
 export const WEB = 'flui-web';
@@ -13,8 +14,8 @@ export interface ControlPlane {
   readConfig(configMap: string, key: string): Promise<string | undefined>;
   /** Unaligned, tuples only; any error rejects. */
   psql(database: string, sql: string): Promise<string>;
-  /** Every message psql printed while loading the file, errors included. */
-  loadDump(sqlPath: string): Promise<string>;
+  /** Every message psql printed while loading the dump, errors included. */
+  loadDump(sql: Readable): Promise<string>;
   /** Null when the deployment does not exist. */
   replicas(deployment: string): Promise<number | null>;
   scale(deployment: string, replicas: number): Promise<void>;
@@ -43,6 +44,8 @@ export interface ApplyResult {
   expectedLoadErrors: number;
   ownRowPresent: boolean;
   signInRealigned: boolean | null;
+  /** The operation the new installation follows the rest of the rebuild with. */
+  rebuildOperationId: string | null;
   warnings: string[];
 }
 

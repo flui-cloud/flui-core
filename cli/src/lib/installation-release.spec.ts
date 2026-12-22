@@ -10,6 +10,7 @@ import {
   resolveBackupChoice,
 } from './installation-release';
 import {
+  renderDestinationResult,
   renderReleasePlan,
   renderReleaseResult,
 } from './installation-release-render';
@@ -369,5 +370,26 @@ describe('what the release did', () => {
     expect(text).toContain('scaleway-backups: not deleted (storage down)');
     expect(text).toContain('mine: left as it is (bucket company-backups)');
     expect(releaseFailures(r)).toBe(2);
+  });
+  it('says a bucket that was already gone instead of a failure', () => {
+    expect(
+      renderDestinationResult({
+        destinationId: 'd-1',
+        name: 'hetzner-backups',
+        bucket: 'flui-backups-abcdef123456',
+        pathPrefix: 'flui/c-1',
+        objectsDeleted: 0,
+        bucketDeleted: false,
+        bucketKeptBecause: null,
+        bucketAlreadyGone: true,
+        policiesRemoved: 1,
+        protectionsStopped: 0,
+        backupsForgotten: 2,
+        destinationRemoved: true,
+        error: null,
+      }),
+    ).toBe(
+      '  hetzner-backups: bucket flui-backups-abcdef123456 was already gone, nothing left to delete',
+    );
   });
 });

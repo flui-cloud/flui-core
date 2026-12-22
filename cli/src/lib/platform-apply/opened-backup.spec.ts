@@ -70,9 +70,15 @@ describe('opened backup', () => {
       sshKeyEncryptionKey: 'ssh-key',
       zitadelPat: 'pat=with=equals',
       zitadelMasterkey: 'mk',
-      hasSecureKeys: true,
-      hasSshCa: false,
+      plaintextDir: dir,
+      sshCa: undefined,
     });
+    expect(opened.secureKeys).toEqual([
+      expect.objectContaining({
+        relPath: 'a.pem',
+        contentBase64: Buffer.from('x').toString('base64'),
+      }),
+    ]);
   });
 
   it('falls back to the retire script for a folder opened before the manifest existed', () => {

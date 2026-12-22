@@ -1,6 +1,5 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { gunzipSync } from 'node:zlib';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { noteRebuildStep } from '../../../lib/rebuild/rebuild-record';
@@ -8,59 +7,32 @@ import {
   parsePlatformKeyHex,
   platformKeyFingerprint,
 } from 'src/modules/shared/encryption/platform-cipher';
-import { promptMaskedInput } from '../../../lib/prompts';
-import {
-  identitiesIn,
-  openPlatformDump,
-  SecureKeyFile,
-  writeSecureKeys,
-} from '../../../lib/platform-dump';
+import { openPlatformDump, writeSecureKeys } from '../../../lib/platform-dump';
 import { ProfileManager } from '../../../lib/profile-manager';
 import {
   RESTORE_MANIFEST_FILE,
   restoreManifest,
 } from '../../../lib/platform-apply/opened-backup';
-import { SealedPlatformIdentity } from '../../../lib/vault/sealed-platform-identity';
-
-// age-encryption is ESM-only; the Function indirection keeps a genuine dynamic
-// import that survives the tsc→CommonJS rewrite. Same trick as `platform init`.
-type AgeModule = typeof import('age-encryption');
-const loadAge = new Function(
-  'return import("age-encryption")',
-) as () => Promise<AgeModule>;
-
-interface CapturedClusterSecret {
-  namespace: string;
-  name: string;
-  data: Record<string, string>;
-}
-
-interface KeyBundleManifest {
-  version: number;
-  createdAt: string;
-  masterEnvId: string;
-  dek: string;
-  encryptionKey: string;
-  encryptionKeyFingerprint: string;
-  sshKeyEncryptionKey: string | null;
-  sshCa?: { privateKey: string; publicKey: string | null; source: string };
-  zitadelPat: string | null;
-  clusterSecrets?: CapturedClusterSecret[];
-  secureKeys?: SecureKeyFile[];
-  databases: string[];
-  zitadelCovered: boolean;
-  insecureDefaults: string[];
-}
+import {
+  CapturedClusterSecret,
+  KeyBundleManifest,
+  PLATFORM_IDENTITIES_VAR,
+  checkDumpOpens,
+  openKeyBundle,
+  platformIdentities,
+} from '../../../lib/platform-apply/sealed-backup';
 
 export default class BackupPlatformRestore extends Command {
   static readonly description =
-    'Open a platform backup: decrypt the sealed key bundle and the control-plane ' +
-    'dump with the key kept in your vault — or, when this machine is gone, the ' +
-    'recovery copy — and write out everything a fresh installation needs to ' +
-    'become this one again.';
+    'Open a platform backup with the key kept in your vault — or, when this ' +
+    'machine is gone, the recovery copy. With --check it is opened in memory ' +
+    'and nothing is written; --print-key prints only the encryption key a fresh ' +
+    'installation is created with; otherwise everything a fresh installation ' +
+    'needs is written out in plaintext.';
 
   static readonly examples = [
-    '<%= config.bin %> <%= command.id %> --bundle ./keybundle.age --dump ./flui-pg.dump.gz.enc',
+    '<%= config.bin %> <%= command.id %> --bundle ./keybundle.age --dump ./flui-pg.dump.gz.enc --check',
+    'FLUI_RESTORE_ENCRYPTION_KEY=$(<%= config.bin %> <%= command.id %> --bundle ./keybundle.age --print-key) flui env create',
     '<%= config.bin %> <%= command.id %> --bundle ./keybundle.age --dump ./flui-pg.dump.gz.enc --identity ./flui-staging-platform-recovery.age --out ./rebuild',
   ];
 
@@ -70,9 +42,8 @@ export default class BackupPlatformRestore extends Command {
       description: 'Path to the age-sealed key bundle (keybundle.age)',
     }),
     dump: Flags.string({
-      required: true,
       description:
-        'Path to the encrypted control-plane dump (flui-pg.dump.gz.enc)',
+        'Path to the encrypted control-plane dump (flui-pg.dump.gz.enc). Not needed with --print-key',
     }),
     identity: Flags.string({
       description:
@@ -89,28 +60,64 @@ export default class BackupPlatformRestore extends Command {
     force: Flags.boolean({
       description: 'Overwrite an existing output directory',
     }),
+    check: Flags.boolean({
+      description:
+        'Open the backup in memory to prove it can be read, and write nothing',
+      exclusive: ['print-key', 'out', 'force'],
+    }),
+    'print-key': Flags.boolean({
+      description:
+        'Print only the encryption key the fresh installation is created with',
+      exclusive: ['check', 'out', 'force'],
+    }),
   };
 
   async run(): Promise<void> {
     const { flags } = await this.parse(BackupPlatformRestore);
 
+    if (!flags['print-key'] && !flags.dump) {
+      this.error('Pass the encrypted control-plane dump with --dump.');
+    }
     const outDir = path.resolve(flags.out);
-    if (fs.existsSync(outDir) && !flags.force) {
+    if (
+      !flags.check &&
+      !flags['print-key'] &&
+      fs.existsSync(outDir) &&
+      !flags.force
+    ) {
       this.error(
         `${outDir} already exists. Pass --force to overwrite, or pick another --out.`,
       );
     }
 
-    const age = await loadAge();
-    const identities = flags.identity
-      ? await this.recoveryIdentities(age, flags.identity, flags.passphrase)
-      : this.vaultIdentities();
+    let manifest: KeyBundleManifest;
+    try {
+      const identities = await platformIdentities({
+        identityFile: flags.identity,
+        passphrase: flags.passphrase,
+        profile: ProfileManager.getActiveProfile(),
+        promptOut: flags['print-key'] ? process.stderr : undefined,
+      });
+      manifest = await openKeyBundle(identities, flags.bundle);
+    } catch (err) {
+      this.error((err as Error).message);
+    }
 
-    const manifest = await this.openBundle(age, identities, flags.bundle);
+    if (flags['print-key']) {
+      process.stdout.write(`${manifest.encryptionKey}\n`);
+      return;
+    }
 
-    // 3. the bundle's per-run DEK → the dump
+    const dumpPath = flags.dump as string;
+    if (flags.check) {
+      const fromVault =
+        !flags.identity && !process.env[PLATFORM_IDENTITIES_VAR];
+      this.check(manifest, flags.bundle, dumpPath, fromVault);
+      return;
+    }
+
     const sql = this.decryptDump(
-      fs.readFileSync(flags.dump),
+      fs.readFileSync(dumpPath),
       Buffer.from(manifest.dek, 'hex'),
     );
 
@@ -160,27 +167,42 @@ export default class BackupPlatformRestore extends Command {
     this.report(manifest, outDir, written, secrets);
   }
 
-  private async openBundle(
-    age: AgeModule,
-    identities: string[],
+  private check(
+    manifest: KeyBundleManifest,
     bundlePath: string,
-  ): Promise<KeyBundleManifest> {
+    dumpPath: string,
+    fromVault: boolean,
+  ): void {
+    let bytes: number;
     try {
-      const decrypter = new age.Decrypter();
-      for (const identity of identities) decrypter.addIdentity(identity);
-      const gz = await decrypter.decrypt(
-        new Uint8Array(fs.readFileSync(bundlePath)),
-      );
-      return JSON.parse(gunzipSync(Buffer.from(gz)).toString('utf-8'));
+      bytes = checkDumpOpens(manifest, dumpPath);
     } catch (err) {
-      const keys =
-        identities.length === 1
-          ? 'this key'
-          : `any of these ${identities.length} keys`;
-      this.error(
-        `Could not open the key bundle with ${keys}: ${(err as Error).message}`,
-      );
+      this.error((err as Error).message);
     }
+    noteRebuildStep('open', {
+      installation: manifest.masterEnvId,
+      takenAt: manifest.createdAt,
+      fingerprint: platformKeyFingerprint(
+        parsePlatformKeyHex(manifest.encryptionKey),
+      ),
+      bundle: path.resolve(bundlePath),
+      dump: path.resolve(dumpPath),
+      ...(fromVault ? { keyProfile: ProfileManager.getActiveProfile() } : {}),
+    });
+    this.log('');
+    this.log(
+      `   ${chalk.green('✔')} The platform backup of ${chalk.bold(manifest.masterEnvId)} opens with your key`,
+    );
+    this.log(`   ${chalk.dim('taken')} ${manifest.createdAt}`);
+    this.log(
+      `   ${chalk.dim('key fingerprint')} ${manifest.encryptionKeyFingerprint}`,
+    );
+    const opened = chalk.dim(`(${Math.round(bytes / 1024)} KiB once opened)`);
+    this.log(
+      `   ${chalk.dim('databases')} ${manifest.databases.join(', ') || '—'} ${opened}`,
+    );
+    this.log(chalk.dim('   Nothing was written to disk.'));
+    this.log('');
   }
 
   private writeInstallKeys(
@@ -242,45 +264,6 @@ export default class BackupPlatformRestore extends Command {
       written.push(`${caPath}.pub`);
     }
     return written;
-  }
-
-  private vaultIdentities(): string[] {
-    try {
-      return new SealedPlatformIdentity(
-        ProfileManager.getActiveProfile(),
-      ).identities();
-    } catch (err) {
-      this.error(
-        `${(err as Error).message}\n  Or open the recovery copy instead: --identity <file>`,
-      );
-    }
-  }
-
-  private async recoveryIdentities(
-    age: AgeModule,
-    file: string,
-    provided?: string,
-  ): Promise<string[]> {
-    const passphrase =
-      provided ??
-      (await promptMaskedInput(
-        'Passphrase of the recovery copy (your vault passphrase): ',
-      ));
-    if (!passphrase) this.error('A passphrase is required to open the copy.');
-    try {
-      const decrypter = new age.Decrypter();
-      decrypter.addPassphrase(passphrase);
-      const opened = await decrypter.decrypt(
-        age.armor.decode(fs.readFileSync(file, 'utf-8')),
-      );
-      const identities = identitiesIn(new TextDecoder().decode(opened));
-      if (identities.length === 0) throw new Error('it holds no age key');
-      return identities;
-    } catch (err) {
-      this.error(
-        `Could not open the recovery copy — wrong passphrase, or not a recovery copy: ${(err as Error).message}`,
-      );
-    }
   }
 
   private decryptDump(framed: Buffer, dek: Buffer): Buffer {

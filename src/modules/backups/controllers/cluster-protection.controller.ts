@@ -23,6 +23,7 @@ import {
   ClusterDecisionsService,
   NeedsDecisionItem,
 } from '../services/cluster-decisions.service';
+import { personUserIdOf } from '../utils/person-user-id.util';
 
 @ApiTags('Backups')
 @ApiBearerAuth()
@@ -35,8 +36,7 @@ export class ClusterProtectionController {
   ) {}
 
   private userId(req: Request): string {
-    const u = req.user as { userId?: string; id?: string } | undefined;
-    return u?.id ?? u?.userId ?? '00000000-0000-0000-0000-000000000000';
+    return personUserIdOf(req);
   }
 
   @Get('protection')

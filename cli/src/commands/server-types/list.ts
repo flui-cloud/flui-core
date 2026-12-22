@@ -4,12 +4,12 @@ import { getNestApp, closeNestApp } from '../../lib/nest-app';
 import { ServerTypeCacheService } from '../../services/server-type-cache.service';
 import { ServerTypeValidatorService } from '../../services/server-type-validator.service';
 import { CLI_DEFAULTS } from '../../config/defaults';
-import { ProviderFactory } from 'src/modules/providers/core/factories/provider.factory';
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
 import { serverTypeTable } from '../../lib/server-types-table';
 import { archLabel } from '../../lib/server-architecture-view';
 import { FIT, fitsFlui } from '../../lib/server-type-fit';
 import { refusedKeyHint } from '../../lib/provider-refusal';
+import { nodeSizesFromProvider } from '../../lib/node-sizes-from-provider';
 
 /**
  * Parse a numeric filter expression into an inclusive {min, max} range.
@@ -110,19 +110,10 @@ export default class ServerTypesList extends Command {
     try {
       const cacheService = new ServerTypeCacheService();
       const validatorService = new ServerTypeValidatorService();
-      const providerFactory = app.get(ProviderFactory);
       const cloudProvider = flags.provider as CloudProvider;
       let serverTypes;
 
-      const fetchFromProvider = async () => {
-        const providerService = providerFactory.getProvider(cloudProvider);
-        if (!providerService.getNodeSizes) {
-          throw new Error(
-            `Provider ${flags.provider} does not support listing node sizes`,
-          );
-        }
-        return providerService.getNodeSizes(true);
-      };
+      const fetchFromProvider = () => nodeSizesFromProvider(app, cloudProvider);
 
       if (flags['force-refresh']) {
         if (!flags.json) {

@@ -23,6 +23,36 @@ function makeStdinCleanup(onData: (data: Buffer) => void): () => void {
   };
 }
 
+/** Raised when a prompt is reached with nothing left to read: a pipe that ended, or no terminal at all. */
+export class InputClosedError extends Error {
+  constructor(question: string) {
+    super(
+      `Cannot ask "${question.trim()}": the input is closed, so nothing can be typed here. ` +
+        "Give the answer on the command line instead: the command's --help lists the flag, or --stdin where it takes one, and FLUI_PROFILE_KEY supplies the vault key.",
+    );
+    this.name = 'InputClosedError';
+  }
+}
+
+/** Listens for keystrokes, and for the end of the input so a prompt never waits forever. */
+function listenToInput(
+  onData: (data: Buffer) => void,
+  onClosed: () => void,
+): () => void {
+  const cleanup = makeStdinCleanup(onData);
+  const stop = () => {
+    process.stdin.removeListener('end', onClosed);
+    cleanup();
+  };
+  if (process.stdin.readableEnded) {
+    queueMicrotask(onClosed);
+  } else {
+    process.stdin.on('data', onData);
+    process.stdin.once('end', onClosed);
+  }
+  return stop;
+}
+
 interface ProviderOption {
   id: 'hetzner' | 'scaleway' | 'ovh';
   label: string;
@@ -50,7 +80,7 @@ export async function selectWithArrows(
   title: string,
   items: ArrowSelectItem[],
 ): Promise<number> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     let cursor = items.findIndex((i) => !i.disabled);
     if (cursor === -1) cursor = 0;
 
@@ -128,9 +158,11 @@ export async function selectWithArrows(
       }
     };
 
-    const cleanup = makeStdinCleanup(onData);
-
-    process.stdin.on('data', onData);
+    const cleanup = listenToInput(onData, () => {
+      cleanup();
+      process.stdout.write('\n');
+      reject(new InputClosedError(title));
+    });
   });
 }
 
@@ -139,21 +171,24 @@ export async function selectWithArrows(
  * Shows a blinking cursor while empty, asterisks once input arrives.
  * Supports both typing and paste (Cmd+V), including bracketed paste mode.
  */
-export async function promptMaskedInput(message: string): Promise<string> {
-  return new Promise((resolve) => {
+export async function promptMaskedInput(
+  message: string,
+  out: NodeJS.WriteStream = process.stdout,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
     let token = '';
     let hasInput = false;
     let cursorOn = true;
 
-    process.stdout.write(`${message}: `);
-    process.stdout.write(chalk.dim('│'));
-    process.stdout.write('\u001B[1D');
+    out.write(`${message}: `);
+    out.write(chalk.dim('│'));
+    out.write('\u001B[1D');
 
     const blink = setInterval(() => {
       if (!hasInput) {
         cursorOn = !cursorOn;
-        process.stdout.write(cursorOn ? chalk.dim('│') : ' ');
-        process.stdout.write('\u001B[1D');
+        out.write(cursorOn ? chalk.dim('│') : ' ');
+        out.write('\u001B[1D');
       }
     }, 530);
 
@@ -187,7 +222,7 @@ export async function promptMaskedInput(message: string): Promise<string> {
         if (c === '\r' || c === '\n') {
           clearInterval(blink);
           cleanup();
-          process.stdout.write('\n');
+          out.write('\n');
           resolve(token);
           return;
         }
@@ -195,7 +230,7 @@ export async function promptMaskedInput(message: string): Promise<string> {
         if (c === '\u0003') {
           clearInterval(blink);
           cleanup();
-          process.stdout.write('\n');
+          out.write('\n');
           resolve('');
           return;
         }
@@ -203,7 +238,7 @@ export async function promptMaskedInput(message: string): Promise<string> {
         if (c === '\u007F' || c === '\b') {
           if (token.length > 0) {
             token = token.slice(0, -1);
-            process.stdout.write('\b \b');
+            out.write('\b \b');
           }
           i++;
           continue;
@@ -213,17 +248,21 @@ export async function promptMaskedInput(message: string): Promise<string> {
         if (!hasInput) {
           hasInput = true;
           clearInterval(blink);
-          process.stdout.write(' \u001B[1D');
+          out.write(' \u001B[1D');
         }
         token += c;
-        process.stdout.write('*');
+        out.write('*');
         i++;
       }
     };
 
-    const cleanup = makeStdinCleanup(onData);
-
-    process.stdin.on('data', onData);
+    const cleanup = listenToInput(onData, () => {
+      clearInterval(blink);
+      cleanup();
+      out.write('\n');
+      if (token) resolve(token);
+      else reject(new InputClosedError(message));
+    });
   });
 }
 
@@ -541,7 +580,7 @@ export async function confirmByTypingPrompt(
   message: string,
   expected: string,
 ): Promise<boolean> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     process.stdout.write(`${message}: `);
 
     let answer = '';
@@ -573,9 +612,11 @@ export async function confirmByTypingPrompt(
       }
     };
 
-    const cleanup = makeStdinCleanup(onData);
-
-    process.stdin.on('data', onData);
+    const cleanup = listenToInput(onData, () => {
+      cleanup();
+      process.stdout.write('\n');
+      reject(new InputClosedError(message));
+    });
   });
 }
 

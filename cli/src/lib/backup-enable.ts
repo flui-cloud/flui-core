@@ -32,7 +32,19 @@ export const SHARED_ENABLE_FLAGS = {
   'retention-days': Flags.integer({ min: 1, default: 30 }),
   'retention-max-copies': Flags.integer({ min: 1 }),
   enabled: Flags.boolean({ default: true, allowNo: true }),
+  'same-provider': Flags.boolean({
+    description:
+      'Accept a destination at the same provider as the cluster: an outage of that provider takes the cluster and its backups together. Without it such a destination is refused.',
+    default: false,
+  }),
 };
+
+/** What a policy records when the person accepted a destination at the cluster's provider. */
+export function sameProviderMetadata(
+  accepted: boolean,
+): { metadata: { sameProviderAck: true } } | Record<string, never> {
+  return accepted ? { metadata: { sameProviderAck: true } } : {};
+}
 
 export function parseDestinations(specs: string[]): Array<{
   destinationId: string;

@@ -64,7 +64,7 @@ export async function preflight(
   if (!sameKey(secrets.ENCRYPTION_KEY, backup.encryptionKey)) {
     return result({
       refusal:
-        'This installation was created with another encryption key, so every record in the backup would be unreadable here. Create it again with FLUI_RESTORE_ENCRYPTION_KEY from install-keys.env.',
+        'This installation was created with another encryption key, so every record in the backup would be unreadable here. Create it again with the key of the backup: FLUI_RESTORE_ENCRYPTION_KEY=$(flui backup platform restore --bundle <keybundle.age> --print-key) flui env create.',
     });
   }
 
@@ -78,11 +78,6 @@ export async function preflight(
   if (authMode === 'oidc' && carriesIdentity && !backup.zitadelPat) {
     warnings.push(
       'The backup has no service account token for the identity provider: sign-in settings cannot be realigned on their own after the load.',
-    );
-  }
-  if (backup.hasSecureKeys) {
-    warnings.push(
-      'The backup carries files of the API key directory (secure-keys/). This command does not put them back.',
     );
   }
 

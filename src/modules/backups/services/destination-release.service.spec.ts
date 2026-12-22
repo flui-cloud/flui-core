@@ -16,6 +16,7 @@ interface Setup {
   locations?: Array<{ id: string; artifactId: string }>;
   locationsElsewhere?: string[];
   storageDown?: boolean;
+  bucketGone?: boolean;
   bucketDeleteThrows?: boolean;
 }
 
@@ -41,6 +42,14 @@ function build(setup: Setup = {}) {
     listObjects: jest.fn(
       async (creds: { pathPrefix?: string }, _p: string, token?: string) => {
         if (setup.storageDown) throw new Error('storage unreachable');
+        if (setup.bucketGone) {
+          throw Object.assign(
+            new Error('The specified bucket does not exist'),
+            {
+              name: 'NoSuchBucket',
+            },
+          );
+        }
         const after = token ? visible(creds).filter((k) => k > token) : null;
         const all = after ?? visible(creds);
         const keys = all.slice(0, pageSize);
@@ -173,6 +182,26 @@ describe('DestinationReleaseService.release', () => {
     );
     expect(h.policies.delete).not.toHaveBeenCalled();
     expect(h.destinationRepo.delete).not.toHaveBeenCalled();
+  });
+
+  it('counts a bucket already gone as released, and still forgets the destination and its policies', async () => {
+    const h = build({
+      bucketGone: true,
+      links: [{ policyId: 'p-1', role: DestinationRole.PRIMARY }],
+    });
+
+    const result = await h.service.release('d-1');
+
+    expect(result).toMatchObject({
+      bucketAlreadyGone: true,
+      bucketDeleted: false,
+      objectsDeleted: 0,
+      destinationRemoved: true,
+      error: null,
+    });
+    expect(h.backend.deleteObjects).not.toHaveBeenCalled();
+    expect(h.backend.deleteBucketIfEmpty).not.toHaveBeenCalled();
+    expect(h.destinationRepo.delete).toHaveBeenCalled();
   });
 
   it('deletes only what is under its own folder, page after page', async () => {

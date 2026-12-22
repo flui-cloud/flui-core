@@ -1,13 +1,13 @@
+import {
+  REBUILD_STEP_DEFS,
+  RebuildActor,
+  RebuildStepDef,
+} from 'src/modules/backups/utils/platform-rebuild.util';
 import type { RebuildRecord, RebuildStepId } from './rebuild-record';
 
-export type StepActor = 'flui' | 'you';
+export type StepActor = RebuildActor;
 
-export interface RebuildStep {
-  id: RebuildStepId;
-  title: string;
-  /** Who acts: Flui, or a person (passphrase, purchase, browser, decision). */
-  who: StepActor;
-  irreversible: boolean;
+export interface RebuildStep extends RebuildStepDef {
   /** The exact command for this step, filled from what earlier steps recorded. */
   command: (record: RebuildRecord) => string;
 }
@@ -15,92 +15,42 @@ export interface RebuildStep {
 const fact = (r: RebuildRecord, step: RebuildStepId, key: string) =>
   r.steps[step]?.facts?.[key];
 
-const OPEN_DIR = './flui-rebuild';
+const bundleOf = (r: RebuildRecord) =>
+  fact(r, 'open', 'bundle') ?? fact(r, 'find', 'bundle') ?? '<keybundle.age>';
+const dumpOf = (r: RebuildRecord) =>
+  fact(r, 'open', 'dump') ?? fact(r, 'find', 'dump') ?? '<flui-pg.dump.gz.enc>';
 
-export const REBUILD_STEPS: readonly RebuildStep[] = [
-  {
-    id: 'find',
-    title: 'Find the platform backup in its bucket and download it',
-    who: 'flui',
-    irreversible: false,
-    command: () =>
-      'flui backup platform download --bucket <bucket> --endpoint <endpoint>',
+const COMMANDS: Record<RebuildStepId, RebuildStep['command']> = {
+  find: () =>
+    'flui backup platform download --bucket <bucket> --endpoint <endpoint>',
+  open: (r) =>
+    `flui backup platform restore --bundle ${bundleOf(r)} --dump ${dumpOf(r)} --check`,
+  create: (r) =>
+    `flui context create <new-profile> && flui context use <new-profile> && FLUI_RESTORE_ENCRYPTION_KEY=$(flui backup platform restore --bundle ${bundleOf(r)} --print-key) flui env create`,
+  apply: (r) =>
+    `flui backup platform apply --bundle ${bundleOf(r)} --dump ${dumpOf(r)}`,
+  login: () => 'flui auth login',
+  'ssh-ca': () => 'flui env hand-over-ssh-ca',
+  zones: (r) =>
+    `flui dns zone list, then flui dns zone assign <zone> --cluster ${fact(r, 'create', 'clusterId') ?? '<new-control-cluster>'}`,
+  plan: () => 'flui cluster rebuild-control --plan',
+  rebuild: () =>
+    'flui cluster rebuild-control (add --force if the plan says there is not enough room)',
+  verify: (r) =>
+    `flui app list --cluster ${fact(r, 'open', 'installation') ?? '<lost-control-cluster>'}`,
+  close: (r) => {
+    const files = [fact(r, 'find', 'bundle'), fact(r, 'find', 'dump')].filter(
+      Boolean,
+    );
+    return files.length
+      ? `rm ${files.join(' ')} && flui env rebuild close`
+      : 'flui env rebuild close';
   },
-  {
-    id: 'open',
-    title: 'Open it with your platform key',
-    who: 'you',
-    irreversible: false,
-    command: (r) =>
-      `flui backup platform restore --bundle ${fact(r, 'find', 'bundle') ?? '<keybundle.age>'} --dump ${fact(r, 'find', 'dump') ?? '<flui-pg.dump.gz.enc>'} --out ${OPEN_DIR}`,
-  },
-  {
-    id: 'create',
-    title:
-      'Create the new installation with the encryption key of the lost one',
-    who: 'you',
-    irreversible: true,
-    command: (r) => {
-      const dir = fact(r, 'open', 'dir') ?? OPEN_DIR;
-      return `flui context create <new-profile> && flui context use <new-profile> && FLUI_RESTORE_ENCRYPTION_KEY=$(sed -n 's/^FLUI_RESTORE_ENCRYPTION_KEY=//p' ${dir}/install-keys.env) flui env create`;
-    },
-  },
-  {
-    id: 'apply',
-    title: 'Turn the new installation into the lost one',
-    who: 'flui',
-    irreversible: true,
-    command: (r) =>
-      `flui backup platform apply --from ${fact(r, 'open', 'dir') ?? OPEN_DIR}`,
-  },
-  {
-    id: 'login',
-    title: "Sign in as the lost installation's administrator",
-    who: 'you',
-    irreversible: false,
-    command: () => 'flui auth login',
-  },
-  {
-    id: 'zones',
-    title: 'Give the new control cluster the domains the lost one served',
-    who: 'flui',
-    irreversible: true,
-    command: (r) =>
-      `flui dns zone list, then flui dns zone assign <zone> --cluster ${fact(r, 'create', 'clusterId') ?? '<new-control-cluster>'}`,
-  },
-  {
-    id: 'plan',
-    title: 'See what bringing the applications back will do',
-    who: 'flui',
-    irreversible: false,
-    command: () => 'flui cluster rebuild-control --plan',
-  },
-  {
-    id: 'rebuild',
-    title: 'Bring back the applications of the lost control cluster',
-    who: 'flui',
-    irreversible: true,
-    command: () =>
-      'flui cluster rebuild-control (add --force if the plan says there is not enough room)',
-  },
-  {
-    id: 'verify',
-    title: 'Check that the applications run and answer',
-    who: 'flui',
-    irreversible: false,
-    command: (r) =>
-      `flui app list --cluster ${fact(r, 'open', 'installation') ?? '<lost-control-cluster>'}`,
-  },
-  {
-    id: 'close',
-    title:
-      'Delete the opened backup folder, clean up what is left of the lost installation, close the record',
-    who: 'you',
-    irreversible: true,
-    command: (r) =>
-      `rm -rf ${fact(r, 'open', 'dir') ?? OPEN_DIR} && flui env rebuild close`,
-  },
-];
+};
+
+export const REBUILD_STEPS: readonly RebuildStep[] = REBUILD_STEP_DEFS.map(
+  (def) => ({ ...def, command: COMMANDS[def.id] }),
+);
 
 export interface StepView {
   step: RebuildStep;
@@ -130,7 +80,7 @@ export function rebuildWarnings(record: RebuildRecord): string[] {
   const created = fact(record, 'create', 'fingerprint');
   if (opened && created && opened !== created) {
     return [
-      `The new installation runs with key ${created}, the backup needs ${opened}: apply would refuse it. Create it again with the key from install-keys.env.`,
+      `The new installation runs with key ${created}, the backup needs ${opened}: apply would refuse it. Create it again with the key of the backup.`,
     ];
   }
   return [];

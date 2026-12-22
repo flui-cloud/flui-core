@@ -19,6 +19,8 @@ export class InstallProgressView {
   private spinner: Ora | null = null;
   private sawStep = false;
   private stopped = false;
+  /** The installer wrote its last line. */
+  finished = false;
 
   constructor(
     clusterId: string,
@@ -31,6 +33,7 @@ export class InstallProgressView {
     this.progress = new InstallProgress(
       (step) => this.onStep(formatStep(step)),
       (line) => this.onLine(line),
+      () => this.onDone(),
     );
     if (!verbose) this.spinner = ora('Installing…').start();
   }
@@ -59,6 +62,14 @@ export class InstallProgressView {
     if (first) this.spinner?.stop();
     else this.spinner?.succeed();
     this.spinner = ora(label).start();
+  }
+
+  private onDone(): void {
+    this.finished = true;
+    if (!this.verbose) {
+      this.spinner?.succeed();
+      this.spinner = null;
+    }
   }
 
   private onLine(line: string): void {

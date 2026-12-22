@@ -38,6 +38,7 @@ import { RequirePermission } from '../../iam/decorators/require-permission.decor
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { DataDoor } from '../../iam/decorators/data-door.decorator';
+import { personUserIdOf } from '../utils/person-user-id.util';
 
 /**
  * The permissions on the routes an agent reaches take nothing from anybody:
@@ -63,8 +64,7 @@ export class BackupPoliciesController {
   ) {}
 
   private userId(req: Request): string {
-    const u = req.user as { userId?: string; id?: string } | undefined;
-    return u?.id ?? u?.userId ?? '00000000-0000-0000-0000-000000000000';
+    return personUserIdOf(req);
   }
 
   /**

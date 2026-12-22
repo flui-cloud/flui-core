@@ -132,6 +132,9 @@ export function renderReleasePlan(plan: InstallationReleasePlan): string[] {
 
 export function renderDestinationResult(d: DestinationReleaseResult): string {
   if (d.error) return `  ${d.name}: not deleted (${d.error})`;
+  if (d.bucketAlreadyGone) {
+    return `  ${d.name}: bucket ${d.bucket} was already gone, nothing left to delete`;
+  }
   const bucket = d.bucketDeleted
     ? `bucket ${d.bucket} deleted`
     : `bucket ${d.bucket} kept: ${keptBucketReason(d.bucketKeptBecause)}`;

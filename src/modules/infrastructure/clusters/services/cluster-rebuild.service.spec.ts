@@ -2,7 +2,10 @@
 // `jose`; every call it would make is stubbed here.
 jest.mock('@kubernetes/client-node', () => ({}));
 
-import { ClusterRebuildService } from './cluster-rebuild.service';
+import {
+  ClusterRebuildService,
+  rebuildAppSteps,
+} from './cluster-rebuild.service';
 import { ControlRestoreSourceService } from './control-restore-source.service';
 import { ClusterStatus, ClusterType } from '../entities/cluster.entity';
 import { ApplicationStatus } from '../../../applications/enums/application-status.enum';
@@ -1314,5 +1317,16 @@ describe('ClusterRebuildService, restoring onto a new control cluster', () => {
           .retractClusterWildcardRecord,
       ).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('rebuildAppSteps', () => {
+  it('names one step per application, in the order the run takes them', () => {
+    const steps = rebuildAppSteps([{ name: 'db' }, { name: 'probe' }]);
+    expect(steps.map((s) => s.description)).toEqual([
+      'Bringing back db',
+      'Bringing back probe',
+    ]);
+    expect(steps.reduce((sum, s) => sum + s.weight, 0)).toBe(100);
   });
 });

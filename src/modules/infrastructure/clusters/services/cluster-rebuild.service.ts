@@ -37,6 +37,7 @@ import { BackupJobsService } from '../../../backups/services/backup-jobs.service
 import {
   InfrastructureOperationEntity,
   OperationStatus,
+  OperationStep,
   OperationType,
 } from '../../servers/entities/infrastructure-operations.entity';
 import {
@@ -373,6 +374,7 @@ export class ClusterRebuildService {
             ? { forcedPastCapacity: plan.capacityRefusal }
             : {}),
           apps: [],
+          operationSteps: rebuildAppSteps(willAttempt),
           estimatedDurationInSeconds: 180 * Math.max(willAttempt.length, 1),
         },
       }),
@@ -1340,4 +1342,16 @@ export class ClusterRebuildService {
     }
     return cluster;
   }
+}
+
+/** One step per application the run will attempt, in the order it takes them. */
+export function rebuildAppSteps(
+  apps: Array<{ name: string }>,
+): Array<{ step: OperationStep; description: string; weight: number }> {
+  const weight = apps.length ? 100 / apps.length : 100;
+  return apps.map((app) => ({
+    step: OperationStep.REBUILD_APPLICATIONS,
+    description: `Bringing back ${app.name}`,
+    weight,
+  }));
 }

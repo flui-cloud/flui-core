@@ -1,3 +1,4 @@
+import { formatStep } from './install-progress';
 import chalk from 'chalk';
 
 export interface UpgradePlanBlockerView {
@@ -264,20 +265,41 @@ function checkLine(check: {
   return `     ${mark} ${check.name}${detail}`;
 }
 
-function operationPhaseLines(phase: OperationPhaseView): string[] {
+function operationPhaseLines(
+  phase: OperationPhaseView,
+  index: number,
+): string[] {
   const extra =
     phase.key === 'backup' && phase.backupJobId
       ? chalk.dim(` backup ${phase.backupJobId}`)
       : '';
+  const title = `${index + 1}. ${phase.title}`;
   return [
-    `   ${phase.title.padEnd(36)} ${tone(phase.status)}${extra}`,
+    `   ${title.padEnd(36)} ${tone(phase.status)}${extra}`,
     ...(phase.clusters ?? []).flatMap(operationClusterLines),
     ...(phase.checks ?? []).map(checkLine),
   ];
 }
 
+/** The phase the update is on: the one running or failed, else the first not done. */
+export function currentPhaseStep(
+  op: UpgradeOperationView,
+): { index: number; total: number; name: string } | null {
+  const phases = op.phases ?? [];
+  if (!phases.length || op.status === 'COMPLETED') return null;
+  const active = phases.findIndex(
+    (p) => p.status === 'running' || p.status === 'failed',
+  );
+  const at =
+    active >= 0 ? active : phases.findIndex((p) => p.status === 'pending');
+  if (at < 0) return null;
+  return { index: at + 1, total: phases.length, name: phases[at].title };
+}
+
 function failureLines(op: UpgradeOperationView): string[] {
   const out = [''];
+  const step = currentPhaseStep(op);
+  if (step) out.push(chalk.red(`   Stopped at ${formatStep(step)}`));
   if (op.errorMessage) out.push(chalk.red(`   ${op.errorMessage}`));
   if (op.guidance && !op.errorMessage?.includes(op.guidance)) {
     out.push(`   ${op.guidance}`);
@@ -295,7 +317,11 @@ export function renderUpgradeOperation(op: UpgradeOperationView): string[] {
       out.push(`   ${c.name.padEnd(14)} ${tone(c.status)}`);
     }
   }
-  for (const phase of op.phases ?? []) out.push(...operationPhaseLines(phase));
+  const step = currentPhaseStep(op);
+  if (step && op.status !== 'FAILED') out.push(`   ${formatStep(step)}`, '');
+  (op.phases ?? []).forEach((phase, i) =>
+    out.push(...operationPhaseLines(phase, i)),
+  );
   if (op.status === 'FAILED') out.push(...failureLines(op));
   out.push('');
   return out;

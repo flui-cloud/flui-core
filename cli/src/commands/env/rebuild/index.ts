@@ -14,9 +14,25 @@ import { REBUILD_STEPS, nextStep } from '../../../lib/rebuild/rebuild-steps';
 import { RESTORE_KEY_VAR } from '../../../lib/restore-encryption-key';
 import { rebuildZones } from '../../../lib/rebuild/rebuild-zones';
 import { openProfileKey } from '../../../lib/vault/open-profile-key';
+import { BackupClient } from '../../../lib/backup-client';
+import {
+  adoptRebuild,
+  installationOf,
+  reportDoneSteps,
+  reportFailedStep,
+} from '../../../lib/rebuild/rebuild-remote';
+import {
+  PLATFORM_IDENTITIES_VAR,
+  openKeyBundle,
+  platformIdentities,
+} from '../../../lib/platform-apply/sealed-backup';
 
-const OPEN_DIR = 'flui-rebuild';
 const DOWNLOAD_DIR = 'flui-rebuild-download';
+const NEEDS_PLATFORM_KEY: ReadonlySet<RebuildStepId> = new Set([
+  'open',
+  'create',
+  'apply',
+]);
 
 export default class EnvRebuild extends Command {
   static readonly description =
@@ -61,7 +77,11 @@ export default class EnvRebuild extends Command {
     const { flags, argv } = await this.parse(EnvRebuild);
     const createArgs = (argv as string[]).filter((a) => a !== '--');
     const journal = new RebuildJournal();
-    let record = journal.active() ?? journal.start();
+    const startedFrom = ProfileManager.getActiveProfile();
+    let record =
+      journal.active() ??
+      (await this.takeOver(journal, flags.profile ?? startedFrom)) ??
+      journal.start();
     this.log(`\n   ${chalk.bold('Rebuild')} ${record.id}`);
 
     for (;;) {
@@ -75,16 +95,30 @@ export default class EnvRebuild extends Command {
       const index = REBUILD_STEPS.indexOf(step) + 1;
       const counter = chalk.bold(`Step ${index} of ${REBUILD_STEPS.length}`);
       this.log(`\n   ${counter} · ${step.title}`);
+      if (NEEDS_PLATFORM_KEY.has(step.id)) {
+        await this.unlockPlatformKey(record, flags.identity, startedFrom);
+      }
       await this.useProfileOf(record);
+      let failure: string | undefined;
       await this.take(step.id, record, flags, createArgs).catch(
         (error: Error & { oclif?: { exit?: number }; code?: string }) => {
           if (error.oclif?.exit === undefined) throw error;
-          if (error.code !== 'EEXIT')
+          if (error.code !== 'EEXIT') {
+            failure = error.message;
             this.log(chalk.red(`\n   ${error.message}`));
+          }
         },
       );
       const after = journal.read(record.id);
+      const installation = installationOf(after ?? record);
       if (!after?.steps[step.id]) {
+        if (installation) {
+          await reportFailedStep(
+            installation,
+            step.id,
+            failure ?? `${step.title}: did not finish`,
+          );
+        }
         this.log(
           chalk.yellow(
             `\n   Step ${index} did not finish. When it is fixed, run ${chalk.cyan('flui env rebuild')} again.`,
@@ -93,7 +127,28 @@ export default class EnvRebuild extends Command {
         this.log(`   By hand: ${chalk.cyan(step.command(record))}\n`);
         this.exit(1);
       }
+      if (installation) await reportDoneSteps(installation, after);
       record = after;
+    }
+  }
+
+  /** A rebuild this computer has no record of, picked up from the installation it is making. */
+  private async takeOver(
+    journal: RebuildJournal,
+    profile: string,
+  ): Promise<RebuildRecord | null> {
+    if (!ProfileManager.listProfiles().includes(profile)) return null;
+    try {
+      await openProfileKey(profile);
+      const view = await BackupClient.fromConfig(profile).platformRebuild();
+      if (!view || view.completed) return null;
+      const record = adoptRebuild(journal, view, profile);
+      this.log(
+        `   Picked up from the installation in profile ${chalk.bold(profile)}: the rebuild of ${view.lostClusterId}, at step ${view.next?.number ?? view.steps.length}.`,
+      );
+      return record;
+    } catch {
+      return null;
     }
   }
 
@@ -137,10 +192,7 @@ export default class EnvRebuild extends Command {
           facts('find').bundle,
           '--dump',
           facts('find').dump,
-          '--out',
-          path.resolve(OPEN_DIR),
-          '--force',
-          ...(flags.identity ? ['--identity', flags.identity] : []),
+          '--check',
         ]);
         return;
       case 'create':
@@ -148,13 +200,18 @@ export default class EnvRebuild extends Command {
         return;
       case 'apply':
         await flui('backup:platform:apply', [
-          '--from',
-          facts('open').dir,
+          '--bundle',
+          facts('open').bundle,
+          '--dump',
+          facts('open').dump,
           ...yes,
         ]);
         return;
       case 'login':
         await flui('auth:login', []);
+        return;
+      case 'ssh-ca':
+        await flui('env:hand-over-ssh-ca', []);
         return;
       case 'zones':
         await rebuildZones({
@@ -185,7 +242,28 @@ export default class EnvRebuild extends Command {
     }
   }
 
-  /** The key read from the opened backup lives only in the child's environment and is never printed. */
+  /**
+   * The platform keys are unlocked once, from the vault of the profile that
+   * opened the backup or from the recovery copy, and reach the steps only
+   * through their environment.
+   */
+  private async unlockPlatformKey(
+    record: RebuildRecord,
+    identityFile: string | undefined,
+    startedFrom: string,
+  ): Promise<void> {
+    if (process.env[PLATFORM_IDENTITIES_VAR]) return;
+    const profile = record.steps.open?.facts?.keyProfile ?? startedFrom;
+    if (!identityFile) await openProfileKey(profile);
+    try {
+      const identities = await platformIdentities({ identityFile, profile });
+      process.env[PLATFORM_IDENTITIES_VAR] = identities.join('\n');
+    } catch (err) {
+      this.error((err as Error).message, { exit: 1 });
+    }
+  }
+
+  /** The key read from the backup lives only in the child's environment and is never printed. */
   private async createInstallation(
     record: RebuildRecord,
     profile: string | undefined,
@@ -197,27 +275,27 @@ export default class EnvRebuild extends Command {
         { exit: 1 },
       );
     }
+    const bundle = record.steps.open?.facts?.bundle;
+    if (!bundle) {
+      this.error('The backup was not opened yet: run the open step first.', {
+        exit: 1,
+      });
+    }
+    let key: string;
+    try {
+      key = (
+        await openKeyBundle(
+          (process.env[PLATFORM_IDENTITIES_VAR] ?? '').split('\n'),
+          bundle,
+        )
+      ).encryptionKey;
+    } catch (err) {
+      this.error((err as Error).message, { exit: 1 });
+    }
     if (!ProfileManager.listProfiles().includes(profile)) {
       await flui('context:create', [profile]);
     }
     await useProfile(profile);
-    const keysFile = path.join(
-      record.steps.open?.facts?.dir ?? OPEN_DIR,
-      'install-keys.env',
-    );
-    const line = fs
-      .readFileSync(keysFile, 'utf-8')
-      .split('\n')
-      .find((l) => l.startsWith(`${RESTORE_KEY_VAR}=`));
-    if (!line) {
-      this.error(
-        `${keysFile} carries no ${RESTORE_KEY_VAR}; open the backup again.`,
-        {
-          exit: 1,
-        },
-      );
-    }
-    const key = line.slice(RESTORE_KEY_VAR.length + 1).trim();
     await runChild(['env', 'create', ...createArgs], {
       ...process.env,
       FLUI_PROFILE: profile,
@@ -234,15 +312,21 @@ export default class EnvRebuild extends Command {
     record: RebuildRecord,
     yes: boolean,
   ): Promise<void> {
-    const dir = record.steps.open?.facts?.dir;
-    if (dir && fs.existsSync(dir)) {
+    const downloaded = [
+      record.steps.find?.facts?.bundle,
+      record.steps.find?.facts?.dump,
+    ].filter((f): f is string => !!f && fs.existsSync(f));
+    if (downloaded.length) {
       const remove =
         yes ||
         (await confirmPrompt(
-          `   ${dir} holds the opened backup in plain text. Delete it now?`,
+          `   Delete the downloaded backup (${downloaded.map((f) => path.basename(f)).join(', ')})? It stays in its bucket.`,
           true,
         ));
-      if (remove) fs.rmSync(dir, { recursive: true, force: true });
+      if (remove) {
+        for (const f of downloaded) fs.rmSync(f, { force: true });
+        removeIfEmpty(path.dirname(downloaded[0]));
+      }
     }
     this.log(
       chalk.dim(
@@ -250,6 +334,14 @@ export default class EnvRebuild extends Command {
       ),
     );
     new RebuildJournal().close();
+  }
+}
+
+function removeIfEmpty(dir: string): void {
+  try {
+    if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+  } catch {
+    /* a folder left behind holds nothing of the backup */
   }
 }
 

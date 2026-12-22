@@ -9,6 +9,8 @@ import { ManifestMasterService } from '../../platform-updates/services/manifest-
 import { AccessModule } from '../access.module';
 import { SSHKeyEntity } from '../entities/ssh-key.entity';
 import { ProvidersModule } from '../../providers/providers.module';
+import { CaHandoverController } from './ca-handover.controller';
+import { CaHandoverService } from './ca-handover.service';
 import { CaRotationController } from './ca-rotation.controller';
 import { CaRotationService } from './ca-rotation.service';
 import { BootstrapRevokeService } from './bootstrap-revoke.service';
@@ -25,9 +27,10 @@ import { BootstrapRevokeService } from './bootstrap-revoke.service';
     AccessModule,
     forwardRef(() => ProvidersModule),
   ],
-  controllers: [CaRotationController],
+  controllers: [CaRotationController, CaHandoverController],
   providers: [
     CaRotationService,
+    CaHandoverService,
     BootstrapRevokeService,
     MasterAccessService,
     ManifestMasterService,

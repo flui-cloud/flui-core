@@ -305,4 +305,35 @@ describe('going without a backup', () => {
     });
     expect(mistyped.error).toBeDefined();
   });
+
+  it('says which step of how many the update is on, and where it stopped', () => {
+    const op = {
+      id: 'op-1',
+      status: 'IN_PROGRESS',
+      fromVersion: '0.15.0',
+      targetVersion: '0.16.0',
+      awaitingSelfRestart: false,
+      errorMessage: null,
+      phases: [
+        { key: 'backup', title: 'Backup', status: 'done' },
+        { key: 'manifests', title: 'Manifests', status: 'running' },
+        { key: 'verify', title: 'Verify', status: 'pending' },
+      ],
+    };
+    const running = renderUpgradeOperation(op).join('\n');
+    expect(running).toContain('Step 2 of 3 · Manifests');
+    expect(running).toContain('1. Backup');
+    const failed = renderUpgradeOperation({
+      ...op,
+      status: 'FAILED',
+      errorMessage: 'image not found',
+      phases: [
+        op.phases[0],
+        { ...op.phases[1], status: 'failed' },
+        op.phases[2],
+      ],
+    }).join('\n');
+    expect(failed).toContain('Stopped at Step 2 of 3 · Manifests');
+    expect(failed).toContain('image not found');
+  });
 });

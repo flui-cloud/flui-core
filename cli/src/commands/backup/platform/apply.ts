@@ -1,5 +1,9 @@
 import * as path from 'node:path';
-import { noteRebuildStep } from '../../../lib/rebuild/rebuild-record';
+import { randomUUID } from 'node:crypto';
+import {
+  RebuildJournal,
+  noteRebuildStep,
+} from '../../../lib/rebuild/rebuild-record';
 import { Command, Errors, Flags } from '@oclif/core';
 import { describeError } from 'src/modules/shared/utils/error.util';
 import chalk from 'chalk';
@@ -22,6 +26,12 @@ import {
   readOpenedBackup,
 } from '../../../lib/platform-apply/opened-backup';
 import {
+  openKeyBundle,
+  openedFromBundle,
+  platformIdentities,
+} from '../../../lib/platform-apply/sealed-backup';
+import { ProfileManager } from '../../../lib/profile-manager';
+import {
   ApplyResult,
   ApplyStopped,
 } from '../../../lib/platform-apply/control-plane';
@@ -41,17 +51,39 @@ export default class BackupPlatformApply extends Command {
     'Make a fresh installation become the one a platform backup came from: ' +
     'load its control-plane database, put back the keys that live only in the ' +
     'cluster, retire the lost control cluster and start Flui again. Run it with ' +
-    'the profile of the fresh installation, on the folder `flui backup platform restore` wrote.';
+    'the profile of the fresh installation, on the downloaded backup — opened in ' +
+    'memory, never written out in plaintext — or on a folder `flui backup platform restore` wrote.';
 
   static readonly examples = [
-    '<%= config.bin %> <%= command.id %> --from ./flui-rebuild',
+    '<%= config.bin %> <%= command.id %> --bundle ./keybundle.age --dump ./flui-pg.dump.gz.enc',
+    '<%= config.bin %> <%= command.id %> --bundle ./keybundle.age --dump ./flui-pg.dump.gz.enc --identity ./flui-staging-platform-recovery.age',
     '<%= config.bin %> <%= command.id %> --from ./flui-rebuild --yes',
   ];
 
   static readonly flags = {
+    bundle: Flags.string({
+      description: 'Path to the age-sealed key bundle (keybundle.age)',
+      dependsOn: ['dump'],
+      exclusive: ['from'],
+    }),
+    dump: Flags.string({
+      description:
+        'Path to the encrypted control-plane dump (flui-pg.dump.gz.enc)',
+      dependsOn: ['bundle'],
+    }),
+    identity: Flags.string({
+      description:
+        'Recovery copy written by `flui backup platform init`, with --bundle. Omit it to use the keys in your vault.',
+      dependsOn: ['bundle'],
+    }),
+    passphrase: Flags.string({
+      description:
+        'Passphrase of the recovery copy — your vault passphrase (prompted if omitted)',
+      dependsOn: ['identity'],
+    }),
     from: Flags.string({
-      default: './flui-rebuild',
-      description: 'Folder written by `flui backup platform restore`',
+      description:
+        'Folder written by `flui backup platform restore`, instead of --bundle and --dump',
     }),
     yes: Flags.boolean({
       char: 'y',
@@ -69,7 +101,19 @@ export default class BackupPlatformApply extends Command {
 
     let backup: OpenedBackup;
     try {
-      backup = readOpenedBackup(flags.from);
+      backup = flags.bundle
+        ? openedFromBundle(
+            await openKeyBundle(
+              await platformIdentities({
+                identityFile: flags.identity,
+                passphrase: flags.passphrase,
+                profile: ProfileManager.getActiveProfile(),
+              }),
+              flags.bundle,
+            ),
+            { bundle: flags.bundle, dump: flags.dump as string },
+          )
+        : readOpenedBackup(flags.from ?? './flui-rebuild');
     } catch (err) {
       this.error((err as Error).message);
     }
@@ -121,7 +165,12 @@ export default class BackupPlatformApply extends Command {
       const result = await applyBackup(
         cp,
         backup,
-        { ownClusterId: cluster.id, authMode: checked.authMode },
+        {
+          ownClusterId: cluster.id,
+          ownProvider: cluster.provider,
+          authMode: checked.authMode,
+          rebuildId: new RebuildJournal().active()?.id ?? randomUUID(),
+        },
         {
           step: (label) => {
             current = ora(label).start();
@@ -141,7 +190,12 @@ export default class BackupPlatformApply extends Command {
           backup.zitadelMasterkey,
         );
       }
-      noteRebuildStep('apply', { installation: backup.masterEnvId });
+      noteRebuildStep('apply', {
+        installation: backup.masterEnvId,
+        ...(result.rebuildOperationId
+          ? { operation: result.rebuildOperationId }
+          : {}),
+      });
       this.report(backup, result);
     } catch (err) {
       spinner?.fail();
@@ -178,7 +232,7 @@ export default class BackupPlatformApply extends Command {
     const cluster = await control.getControlCluster();
     if (!cluster) {
       this.error(
-        'This profile has no installation. Create the fresh one first, with FLUI_RESTORE_ENCRYPTION_KEY from install-keys.env: `flui env create`.',
+        'This profile has no installation. Create the fresh one first with the encryption key of the backup: FLUI_RESTORE_ENCRYPTION_KEY=$(flui backup platform restore --bundle <keybundle.age> --print-key) flui env create',
       );
     }
     if (cluster.status !== ClusterStatus.READY || !cluster.masterIpAddress) {
@@ -254,8 +308,12 @@ export default class BackupPlatformApply extends Command {
       `${chalk.cyan('flui auth login')}, as the previous installation's administrator`,
       `${chalk.cyan('flui app list --cluster ' + backup.masterEnvId)}, to check that the applications of the lost control cluster are on record`,
       `${chalk.cyan('flui cluster rebuild-control --plan')}, then without ${chalk.cyan('--plan')}, to bring back the applications that ran on the lost control cluster`,
-      `delete ${chalk.cyan(path.basename(backup.dir))}: it holds plaintext key material`,
     ];
+    if (backup.plaintextDir) {
+      steps.push(
+        `delete ${chalk.cyan(path.basename(backup.plaintextDir))}: it holds plaintext key material`,
+      );
+    }
     steps.forEach((s, i) => this.log(`     ${i + 1}. ${s}`));
     this.log('');
   }

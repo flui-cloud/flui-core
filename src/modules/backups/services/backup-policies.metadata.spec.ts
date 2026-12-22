@@ -30,7 +30,7 @@ describe('what a backup policy remembers', () => {
       {} as any,
       {} as any,
     );
-    return { service, created };
+    return { service, created, placement, repo };
   };
 
   const dto = (metadata: any) => ({
@@ -61,5 +61,41 @@ describe('what a backup policy remembers', () => {
       generation: 'g1',
     });
     expect(created[0].metadata).toEqual({ generation: 'g1' });
+  });
+
+  it('remembers a destination at the cluster provider the person accepted, and checks with it', async () => {
+    const { service, created, placement } = make();
+    await service.create('u', dto({ sameProviderAck: true }) as any);
+    expect(created[0].metadata).toEqual({ sameProviderAck: true });
+    expect(placement.assertOffProvider).toHaveBeenCalledWith('c', 'd', true);
+  });
+
+  it('checks a platform policy against the provider of its cluster too', async () => {
+    const { service, placement } = make();
+    await service.create('u', {
+      ...dto(undefined),
+      engineClass: BackupEngineClass.PLATFORM,
+      scope: BackupScope.CLUSTER_ALL,
+      scopeSelector: undefined,
+    } as any);
+    expect(placement.assertOffProvider).toHaveBeenCalledWith('c', 'd', false);
+  });
+
+  it('lets any policy accept or withdraw a destination at its cluster provider, but keeps volume options to volume copies', async () => {
+    const { service, repo } = make();
+    (repo as any).update = jest.fn(async () => undefined);
+    repo.findById.mockResolvedValue({
+      id: 'p1',
+      engineClass: BackupEngineClass.PLATFORM,
+      metadata: { platform: { recipient: 'age1x' } },
+      destinations: [],
+    } as any);
+    await service.updateOptions('p1', { sameProviderAck: true });
+    expect((repo as any).update).toHaveBeenCalledWith('p1', {
+      metadata: { platform: { recipient: 'age1x' }, sameProviderAck: true },
+    });
+    await expect(
+      service.updateOptions('p1', { keepMonthly: true }),
+    ).rejects.toThrow('Only a volume-copy policy');
   });
 });

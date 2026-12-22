@@ -81,6 +81,15 @@ export class BackupPolicyOptionsDto {
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiPropertyOptional({
     description:
+      'Keep the backup on a destination at the same provider as the cluster, accepting that an outage of that provider takes the cluster and its backup together. Without it such a destination is refused.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  sameProviderAck?: boolean;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    description:
       'Continuous Postgres: the longest a quiet database waits before closing its current log segment, in seconds (60 to 3600, default 300). Lower means less data at risk if the volume is lost, higher means less storage.',
   })
   @IsOptional()

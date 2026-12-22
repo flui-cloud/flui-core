@@ -15,6 +15,8 @@ const DEFAULT_CERT_TTL_SECONDS = 300;
 export interface HostCommandOptions {
   timeoutMs?: number;
   certTtlSeconds?: number;
+  /** The CA that signs the certificate, when not the installation's. */
+  caPrivateKey?: string;
 }
 
 /**
@@ -43,6 +45,7 @@ export class HostCommandService {
       undefined,
       options.certTtlSeconds ?? DEFAULT_CERT_TTL_SECONDS,
       { purpose: 'host command', target: target.host },
+      options.caPrivateKey,
     );
     try {
       return await this.nativeSsh.execCommand(

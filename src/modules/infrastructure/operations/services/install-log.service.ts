@@ -4,6 +4,10 @@ import { Repository } from 'typeorm';
 import { InfrastructureOperationLogEntity } from '../entities/infrastructure-operation-log.entity';
 import { InfrastructureOperationsGateway } from '../gateway/infrastructure-operations.gateway';
 import { InstallLogSlice } from '../helpers/install-log-chunk.helper';
+import {
+  InstallStep,
+  STEP_MARKER_SQL_PATTERN,
+} from '../helpers/install-step.helper';
 
 /** Bootstrap logs are a few hundred KB in practice; this is a safety valve, not the common path. */
 const MAX_LOG_BYTES = 2 * 1024 * 1024;
@@ -59,6 +63,30 @@ export class InstallLogService {
     operationId: string,
   ): Promise<InfrastructureOperationLogEntity | null> {
     return this.logRepository.findOne({ where: { operationId } });
+  }
+
+  /**
+   * The installer's latest step marker in the stored log, found by Postgres so
+   * only the markers leave the database. Null before the first one.
+   */
+  async lastStep(operationId: string): Promise<InstallStep | null> {
+    try {
+      const rows: Array<{ index: string; total: string; name: string }> =
+        await this.logRepository.query(
+          `SELECT m[1] AS index, m[2] AS total, m[3] AS name FROM infrastructure_operation_logs l, regexp_matches(l.content, $2, 'g') AS m WHERE l."operationId" = $1`,
+          [operationId, STEP_MARKER_SQL_PATTERN],
+        );
+      const last = rows.at(-1);
+      return last
+        ? {
+            index: Number(last.index),
+            total: Number(last.total),
+            name: last.name.trim(),
+          }
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

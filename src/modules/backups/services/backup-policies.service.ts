@@ -158,6 +158,7 @@ export class BackupPoliciesService {
     engineClass: BackupEngineClass,
     primaryDestinationId: string,
   ): Promise<void> {
+    const accepted = dto.metadata?.sameProviderAck === true;
     if (engineClass === BackupEngineClass.DATABASE) {
       const appIds = dto.scopeSelector?.applicationIds ?? [];
       if (appIds.length !== 1) {
@@ -175,6 +176,7 @@ export class BackupPoliciesService {
       await this.placement.assertOffProvider(
         dto.clusterId,
         primaryDestinationId,
+        accepted,
       );
     }
 
@@ -192,6 +194,15 @@ export class BackupPoliciesService {
       await this.placement.assertOffProvider(
         dto.clusterId,
         primaryDestinationId,
+        accepted,
+      );
+    }
+
+    if (engineClass === BackupEngineClass.PLATFORM) {
+      await this.placement.assertOffProvider(
+        dto.clusterId,
+        primaryDestinationId,
+        accepted,
       );
     }
   }
@@ -240,6 +251,9 @@ export class BackupPoliciesService {
           ? { pauseDuringCopy: true }
           : {}),
         ...(dto.metadata?.keepMonthly === true ? { keepMonthly: true } : {}),
+        ...(dto.metadata?.sameProviderAck === true
+          ? { sameProviderAck: true }
+          : {}),
         ...(continuousDatabase && dto.metadata?.archiveTimeoutSeconds
           ? { archiveTimeoutSeconds: dto.metadata.archiveTimeoutSeconds }
           : {}),
@@ -325,33 +339,34 @@ export class BackupPoliciesService {
   }
 
   /**
-   * The decisions a person takes on a volume-copy policy after it exists:
-   * stop the application for each copy, or leave volumes out. This is how a
-   * volume the last run refused stops needing a decision.
+   * The decisions a person takes on a policy after it exists: on a volume copy,
+   * stop the application for each copy or leave volumes out (how a volume the
+   * last run refused stops needing a decision); on any policy, keep a
+   * destination at the cluster's own provider.
    */
   async updateOptions(
     id: string,
     options: BackupPolicyOptionsDto,
   ): Promise<BackupPolicyEntity> {
     const policy = await this.findById(id);
-    if (policy.engineClass !== BackupEngineClass.VOLUME_COPY) {
+    const volumeOptions = [
+      options.pauseDuringCopy,
+      options.excludeVolumes,
+      options.keepMonthly,
+    ].some((o) => o !== undefined);
+    if (volumeOptions && policy.engineClass !== BackupEngineClass.VOLUME_COPY) {
       throw new BadRequestException(
         'Only a volume-copy policy has options to change here.',
       );
     }
     const metadata: Record<string, any> = { ...policy.metadata };
-    if (options.pauseDuringCopy !== undefined) {
-      if (options.pauseDuringCopy) metadata.pauseDuringCopy = true;
-      else delete metadata.pauseDuringCopy;
-    }
+    setFlag(metadata, 'sameProviderAck', options.sameProviderAck);
+    setFlag(metadata, 'pauseDuringCopy', options.pauseDuringCopy);
+    setFlag(metadata, 'keepMonthly', options.keepMonthly);
     if (options.excludeVolumes !== undefined) {
       if (options.excludeVolumes.length) {
         metadata.excludeVolumes = [...new Set(options.excludeVolumes)];
       } else delete metadata.excludeVolumes;
-    }
-    if (options.keepMonthly !== undefined) {
-      if (options.keepMonthly) metadata.keepMonthly = true;
-      else delete metadata.keepMonthly;
     }
     await this.repo.update(id, { metadata });
     this.logger.log(`[backup-policies] options changed on ${id}`);
@@ -464,4 +479,15 @@ export class BackupPoliciesService {
     if (n === 2) return BackupPolicyProfile.MIRRORED;
     return BackupPolicyProfile.CUSTOM;
   }
+}
+
+/** An option left out stays as it is; false removes it rather than storing false. */
+function setFlag(
+  metadata: Record<string, unknown>,
+  key: string,
+  value: boolean | undefined,
+): void {
+  if (value === undefined) return;
+  if (value) metadata[key] = true;
+  else delete metadata[key];
 }

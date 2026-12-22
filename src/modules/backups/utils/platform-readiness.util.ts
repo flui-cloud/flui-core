@@ -1,4 +1,5 @@
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
+import { placementOf } from './destination-placement.util';
 
 export type ReadinessConditionId =
   | 'policy'
@@ -23,6 +24,8 @@ export interface PlatformReadinessInput {
     enabled: boolean;
     recipient: string | null;
     lastSuccessAt: Date | null;
+    /** The person accepted a destination at the control cluster's provider. */
+    sameProviderAccepted?: boolean;
   } | null;
   destinations: Array<{ name: string; provider: StorageBackendProvider }>;
   /** Newest application, backup policy or zone assignment created, if any. */
@@ -45,10 +48,6 @@ export function evaluatePlatformReadiness(
   input: PlatformReadinessInput,
 ): ReadinessCondition[] {
   const { policy, destinations } = input;
-  const sameProvider = input.controlProvider
-    ? STORAGE_OF_PROVIDER[input.controlProvider]
-    : undefined;
-  const outside = destinations.filter((d) => d.provider !== sameProvider);
 
   return [
     policy?.enabled
@@ -75,7 +74,7 @@ export function evaluatePlatformReadiness(
           says: 'It has nowhere to write',
           fix: 'flui backup platform setup',
         },
-    offProvider(destinations.length, outside),
+    offProvider(input),
     policy?.recipient
       ? {
           id: 'recipient',
@@ -132,25 +131,49 @@ export function conditionsWorthAnAlert(
   );
 }
 
-function offProvider(
-  total: number,
-  outside: Array<{ name: string }>,
-): ReadinessCondition {
-  if (outside.length > 0) {
+function offProvider(input: PlatformReadinessInput): ReadinessCondition {
+  const placed = input.destinations.map((d) => ({
+    name: d.name,
+    placement: placementOf(input.controlProvider, d.provider),
+  }));
+  const outside = placed.find((d) => d.placement === 'off-provider');
+  if (outside) {
     return {
       id: 'off-provider',
       ok: true,
-      says: `${outside[0].name} is outside the provider of the control cluster`,
+      says: `${outside.name} is outside the provider of the control cluster`,
+    };
+  }
+  const unknown = placed.find((d) => d.placement === 'unknown');
+  if (unknown) {
+    return {
+      id: 'off-provider',
+      ok: true,
+      says: `${unknown.name} is an endpoint Flui cannot place, so it cannot tell whether it is outside the provider of the control cluster`,
+    };
+  }
+  if (placed.length === 0) {
+    return {
+      id: 'off-provider',
+      ok: false,
+      says: 'No copy is kept outside the provider of the control cluster',
+      fix: 'flui provider connect <provider>, then flui backup quick-setup',
+    };
+  }
+  if (input.policy?.sameProviderAccepted) {
+    return {
+      id: 'off-provider',
+      ok: true,
+      says: `Every copy is at ${input.controlProvider}, the provider of the control cluster: kept there on purpose, so losing that provider loses them too`,
     };
   }
   return {
     id: 'off-provider',
     ok: false,
-    says:
-      total === 0
-        ? 'No copy is kept outside the provider of the control cluster'
-        : 'Every copy is at the provider of the control cluster, so losing that provider loses them too',
-    fix: 'flui provider connect <provider>, then flui backup quick-setup',
+    says: `Every copy is at ${input.controlProvider}, the provider of the control cluster, so the platform backup refuses to run there until you choose`,
+    fix: input.policy
+      ? `flui provider connect <provider>, then flui backup quick-setup; or keep it there: flui backup policy accept-same-provider ${input.policy.id}`
+      : 'flui provider connect <provider>, then flui backup quick-setup',
   };
 }
 

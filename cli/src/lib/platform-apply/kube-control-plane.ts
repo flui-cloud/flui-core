@@ -1,4 +1,3 @@
-import * as fs from 'node:fs';
 import { Readable, Writable } from 'node:stream';
 import * as k8s from '@kubernetes/client-node';
 import { KubernetesService } from 'src/modules/infrastructure/shared/services/kubernetes.service';
@@ -154,7 +153,7 @@ export class KubeControlPlane implements ControlPlane {
     return out.text();
   }
 
-  async loadDump(sqlPath: string): Promise<string> {
+  async loadDump(sql: Readable): Promise<string> {
     const out = new LineCollector((line) =>
       /\b(ERROR|FATAL|PANIC):/.test(line),
     );
@@ -176,7 +175,7 @@ export class KubeControlPlane implements ControlPlane {
         '-v',
         'ON_ERROR_STOP=0',
       ],
-      { stdin: fs.createReadStream(sqlPath), stdout: null, stderr: out },
+      { stdin: sql, stdout: null, stderr: out },
       DATABASE_CONTAINER,
     );
     return out.text();

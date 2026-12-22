@@ -1,4 +1,6 @@
 import { STORAGE_OF_PROVIDER } from '../../../src/modules/backups/utils/platform-readiness.util';
+import { placementOf } from '../../../src/modules/backups/utils/destination-placement.util';
+import type { StorageBackendProvider } from '../../../src/modules/storage/enums/storage-backend-provider.enum';
 
 export interface SetupState {
   vaultRecipient: string | null;
@@ -9,17 +11,28 @@ export interface SetupState {
     enabled: boolean;
     recipient: string | null;
     destinationCount: number;
+    /** Ids of the destinations it writes to. */
+    destinationIds?: string[];
+    sameProviderAccepted?: boolean;
   } | null;
   destinations: Array<{ id: string; name: string; provider: string }>;
   /** False when there is no good backup, or something was added after it. */
   backupFresh: boolean;
   chosenDestination?: string;
+  /** The person passed --same-provider. */
+  acceptSameProvider?: boolean;
 }
 
 export type SetupStep =
   | { kind: 'init'; says: string }
   | { kind: 'recovery-copy'; says: string }
-  | { kind: 'create'; destinationId: string; says: string }
+  | {
+      kind: 'create';
+      destinationId: string;
+      says: string;
+      sameProvider: boolean;
+    }
+  | { kind: 'accept-same-provider'; policyId: string; says: string }
   | { kind: 'resume'; policyId: string; says: string }
   | { kind: 'recipient'; policyId: string; says: string }
   | { kind: 'run'; says: string };
@@ -75,6 +88,21 @@ function policySteps(
   const { policy } = state;
   if (!policy || policy.destinationCount === 0) return creationStep(state);
   const steps: SetupStep[] = [];
+  if (writesOnlyAtOwnProvider(state) && !policy.sameProviderAccepted) {
+    if (!state.acceptSameProvider) {
+      return {
+        blocked: {
+          says: `The platform backup writes only to ${state.controlProvider}, the provider of the control cluster, so it refuses to run until you choose`,
+          fix: `flui provider connect <provider>, then flui backup quick-setup; or keep it there: flui backup platform setup --same-provider`,
+        },
+      };
+    }
+    steps.push({
+      kind: 'accept-same-provider',
+      policyId: policy.id,
+      says: `Keep the platform backup at ${state.controlProvider}, the provider of the control cluster`,
+    });
+  }
   if (!policy.enabled) {
     steps.push({
       kind: 'resume',
@@ -104,12 +132,19 @@ function creationStep(
 ): { steps: SetupStep[] } | { blocked: NonNullable<SetupPlan['blocked']> } {
   const destination = pickDestination(state);
   if (destination) {
+    const sameProvider = isOwnProvider(state, destination.provider);
+    if (sameProvider && !state.acceptSameProvider) {
+      return { blocked: ownProviderBlock(state, destination.name) };
+    }
     return {
       steps: [
         {
           kind: 'create',
           destinationId: destination.id,
-          says: `Turn the platform backup on, writing to ${destination.name}`,
+          says: sameProvider
+            ? `Turn the platform backup on, writing to ${destination.name} at ${state.controlProvider}, the provider of the control cluster`
+            : `Turn the platform backup on, writing to ${destination.name}`,
+          sameProvider,
         },
       ],
     };
@@ -122,27 +157,54 @@ function creationStep(
       },
     };
   }
+  const own = state.destinations[0];
+  if (own) return { blocked: ownProviderBlock(state, own.name) };
   return {
     blocked: {
-      says: `No backup destination is outside ${state.controlProvider ?? 'the provider of the control cluster'}`,
+      says: 'There is no backup destination',
       fix: 'flui provider connect <provider>, then flui backup quick-setup',
     },
   };
 }
 
+function ownProviderBlock(
+  state: SetupState,
+  name: string,
+): NonNullable<SetupPlan['blocked']> {
+  return {
+    says: `${name} is at ${state.controlProvider}, the provider of the control cluster: an outage there would take Flui and the copy it is rebuilt from together`,
+    fix: 'flui provider connect <provider>, then flui backup quick-setup; or keep it there: flui backup platform setup --same-provider',
+  };
+}
+
+function isOwnProvider(state: SetupState, provider: string): boolean {
+  return (
+    placementOf(state.controlProvider, provider as StorageBackendProvider) ===
+    'same-provider'
+  );
+}
+
+function writesOnlyAtOwnProvider(state: SetupState): boolean {
+  const ids = state.policy?.destinationIds ?? [];
+  const used = state.destinations.filter((d) => ids.includes(d.id));
+  return used.length > 0 && used.every((d) => isOwnProvider(state, d.provider));
+}
+
 function pickDestination(
   state: SetupState,
-): { id: string; name: string } | undefined {
+): { id: string; name: string; provider: string } | undefined {
   if (state.chosenDestination) {
     return state.destinations.find(
       (d) =>
         d.id === state.chosenDestination || d.name === state.chosenDestination,
     );
   }
-  const own = state.controlProvider
-    ? STORAGE_OF_PROVIDER[state.controlProvider]
-    : undefined;
   const known = new Set<string>(Object.values(STORAGE_OF_PROVIDER));
-  const outside = state.destinations.filter((d) => d.provider !== own);
-  return outside.find((d) => known.has(d.provider)) ?? outside[0] ?? undefined;
+  const outside = state.destinations.filter(
+    (d) => !isOwnProvider(state, d.provider),
+  );
+  const offsite =
+    outside.find((d) => known.has(d.provider)) ?? outside[0] ?? undefined;
+  if (offsite) return offsite;
+  return state.acceptSameProvider ? state.destinations[0] : undefined;
 }

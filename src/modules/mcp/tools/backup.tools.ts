@@ -61,6 +61,15 @@ export const BACKUP_TOOLS: ToolDef[] = [
     run: (_args, ctx) => ctx.api.get('/backups/platform/readiness'),
   }),
   defineTool({
+    name: 'backup_platform_rebuild',
+    routes: ['GET /backups/platform/rebuild'],
+    description:
+      'Where the rebuild this installation came from stands, when it was made from the platform backup of a lost installation: the eleven steps (find, open, create, apply, login, ssh-ca, zones, plan, rebuild, verify, close), each with `number`, `title`, `who` (flui | you), `done` and when, the `next` step, the last `error` and whether it is `completed`. The steps before apply were taken on the computer that ran the rebuild. `rebuild` is null when this installation was never rebuilt. `flui env rebuild` goes on from the next step on any computer that reaches this installation. Administrators only. Read-only.',
+    scope: MCP_SCOPE.BACKUP_READ,
+    inputSchema: {},
+    run: (_args, ctx) => ctx.api.get('/backups/platform/rebuild'),
+  }),
+  defineTool({
     name: 'backup_coverage',
     routes: ['GET /fleet/backup-protection'],
     description:
@@ -74,7 +83,7 @@ export const BACKUP_TOOLS: ToolDef[] = [
     name: 'backup_cluster_protection',
     routes: ['GET /clusters/:clusterId/backups/protection'],
     description:
-      'How one cluster is protected (clusterId from cluster_list): whether every application gets a backup policy of its own, new ones included (`protected`), the destination and schedule it uses, whether a backup is taken before each deploy (`beforeDeploy`), what the last pass decided for each application (protected | already_protected | waiting | needs_decision | failed | skipped, with the reason — system, no_data or not_backed_up_by_choice — and the policy), and `needsDecision`: the volumes no backup can take consistently until a person chooses to stop the application during the copy or leave the volume out. Read-only.',
+      "How one cluster is protected (clusterId from cluster_list): whether every application gets a backup policy of its own, new ones included (`protected`), the destination and schedule it uses, whether a backup is taken before each deploy (`beforeDeploy`), whether its backups may stay at the cluster's own provider (`sameProviderAck`), what the last pass decided for each application (protected | already_protected | waiting | needs_decision | failed | skipped, with the reason — system, no_data or not_backed_up_by_choice — and the policy), and `needsDecision`: the volumes no backup can take consistently until a person chooses to stop the application during the copy or leave the volume out. Read-only.",
     scope: MCP_SCOPE.BACKUP_READ,
     inputSchema: { clusterId: z.string() },
     run: (args, ctx) =>

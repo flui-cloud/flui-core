@@ -21,6 +21,7 @@ import {
 import { InfrastructureOperationsService } from './infrastructure-operations.service';
 import { InfrastructureOperationEntity } from '../servers/entities/infrastructure-operations.entity';
 import { InstallLogService } from './services/install-log.service';
+import { InstallStep } from './helpers/install-step.helper';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
@@ -76,11 +77,16 @@ export class InfrastructureOperationsController {
   async getOperationStatus(
     @Param('operationId') operationId: string,
     @Req() req: Request,
-  ): Promise<InfrastructureOperationEntity> {
+  ): Promise<InfrastructureOperationEntity & { installStep?: InstallStep }> {
     const operation =
       await this.operationsService.getOperationDetails(operationId);
     const user = req.user as AuthenticatedUser | undefined;
-    if (await this.mayRead(operation, user)) return operation;
+    if (await this.mayRead(operation, user)) {
+      const installStep = await this.installLogService.lastStep(operationId);
+      return installStep
+        ? Object.assign(operation, { installStep })
+        : operation;
+    }
     // The same 404 a missing id gets: an operation that is not yours must not
     // be distinguishable from one that does not exist.
     throw new NotFoundException(`Operation ${operationId} not found`);

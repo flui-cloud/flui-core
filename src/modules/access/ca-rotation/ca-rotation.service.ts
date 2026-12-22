@@ -53,6 +53,15 @@ import {
 
 const run = promisify(execFile);
 
+/** One change of every node's trusted CA file, by Plan or over SSH. */
+export interface TrustChange {
+  version: string;
+  manifest: () => string;
+  sshScript: () => string;
+  /** Signs the certificate for servers reached over SSH, when not the installation's CA. */
+  caPrivateKey?: string;
+}
+
 const API_NAMESPACE = 'flui-system';
 const SECRETS = 'flui-secrets';
 const SECRETS_MANIFEST = '00-secrets.yaml';
@@ -137,6 +146,11 @@ export class CaRotationService {
     if (await this.active()) {
       throw new ConflictException(
         'A rotation of the SSH CA is already under way.',
+      );
+    }
+    if (await this.handoverUnderWay()) {
+      throw new ConflictException(
+        'The SSH CA is being handed over to this installation after a rebuild: rotate it once that is done (flui env hand-over-ssh-ca).',
       );
     }
     const state: CaRotationState = {
@@ -290,6 +304,16 @@ export class CaRotationService {
     return this.record(op, state);
   }
 
+  private async handoverUnderWay(): Promise<boolean> {
+    const found = await this.operations.findOne({
+      where: {
+        operationType: OperationType.HAND_OVER_SSH_CA,
+        status: In([OperationStatus.PENDING, OperationStatus.IN_PROGRESS]),
+      },
+    });
+    return !!found;
+  }
+
   private active(): Promise<InfrastructureOperationEntity | null> {
     return this.operations.findOne({
       where: {
@@ -300,12 +324,26 @@ export class CaRotationService {
     });
   }
 
-  /** Every ready cluster gets the Plan for `keys`; each node's progress is read back. */
-  private async spreadTrust(
+  private spreadTrust(
     keys: string[],
     previous: Record<string, ClusterTrust>,
   ): Promise<Record<string, ClusterTrust>> {
-    const version = trustVersion(keys);
+    return this.spread(
+      {
+        version: trustVersion(keys),
+        manifest: () => trustManifest(keys),
+        sshScript: () => sshTrustScript(keys),
+      },
+      previous,
+    );
+  }
+
+  /** Every ready cluster gets the change; each node's progress is read back. */
+  async spread(
+    change: TrustChange,
+    previous: Record<string, ClusterTrust>,
+  ): Promise<Record<string, ClusterTrust>> {
+    const { version } = change;
     const clusters = await this.clusters.find({
       where: { status: ClusterStatus.READY },
       relations: ['nodes'],
@@ -316,12 +354,7 @@ export class CaRotationService {
       const seen = before?.version === version ? before.done : [];
       const blank = { version, done: seen, pending: [], failed: [] };
       if (cluster.provider === CloudProvider.BYOS) {
-        out[cluster.id] = await this.spreadOverSsh(
-          cluster,
-          keys,
-          version,
-          seen,
-        );
+        out[cluster.id] = await this.spreadOverSsh(cluster, change, seen);
         continue;
       }
       if (!cluster.kubeconfigEncrypted) {
@@ -334,7 +367,7 @@ export class CaRotationService {
       try {
         const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted);
         if (before?.version !== version) {
-          await this.kube.applyManifest(kubeconfig, trustManifest(keys));
+          await this.kube.applyManifest(kubeconfig, change.manifest());
         }
         const nodes = (await this.kube.listNodes(kubeconfig))
           .map((n) => n.metadata?.name ?? '')
@@ -361,16 +394,20 @@ export class CaRotationService {
    */
   private async spreadOverSsh(
     cluster: ClusterEntity,
-    keys: string[],
-    version: string,
+    change: TrustChange,
     seen: string[],
   ): Promise<ClusterTrust> {
+    const { version } = change;
     const done = [...seen];
     const failed: string[] = [];
     for (const target of deriveHostTargets(cluster)) {
       if (done.includes(target.host)) continue;
       try {
-        await this.hosts.apply(target, sshTrustScript(keys), SSH_TRUST_MARKER);
+        await (change.caPrivateKey
+          ? this.hosts.apply(target, change.sshScript(), SSH_TRUST_MARKER, {
+              caPrivateKey: change.caPrivateKey,
+            })
+          : this.hosts.apply(target, change.sshScript(), SSH_TRUST_MARKER));
         done.push(target.host);
       } catch (error) {
         this.logger.warn(

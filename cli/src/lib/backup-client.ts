@@ -24,6 +24,7 @@ import type {
   DestinationReleaseResult,
 } from '../../../src/modules/backups/utils/destination-release.util';
 import type { ReadinessCondition } from '../../../src/modules/backups/utils/platform-readiness.util';
+import type { PlatformRebuildView } from '../../../src/modules/backups/utils/platform-rebuild.util';
 
 export interface PlatformReadiness {
   ready: boolean;
@@ -41,8 +42,8 @@ export class BackupClient {
     this.api = api;
   }
 
-  static fromConfig(): BackupClient {
-    const cfg = new ConfigStorage();
+  static fromConfig(profile?: string): BackupClient {
+    const cfg = new ConfigStorage(profile);
     const apiUrl = cfg.getApiUrlOrThrow();
     const apiKey = cfg.getApiKeyOrThrow();
     return new BackupClient(new ApiClient({ baseUrl: apiUrl, apiKey }));
@@ -192,6 +193,25 @@ export class BackupClient {
     return this.api.get('/backups/platform/readiness');
   }
 
+  async platformRebuild(): Promise<PlatformRebuildView | null> {
+    const { rebuild } = await this.api.get<{
+      rebuild: PlatformRebuildView | null;
+    }>('/backups/platform/rebuild', { timeoutMs: 10_000 });
+    return rebuild;
+  }
+
+  async reportRebuildStep(
+    operationId: string,
+    step: string,
+    error?: string,
+  ): Promise<PlatformRebuildView> {
+    return this.api.post(
+      `/backups/platform/rebuild/${encodeURIComponent(operationId)}/steps/${encodeURIComponent(step)}`,
+      error ? { error } : {},
+      { timeoutMs: 10_000 },
+    );
+  }
+
   async heartbeat(): Promise<HeartbeatStatus> {
     return this.api.get('/backup-policies/heartbeat');
   }
@@ -222,6 +242,7 @@ export class BackupClient {
       pauseDuringCopy?: boolean;
       excludeVolumes?: string[];
       keepMonthly?: boolean;
+      sameProviderAck?: boolean;
     },
   ): Promise<BackupPolicy> {
     return this.api.patch(`/backup-policies/${id}/options`, options);

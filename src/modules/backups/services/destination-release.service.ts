@@ -31,6 +31,7 @@ import {
   DestinationReleaseResult,
   bucketCreatedByFlui,
   bucketKeptBecause,
+  isMissingBucket,
   isUnderPrefix,
   provisionedByFlui,
   releaseRefusal,
@@ -170,11 +171,40 @@ export class DestinationReleaseService {
 
     const { backend, creds } = this.storageOf(dest);
     const root = trimSlashes(dest.pathPrefix);
-    // Proves the storage answers before anything that would stop backups.
-    await backend.listObjects(creds, '');
+    // Proves the storage answers before anything that would stop backups. A
+    // bucket already deleted answers too: it holds nothing left to delete.
+    const bucketAlreadyGone = await backend.listObjects(creds, '').then(
+      () => false,
+      (err) => {
+        if (isMissingBucket(err)) return true;
+        throw err;
+      },
+    );
 
     const policiesRemoved = await this.detachPolicies(dest.id);
     const protectionsStopped = await this.stopProtections(dest.id);
+    if (bucketAlreadyGone) {
+      const backupsForgotten = await this.forgetBackups(dest.id);
+      await this.destinationRepo.delete(dest.id);
+      this.logger.log(
+        `[destination-release] ${dest.name}: bucket ${dest.bucket} was already gone, ${policiesRemoved} polic(ies) removed`,
+      );
+      return {
+        destinationId: dest.id,
+        name: dest.name,
+        bucket: dest.bucket,
+        pathPrefix: dest.pathPrefix ?? null,
+        objectsDeleted: 0,
+        bucketDeleted: false,
+        bucketKeptBecause: null,
+        bucketAlreadyGone: true,
+        policiesRemoved,
+        protectionsStopped,
+        backupsForgotten,
+        destinationRemoved: true,
+        error: null,
+      };
+    }
     const objectsDeleted = await this.deleteUnderPrefix(backend, creds, root);
     await backend.abortUploadsUnder?.(creds, `${root}/`);
     const backupsForgotten = await this.forgetBackups(dest.id);

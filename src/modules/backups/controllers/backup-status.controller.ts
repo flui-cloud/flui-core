@@ -9,6 +9,7 @@ import {
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
+import { personUserIdOf } from '../utils/person-user-id.util';
 
 @ApiTags('Backups')
 @ApiBearerAuth()
@@ -21,8 +22,7 @@ export class BackupStatusController {
   ) {}
 
   private userId(req: Request): string {
-    const u = req.user as { userId?: string; id?: string } | undefined;
-    return u?.id ?? u?.userId ?? '00000000-0000-0000-0000-000000000000';
+    return personUserIdOf(req);
   }
 
   @Get('status')

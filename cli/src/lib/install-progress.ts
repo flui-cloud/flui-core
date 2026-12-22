@@ -1,20 +1,15 @@
-const STEP_MARKER = /^::flui-step:: (\d+)\/(\d+) (.+)$/;
+import {
+  InstallStep,
+  isDoneMarker,
+  parseStepMarker,
+} from 'src/modules/infrastructure/operations/helpers/install-step.helper';
 
-export interface InstallStep {
-  index: number;
-  total: number;
-  name: string;
-}
-
-export function parseStepMarker(line: string): InstallStep | null {
-  const match = STEP_MARKER.exec(line.trim());
-  if (!match) return null;
-  return { index: Number(match[1]), total: Number(match[2]), name: match[3] };
-}
-
-export function formatStep(step: InstallStep): string {
-  return `Step ${step.index} of ${step.total} · ${step.name}`;
-}
+export {
+  formatStep,
+  isDoneMarker,
+  parseStepMarker,
+} from 'src/modules/infrastructure/operations/helpers/install-step.helper';
+export type { InstallStep };
 
 /**
  * Splits the installer's output into whole lines, hands every line to `raw`
@@ -27,6 +22,7 @@ export class InstallProgress {
   constructor(
     private readonly step: (step: InstallStep) => void,
     private readonly raw: (line: string) => void,
+    private readonly done: () => void = () => undefined,
   ) {}
 
   push(chunk: string): void {
@@ -44,5 +40,6 @@ export class InstallProgress {
     this.raw(line);
     const step = parseStepMarker(line);
     if (step) this.step(step);
+    else if (isDoneMarker(line)) this.done();
   }
 }

@@ -11,7 +11,10 @@ import {
 import { printContextBanner } from '../../../lib/context-banner';
 import { resolveClusterRef } from '../../../lib/resolve-cluster';
 import { followOperation } from '../../../lib/follow-operation';
-import { parseDestinations } from '../../../lib/backup-enable';
+import {
+  SHARED_ENABLE_FLAGS,
+  parseDestinations,
+} from '../../../lib/backup-enable';
 import {
   describeProtectedApp,
   printNeedsDecision,
@@ -62,6 +65,7 @@ export default class BackupEnableCluster extends Command {
       default: false,
       description: 'Return once protection is recorded, without following it.',
     }),
+    'same-provider': SHARED_ENABLE_FLAGS['same-provider'],
   };
 
   async run(): Promise<void> {
@@ -98,6 +102,7 @@ export default class BackupEnableCluster extends Command {
         cronSchedule: flags.schedule,
         retentionDays: flags['retention-days'],
         beforeDeploy: flags['before-deploy'],
+        sameProviderAck: flags['same-provider'],
         runFirstBackup: flags['first-backup'],
       }));
     } catch (error: any) {

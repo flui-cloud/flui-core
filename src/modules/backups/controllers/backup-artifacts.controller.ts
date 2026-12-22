@@ -13,6 +13,7 @@ import {
   PlatformBackupDownload,
   PlatformBackupDownloadService,
 } from '../services/platform-backup-download.service';
+import { personUserIdOf } from '../utils/person-user-id.util';
 
 /**
  * One read surface over the ledger, covering every engine: a cluster snapshot,
@@ -73,7 +74,6 @@ export class BackupArtifactsController {
     @Param('id') id: string,
     @Body() dto: DbPitrRestoreDto,
   ) {
-    const u = req.user as { userId?: string; id?: string } | undefined;
-    return this.dbPitr.restoreArtifact(u?.id ?? u?.userId ?? '', id, dto);
+    return this.dbPitr.restoreArtifact(personUserIdOf(req), id, dto);
   }
 }

@@ -9,6 +9,7 @@ import {
   VeleroFootprint,
   VeleroUninstallService,
 } from '../services/velero-uninstall.service';
+import { personUserIdOf } from '../utils/person-user-id.util';
 
 /**
  * Velero was Flui's cluster-wide backup engine and has been removed. Clusters
@@ -22,8 +23,7 @@ export class VeleroUninstallController {
   constructor(private readonly uninstall: VeleroUninstallService) {}
 
   private userId(req: Request): string {
-    const u = req.user as { userId?: string; id?: string } | undefined;
-    return u?.id ?? u?.userId ?? '00000000-0000-0000-0000-000000000000';
+    return personUserIdOf(req);
   }
 
   @Get()

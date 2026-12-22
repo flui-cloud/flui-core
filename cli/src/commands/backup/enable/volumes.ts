@@ -96,17 +96,12 @@ export default class BackupEnableVolumes extends Command {
         enabled: flags.enabled,
         destinations,
         profile: profileFor(destinations),
-        ...(flags.exclude?.length || flags.pause || flags['keep-monthly']
-          ? {
-              metadata: {
-                ...(flags.exclude?.length
-                  ? { excludeVolumes: flags.exclude }
-                  : {}),
-                ...(flags.pause ? { pauseDuringCopy: true } : {}),
-                ...(flags['keep-monthly'] ? { keepMonthly: true } : {}),
-              },
-            }
-          : {}),
+        metadata: {
+          ...(flags.exclude?.length ? { excludeVolumes: flags.exclude } : {}),
+          ...(flags.pause ? { pauseDuringCopy: true } : {}),
+          ...(flags['keep-monthly'] ? { keepMonthly: true } : {}),
+          ...(flags['same-provider'] ? { sameProviderAck: true } : {}),
+        },
       });
       spinner.succeed('Scheduled volume copies enabled');
       const except = flags.exclude?.length
@@ -142,10 +137,20 @@ export default class BackupEnableVolumes extends Command {
     client: BackupClient,
     policy: BackupPolicy,
     slug: string,
-    flags: { pause: boolean; exclude?: string[]; 'keep-monthly'?: boolean },
+    flags: {
+      pause: boolean;
+      exclude?: string[];
+      'keep-monthly'?: boolean;
+      'same-provider': boolean;
+    },
   ): Promise<void> {
     const monthly = flags['keep-monthly'];
-    if (!flags.pause && !flags.exclude?.length && monthly === undefined) {
+    if (
+      !flags.pause &&
+      !flags.exclude?.length &&
+      monthly === undefined &&
+      !flags['same-provider']
+    ) {
       console.log(
         chalk.dim(
           `\n  ${slug} already has scheduled volume copies (policy ${policy.id}). ` +
@@ -165,6 +170,7 @@ export default class BackupEnableVolumes extends Command {
           ? { excludeVolumes: [...new Set([...current, ...flags.exclude])] }
           : {}),
         ...(monthly === undefined ? {} : { keepMonthly: monthly }),
+        ...(flags['same-provider'] ? { sameProviderAck: true } : {}),
       });
       spinner.succeed('Volume copies updated');
       if (flags.pause) {

@@ -13,6 +13,7 @@ import {
   defaultRecoveryFilePath,
 } from '../../../lib/vault/sealed-platform-identity';
 import { WrongPassphraseError } from '../../../lib/vault/vault-file';
+import { stdinRequested, stdinValue } from '../../../lib/stdin-value';
 
 // age-encryption is ESM-only ("type": "module"). Under tsc module=commonjs a
 // bare `await import()` is down-levelled to require(), which throws on an ESM
@@ -46,6 +47,11 @@ export default class BackupPlatformInit extends Command {
     out: Flags.string({
       description:
         'Where to write the recovery copy (default: ~/flui-<profile>-platform-recovery.age)',
+    }),
+    stdin: Flags.boolean({
+      description:
+        'Read the vault passphrase from standard input, for scripts with no terminal',
+      default: false,
     }),
     passphrase: Flags.string({
       description:
@@ -127,7 +133,8 @@ export default class BackupPlatformInit extends Command {
     vault: SealedPlatformIdentity,
     flags: { passphrase?: string; json: boolean },
   ): Promise<string> {
-    let passphrase = flags.passphrase;
+    let passphrase =
+      flags.passphrase ?? (stdinRequested() ? stdinValue() : undefined);
     if (!passphrase) {
       if (flags.json) {
         this.error('Pass --passphrase when using --json (cannot prompt).', {

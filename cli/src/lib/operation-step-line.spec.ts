@@ -27,4 +27,22 @@ describe('the step an operation is on', () => {
     );
     expect(operationStepLine({ currentStepIndex: 0, totalSteps: 0 })).toBe('');
   });
+
+  it("adds the installer's own step on the server while it runs", () => {
+    expect(
+      operationStepLine({
+        currentStepIndex: 1,
+        totalSteps: 4,
+        metadata: {
+          operationSteps: [
+            { description: 'Initializing' },
+            { description: 'Creating the first server' },
+          ],
+        },
+        installStep: { index: 3, total: 5, name: 'Starting the cluster' },
+      }),
+    ).toBe(
+      'Step 2 of 4 · Creating the first server — on the server: 3 of 5, Starting the cluster',
+    );
+  });
 });

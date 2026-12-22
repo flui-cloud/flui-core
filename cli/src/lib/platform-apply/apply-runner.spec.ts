@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import { ApplyStopped, ControlPlane } from './control-plane';
 import { preflight } from './apply-preflight';
 import { applyBackup } from './apply-runner';
@@ -8,22 +9,23 @@ const OLD = '0b6f1f9e-2f7a-4c53-9a43-8f1d2a0c5e11';
 
 function backup(extra: Partial<OpenedBackup> = {}): OpenedBackup {
   return {
-    dir: '/tmp/open',
-    sqlPath: '/tmp/open/flui-control-plane.sql',
+    origin: '/tmp/open',
+    sql: () => Readable.from(['-- dump']),
     masterEnvId: OLD,
     databases: ['fluicloud', 'zitadel'],
     encryptionKey: 'enc',
     sshKeyEncryptionKey: 'ssh',
     zitadelPat: 'pat-of-the-previous-installation',
     zitadelMasterkey: 'mk',
-    hasSecureKeys: false,
-    hasSshCa: true,
+    secureKeys: [],
+    sshCa: { privateKey: 'ca', publicKey: null },
     ...extra,
   };
 }
 
 class FakeControlPlane implements ControlPlane {
   calls: string[] = [];
+  platformDestinations = '';
   secrets: Record<string, Record<string, string>> = {
     'flui-secrets': { ENCRYPTION_KEY: 'enc', OIDC_AUDIENCE: 'fresh' },
     'zitadel-secrets': { 'db-admin-password': 'a', 'db-user-password': 'u' },
@@ -40,15 +42,41 @@ class FakeControlPlane implements ControlPlane {
   async readConfig() {
     return this.authMode;
   }
+  registerFails = false;
+  registered = '';
+  unsealed = '0';
+  lostCaSql = '';
   async psql(database: string, sql: string) {
+    if (sql.startsWith('WITH files')) {
+      this.calls.push('seal-key-files');
+      return '1';
+    }
+    if (sql.includes('"sealedPrivateKey" IS NULL;')) return this.unsealed;
+    if (sql.startsWith('UPDATE ca_keypairs')) {
+      this.calls.push('keep-lost-ca');
+      this.lostCaSql = sql;
+      return '';
+    }
+    if (sql.includes('rebuild_installation')) {
+      this.calls.push('register-rebuild');
+      if (this.registerFails) throw new Error('invalid input value for enum');
+      this.registered = sql;
+      return 'op-1';
+    }
     if (sql.includes('pg_database')) return 'postgres\nfluicloud\nzitadel';
     if (sql.includes('pg_roles'))
       return 'fluicloud\nzitadel_admin\nzitadel_user';
     if (sql.includes('NOT IN')) return this.state;
+    if (sql.startsWith('UPDATE backup_jobs')) {
+      this.calls.push('close-dump-job');
+      return '';
+    }
     if (sql.startsWith('UPDATE')) {
       this.calls.push('retire');
       return this.retiredCount;
     }
+    if (sql.includes('backup_policy_destinations'))
+      return this.platformDestinations;
     if (sql.includes('ALTER ROLE')) this.calls.push('role-passwords');
     if (sql.includes('ALLOW_CONNECTIONS false')) this.calls.push('quiesce');
     if (sql.includes('"deletedAt" IS NULL;')) return '1';
@@ -144,7 +172,7 @@ describe('applyBackup', () => {
     const result = await applyBackup(
       cp,
       backup(),
-      { ownClusterId: OWN, authMode: 'oidc' },
+      { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
       progress,
     );
     expect(cp.calls).toEqual([
@@ -164,13 +192,49 @@ describe('applyBackup', () => {
       'ready zitadel',
       'scale flui-api 1',
       'ready flui-api',
+      'register-rebuild',
       'restart flui-web',
     ]);
+    expect(result.rebuildOperationId).toBe('op-1');
+    expect(cp.registered).toContain(`"lostClusterId":"${OLD}"`);
+    expect(cp.registered).toContain(`'rebuild_login'`);
     expect(result.signInRealigned).toBe(true);
     expect(result.ownRowPresent).toBe(true);
     expect(result.expectedLoadErrors).toBe(1);
     expect(cp.secrets['flui-secrets'].ZITADEL_SERVICE_ACCOUNT_PAT).toBe(
       'pat-of-the-previous-installation',
+    );
+  });
+
+  it('closes the job that produced the dump as completed, right after retiring the previous control cluster', async () => {
+    const cp = new FakeControlPlane();
+    await applyBackup(
+      cp,
+      backup({ createdAt: '2026-12-20T07:45:12.000Z' }),
+      { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
+      progress,
+    );
+    expect(cp.calls.indexOf('close-dump-job')).toBe(
+      cp.calls.indexOf('retire') + 1,
+    );
+  });
+
+  it('warns when the restored platform backup can only write at the provider this installation runs on', async () => {
+    const cp = new FakeControlPlane();
+    cp.platformDestinations = 'p1|scaleway_object_storage|false';
+    const result = await applyBackup(
+      cp,
+      backup(),
+      {
+        ownClusterId: OWN,
+        rebuildId: 'rb-1',
+        ownProvider: 'scaleway',
+        authMode: 'oidc',
+      },
+      progress,
+    );
+    expect(result.warnings.join('\n')).toContain(
+      'flui backup policy accept-same-provider p1',
     );
   });
 
@@ -182,7 +246,7 @@ describe('applyBackup', () => {
       applyBackup(
         cp,
         backup(),
-        { ownClusterId: OWN, authMode: 'oidc' },
+        { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
         progress,
       ),
     ).rejects.toBeInstanceOf(ApplyStopped);
@@ -198,7 +262,7 @@ describe('applyBackup', () => {
       applyBackup(
         cp,
         backup(),
-        { ownClusterId: OWN, authMode: 'oidc' },
+        { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
         progress,
       ),
     ).rejects.toThrow(`The load left no record of ${OLD}`);
@@ -211,7 +275,7 @@ describe('applyBackup', () => {
     const result = await applyBackup(
       cp,
       backup(),
-      { ownClusterId: OWN, authMode: 'local' },
+      { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'local' },
       progress,
     );
     expect(cp.calls).toContain('patch flui-secrets SSH_KEY_ENCRYPTION_KEY');
@@ -227,9 +291,96 @@ describe('applyBackup', () => {
     const result = await applyBackup(
       cp,
       backup(),
-      { ownClusterId: OWN, authMode: 'oidc' },
+      { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
       progress,
     );
     expect(result.warnings.join('\n')).toMatch(/00-secrets\.yaml.*locked/);
+  });
+
+  it('goes on with a warning when the installation cannot record the rebuild', async () => {
+    const cp = new FakeControlPlane();
+    cp.registerFails = true;
+    const result = await applyBackup(
+      cp,
+      backup(),
+      { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
+      progress,
+    );
+    expect(result.rebuildOperationId).toBeNull();
+    expect(result.warnings.join(' ')).toMatch(/could not record the rebuild/);
+  });
+
+  it('seals the key files of the backup into their records while the API is stopped', async () => {
+    const cp = new FakeControlPlane();
+    const result = await applyBackup(
+      cp,
+      backup({
+        secureKeys: [
+          {
+            relPath: 'system/1/private.key',
+            mode: '600',
+            contentBase64: 'AAEC',
+          },
+        ],
+      }),
+      { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
+      progress,
+    );
+    expect(cp.calls.indexOf('seal-key-files')).toBeLessThan(
+      cp.calls.indexOf('scale flui-api 1'),
+    );
+    expect(result.warnings.join(' ')).not.toMatch(/private half/);
+  });
+
+  it("keeps the lost installation's SSH CA private key in its record, sealed with the restored key", async () => {
+    const cp = new FakeControlPlane();
+    await applyBackup(
+      cp,
+      backup({
+        sshKeyEncryptionKey: 'b'.repeat(64),
+        sshCa: {
+          privateKey: 'ca-private',
+          publicKey: 'ssh-ed25519 AAAAlost a@b',
+        },
+      }),
+      { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
+      progress,
+    );
+    expect(cp.calls.indexOf('keep-lost-ca')).toBeLessThan(
+      cp.calls.indexOf('scale flui-api 1'),
+    );
+    expect(cp.lostCaSql).toContain(`= 'ssh-ed25519 AAAAlost'`);
+    expect(cp.lostCaSql).toContain('"encryptedPrivateKey" IS NULL');
+    expect(cp.lostCaSql).not.toContain('ca-private');
+  });
+
+  it('names the SSH keys still without a private half', async () => {
+    const cp = new FakeControlPlane();
+    cp.unsealed = '2';
+    const result = await applyBackup(
+      cp,
+      backup(),
+      { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
+      progress,
+    );
+    expect(cp.calls).not.toContain('seal-key-files');
+    expect(result.warnings).toContainEqual(
+      expect.stringMatching(/^2 SSH keys have no private half/),
+    );
+  });
+
+  it('numbers every step out of a total known before the first', async () => {
+    const lines: string[] = [];
+    await applyBackup(
+      new FakeControlPlane(),
+      backup(),
+      { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
+      { step: (l) => lines.push(l), done: () => undefined },
+    );
+    expect(lines).toHaveLength(7);
+    expect(lines[0]).toBe(
+      'Step 1 of 7 · Stopping the API and the identity provider',
+    );
+    expect(lines.at(-1)).toMatch(/^Step 7 of 7 · Waiting for sign-in/);
   });
 });

@@ -319,6 +319,9 @@ describe('every tool goes to a route that exists, under a scope that carries it'
     // Whether Flui can be rebuilt counts every cluster's undecided volumes and
     // names the platform backup's destinations: an operator question.
     'backup_platform_readiness → GET /backups/platform/readiness',
+    // Where a rebuild of the installation stands names the lost control
+    // cluster and the last error of each step: the same operator question.
+    'backup_platform_rebuild → GET /backups/platform/rebuild',
   ];
 
   /**

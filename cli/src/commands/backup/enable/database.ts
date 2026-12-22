@@ -10,6 +10,7 @@ import {
   parseDestinations,
   printEnabled,
   profileFor,
+  sameProviderMetadata,
   recordedSchedule,
 } from '../../../lib/backup-enable';
 
@@ -67,6 +68,7 @@ export default class BackupEnableDatabase extends Command {
         enabled: flags.enabled,
         destinations,
         profile: profileFor(destinations),
+        ...sameProviderMetadata(flags['same-provider']),
       });
       // The engine the server recorded, not a guess in the client: writing
       // "Postgres" on a MariaDB was a false line in the one message that

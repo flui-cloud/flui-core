@@ -1,3 +1,5 @@
+import { PlatformRebuildController } from './controllers/platform-rebuild.controller';
+import { PlatformRebuildService } from './services/platform-rebuild.service';
 import { PlatformBackupDownloadService } from './services/platform-backup-download.service';
 import { Module, forwardRef } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -91,6 +93,7 @@ import { AppCoverageService } from './services/app-coverage.service';
 import { BackupClusterProtectionEntity } from './entities/backup-cluster-protection.entity';
 import { ClusterDecisionsService } from './services/cluster-decisions.service';
 import { PlatformReadinessService } from './services/platform-readiness.service';
+import { InterruptedJobsService } from './services/interrupted-jobs.service';
 import { ClusterDnsZoneEntity } from '../dns/entities/cluster-dns-zone.entity';
 import { ClusterProtectionService } from './services/cluster-protection.service';
 import { ClusterProtectionProcessor } from './processors/cluster-protection.processor';
@@ -153,8 +156,10 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     VeleroUninstallController,
     BillingEstimatorController,
     BackupStatusController,
+    PlatformRebuildController,
   ],
   providers: [
+    PlatformRebuildService,
     PlatformBackupDownloadService,
     BackupDestinationRepository,
     BackupPolicyRepository,
@@ -206,6 +211,7 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     PrometheusQueryService,
     ClusterDecisionsService,
     PlatformReadinessService,
+    InterruptedJobsService,
     ClusterProtectionService,
     ClusterProtectionProcessor,
     ClusterProtectionScheduler,

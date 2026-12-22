@@ -86,6 +86,7 @@ export class PlatformReadinessService {
         enabled: policy.enabled,
         recipient: policy.metadata?.platform?.recipient ?? null,
         lastSuccessAt: lastJob?.finishedAt ?? null,
+        sameProviderAccepted: policy.metadata?.sameProviderAck === true,
       },
       destinations: (policy?.destinations ?? [])
         .filter((d) => d.enabled && d.destination)

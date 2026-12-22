@@ -106,7 +106,13 @@ export class ClusterProtectionService {
     input: ProtectClusterInput,
   ): Promise<{ operationId: string; protection: ClusterProtectionView }> {
     await this.liveCluster(clusterId);
-    await this.assertDestination(userId, clusterId, input.destinationId);
+    const accepted = input.sameProviderAck === true;
+    await this.assertDestination(
+      userId,
+      clusterId,
+      input.destinationId,
+      accepted,
+    );
     if (input.replicaDestinationId) {
       if (input.replicaDestinationId === input.destinationId) {
         throw new BadRequestException(
@@ -117,6 +123,7 @@ export class ClusterProtectionService {
         userId,
         clusterId,
         input.replicaDestinationId,
+        accepted,
       );
     }
     await this.upsert(userId, clusterId, input);
@@ -159,6 +166,7 @@ export class ClusterProtectionService {
     row.cronSchedule = input.cronSchedule?.trim() || null;
     row.retentionDays = input.retentionDays ?? row.retentionDays ?? 30;
     row.beforeDeploy = input.beforeDeploy ?? row.beforeDeploy ?? false;
+    row.sameProviderAck = input.sameProviderAck ?? row.sameProviderAck ?? false;
     return this.protections.save(row);
   }
 
@@ -381,12 +389,17 @@ export class ClusterProtectionService {
     userId: string,
     clusterId: string,
     destinationId: string,
+    sameProviderAccepted: boolean,
   ): Promise<void> {
     const dest = await this.destinations.findById(destinationId);
     if (dest?.userId !== userId) {
       throw new NotFoundException(`Destination ${destinationId} not found`);
     }
-    await this.placement.assertOffProvider(clusterId, destinationId);
+    await this.placement.assertOffProvider(
+      clusterId,
+      destinationId,
+      sameProviderAccepted,
+    );
   }
 
   private async appNames(ids: string[]): Promise<Map<string, string>> {

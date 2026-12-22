@@ -10,17 +10,9 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { ProfileManager } from '../profile-manager';
 
-export type RebuildStepId =
-  | 'find'
-  | 'open'
-  | 'create'
-  | 'apply'
-  | 'login'
-  | 'zones'
-  | 'plan'
-  | 'rebuild'
-  | 'verify'
-  | 'close';
+import type { RebuildStepId } from 'src/modules/backups/utils/platform-rebuild.util';
+
+export type { RebuildStepId };
 
 export interface RebuildStepRecord {
   at: string;
@@ -66,8 +58,8 @@ export class RebuildJournal {
     }
   }
 
-  /** Refuses a second rebuild while one is open. */
-  start(now: Date = new Date()): RebuildRecord {
+  /** Refuses a second rebuild while one is open. `id` takes over a rebuild begun elsewhere. */
+  start(now: Date = new Date(), id?: string): RebuildRecord {
     const open = this.active();
     if (open) {
       throw new Error(
@@ -75,7 +67,10 @@ export class RebuildJournal {
       );
     }
     const record: RebuildRecord = {
-      id: `rb-${now.toISOString().slice(0, 10).replaceAll('-', '')}-${randomBytes(3).toString('hex')}`,
+      id:
+        id && /^[\w-]+$/.test(id)
+          ? id
+          : `rb-${now.toISOString().slice(0, 10).replaceAll('-', '')}-${randomBytes(3).toString('hex')}`,
       startedAt: now.toISOString(),
       steps: {},
     };

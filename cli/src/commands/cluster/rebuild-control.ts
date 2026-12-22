@@ -15,6 +15,7 @@ import {
 } from '../../lib/cluster-rebuild-view';
 import { ConfigStorage } from '../../lib/config-storage';
 import { confirmPrompt } from '../../lib/prompts';
+import { BackupClient } from '../../lib/backup-client';
 
 interface PreviousControl {
   id: string;
@@ -96,10 +97,12 @@ export default class ClusterRebuildControl extends Command {
 
     if (!flags.from && plan.candidates.length === 0) {
       this.nothingToBringBack(plan);
+      await printPlatformBackupPlacement(apiClient);
       return;
     }
 
     printRebuildPlan(plan, flags['include-stopped'], 'Restore');
+    await printPlatformBackupPlacement(apiClient);
 
     const blocking = blockingRefusals(plan, flags.force);
     if (blocking.length > 0) this.refuse(plan, blocking, flags.force);
@@ -240,4 +243,18 @@ export default class ClusterRebuildControl extends Command {
     }
     return apiClient.get<ControlRestorePlan>(planPath(match.id));
   }
+}
+
+/**
+ * Bringing the applications back on a new provider can leave the platform
+ * backup with nowhere it may write: said here, before the first refused run.
+ */
+async function printPlatformBackupPlacement(api: ApiClient): Promise<void> {
+  const readiness = await new BackupClient(api)
+    .platformReadiness()
+    .catch(() => null);
+  const placement = readiness?.conditions.find((c) => c.id === 'off-provider');
+  if (!placement || placement.ok) return;
+  console.log(chalk.yellow(`\n  ⚠  ${placement.says}.`));
+  if (placement.fix) console.log(`     ${chalk.cyan(placement.fix)}`);
 }

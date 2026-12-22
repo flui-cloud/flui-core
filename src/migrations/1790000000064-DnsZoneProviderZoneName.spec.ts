@@ -14,11 +14,10 @@ describe('DnsZoneProviderZoneName1790000000064', () => {
     ]);
   });
 
-  it('runs last, right after the trial invite codes', () => {
+  it('runs right after the trial invite codes', () => {
     const at = migrations.indexOf(DnsZoneProviderZoneName1790000000064);
     expect(migrations[at - 1].name).toBe(
       'SandboxTrialInviteCodes1790000000063',
     );
-    expect(at).toBe(migrations.length - 1);
   });
 });

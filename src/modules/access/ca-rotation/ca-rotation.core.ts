@@ -61,8 +61,15 @@ export function keysForNewNodes(
 
 /** Whether every cluster has every node on the trust its phase asks for. */
 export function everyNodeTrusts(state: CaRotationState): boolean {
-  const version = trustVersion(trustedKeys(state));
-  const clusters = Object.values(state.clusters);
+  return clustersAt(state.clusters, trustVersion(trustedKeys(state)));
+}
+
+/** Whether every cluster is reachable and has every node on `version`. */
+export function clustersAt(
+  byId: Record<string, ClusterTrust>,
+  version: string,
+): boolean {
+  const clusters = Object.values(byId);
   return (
     clusters.length > 0 &&
     clusters.every(

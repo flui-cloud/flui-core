@@ -81,6 +81,8 @@ describe('PhysicalDbMigration1790000000028', () => {
       'GuestsLeaveShowcase1790000000062',
       'SandboxTrialInviteCodes1790000000063',
       'DnsZoneProviderZoneName1790000000064',
+      'BackupSameProviderAck1790000000065',
+      'InstallationRebuildOperation1790000000066',
     ]);
     expect(migrations[at - 1].name).toMatch(/179000000002[67]$/);
   });

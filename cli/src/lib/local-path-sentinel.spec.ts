@@ -195,6 +195,10 @@ const LOCAL_PATH: Record<string, LocalPathEntry> = {
     viaApi: true,
     why: 'The rotation is an operation of the API. The local path supplies identity and transport, and the new CA, which the profile keeps sealed until the API asks for it.',
   },
+  'commands/env/hand-over-ssh-ca.ts': {
+    viaApi: true,
+    why: 'The handover is an operation of the API. The local path supplies identity and transport, and follows it.',
+  },
   'commands/env/storage.ts': {
     viaApi: true,
     why: 'GET :id/storage. Converted in step 3: a read of a live cluster.',
@@ -389,13 +393,13 @@ describe('the local path is a list somebody wrote down', () => {
    * asking the closed door for that service is the net loss. Two more have no
    * route at all.
    */
-  it('has twenty of the fifty deciding over HTTP', () => {
+  it('has twenty-one of the fifty-one deciding over HTTP', () => {
     const viaApi = Object.entries(LOCAL_PATH)
       .filter(([, entry]) => entry.viaApi)
       .map(([file]) => file);
     expect({ total: measured.length, viaApi: viaApi.length }).toEqual({
-      total: 50,
-      viaApi: 20,
+      total: 51,
+      viaApi: 21,
     });
   });
 });
@@ -434,8 +438,8 @@ describe('what the local path still resolves out of its own container', () => {
       'The firewall is created before the cluster exists and is the one resource an abandoned run always leaves behind.',
     'commands/env/update-firewall.ts  ::  FirewallProviderFactory':
       'Rewrites the SSH allowlist from outside, which is the point when the allowlist is what locked you out.',
-    'commands/server-types/list.ts  ::  ProviderFactory':
-      'Lists server types before any cluster exists to ask.',
+    'lib/node-sizes-from-provider.ts  ::  ProviderFactory':
+      'Lists server types before any cluster exists to ask, for server-types list and env create.',
     'commands/config/test.ts  ::  ProviderFactory':
       'Validates stored credentials with a live provider call before any cluster exists to ask.',
     'commands/env/credentials.ts  ::  EncryptionService':

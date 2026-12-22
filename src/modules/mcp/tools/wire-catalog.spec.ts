@@ -108,6 +108,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   repo_map_apply: { repository: '11111111-1111-1111-1111-111111111111' },
   backup_status: {},
   backup_platform_readiness: {},
+  backup_platform_rebuild: {},
   backup_coverage: {},
   backup_policy_list: {},
   backup_heartbeat: {},

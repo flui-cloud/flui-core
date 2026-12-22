@@ -40,7 +40,10 @@ describe('GET /infrastructure/operations/:id asks whose operation it is', () => 
     const policy = {
       resolveSectionAccess: jest.fn().mockResolvedValue(sections),
     };
-    const installLogService = { getFullLog: jest.fn() };
+    const installLogService = {
+      getFullLog: jest.fn(),
+      lastStep: jest.fn().mockResolvedValue(null),
+    };
     return {
       service,
       policy,

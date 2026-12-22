@@ -94,6 +94,10 @@ export enum OperationType {
   // Platform lifecycle
   UPDATE_PLATFORM = 'update_platform',
   UPGRADE_K3S = 'upgrade_k3s',
+  /** A lost installation rebuilt from its platform backup, from `backup platform apply` onwards. */
+  REBUILD_INSTALLATION = 'rebuild_installation',
+  /** After a rebuild: the nodes stop trusting the lost installation's SSH CA and trust the new one. */
+  HAND_OVER_SSH_CA = 'hand_over_ssh_ca',
 }
 
 export enum OperationStatus {
@@ -272,6 +276,7 @@ export enum OperationStep {
   SSH_CA_AWAIT_PROMOTION = 'ssh_ca_await_promotion',
   SSH_CA_PROMOTE = 'ssh_ca_promote',
   SSH_CA_TRUST_NEW = 'ssh_ca_trust_new',
+  SSH_CA_HAND_OVER = 'ssh_ca_hand_over',
   ETCD_RELOAD_K3S = 'etcd_reload_k3s',
   ETCD_VERIFY_FIRST_SNAPSHOT = 'etcd_verify_first_snapshot',
 
@@ -345,6 +350,15 @@ export enum OperationStep {
   REPLICATED_PREPARE_NODES = 'replicated_prepare_nodes',
   REPLICATED_INSTALL_ENGINE = 'replicated_install_engine',
   REPLICATED_STORAGE_CLASS = 'replicated_storage_class',
+  // Rebuild of a lost installation
+  REBUILD_APPLY = 'rebuild_apply',
+  REBUILD_LOGIN = 'rebuild_login',
+  REBUILD_SSH_CA = 'rebuild_ssh_ca',
+  REBUILD_ZONES = 'rebuild_zones',
+  REBUILD_PLAN = 'rebuild_plan',
+  REBUILD_APPLICATIONS = 'rebuild_applications',
+  REBUILD_VERIFY = 'rebuild_verify',
+  REBUILD_CLOSE = 'rebuild_close',
 }
 
 // Base metadata interface - allows additional runtime properties

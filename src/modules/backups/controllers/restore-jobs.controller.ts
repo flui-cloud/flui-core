@@ -8,6 +8,7 @@ import {
 } from '../dto/create-restore-job.dto';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { DataDoor } from '../../iam/decorators/data-door.decorator';
+import { personUserIdOf } from '../utils/person-user-id.util';
 
 @ApiTags('Backups')
 @ApiBearerAuth()
@@ -18,8 +19,7 @@ export class RestoreJobsController {
   constructor(private readonly service: RestoreJobsService) {}
 
   private userId(req: Request): string {
-    const u = req.user as { userId?: string; id?: string } | undefined;
-    return u?.id ?? u?.userId ?? '00000000-0000-0000-0000-000000000000';
+    return personUserIdOf(req);
   }
 
   @Post('preview')

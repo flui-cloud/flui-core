@@ -299,7 +299,7 @@ describe('protecting a cluster gives every application a policy of its own', () 
       beforeDeploy: true,
     });
     expect(operationId).toBe('op-1');
-    expect(placement.assertOffProvider).toHaveBeenCalledWith('c1', 'd1');
+    expect(placement.assertOffProvider).toHaveBeenCalledWith('c1', 'd1', false);
     expect(protections.save).toHaveBeenCalledWith(
       expect.objectContaining({ destinationId: 'd1', beforeDeploy: true }),
     );
@@ -307,6 +307,18 @@ describe('protecting a cluster gives every application a policy of its own', () 
       'protect-cluster',
       { clusterId: 'c1', operationId: 'op-1', runFirstBackup: true },
       expect.any(Object),
+    );
+  });
+
+  it('carries an accepted destination at the cluster provider into the check and the promise', async () => {
+    const { service, protections, placement } = build({ apps: [] });
+    await service.start('u1', 'c1', {
+      destinationId: 'd1',
+      sameProviderAck: true,
+    });
+    expect(placement.assertOffProvider).toHaveBeenCalledWith('c1', 'd1', true);
+    expect(protections.save).toHaveBeenCalledWith(
+      expect.objectContaining({ sameProviderAck: true }),
     );
   });
 });

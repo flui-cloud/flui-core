@@ -4,11 +4,17 @@ import {
   PLATFORM_DB_USER,
   allowConnectionsSql,
   classifyLoadErrors,
+  closeDumpJobSql,
   existingDatabasesSql,
   existingRolesSql,
   listOutput,
+  lostCaPrivateKeySql,
   liveClusterSql,
+  platformDestinationsSql,
   quiesceDatabasesSql,
+  registerRebuildSql,
+  sealKeyFilesSql,
+  unsealedKeysSql,
   retirePreviousControlSql,
   rolePasswordsSql,
 } from './apply-sql';
@@ -28,14 +34,33 @@ import {
   WEB,
 } from './control-plane';
 import { OpenedBackup } from './opened-backup';
+import { sealWithKey } from './seal';
+import { platformPlacementWarning } from './platform-placement';
+import { formatStep } from '../install-progress';
 
 export async function applyBackup(
   cp: ControlPlane,
   backup: OpenedBackup,
-  opts: { ownClusterId: string; authMode: AuthMode },
-  progress: ApplyProgress,
+  opts: {
+    ownClusterId: string;
+    ownProvider?: string | null;
+    authMode: AuthMode;
+    rebuildId: string;
+    now?: () => Date;
+  },
+  outer: ApplyProgress,
 ): Promise<ApplyResult> {
   const warnings: string[] = [];
+  const carriesIdentity = backup.databases.includes(IDENTITY);
+  const mayRealign =
+    opts.authMode === 'oidc' &&
+    carriesIdentity &&
+    !!backup.zitadelPat &&
+    (await cp.replicas(IDENTITY)) !== null;
+  const progress = numbered(
+    outer,
+    5 + (carriesIdentity ? 1 : 0) + (mayRealign ? 1 : 0),
+  );
 
   const stopping = 'Stopping the API and the identity provider';
   progress.step(stopping);
@@ -64,6 +89,8 @@ export async function applyBackup(
       `The load left no record of ${backup.masterEnvId}, which the backup holds: the backup did not reach the database. The API and the identity provider stay stopped; run the command again.`,
     );
   }
+  const closeDumpJob = closeDumpJobSql(backup.createdAt);
+  if (closeDumpJob) await cp.psql(PLATFORM_DB, closeDumpJob);
   progress.done(retiring);
 
   const keys = 'Putting back the keys that live only in the cluster';
@@ -79,12 +106,16 @@ export async function applyBackup(
     { realignSignIn, hasIdentity: identityReplicas !== null },
     warnings,
   );
+  await sealKeyFiles(cp, backup, warnings);
+  await keepLostCaPrivateKey(cp, backup);
   progress.done(keys);
 
   const starting = 'Starting the identity provider and the API';
   progress.step(starting);
   await startServices(cp, { apiReplicas, identityReplicas }, warnings);
   progress.done(starting);
+
+  const rebuildOperationId = await registerRebuild(cp, backup, opts, warnings);
 
   let signInRealigned: boolean | null = null;
   if (realignSignIn) {
@@ -98,13 +129,63 @@ export async function applyBackup(
   const ownRow = listOutput(
     await cp.psql(PLATFORM_DB, liveClusterSql(opts.ownClusterId)),
   );
+  const placement = platformPlacementWarning(
+    opts.ownProvider,
+    listOutput(await cp.psql(PLATFORM_DB, platformDestinationsSql())),
+  );
+  if (placement) warnings.push(placement);
 
   return {
     unexpectedLoadErrors: errors.unexpected,
     expectedLoadErrors: errors.expected.length,
     ownRowPresent: ownRow.at(-1) === '1',
     signInRealigned,
+    rebuildOperationId,
     warnings,
+  };
+}
+
+/** After the API started: its migrations are what let the installation record this kind of operation. */
+async function registerRebuild(
+  cp: ControlPlane,
+  backup: OpenedBackup,
+  opts: { ownClusterId: string; rebuildId: string; now?: () => Date },
+  warnings: string[],
+): Promise<string | null> {
+  try {
+    const id = listOutput(
+      await cp.psql(
+        PLATFORM_DB,
+        registerRebuildSql({
+          rebuildId: opts.rebuildId,
+          lostClusterId: backup.masterEnvId,
+          ownClusterId: opts.ownClusterId,
+          takenAt: backup.createdAt,
+          now: (opts.now ?? (() => new Date()))(),
+        }),
+      ),
+    ).at(-1);
+    return id || null;
+  } catch (error) {
+    warnings.push(
+      `The installation could not record the rebuild as an operation, so its console and other computers will not see the next steps: ${(error as Error).message}`,
+    );
+    return null;
+  }
+}
+
+/** Every step carries its number and the total, known before the first one starts. */
+function numbered(progress: ApplyProgress, total: number): ApplyProgress {
+  let index = 0;
+  const shown = new Map<string, string>();
+  return {
+    step: (label) => {
+      index += 1;
+      const line = formatStep({ index, total, name: label });
+      shown.set(label, line);
+      progress.step(line);
+    },
+    done: (label) => progress.done(shown.get(label) ?? label),
   };
 }
 
@@ -134,7 +215,7 @@ async function loadDatabase(
   const present = listOutput(await cp.psql(SERVER_DB, existingDatabasesSql()));
   const touched = backup.databases.filter((db) => present.includes(db));
   await cp.psql(SERVER_DB, quiesceDatabasesSql(touched));
-  const output = await cp.loadDump(backup.sqlPath);
+  const output = await cp.loadDump(backup.sql());
   const errors = classifyLoadErrors(output, PLATFORM_DB_USER);
   const afterLoad = listOutput(
     await cp.psql(SERVER_DB, existingDatabasesSql()),
@@ -248,6 +329,35 @@ async function restoreClusterKeys(
       warnings,
     );
   }
+}
+
+async function sealKeyFiles(
+  cp: ControlPlane,
+  backup: OpenedBackup,
+  warnings: string[],
+): Promise<void> {
+  const sql = sealKeyFilesSql(backup.secureKeys);
+  if (sql) await cp.psql(PLATFORM_DB, sql);
+  const unsealed = Number(
+    listOutput(await cp.psql(PLATFORM_DB, unsealedKeysSql())).at(-1) ?? 0,
+  );
+  if (unsealed > 0) {
+    warnings.push(
+      `${unsealed} SSH ${unsealed === 1 ? 'key has' : 'keys have'} no private half in the backup, so the servers that trust only ${unsealed === 1 ? 'it' : 'them'} cannot be reached with ${unsealed === 1 ? 'it' : 'them'}. Add a new key under SSH keys in the console and remove the old one.`,
+    );
+  }
+}
+
+async function keepLostCaPrivateKey(
+  cp: ControlPlane,
+  backup: OpenedBackup,
+): Promise<void> {
+  if (!backup.sshCa?.publicKey || !backup.sshKeyEncryptionKey) return;
+  const sql = lostCaPrivateKeySql(
+    backup.sshCa.publicKey,
+    sealWithKey(backup.sshKeyEncryptionKey, backup.sshCa.privateKey),
+  );
+  if (sql) await cp.psql(PLATFORM_DB, sql);
 }
 
 async function declare(

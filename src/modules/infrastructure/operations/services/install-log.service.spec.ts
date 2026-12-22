@@ -103,4 +103,19 @@ describe('InstallLogService', () => {
     expect(emitted).not.toContain('sup3r-secret');
     expect(emitted).toContain('password: [redacted]');
   });
+
+  it("reads the installer's latest step marker from the stored log", async () => {
+    const { service, repository } = build();
+    (repository as Record<string, unknown>).query = jest.fn(async () => [
+      { index: '1', total: '5', name: 'Preparing the server' },
+      { index: '3', total: '5', name: 'Starting the cluster ' },
+    ]);
+    await expect(service.lastStep('op-1')).resolves.toEqual({
+      index: 3,
+      total: 5,
+      name: 'Starting the cluster',
+    });
+    (repository as Record<string, unknown>).query = jest.fn(async () => []);
+    await expect(service.lastStep('op-1')).resolves.toBeNull();
+  });
 });

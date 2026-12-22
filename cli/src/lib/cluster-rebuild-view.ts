@@ -195,7 +195,9 @@ export async function followRebuild(
       return true;
     }
     if (op.status === 'FAILED') {
-      spinner.fail('The rebuild failed');
+      spinner.fail(
+        `The rebuild failed at ${operationStepLine(op) || 'its start'}`,
+      );
       console.log(chalk.red(`\n  ${op.errorMessage ?? 'Unknown error'}\n`));
       return false;
     }
@@ -222,11 +224,16 @@ function printCompletion(
   rerun: string,
 ): void {
   const failed = apps.filter((a) => a.phase === 'failed');
+  const skipped = apps.filter((a) => a.phase === 'skipped');
   console.log('');
   if (failed.length === 0) {
     console.log(
       chalk.green(`  Rebuilt onto ${toName}.`),
-      chalk.dim(`Re-run \`${rerun}\` to continue anything skipped.`),
+      skipped.length
+        ? chalk.dim(
+            `${skipped.length} skipped: re-run \`${rerun}\` once they can come back.`,
+          )
+        : '',
     );
   } else {
     console.log(

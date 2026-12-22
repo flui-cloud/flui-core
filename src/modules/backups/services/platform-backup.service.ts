@@ -72,10 +72,10 @@ export class PlatformBackupService {
       throw new BadRequestException('No control cluster found to back up.');
     }
 
-    // The recovery bundle must not die with the master — enforce off-provider.
     await this.placementValidator.assertOffProviderStrict(
       control.provider,
       destEntity.id,
+      policy.metadata?.sameProviderAck === true,
     );
 
     const kubeconfig = await this.clustersService.getKubeconfig(control.id);

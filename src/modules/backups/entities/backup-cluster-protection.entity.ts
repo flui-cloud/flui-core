@@ -59,6 +59,10 @@ export class BackupClusterProtectionEntity {
   @Column({ type: 'boolean', default: false })
   beforeDeploy: boolean;
 
+  /** The policies it creates may write to a destination at the cluster's own provider. */
+  @Column({ type: 'boolean', default: false })
+  sameProviderAck: boolean;
+
   @Column({ type: 'jsonb', default: {} })
   applications: Record<string, ProtectedAppOutcome>;
 

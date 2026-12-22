@@ -39,6 +39,8 @@ export interface DestinationReleaseResult {
   objectsDeleted: number;
   bucketDeleted: boolean;
   bucketKeptBecause: BucketKeptReason | null;
+  /** The bucket was already gone: there was nothing left to delete in it. */
+  bucketAlreadyGone?: boolean;
   policiesRemoved: number;
   protectionsStopped: number;
   backupsForgotten: number;
@@ -95,4 +97,19 @@ export function bucketKeptBecause(facts: {
   if (facts.holdsOtherData === null) return 'unreadable';
   if (facts.holdsOtherData) return 'holds_other_data';
   return null;
+}
+
+/** The storage answered that the bucket does not exist. */
+export function isMissingBucket(err: unknown): boolean {
+  const e = err as {
+    name?: string;
+    Code?: string;
+    message?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  if (e?.name === 'NoSuchBucket' || e?.Code === 'NoSuchBucket') return true;
+  return (
+    e?.$metadata?.httpStatusCode === 404 &&
+    /bucket does not exist/i.test(e?.message ?? '')
+  );
 }

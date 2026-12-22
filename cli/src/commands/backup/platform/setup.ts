@@ -16,6 +16,7 @@ import {
   SealedPlatformIdentity,
   defaultRecoveryFilePath,
 } from '../../../lib/vault/sealed-platform-identity';
+import { stdinRequested } from '../../../lib/stdin-value';
 
 export default class BackupPlatformSetup extends Command {
   static readonly description =
@@ -31,6 +32,16 @@ export default class BackupPlatformSetup extends Command {
       char: 'D',
       description:
         'Destination name or ID for a new platform backup. Defaults to one outside the provider of the control cluster.',
+    }),
+    'same-provider': Flags.boolean({
+      default: false,
+      description:
+        'Accept a destination at the same provider as the control cluster: an outage of that provider takes Flui and the copy it is rebuilt from together. Without it setup stops and says so.',
+    }),
+    stdin: Flags.boolean({
+      default: false,
+      description:
+        'Read the vault passphrase from standard input when the key has to be created, for scripts with no terminal.',
     }),
     yes: Flags.boolean({
       char: 'y',
@@ -75,10 +86,13 @@ export default class BackupPlatformSetup extends Command {
         enabled: policy.enabled !== false,
         recipient: policy.metadata?.platform?.recipient ?? null,
         destinationCount: policy.destinations?.length ?? 0,
+        destinationIds: (policy.destinations ?? []).map((d) => d.destinationId),
+        sameProviderAccepted: policy.metadata?.sameProviderAck === true,
       },
       destinations,
       backupFresh,
       chosenDestination: flags.destination,
+      acceptSameProvider: flags['same-provider'],
     });
 
     this.preview(plan);
@@ -130,6 +144,7 @@ export default class BackupPlatformSetup extends Command {
       const args = fs.existsSync(defaultRecoveryFilePath(profile))
         ? ['--force']
         : [];
+      if (stdinRequested()) args.push('--stdin');
       await this.config.runCommand('backup:platform:init', args);
       return policy;
     }
@@ -148,6 +163,7 @@ export default class BackupPlatformSetup extends Command {
             { destinationId: step.destinationId, role: 'primary' },
           ],
           profile: 'single',
+          ...(step.sameProvider ? { metadata: { sameProviderAck: true } } : {}),
         });
         await client.setPlatformConfig(created.id, {
           recipient: recipient as string,
@@ -155,7 +171,11 @@ export default class BackupPlatformSetup extends Command {
         spinner.succeed();
         return created;
       }
-      if (step.kind === 'resume') {
+      if (step.kind === 'accept-same-provider') {
+        await client.updatePolicyOptions(step.policyId, {
+          sameProviderAck: true,
+        });
+      } else if (step.kind === 'resume') {
         await client.resumePolicy(step.policyId);
       } else if (step.kind === 'recipient') {
         await client.setPlatformConfig(step.policyId, {

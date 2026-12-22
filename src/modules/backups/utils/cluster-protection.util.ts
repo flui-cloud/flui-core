@@ -18,6 +18,7 @@ export interface ProtectClusterInput {
   retentionDays?: number;
   beforeDeploy?: boolean;
   runFirstBackup?: boolean;
+  sameProviderAck?: boolean;
 }
 
 export interface ProtectedAppView extends ProtectedAppOutcome {
@@ -33,6 +34,7 @@ export interface ClusterProtectionView {
   cronSchedule: string | null;
   retentionDays: number | null;
   beforeDeploy: boolean;
+  sameProviderAck: boolean;
   since: string | null;
   lastReconciledAt: string | null;
   applications: ProtectedAppView[];
@@ -77,6 +79,7 @@ export function toProtectionView(
     cronSchedule: row?.cronSchedule ?? null,
     retentionDays: row?.retentionDays ?? null,
     beforeDeploy: row?.beforeDeploy ?? false,
+    sameProviderAck: row?.sameProviderAck ?? false,
     since: row?.createdAt?.toISOString() ?? null,
     lastReconciledAt: row?.lastReconciledAt?.toISOString() ?? null,
     applications: Object.entries(row?.applications ?? {}).map(
@@ -163,6 +166,7 @@ export function protectionPolicyDto(
           ]
         : []),
     ],
+    ...(row.sameProviderAck ? { metadata: { sameProviderAck: true } } : {}),
   };
 }
 

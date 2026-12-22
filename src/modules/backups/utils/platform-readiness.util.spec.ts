@@ -71,7 +71,34 @@ describe('evaluatePlatformReadiness', () => {
     });
     expect(c.destination.ok).toBe(true);
     expect(c['off-provider']).toMatchObject({ ok: false });
+    expect(c['off-provider'].says).toContain('refuses to run there');
+    expect(c['off-provider'].fix).toContain(
+      'flui backup policy accept-same-provider p1',
+    );
+  });
+
+  it('passes the off-provider condition, still naming the risk, once a copy at the provider of the control cluster was accepted', () => {
+    const c = byId({
+      ...ready(),
+      policy: { ...ready().policy!, sameProviderAccepted: true },
+      destinations: [
+        {
+          name: 'local',
+          provider: StorageBackendProvider.HETZNER_OBJECT_STORAGE,
+        },
+      ],
+    });
+    expect(c['off-provider'].ok).toBe(true);
     expect(c['off-provider'].says).toContain('losing that provider');
+  });
+
+  it('passes an endpoint Flui cannot place, saying it cannot tell', () => {
+    const c = byId({
+      ...ready(),
+      destinations: [{ name: 'minio', provider: StorageBackendProvider.MINIO }],
+    });
+    expect(c['off-provider'].ok).toBe(true);
+    expect(c['off-provider'].says).toContain('cannot tell');
   });
 
   it('accepts any storage when the control cluster runs on a provider with no storage of its own', () => {

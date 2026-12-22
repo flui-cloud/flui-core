@@ -36,4 +36,16 @@ describe('following an installation step by step', () => {
     progress.flush();
     expect(raw.at(-1)).toBe('half a li');
   });
+
+  it('tells when the installer wrote its last line, old or new', () => {
+    let done = 0;
+    const progress = new InstallProgress(
+      () => undefined,
+      () => undefined,
+      () => done++,
+    );
+    progress.push('[2026-12-21 10:00:00] Bootstrap complete.\n');
+    progress.push('::flui-done::\n');
+    expect(done).toBe(2);
+  });
 });

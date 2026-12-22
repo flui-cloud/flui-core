@@ -73,6 +73,8 @@ export class CertificateSignerService {
     tenantId?: string,
     ttlSeconds: number = 180,
     issuance?: CertificateIssuance,
+    /** Signs with this CA instead of the installation's: the SSH CA handover reaches servers that still trust only the previous one. */
+    caPrivateKey?: string,
   ): Promise<EphemeralCertificate> {
     this.logger.debug(
       `Generating ephemeral certificate for tenant ${tenantId || 'global'}, TTL: ${ttlSeconds}s`,
@@ -81,8 +83,8 @@ export class CertificateSignerService {
     // Generate ephemeral keypair (never stored, only in memory)
     const ephemeralKeyPair = await this.keyGenerator.generateKeyPair('ed25519');
 
-    // Get CA private key for this tenant
-    const caPrivateKey = await this.caManager.getCAPrivateKey(tenantId);
+    const signingKey =
+      caPrivateKey ?? (await this.caManager.getCAPrivateKey(tenantId));
 
     // Standard principals for server access
     const principals = ['root', 'ubuntu', 'admin'];
@@ -90,7 +92,7 @@ export class CertificateSignerService {
     // Sign the ephemeral public key with tenant's CA
     const certificate = await this.signPublicKeyWithCA(
       ephemeralKeyPair.publicKey,
-      caPrivateKey,
+      signingKey,
       principals,
       ttlSeconds,
     );
@@ -108,6 +110,7 @@ export class CertificateSignerService {
       target: {
         purpose: issuance?.purpose ?? 'unspecified',
         ...(issuance?.target ? { host: issuance.target } : {}),
+        ...(caPrivateKey ? { ca: 'previous installation' } : {}),
         principals: principals.join(','),
         ttlSeconds: String(ttlSeconds),
         fingerprint: ephemeralKeyPair.fingerprint,

@@ -18,6 +18,7 @@ import { CliFirewallRepository } from '../../lib/repositories/cli-firewall.repos
 import { CONTROL_FIREWALL_RULES } from '../../lib/templates/firewall-rules';
 import { VnetProvisioningService } from '../../lib/services/vnet-provisioning.service';
 import { ApiClient } from '../../lib/api-client';
+import { nodeSizesFromProvider } from '../../lib/node-sizes-from-provider';
 import { ConfigStorage } from '../../lib/config-storage';
 import { ProfileManager } from '../../lib/profile-manager';
 import {
@@ -29,6 +30,11 @@ import {
 } from '../../lib/domain-install';
 import { adoptDomain } from '../../lib/domain-adoption';
 import { InstallProgressView } from '../../lib/install-progress-view';
+import {
+  INSTALL_DONE_CHECK,
+  waitForInstallFinished,
+} from '../../lib/install-finish';
+
 import {
   CliDomainInstallService,
   DomainRefusal,
@@ -81,6 +87,9 @@ import { PREFERENCES } from '../../config/preferences-schema';
 import { contextLabelPair, contextTag } from '../../lib/context-stamp';
 import { requireOpenVault } from '../../lib/vault/require-vault';
 import { isOclifExit, refusedKeyHint } from '../../lib/provider-refusal';
+
+/** After the cluster answers, how long the rest of the installation may take before the command stops waiting. */
+const INSTALL_FINISH_TIMEOUT_MS = 20 * 60_000;
 
 export default class EnvCreate extends Command {
   static readonly description = 'Create control cluster infrastructure on K3s';
@@ -319,6 +328,46 @@ export default class EnvCreate extends Command {
         : '';
       this.error(`${(error as Error).message}${hint}`, { exit: 1 });
     }
+  }
+
+  /** Ready means the installer ran to its last line, not only that the cluster answers. */
+  private async waitInstallFinished(
+    ssh: CliSshService,
+    masterIp: string | null | undefined,
+    sawLastLine: () => boolean,
+    showSpinner: boolean,
+  ): Promise<boolean> {
+    const spinner =
+      showSpinner && !sawLastLine()
+        ? ora('Waiting for the installation to finish on the server…').start()
+        : null;
+    const finished = await waitForInstallFinished({
+      sawLastLine,
+      checkServer: () =>
+        masterIp
+          ? ssh.sshExec(masterIp, INSTALL_DONE_CHECK)
+          : Promise.resolve(''),
+      timeoutMs: INSTALL_FINISH_TIMEOUT_MS,
+    });
+    if (finished) spinner?.succeed('Installation finished');
+    else spinner?.warn('The installation has not finished yet');
+    return finished;
+  }
+
+  private printNotFinished(): void {
+    console.log(
+      chalk.yellow(
+        '\n' +
+          '─'.repeat(80) +
+          `\n⚠ The installation has not finished yet: Flui is still starting on the server after ${INSTALL_FINISH_TIMEOUT_MS / 60_000} minutes.\n` +
+          '─'.repeat(80) +
+          '\n',
+      ),
+    );
+    console.log(
+      `   Follow it:   ${chalk.cyan('flui env inspect --follow')}\n` +
+        `   Ready when:  ${chalk.cyan('flui env status')} says so\n`,
+    );
   }
 
   private async adoptDomainZone(
@@ -748,12 +797,7 @@ export default class EnvCreate extends Command {
       spinner.succeed('Initialized');
 
       spinner = ora('Loading services...').start();
-      const apiUrl = configStorage.getApiUrl();
       const controlService = app.get(CliControlClusterService);
-      const apiClient = new ApiClient({
-        baseUrl: apiUrl,
-        apiKey: configStorage.getApiKey(),
-      });
       const cacheService = new ServerTypeCacheService();
       const validatorService = new ServerTypeValidatorService();
       spinner.succeed('Services loaded');
@@ -844,7 +888,7 @@ export default class EnvCreate extends Command {
       if (!serverTypes) {
         spinner.text = 'Fetching available server types...';
         try {
-          serverTypes = await apiClient.getNodeSizes(providerKey);
+          serverTypes = await nodeSizesFromProvider(app, cloudProvider);
           await cacheService.set(providerKey, serverTypes);
         } catch (error) {
           spinner.warn(
@@ -1361,7 +1405,18 @@ export default class EnvCreate extends Command {
 
         try {
           await controlService.waitForClusterReady(clusterId, 600000);
-          spinner.succeed('Cluster is ready!');
+          spinner.succeed('Cluster is up');
+          const upCluster = await controlService.getControlCluster();
+          const finished = await this.waitInstallFinished(
+            app.get(CliSshService),
+            upCluster?.masterIpAddress,
+            () => false,
+            true,
+          );
+          if (!finished) {
+            this.printNotFinished();
+            this.exit(1);
+          }
           emitEvent({
             type: 'phase',
             phase: 'k3s-install',
@@ -1443,8 +1498,14 @@ export default class EnvCreate extends Command {
         let installView: InstallProgressView | null = null;
 
         const onReconcile = async (): Promise<void> => {
-          installView?.stop();
           const cluster = await controlService.getControlCluster();
+          const finished = await this.waitInstallFinished(
+            sshService,
+            cluster?.masterIpAddress,
+            () => installView?.finished ?? false,
+            !installView,
+          );
+          installView?.stop();
           const masterIp = cluster?.masterIpAddress;
           const hosts = cluster ? systemHostsOf(cluster) : null;
 
@@ -1574,15 +1635,19 @@ export default class EnvCreate extends Command {
             noteRebuiltInstallation(cluster?.id);
           }
 
-          console.log(
-            chalk.green(
-              '\n' +
-                '─'.repeat(80) +
-                '\n✅ Cluster is READY!\n' +
-                '─'.repeat(80) +
-                '\n',
-            ),
-          );
+          if (finished) {
+            console.log(
+              chalk.green(
+                '\n' +
+                  '─'.repeat(80) +
+                  '\n✅ Cluster is READY!\n' +
+                  '─'.repeat(80) +
+                  '\n',
+              ),
+            );
+          } else {
+            this.printNotFinished();
+          }
 
           if (hosts) {
             console.log(`   ${chalk.bold('Frontend:')} https://${hosts.web}`);
@@ -1590,6 +1655,10 @@ export default class EnvCreate extends Command {
 
           console.log(chalk.bold('\n   To retrieve your credentials, run:'));
           console.log(chalk.cyan('   flui env credentials\n'));
+          console.log(chalk.bold('   Next step:'));
+          console.log(
+            `   ${chalk.cyan('flui auth login')}  ${chalk.dim('sign in as the administrator: until then this computer uses the installation key, which cannot set up backups')}\n`,
+          );
 
           // Signal auto-exit
           shouldExit = true;

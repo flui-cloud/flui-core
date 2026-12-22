@@ -1,3 +1,4 @@
+import type { InstallStep } from 'src/modules/infrastructure/operations/helpers/install-step.helper';
 import { Command, Args, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import ora from 'ora';
@@ -460,6 +461,7 @@ export default class ClusterCreate extends Command {
         currentStepIndex: number;
         totalSteps: number;
         metadata?: any;
+        installStep?: InstallStep | null;
       }>(`/infrastructure/operations/${operationId}`);
       waitSpinner.text = `Creating cluster… ${operationStepLine(op)}`;
 
@@ -470,7 +472,9 @@ export default class ClusterCreate extends Command {
       // Exiting here would throw oclif's ExitError into the catch below, which
       // swallows it as a polling failure and keeps retrying until the timeout.
       if (op.status === 'FAILED') {
-        waitSpinner.fail('Creation failed');
+        waitSpinner.fail(
+          `Creation failed at ${operationStepLine(op) || 'its start'}`,
+        );
         const msg = op.metadata?.error ?? 'Unknown error';
         console.log(chalk.red(`\n  Error: ${msg}\n`));
         return 'failed';
