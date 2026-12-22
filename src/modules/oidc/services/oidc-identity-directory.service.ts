@@ -187,6 +187,28 @@ export class OidcIdentityDirectory implements IIdentityDirectory {
     };
   }
 
+  /**
+   * Whether the bootstrap administrator still has to change the password the
+   * installation was created with: Flui creates that account with a change
+   * required at first sign-in, so a change no longer required means it was changed.
+   */
+  async bootstrapAdminMustChangePassword(): Promise<boolean | null> {
+    const { pat, hostHeader } = await this.connection();
+    const email = process.env.ADMIN_EMAIL || 'admin@flui.cloud';
+    const user = await this.oidcProvider.findUserByEmail(
+      pat,
+      hostHeader,
+      email,
+    );
+    if (!user) return null;
+    const state = await this.oidcProvider.passwordChangeRequired(
+      pat,
+      hostHeader,
+      user.id,
+    );
+    return state ? state.changeRequired : null;
+  }
+
   async setActive(id: string, active: boolean): Promise<void> {
     const { pat, hostHeader } = await this.connection();
     await this.oidcProvider.setUserActive(pat, hostHeader, id, active);

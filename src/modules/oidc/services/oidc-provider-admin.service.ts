@@ -904,6 +904,37 @@ export class OidcProviderAdminClient {
   }
 
   /**
+   * Whether a person must still change the password they were given, read from
+   * the user API v2 (`human.passwordChangeRequired`); v1 does not carry it.
+   * Null when the user is not found or is not a person.
+   */
+  async passwordChangeRequired(
+    pat: string,
+    hostHeader: string,
+    userId: string,
+  ): Promise<{ changeRequired: boolean; changedAt: string | null } | null> {
+    try {
+      const resp = await firstValueFrom(
+        this.httpService.get(
+          `${resolveProviderBaseUrl()}/v2/users/${encodeURIComponent(userId)}`,
+          { headers: this.headers(pat, hostHeader) },
+        ),
+      );
+      const human = resp.data?.user?.human;
+      if (!human) return null;
+      return {
+        changeRequired: human.passwordChangeRequired === true,
+        changedAt: human.passwordChanged ?? null,
+      };
+    } catch (err) {
+      const status = (err as { response?: { status?: number } }).response
+        ?.status;
+      if (status === 404) return null;
+      throw err;
+    }
+  }
+
+  /**
    * A machine (service) user — the identity an agent gets instead of borrowing
    * a person's.
    *

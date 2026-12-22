@@ -1,3 +1,5 @@
+import { BootstrapAdminController } from './controllers/bootstrap-admin.controller';
+import { BootstrapAdminPasswordService } from './services/bootstrap-admin-password.service';
 import { sharedThrottlerStorage } from '../../common/throttling/redis-throttler.storage';
 import { MailModule } from '../mail/mail.module';
 import { DemoSignInService } from './services/demo-sign-in.service';
@@ -137,6 +139,7 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
     LocalIdentityDirectory,
     LocalIdentityBranding,
     UserManagementService,
+    BootstrapAdminPasswordService,
     {
       provide: IDENTITY_DIRECTORY,
       useFactory: (
@@ -156,6 +159,7 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
   ],
   controllers: [
     AuthController,
+    BootstrapAdminController,
     ApiKeysController,
     AgentSkillController,
     AgentIdentitiesController,
