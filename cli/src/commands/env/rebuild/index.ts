@@ -14,6 +14,8 @@ import { REBUILD_STEPS, nextStep } from '../../../lib/rebuild/rebuild-steps';
 import { RESTORE_KEY_VAR } from '../../../lib/restore-encryption-key';
 import { rebuildZones } from '../../../lib/rebuild/rebuild-zones';
 import { openProfileKey } from '../../../lib/vault/open-profile-key';
+import { SealedPlatformIdentity } from '../../../lib/vault/sealed-platform-identity';
+import { keepPlatformKey } from '../../../lib/rebuild/keep-platform-key';
 import { BackupClient } from '../../../lib/backup-client';
 import {
   adoptRebuild,
@@ -124,6 +126,11 @@ export default class EnvRebuild extends Command {
             `\n   Step ${index} did not finish. When it is fixed, run ${chalk.cyan('flui env rebuild')} again.`,
           ),
         );
+        if ((step.id === 'plan' || step.id === 'rebuild') && !flags.force) {
+          this.log(
+            `   If the plan refused for room only: ${chalk.cyan('flui env rebuild --force')}`,
+          );
+        }
         this.log(`   By hand: ${chalk.cyan(step.command(record))}\n`);
         this.exit(1);
       }
@@ -196,7 +203,12 @@ export default class EnvRebuild extends Command {
         ]);
         return;
       case 'create':
-        await this.createInstallation(record, flags.profile, createArgs);
+        await this.createInstallation(
+          record,
+          flags.profile,
+          createArgs,
+          flags.identity,
+        );
         return;
       case 'apply':
         await flui('backup:platform:apply', [
@@ -274,6 +286,7 @@ export default class EnvRebuild extends Command {
     record: RebuildRecord,
     profile: string | undefined,
     createArgs: string[],
+    identityFile: string | undefined,
   ): Promise<void> {
     if (!profile) {
       this.error(
@@ -302,11 +315,25 @@ export default class EnvRebuild extends Command {
       await flui('context:create', [profile]);
     }
     await useProfile(profile);
-    await runChild(['env', 'create', ...createArgs], {
+    const created = await runChild(['env', 'create', ...createArgs], {
       ...process.env,
       FLUI_PROFILE: profile,
       [RESTORE_KEY_VAR]: key,
     });
+    if (created !== 0) return;
+    await openProfileKey(profile);
+    const kept = await keepPlatformKey(
+      new SealedPlatformIdentity(profile),
+      (process.env[PLATFORM_IDENTITIES_VAR] ?? '').split('\n'),
+      identityFile ? path.resolve(identityFile) : undefined,
+    );
+    if (kept === 'kept') {
+      this.log(
+        chalk.dim(
+          `   The platform backup key is now in the vault of profile ${profile}.`,
+        ),
+      );
+    }
   }
 
   private async useProfileOf(record: RebuildRecord): Promise<void> {

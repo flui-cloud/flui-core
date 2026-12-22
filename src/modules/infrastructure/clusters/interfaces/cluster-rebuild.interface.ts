@@ -82,6 +82,8 @@ export interface RebuildPlan {
   capacity?: {
     requiredCpuMillis: number;
     requiredMemoryMi: number;
+    /** What the applications set aside, as opposed to the limits counted above. */
+    requestedMemoryMi?: number;
     availableCpuMillis: number;
     availableMemoryMi: number;
     fits: boolean;

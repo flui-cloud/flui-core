@@ -29,6 +29,7 @@ export interface RebuildPlan {
   capacity?: {
     requiredCpuMillis: number;
     requiredMemoryMi: number;
+    requestedMemoryMi?: number;
     availableCpuMillis: number;
     availableMemoryMi: number;
     fits: boolean;
@@ -118,7 +119,11 @@ export function printRebuildPlan(
 
   if (plan.capacity) {
     const c = plan.capacity;
-    const line = `  Capacity: needs ${c.requiredCpuMillis}m CPU / ${c.requiredMemoryMi}Mi — destination has ${c.availableCpuMillis}m / ${c.availableMemoryMi}Mi`;
+    const setAside =
+      c.requestedMemoryMi === undefined
+        ? ''
+        : ` (memory limits; ${c.requestedMemoryMi}Mi set aside)`;
+    const line = `  Capacity: needs ${c.requiredCpuMillis}m CPU / ${c.requiredMemoryMi}Mi${setAside} — destination has ${c.availableCpuMillis}m / ${c.availableMemoryMi}Mi`;
     console.log('');
     console.log(c.fits ? chalk.dim(line) : chalk.red(line));
   }

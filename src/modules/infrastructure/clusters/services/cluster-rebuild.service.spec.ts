@@ -233,6 +233,44 @@ describe('ClusterRebuildService.plan', () => {
       expect(plan.refusals).toContain(plan.capacityRefusal);
     });
 
+    it('says when what the applications set aside fits, so force is the way past', async () => {
+      const plan = await make({
+        from: lostSource,
+        apps: [
+          {
+            id: 'a',
+            resources: {
+              cpu: { request: '100m' },
+              memory: { request: '128Mi', limit: '1Gi' },
+            },
+          },
+          {
+            id: 'b',
+            resources: { cpu: { request: '25m' }, memory: { limit: '192Mi' } },
+          },
+        ],
+        allocatable: { cpu: 2000, memory: 1000 },
+        requested: { cpu: 1000, memory: 500 },
+      }).plan('from-1', 'to-1');
+
+      expect(plan.capacity).toMatchObject({
+        requiredMemoryMi: 1216,
+        requestedMemoryMi: 320,
+        fits: false,
+      });
+      expect(plan.capacityRefusal).toMatch(
+        /set aside 320Mi, which fits: with --force/,
+      );
+    });
+
+    it('does not suggest force when even what they set aside does not fit', async () => {
+      const plan = await make({ from: lostSource, apps: tooBig }).plan(
+        'from-1',
+        'to-1',
+      );
+      expect(plan.capacityRefusal).not.toMatch(/set aside \d+Mi, which fits/);
+    });
+
     it('refuses without force and starts with it, recording that it was forced', async () => {
       const service = make({ from: lostSource, apps: tooBig });
       const queue = startable(service);
@@ -739,6 +777,26 @@ describe('ClusterRebuildService endpoint naming, through a rebuild', () => {
     expect((result.notes as string[]).join(' ')).toMatch(
       /no assignment for this zone/,
     );
+  });
+
+  it('moves a nip.io name to the destination even when it has no zone', async () => {
+    const h = harness({
+      zones: { 'z-from': { clusterId: 'from-1', zoneName: ZONE } },
+      endpoints: [
+        derived({
+          fqdn: 'app.10-0-0-1.nip.io',
+          hostnameMode: 'ip',
+          clusterDnsZoneId: null,
+          dnsRecordId: null,
+        }),
+      ],
+    });
+
+    const result = await h.run();
+
+    expect(h.endpoints[0].fqdn).toBe('app.10-0-0-2.nip.io');
+    expect(h.endpoints[0].tlsSecretName).toBeNull();
+    expect((result.notes as string[]).join(' ')).not.toMatch(/names were kept/);
   });
 });
 

@@ -24,6 +24,7 @@ import { AppEndpointEntity } from '../../../dns/entities/app-endpoint.entity';
 import { ReconciliationStatus } from '../../shared/enums/reconciliation-status.enum';
 import { AppEndpointReconciliationService } from '../../../dns/services/app-endpoint-reconciliation.service';
 import { EndpointModeResolverService } from '../../../dns/services/endpoint-mode-resolver.service';
+import { HostnameMode } from '../../../dns/enums/hostname-mode.enum';
 import { ClusterDnsZoneEntity } from '../../../dns/entities/cluster-dns-zone.entity';
 import { CatalogInstallEntity } from '../../../catalog/entities/catalog-install.entity';
 import { BackupPolicyEntity } from '../../../backups/entities/backup-policy.entity';
@@ -73,6 +74,17 @@ import {
 } from '../utils/rebuild-scope.util';
 
 const REACHABILITY_PROBE_MS = 20_000;
+
+function setAsideFits(capacity: NonNullable<RebuildPlan['capacity']>): string {
+  const setAside = capacity.requestedMemoryMi;
+  if (setAside === undefined || setAside > capacity.availableMemoryMi)
+    return '';
+  if (capacity.requiredCpuMillis > capacity.availableCpuMillis) return '';
+  return (
+    ` Together they set aside ${setAside}Mi, which fits: with --force they all ` +
+    'start, and one is stopped only if it reaches its limit while the node is full.'
+  );
+}
 const REBUILD_JOB_TIMEOUT_MS = 3_600_000;
 const DEPLOY_POLL_MS = 5_000;
 const DEPLOY_WAIT_MS = 20 * 60_000;
@@ -225,7 +237,8 @@ export class ClusterRebuildService {
         `has ${capacity.availableCpuMillis}m and ${capacity.availableMemoryMi}Mi). ` +
         'Checked for the whole set, because a rebuild that fits app by app and ' +
         'runs out halfway leaves half a cluster. Memory is counted at each ' +
-        "application's limit, not at what it sets aside.";
+        "application's limit, not at what it sets aside." +
+        setAsideFits(capacity);
       refusals.push(capacityRefusal);
     }
 
@@ -732,7 +745,8 @@ export class ClusterRebuildService {
     }
 
     const toZone = await this.destinationZoneFor(app, to);
-    if (!toZone) {
+    const keptAName = Object.values(moves).some((m) => m.to === m.from);
+    if (!toZone && keptAName) {
       notes.push(
         'the destination has no assignment for this zone, so the published ' +
           'names were kept as they were',
@@ -945,7 +959,9 @@ export class ClusterRebuildService {
     to: ClusterEntity,
     toZone: ClusterDnsZoneEntity | null,
   ): Promise<string> {
-    if (!toZone) return endpoint.fqdn;
+    if (!toZone && endpoint.hostnameMode !== HostnameMode.IP) {
+      return endpoint.fqdn;
+    }
     try {
       const fromZone = await this.sourceZoneFor(endpoint, from);
       const derived = this.endpointMode.generateFqdn(
@@ -1219,12 +1235,19 @@ export class ClusterRebuildService {
 
     let cpu = 0;
     let memory = 0;
+    let setAside = 0;
     for (const app of apps) {
       const r = app.resources as
-        | { cpu?: { request?: string }; memory?: { limit?: string } }
+        | {
+            cpu?: { request?: string };
+            memory?: { limit?: string; request?: string };
+          }
         | undefined;
-      cpu += parseCpuMillis(r?.cpu?.request) * (app.replicas ?? 1);
-      memory += parseMemoryMi(r?.memory?.limit) * (app.replicas ?? 1);
+      const replicas = app.replicas ?? 1;
+      cpu += parseCpuMillis(r?.cpu?.request) * replicas;
+      memory += parseMemoryMi(r?.memory?.limit) * replicas;
+      setAside +=
+        parseMemoryMi(r?.memory?.request ?? r?.memory?.limit) * replicas;
     }
 
     const availableCpuMillis = Math.max(allocatable.cpu - requested.cpu, 0);
@@ -1235,6 +1258,7 @@ export class ClusterRebuildService {
     return {
       requiredCpuMillis: cpu,
       requiredMemoryMi: memory,
+      requestedMemoryMi: setAside,
       availableCpuMillis,
       availableMemoryMi,
       fits: cpu <= availableCpuMillis && memory <= availableMemoryMi,

@@ -107,6 +107,10 @@ export class RebuildCapacityDto {
   requiredMemoryMi: number;
 
   @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional()
+  requestedMemoryMi?: number;
+
+  @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty()
   availableCpuMillis: number;
 
