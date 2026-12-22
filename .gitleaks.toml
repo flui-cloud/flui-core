@@ -24,6 +24,7 @@ regexes = [
   '''<[A-Z_]+>''',
   '''xxxxxxxx''',
   '''ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx''',
+  '''^[a-z0-9.-]+\.nip\.io$''',
 ]
 
 stopwords = [
