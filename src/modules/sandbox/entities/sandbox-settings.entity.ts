@@ -20,6 +20,13 @@ export class SandboxSettingsEntity {
   @Column({ type: 'int', nullable: true })
   maxSlots: number | null;
 
+  @Column({ type: 'text', nullable: true })
+  trialRequestUrl: string | null;
+
+  /** Only the token's sha256 is kept: the API compares, it never needs the value back. */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  trialRequestTokenHash: string | null;
+
   @Column({ type: 'uuid', nullable: true })
   updatedBy: string | null;
 

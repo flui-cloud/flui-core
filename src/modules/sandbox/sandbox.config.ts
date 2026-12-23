@@ -274,7 +274,26 @@ export function loadSandboxConfig(
     expiryWarningMs: hours(num(env.SANDBOX_EXPIRY_WARNING_HOURS, 6)),
     waitlistOfferMs: hours(num(env.SANDBOX_WAITLIST_OFFER_HOURS, 4)),
     accountIdleMs: hours(24 * num(env.SANDBOX_ACCOUNT_IDLE_DAYS, 30)),
-    trial: loadTrialConfig(env),
+    trial: withTrialOverrides(loadTrialConfig(env)),
+  });
+}
+
+/** The request page and token, like the settings above, are read through the stored value first. */
+function withTrialOverrides(trial: SandboxTrialConfig): SandboxTrialConfig {
+  const own = {
+    requestUrl: trial.requestUrl,
+    requestTokenHash: trial.requestTokenHash,
+  };
+  return Object.defineProperties(trial, {
+    requestUrl: {
+      enumerable: true,
+      get: () => sandboxOverrides().trialRequestUrl ?? own.requestUrl,
+    },
+    requestTokenHash: {
+      enumerable: true,
+      get: () =>
+        sandboxOverrides().trialRequestTokenHash ?? own.requestTokenHash,
+    },
   });
 }
 

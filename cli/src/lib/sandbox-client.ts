@@ -98,6 +98,10 @@ export interface SandboxSettings {
   maxSlots: number;
   maxSlotsSource: 'set' | 'environment';
   claimedAreas: number;
+  trialRequestUrl?: string | null;
+  trialRequestUrlSource?: 'set' | 'environment';
+  trialRequestToken?: boolean;
+  trialRequestTokenSource?: 'set' | 'environment';
   updatedAt: string | null;
 }
 
@@ -123,6 +127,8 @@ export class SandboxClient {
   async updateSettings(change: {
     acceptingClaims?: boolean | null;
     maxSlots?: number | null;
+    trialRequestUrl?: string | null;
+    trialRequestToken?: string | null;
   }): Promise<SandboxSettings> {
     return this.api.patch<SandboxSettings>('/sandbox/settings', change);
   }

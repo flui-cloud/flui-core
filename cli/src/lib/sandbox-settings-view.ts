@@ -34,5 +34,18 @@ export function sandboxSettingsLines(s: SandboxSettings): string[] {
     `   New areas  ${door} ${from(s.acceptingClaimsSource)}`,
     `   Cluster    ${cluster} ${from(s.clusterSource)}`,
     `   Areas      at most ${slots} ${from(s.maxSlotsSource)}; ${s.claimedAreas} held now`,
+    ...requestLines(s),
   ];
+}
+
+/** Older installations do not report the request settings: no line then. */
+function requestLines(s: SandboxSettings): string[] {
+  if (s.trialRequestToken === undefined) return [];
+  const page = s.trialRequestUrl
+    ? `${s.trialRequestUrl} ${from(s.trialRequestUrlSource ?? 'environment')}`
+    : chalk.dim('none: a guest without an invitation is sent nowhere');
+  const token = s.trialRequestToken
+    ? `${chalk.green('set')}: a service of yours can invite people as they ask ${from(s.trialRequestTokenSource ?? 'environment')}`
+    : chalk.dim('none: requests are invited by hand only');
+  return [`   Requests   ${page}`, `   Token      ${token}`];
 }

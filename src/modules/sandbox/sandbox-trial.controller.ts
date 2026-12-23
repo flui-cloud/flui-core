@@ -89,7 +89,7 @@ export class SandboxTrialController {
     summary:
       'Invite a person who asked for a trial, on behalf of the trial front door',
     description:
-      'For the service that takes trial requests and invites without a person in between. It proves itself with `SANDBOX_TRIAL_REQUEST_TOKEN` as a bearer token and can do nothing else: no length of its own, no extension, no end. Answers 404 while no token is configured, and 409 when the address already has a trial running.',
+      'For the service that takes trial requests and invites without a person in between. It proves itself with the trial request token (Settings › Demo, `flui sandbox requests`, or `SANDBOX_TRIAL_REQUEST_TOKEN`) as a bearer token and can do nothing else: no length of its own, no extension, no end. Answers 404 while no token is configured, and 409 when the address already has a trial running.',
   })
   @ApiResponse({ status: 200, type: SandboxTrialRequestResultDto })
   async request(

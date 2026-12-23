@@ -2,7 +2,7 @@ jest.mock('chalk', () => {
   const same = (text: string) => text;
   return {
     __esModule: true,
-    default: { green: same, red: same, yellow: same, dim: same },
+    default: { green: same, red: same, yellow: same, dim: same, bold: same },
   };
 });
 
@@ -53,5 +53,29 @@ describe('sandboxSettingsLines', () => {
     expect(sandboxSettingsLines(base)[2]).toBe(
       '   Cluster    sandbox-workload-staging (from the environment)',
     );
+  });
+
+  it('names the request page and whether a token is set, never the token', () => {
+    const lines = sandboxSettingsLines({
+      enabled: true,
+      acceptingClaims: false,
+      acceptingClaimsSource: 'set',
+      clusterId: 'c1',
+      clusterName: 'demo-cluster-2',
+      clusterStatus: 'ready',
+      clusterSource: 'environment',
+      maxSlots: 12,
+      maxSlotsSource: 'set',
+      claimedAreas: 0,
+      trialRequestUrl: 'https://flui.cloud/try#space',
+      trialRequestUrlSource: 'set',
+      trialRequestToken: true,
+      trialRequestTokenSource: 'set',
+      updatedAt: null,
+    });
+    expect(lines.slice(-2)).toEqual([
+      '   Requests   https://flui.cloud/try#space (set here)',
+      '   Token      set: a service of yours can invite people as they ask (set here)',
+    ]);
   });
 });

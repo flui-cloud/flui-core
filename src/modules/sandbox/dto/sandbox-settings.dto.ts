@@ -3,9 +3,13 @@ import {
   IsBoolean,
   IsInt,
   IsOptional,
+  IsString,
+  IsUrl,
   IsUUID,
   Max,
+  MaxLength,
   Min,
+  MinLength,
   ValidateIf,
 } from 'class-validator';
 import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
@@ -65,6 +69,30 @@ export class SandboxSettingsDto {
   claimedAreas: number;
 
   @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'Where people ask for a trial. A guest who tries to deploy in a paused demo without an invitation is sent there.',
+  })
+  trialRequestUrl: string | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ enum: ['set', 'environment'] })
+  trialRequestUrlSource: SandboxSettingSource;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    description:
+      'A token opens trial requests to a service of yours. The token itself is never shown: only its fingerprint is kept.',
+  })
+  trialRequestToken: boolean;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ enum: ['set', 'environment'] })
+  trialRequestTokenSource: SandboxSettingSource;
+
+  @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({ nullable: true, type: String })
   updatedAt: string | null;
 }
@@ -84,6 +112,31 @@ export class UpdateSandboxSettingsDto {
   @Min(0)
   @Max(10000)
   maxSlots?: number | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: 'The page where people ask for a trial, http or https.',
+  })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true })
+  @MaxLength(2048)
+  trialRequestUrl?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    minLength: 32,
+    description:
+      'The token the service that takes trial requests presents as a bearer token. Only its fingerprint is stored; null hands it back to the environment.',
+  })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MinLength(32)
+  @MaxLength(512)
+  trialRequestToken?: string | null;
 }
 
 export class SetSandboxClusterDto {

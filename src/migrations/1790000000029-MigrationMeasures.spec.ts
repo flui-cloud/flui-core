@@ -70,6 +70,7 @@ describe('MigrationMeasures1790000000029', () => {
       'DnsZoneProviderZoneName1790000000064',
       'BackupSameProviderAck1790000000065',
       'InstallationRebuildOperation1790000000066',
+      'SandboxTrialRequests1790000000067',
     ]);
   });
 });

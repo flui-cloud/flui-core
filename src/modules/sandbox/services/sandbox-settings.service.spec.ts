@@ -1,4 +1,9 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import {
   ClusterStatus,
   ClusterType,
@@ -99,6 +104,8 @@ describe('SandboxSettingsService', () => {
     process.env.SANDBOX_CLUSTER_ID = ENV_CLUSTER;
     process.env.SANDBOX_ACCEPTING_CLAIMS = 'true';
     process.env.SANDBOX_MAX_SLOTS = '6';
+    delete process.env.SANDBOX_TRIAL_REQUEST_URL;
+    delete process.env.SANDBOX_TRIAL_REQUEST_TOKEN;
     applySandboxOverrides({});
   });
   afterAll(() => {
@@ -190,5 +197,62 @@ describe('SandboxSettingsService', () => {
         maxSlots: 0,
       } as SandboxSettingsEntity),
     ).toEqual({ acceptingClaims: false, maxSlots: 0 });
+  });
+
+  describe('trial requests', () => {
+    const TOKEN = 'a'.repeat(40);
+    const sha = (v: string) => createHash('sha256').update(v).digest('hex');
+
+    it('keeps only the fingerprint of the token, and never shows it back', async () => {
+      const { service, rows } = build();
+      const view = await service.update(
+        {
+          trialRequestUrl: 'https://flui.cloud/try#space',
+          trialRequestToken: TOKEN,
+        },
+        'owner',
+      );
+      const stored = rows.save.mock.calls.at(-1)?.[0] as SandboxSettingsEntity;
+      expect(stored.trialRequestTokenHash).toBe(sha(TOKEN));
+      expect(JSON.stringify(stored)).not.toContain(TOKEN);
+      expect(view.trialRequestToken).toBe(true);
+      expect(view.trialRequestTokenSource).toBe('set');
+      expect(JSON.stringify(view)).not.toContain(TOKEN);
+      expect(view.trialRequestUrl).toBe('https://flui.cloud/try#space');
+    });
+
+    it('puts both in force without a restart, through the stored value first', async () => {
+      process.env.SANDBOX_TRIAL_REQUEST_URL = 'https://env.example/ask';
+      const config = loadSandboxConfig();
+      expect(config.trial.requestUrl).toBe('https://env.example/ask');
+      expect(config.trial.requestTokenHash).toBeNull();
+      const { service } = build();
+      await service.update(
+        {
+          trialRequestUrl: 'https://flui.cloud/try#space',
+          trialRequestToken: TOKEN,
+        },
+        'owner',
+      );
+      expect(config.trial.requestUrl).toBe('https://flui.cloud/try#space');
+      expect(config.trial.requestTokenHash).toBe(sha(TOKEN));
+
+      const back = await service.update(
+        { trialRequestUrl: null, trialRequestToken: null },
+        'owner',
+      );
+      expect(config.trial.requestUrl).toBe('https://env.example/ask');
+      expect(config.trial.requestTokenHash).toBeNull();
+      expect(back.trialRequestUrlSource).toBe('environment');
+      expect(back.trialRequestToken).toBe(false);
+    });
+
+    it('refuses a token shorter than 32 characters', async () => {
+      const { service, rows } = build();
+      await expect(
+        service.update({ trialRequestToken: 'short' }, 'owner'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(rows.save).not.toHaveBeenCalled();
+    });
   });
 });

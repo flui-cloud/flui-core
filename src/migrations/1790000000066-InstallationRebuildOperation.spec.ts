@@ -26,9 +26,8 @@ describe('InstallationRebuildOperation1790000000066', () => {
     );
   });
 
-  it('runs last, right after the same-provider acknowledgement', () => {
+  it('runs right after the same-provider acknowledgement', () => {
     const at = migrations.indexOf(InstallationRebuildOperation1790000000066);
     expect(migrations[at - 1].name).toBe('BackupSameProviderAck1790000000065');
-    expect(at).toBe(migrations.length - 1);
   });
 });

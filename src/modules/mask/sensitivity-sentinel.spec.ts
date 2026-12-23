@@ -2018,6 +2018,8 @@ const MASK_EXEMPT: string[] = [
   'SetSandboxClusterDto.force', // modules/sandbox/dto/sandbox-settings.dto.ts
   'UpdateSandboxSettingsDto.acceptingClaims', // modules/sandbox/dto/sandbox-settings.dto.ts
   'UpdateSandboxSettingsDto.maxSlots', // modules/sandbox/dto/sandbox-settings.dto.ts
+  'UpdateSandboxSettingsDto.trialRequestToken', // modules/sandbox/dto/sandbox-settings.dto.ts
+  'UpdateSandboxSettingsDto.trialRequestUrl', // modules/sandbox/dto/sandbox-settings.dto.ts
   'PromoteCaRotationDto.privateKey', // modules/access/ca-rotation/ca-rotation.dto.ts
   'InviteSandboxTrialDto.email', // modules/sandbox/dto/sandbox-trial.dto.ts
   'InviteSandboxTrialDto.early', // modules/sandbox/dto/sandbox-trial.dto.ts

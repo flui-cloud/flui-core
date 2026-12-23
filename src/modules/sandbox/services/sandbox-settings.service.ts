@@ -26,8 +26,10 @@ import { SandboxSettingsDto } from '../dto/sandbox-settings.dto';
 import { applySandboxOverrides, SandboxOverrides } from '../sandbox-overrides';
 import {
   loadSandboxConfig,
+  loadTrialConfig,
   sandboxEnvironmentSettings,
 } from '../sandbox.config';
+import { requestTokenHash } from '../trial/sandbox-trial-request-token';
 
 const REFRESH_MS = 15_000;
 
@@ -41,6 +43,10 @@ export function overridesOf(
   if (row?.clusterId) out.clusterId = row.clusterId;
   if (row?.maxSlots !== null && row?.maxSlots !== undefined) {
     out.maxSlots = row.maxSlots;
+  }
+  if (row?.trialRequestUrl) out.trialRequestUrl = row.trialRequestUrl;
+  if (row?.trialRequestTokenHash) {
+    out.trialRequestTokenHash = row.trialRequestTokenHash;
   }
   return out;
 }
@@ -87,6 +93,7 @@ export class SandboxSettingsService implements OnModuleInit, OnModuleDestroy {
 
   async view(): Promise<SandboxSettingsDto> {
     const env = sandboxEnvironmentSettings();
+    const envTrial = loadTrialConfig(process.env);
     const row = await this.row();
     const clusterId = row?.clusterId ?? env.clusterId;
     const [cluster, claimedAreas] = await Promise.all([
@@ -109,12 +116,23 @@ export class SandboxSettingsService implements OnModuleInit, OnModuleDestroy {
       maxSlots: row?.maxSlots ?? env.maxSlots,
       maxSlotsSource: sourceOf(row?.maxSlots),
       claimedAreas,
+      trialRequestUrl: row?.trialRequestUrl ?? envTrial.requestUrl,
+      trialRequestUrlSource: sourceOf(row?.trialRequestUrl),
+      trialRequestToken: !!(
+        row?.trialRequestTokenHash ?? envTrial.requestTokenHash
+      ),
+      trialRequestTokenSource: sourceOf(row?.trialRequestTokenHash),
       updatedAt: row?.updatedAt?.toISOString() ?? null,
     };
   }
 
   async update(
-    change: { acceptingClaims?: boolean | null; maxSlots?: number | null },
+    change: {
+      acceptingClaims?: boolean | null;
+      maxSlots?: number | null;
+      trialRequestUrl?: string | null;
+      trialRequestToken?: string | null;
+    },
     userId: string | null,
   ): Promise<SandboxSettingsDto> {
     const row = await this.ensureRow();
@@ -122,11 +140,17 @@ export class SandboxSettingsService implements OnModuleInit, OnModuleDestroy {
       row.acceptingClaims = change.acceptingClaims;
     }
     if (change.maxSlots !== undefined) row.maxSlots = change.maxSlots;
+    if (change.trialRequestUrl !== undefined) {
+      row.trialRequestUrl = change.trialRequestUrl?.trim() || null;
+    }
+    if (change.trialRequestToken !== undefined) {
+      row.trialRequestTokenHash = tokenFingerprint(change.trialRequestToken);
+    }
     row.updatedBy = userId;
     await this.rows.save(row);
     await this.refresh();
     this.logger.log(
-      `Sandbox settings changed: accepting ${String(row.acceptingClaims ?? 'environment')}, slots ${String(row.maxSlots ?? 'environment')}`,
+      `Sandbox settings changed: accepting ${String(row.acceptingClaims ?? 'environment')}, slots ${String(row.maxSlots ?? 'environment')}, request page ${row.trialRequestUrl ? 'set' : 'environment'}, request token ${row.trialRequestTokenHash ? 'set' : 'environment'}`,
     );
     return this.view();
   }
@@ -196,10 +220,23 @@ export class SandboxSettingsService implements OnModuleInit, OnModuleDestroy {
         acceptingClaims: null,
         clusterId: null,
         maxSlots: null,
+        trialRequestUrl: null,
+        trialRequestTokenHash: null,
         updatedBy: null,
       })
     );
   }
+}
+
+function tokenFingerprint(token: string | null): string | null {
+  if (token === null) return null;
+  const hash = requestTokenHash(token);
+  if (!hash) {
+    throw new BadRequestException(
+      'The trial request token needs at least 32 characters.',
+    );
+  }
+  return hash;
 }
 
 function sourceOf(value: unknown): 'set' | 'environment' {
