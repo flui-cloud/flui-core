@@ -6,8 +6,8 @@ const path = require('path');
 const os = require('os');
 
 // Load .env from CLI data directory and project root
-dotenv.config({ path: path.join(os.homedir(), '.flui', '.env') });
-dotenv.config({ path: path.join(process.cwd(), '.env') });
+dotenv.config({ path: path.join(os.homedir(), '.flui', '.env'), quiet: true });
+dotenv.config({ path: path.join(process.cwd(), '.env'), quiet: true });
 
 // Initialize module-alias to resolve 'src/*' paths at runtime.
 // Point it at the CLI package root so `flui` works from any CWD

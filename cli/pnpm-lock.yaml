@@ -85,6 +85,9 @@ importers:
       class-validator:
         specifier: ^0.14.4
         version: 0.14.4
+      dotenv:
+        specifier: ^16.6.1
+        version: 16.6.1
       fs-extra:
         specifier: ^11.4.1
         version: 11.4.1
