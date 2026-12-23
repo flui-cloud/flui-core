@@ -1,3 +1,4 @@
+import { GUIDED_REBUILD_VAR, refusedForRoomOnly } from './rebuild-refusals';
 import chalk from 'chalk';
 import ora from 'ora';
 import { ApiClient } from './api-client';
@@ -58,7 +59,8 @@ export function printRefusals(
 ): void {
   console.log(chalk.red(`\n  The ${verb} cannot start:\n`));
   for (const r of blocking) console.log(chalk.red(`    • ${r}`));
-  if (blocking.length === 1 && blocking[0] === plan.capacityRefusal) {
+  if (refusedForRoomOnly(plan, blocking)) {
+    if (process.env[GUIDED_REBUILD_VAR]) return;
     console.log(
       chalk.dim(
         `\n    To ${verb} anyway, pass --force: an application may then be stopped for memory when it reaches its limit.`,

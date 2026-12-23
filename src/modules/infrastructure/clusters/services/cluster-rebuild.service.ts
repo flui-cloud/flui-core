@@ -75,14 +75,15 @@ import {
 
 const REACHABILITY_PROBE_MS = 20_000;
 
-function setAsideFits(capacity: NonNullable<RebuildPlan['capacity']>): string {
+/** Their limits do not fit, but what they set aside does: they all start. */
+function fitsWhatTheySetAside(
+  capacity: NonNullable<RebuildPlan['capacity']>,
+): boolean {
   const setAside = capacity.requestedMemoryMi;
-  if (setAside === undefined || setAside > capacity.availableMemoryMi)
-    return '';
-  if (capacity.requiredCpuMillis > capacity.availableCpuMillis) return '';
   return (
-    ` Together they set aside ${setAside}Mi, which fits: with --force they all ` +
-    'start, and one is stopped only if it reaches its limit while the node is full.'
+    setAside !== undefined &&
+    setAside <= capacity.availableMemoryMi &&
+    capacity.requiredCpuMillis <= capacity.availableCpuMillis
   );
 }
 const REBUILD_JOB_TIMEOUT_MS = 3_600_000;
@@ -230,15 +231,24 @@ export class ClusterRebuildService {
       return undefined;
     });
     let capacityRefusal: string | undefined;
-    if (capacity && !capacity.fits) {
+    if (capacity && !capacity.fits && fitsWhatTheySetAside(capacity)) {
+      warnings.push(
+        `The applications' memory limits add up to ${capacity.requiredMemoryMi}Mi and ` +
+          `the destination has ${capacity.availableMemoryMi}Mi, but together they set aside ` +
+          `${capacity.requestedMemoryMi}Mi, so they all start. One may be stopped for ` +
+          'memory if it reaches its limit while the node is full: a larger server, or a ' +
+          'worker, removes that risk.',
+      );
+    } else if (capacity && !capacity.fits) {
       capacityRefusal =
         `The destination does not have room for all ${apps.length} applications ` +
         `(needs ${capacity.requiredCpuMillis}m CPU and ${capacity.requiredMemoryMi}Mi, ` +
-        `has ${capacity.availableCpuMillis}m and ${capacity.availableMemoryMi}Mi). ` +
-        'Checked for the whole set, because a rebuild that fits app by app and ' +
-        'runs out halfway leaves half a cluster. Memory is counted at each ' +
-        "application's limit, not at what it sets aside." +
-        setAsideFits(capacity);
+        `has ${capacity.availableCpuMillis}m and ${capacity.availableMemoryMi}Mi` +
+        (capacity.requestedMemoryMi === undefined
+          ? ''
+          : `; they set aside ${capacity.requestedMemoryMi}Mi of memory`) +
+        '). Checked for the whole set, because a rebuild that fits app by app and ' +
+        'runs out halfway leaves half a cluster.';
       refusals.push(capacityRefusal);
     }
 

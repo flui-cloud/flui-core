@@ -1,6 +1,4 @@
-import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { spawn } from 'node:child_process';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { confirmPrompt } from '../../../lib/prompts';
@@ -10,10 +8,22 @@ import {
   RebuildRecord,
   RebuildStepId,
 } from '../../../lib/rebuild/rebuild-record';
-import { REBUILD_STEPS, nextStep } from '../../../lib/rebuild/rebuild-steps';
+import {
+  REBUILD_STEPS,
+  nextStep,
+  type RebuildStep,
+} from '../../../lib/rebuild/rebuild-steps';
 import { RESTORE_KEY_VAR } from '../../../lib/restore-encryption-key';
 import { rebuildZones } from '../../../lib/rebuild/rebuild-zones';
 import { openProfileKey } from '../../../lib/vault/open-profile-key';
+import { flui, runChild, useProfile } from '../../../lib/rebuild/rebuild-child';
+import { closeRebuild } from '../../../lib/rebuild/close-rebuild';
+import { fluiCommand, profiled } from '../../../lib/flui-command';
+import { stopLines } from '../../../lib/rebuild/rebuild-stop';
+import {
+  GUIDED_REBUILD_VAR,
+  ROOM_ONLY_EXIT,
+} from '../../../lib/rebuild-refusals';
 import { SealedPlatformIdentity } from '../../../lib/vault/sealed-platform-identity';
 import { keepPlatformKey } from '../../../lib/rebuild/keep-platform-key';
 import { BackupClient } from '../../../lib/backup-client';
@@ -37,6 +47,8 @@ const NEEDS_PLATFORM_KEY: ReadonlySet<RebuildStepId> = new Set([
 ]);
 
 export default class EnvRebuild extends Command {
+  private lastExit = 0;
+
   static readonly description =
     'Rebuild a lost installation from its platform backup, one step after another: find and open the backup, create the new installation with its key, apply it, sign in, move its domains and bring its applications back. It stops where a person has to act and asks before every step that cannot be undone. Run it again to go on from the first step not done; `flui env rebuild status` shows where it stands.';
 
@@ -85,6 +97,7 @@ export default class EnvRebuild extends Command {
       (await this.takeOver(journal, flags.profile ?? startedFrom)) ??
       journal.start();
     this.log(`\n   ${chalk.bold('Rebuild')} ${record.id}`);
+    process.env[GUIDED_REBUILD_VAR] = record.id;
 
     for (;;) {
       const step = nextStep(record);
@@ -102,6 +115,7 @@ export default class EnvRebuild extends Command {
       }
       await this.useProfileOf(record);
       let failure: string | undefined;
+      this.lastExit = 0;
       await this.take(step.id, record, flags, createArgs).catch(
         (error: Error & { oclif?: { exit?: number }; code?: string }) => {
           if (error.oclif?.exit === undefined) throw error;
@@ -121,22 +135,59 @@ export default class EnvRebuild extends Command {
             failure ?? `${step.title}: did not finish`,
           );
         }
-        this.log(
-          chalk.yellow(
-            `\n   Step ${index} did not finish. When it is fixed, run ${chalk.cyan('flui env rebuild')} again.`,
-          ),
-        );
-        if ((step.id === 'plan' || step.id === 'rebuild') && !flags.force) {
-          this.log(
-            `   If the plan refused for room only: ${chalk.cyan('flui env rebuild --force')}`,
-          );
-        }
-        this.log(`   By hand: ${chalk.cyan(step.command(record))}\n`);
+        this.printStop(record, step, index, startedFrom);
         this.exit(1);
       }
       if (installation) await reportDoneSteps(installation, after);
       record = after;
     }
+  }
+
+  private printStop(
+    record: RebuildRecord,
+    step: RebuildStep,
+    index: number,
+    startedFrom: string,
+  ): void {
+    const profile = record.steps.create?.facts?.profile ?? startedFrom;
+    const [first, ...rest] = stopLines({
+      index,
+      stepId: step.id,
+      resume: fluiCommand('env rebuild', profile),
+      byHand: profiled(step.command(record), profile),
+      roomOnly: this.lastExit === ROOM_ONLY_EXIT,
+    });
+    this.log(chalk.yellow(`\n   ${first}`));
+    for (const line of rest) this.log(`   ${line}`);
+    this.log('');
+  }
+
+  private async download(bucket?: string, endpoint?: string): Promise<void> {
+    if (!bucket || !endpoint) {
+      this.error(
+        'The first step needs the bucket the platform backup is in: pass --bucket and --endpoint.',
+        { exit: 1 },
+      );
+    }
+    await flui('backup:platform:download', [
+      '--bucket',
+      bucket,
+      '--endpoint',
+      endpoint,
+      '--out',
+      path.resolve(DOWNLOAD_DIR),
+      '--force',
+    ]);
+  }
+
+  private async signIn(): Promise<void> {
+    const open =
+      !process.stdin.isTTY ||
+      (await confirmPrompt(
+        "   Open the browser to sign in as the lost installation's administrator?",
+        true,
+      ));
+    if (open) await flui('auth:login', []);
   }
 
   /** A rebuild this computer has no record of, picked up from the installation it is making. */
@@ -173,26 +224,12 @@ export default class EnvRebuild extends Command {
     createArgs: string[],
   ): Promise<void> {
     const yes = flags.yes ? ['--yes'] : [];
+    const force = flags.force ? ['--force'] : [];
     const facts = (id: RebuildStepId) => record.steps[id]?.facts ?? {};
     switch (step) {
-      case 'find': {
-        if (!flags.bucket || !flags.endpoint) {
-          this.error(
-            'The first step needs the bucket the platform backup is in: pass --bucket and --endpoint.',
-            { exit: 1 },
-          );
-        }
-        await flui('backup:platform:download', [
-          '--bucket',
-          flags.bucket,
-          '--endpoint',
-          flags.endpoint,
-          '--out',
-          path.resolve(DOWNLOAD_DIR),
-          '--force',
-        ]);
+      case 'find':
+        await this.download(flags.bucket, flags.endpoint);
         return;
-      }
       case 'open':
         await flui('backup:platform:restore', [
           '--bundle',
@@ -220,7 +257,7 @@ export default class EnvRebuild extends Command {
         ]);
         return;
       case 'login':
-        await flui('auth:login', []);
+        await this.signIn();
         return;
       case 'ssh-ca':
         await flui('env:hand-over-ssh-ca', []);
@@ -236,15 +273,15 @@ export default class EnvRebuild extends Command {
         });
         return;
       case 'plan':
-        await flui('cluster:rebuild-control', [
+        this.lastExit = await flui('cluster:rebuild-control', [
           '--plan',
-          ...(flags.force ? ['--force'] : []),
+          ...force,
         ]);
         return;
       case 'rebuild':
-        await flui('cluster:rebuild-control', [
+        this.lastExit = await flui('cluster:rebuild-control', [
           ...yes,
-          ...(flags.force ? ['--force'] : []),
+          ...force,
         ]);
         return;
       case 'verify':
@@ -255,7 +292,7 @@ export default class EnvRebuild extends Command {
         new RebuildJournal().note('verify');
         return;
       case 'close':
-        await this.closeRebuild(record, flags.yes);
+        await closeRebuild(record, flags.yes, (line) => this.log(line));
         return;
     }
   }
@@ -340,62 +377,4 @@ export default class EnvRebuild extends Command {
     const profile = record.steps.create?.facts?.profile;
     if (profile) await useProfile(profile);
   }
-
-  private async closeRebuild(
-    record: RebuildRecord,
-    yes: boolean,
-  ): Promise<void> {
-    const downloaded = [
-      record.steps.find?.facts?.bundle,
-      record.steps.find?.facts?.dump,
-    ].filter((f): f is string => !!f && fs.existsSync(f));
-    if (downloaded.length) {
-      const remove =
-        yes ||
-        (await confirmPrompt(
-          `   Delete the downloaded backup (${downloaded.map((f) => path.basename(f)).join(', ')})? It stays in its bucket.`,
-          true,
-        ));
-      if (remove) {
-        for (const f of downloaded) fs.rmSync(f, { force: true });
-        removeIfEmpty(path.dirname(downloaded[0]));
-      }
-    }
-    this.log(
-      chalk.dim(
-        '   What is left of the lost installation (its servers, if any survived) is removed with `flui env destroy` from its own profile.',
-      ),
-    );
-    new RebuildJournal().close();
-  }
-}
-
-function removeIfEmpty(dir: string): void {
-  try {
-    if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
-  } catch {
-    /* a folder left behind holds nothing of the backup */
-  }
-}
-
-async function useProfile(profile: string): Promise<void> {
-  if (process.env.FLUI_PROFILE === profile) return;
-  process.env.FLUI_PROFILE = profile;
-  await openProfileKey(profile);
-}
-
-/** Every step runs as a child: a command that reaches the platform ends its own process when it is done. */
-function flui(id: string, args: string[]): Promise<number> {
-  return runChild([...id.split(':'), ...args], process.env);
-}
-
-function runChild(args: string[], env: NodeJS.ProcessEnv): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [process.argv[1], ...args], {
-      stdio: 'inherit',
-      env,
-    });
-    child.on('error', reject);
-    child.on('exit', (code) => resolve(code ?? 1));
-  });
 }

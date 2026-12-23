@@ -14,6 +14,7 @@ import {
   printRefusals,
 } from '../../lib/cluster-rebuild-view';
 import { ConfigStorage } from '../../lib/config-storage';
+import { ROOM_ONLY_EXIT, refusedForRoomOnly } from '../../lib/rebuild-refusals';
 import { confirmPrompt } from '../../lib/prompts';
 import { BackupClient } from '../../lib/backup-client';
 
@@ -169,7 +170,7 @@ export default class ClusterRebuildControl extends Command {
       console.log(chalk.dim('\n    Pick one with --from <name or ID>.'));
     }
     console.log('');
-    this.exit(1);
+    this.exit(refusedForRoomOnly(plan, blocking) ? ROOM_ONLY_EXIT : 1);
   }
 
   private async confirmRestore(

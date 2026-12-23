@@ -15,6 +15,7 @@ import {
 } from '../../services/cli-byos-purge.service';
 import { ConfigStorage } from '../../lib/config-storage';
 import { ProfileManager } from '../../lib/profile-manager';
+import { fluiCommand } from '../../lib/flui-command';
 import { confirmByTypingPrompt } from '../../lib/prompts';
 import * as releaseStep from '../../lib/installation-release-step';
 import { VnetProvisioningService } from '../../lib/services/vnet-provisioning.service';
@@ -153,7 +154,7 @@ export default class EnvDestroy extends Command {
     } else {
       console.log(
         chalk.dim(
-          '   SSH trust is kept so you can re-run `flui env create --host`.',
+          `   SSH trust is kept so you can re-run \`${fluiCommand('env create --host')}\`.`,
         ),
       );
     }
@@ -411,7 +412,7 @@ export default class EnvDestroy extends Command {
     }
     console.log(chalk.yellow('\n⚠️  No control cluster exists.\n'));
     console.log(chalk.dim('Create one with:'));
-    console.log(`   ${chalk.cyan('flui env create')}\n`);
+    console.log(`   ${chalk.cyan(fluiCommand('env create'))}\n`);
   }
 
   private async handleDryRun(
@@ -435,7 +436,9 @@ export default class EnvDestroy extends Command {
       if (error.message.includes('not found')) {
         console.log(chalk.yellow('\n💡 Hint:'));
         console.log(`   The cluster may have already been deleted.`);
-        console.log(`   Check with: ${chalk.cyan('flui env status')}\n`);
+        console.log(
+          `   Check with: ${chalk.cyan(fluiCommand('env status'))}\n`,
+        );
       }
     } else {
       console.log('  ', error);

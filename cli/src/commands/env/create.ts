@@ -1,4 +1,6 @@
 import { randomBytes } from 'node:crypto';
+import { GUIDED_REBUILD_VAR } from '../../lib/rebuild-refusals';
+import { fluiCommand } from '../../lib/flui-command';
 import * as os from 'node:os';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -1103,7 +1105,7 @@ export default class EnvCreate extends Command {
       }
 
       // Display cluster configuration
-      console.log(chalk.cyan('\n🚀 Creating Flui Control Cluster (K3s)\n'));
+      console.log(chalk.cyan('\nCreating the control cluster\n'));
       console.log(chalk.dim(`   Provider: ${providerKey}`));
       console.log(chalk.dim(`   Node Size: ${validatedNodeSize}`));
       if (diskSizeGb) console.log(chalk.dim(`   Disk: ${diskSizeGb} GB`));
@@ -1183,11 +1185,11 @@ export default class EnvCreate extends Command {
             : { type: 'released', name: envVnetName },
         );
         spinner.succeed(
-          `VNet ready: ${envVnetInfo.vnetProviderResourceId} (subnet ${envVnetInfo.subnetIpRange})`,
+          `Private network ready (subnet ${envVnetInfo.subnetIpRange})`,
         );
       } catch (error) {
         const message = (error as Error).message;
-        spinner.fail(`VNet provisioning failed: ${message}`);
+        spinner.fail(`The private network could not be created: ${message}`);
         const refused = refusedKeyHint(message, providerKey);
         console.log(
           refused
@@ -1295,14 +1297,11 @@ export default class EnvCreate extends Command {
       }
 
       // 5. Create K3s cluster
-      spinner = ora('Creating K3s cluster...').start();
-      console.log(
-        chalk.dim(
-          flags['node-count'] > 0
-            ? '   This will create master node + worker nodes'
-            : '   This will create master node only',
-        ),
-      );
+      spinner = ora(
+        flags['node-count'] > 0
+          ? `Creating the control cluster, with ${flags['node-count']} worker(s)...`
+          : 'Creating the control cluster...',
+      ).start();
 
       const clusterId = await controlService.createControlCluster(
         cloudProvider,
@@ -1657,12 +1656,14 @@ export default class EnvCreate extends Command {
             console.log(`   ${chalk.bold('Frontend:')} https://${hosts.web}`);
           }
 
-          console.log(chalk.bold('\n   To retrieve your credentials, run:'));
-          console.log(chalk.cyan('   flui env credentials\n'));
-          console.log(chalk.bold('   Next step:'));
-          console.log(
-            `   ${chalk.cyan('flui auth login')}  ${chalk.dim('sign in as the administrator: until then this computer uses the installation key, which cannot set up backups')}\n`,
-          );
+          if (!process.env[GUIDED_REBUILD_VAR]) {
+            console.log(chalk.bold('\n   To retrieve your credentials, run:'));
+            console.log(chalk.cyan(`   ${fluiCommand('env credentials')}\n`));
+            console.log(chalk.bold('   Next step:'));
+            console.log(
+              `   ${chalk.cyan(fluiCommand('auth login'))}  ${chalk.dim('sign in as the administrator: until then this computer uses the installation key, which cannot set up backups')}\n`,
+            );
+          }
 
           // Signal auto-exit
           shouldExit = true;

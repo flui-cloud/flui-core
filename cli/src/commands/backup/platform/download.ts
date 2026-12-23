@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import ora, { type Ora } from 'ora';
 import { BackupClient } from '../../../lib/backup-client';
 import { printContextBanner } from '../../../lib/context-banner';
+import { fluiCommand } from '../../../lib/flui-command';
 import { promptMaskedInput } from '../../../lib/prompts';
 import {
   bucketStorageKeys,
@@ -298,7 +299,7 @@ export default class BackupPlatformDownload extends Command {
     this.log('');
     this.log(`   ${chalk.bold('Open it with')}`);
     this.log(
-      `     flui backup platform restore --bundle ${bundle?.path} --dump ${dump?.path}`,
+      `     ${fluiCommand('backup platform restore')} --bundle ${bundle?.path} --dump ${dump?.path}`,
     );
     this.log('');
   }

@@ -233,7 +233,7 @@ describe('ClusterRebuildService.plan', () => {
       expect(plan.refusals).toContain(plan.capacityRefusal);
     });
 
-    it('says when what the applications set aside fits, so force is the way past', async () => {
+    it('starts with a warning when what the applications set aside fits', async () => {
       const plan = await make({
         from: lostSource,
         apps: [
@@ -258,17 +258,19 @@ describe('ClusterRebuildService.plan', () => {
         requestedMemoryMi: 320,
         fits: false,
       });
-      expect(plan.capacityRefusal).toMatch(
-        /set aside 320Mi, which fits: with --force/,
+      expect(plan.capacityRefusal).toBeUndefined();
+      expect(plan.refusals).toEqual([]);
+      expect(plan.warnings.join(' ')).toMatch(
+        /add up to 1216Mi .* set aside 320Mi, so they all start/,
       );
     });
 
-    it('does not suggest force when even what they set aside does not fit', async () => {
+    it('still refuses when even what they set aside does not fit', async () => {
       const plan = await make({ from: lostSource, apps: tooBig }).plan(
         'from-1',
         'to-1',
       );
-      expect(plan.capacityRefusal).not.toMatch(/set aside \d+Mi, which fits/);
+      expect(plan.capacityRefusal).toMatch(/does not have room for all 2/);
     });
 
     it('refuses without force and starts with it, recording that it was forced', async () => {

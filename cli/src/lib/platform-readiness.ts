@@ -1,4 +1,5 @@
 import chalk from 'chalk';
+import { fluiCommand } from './flui-command';
 import type { RecoveryCopyRecord } from './vault/sealed-platform-identity';
 
 export interface Condition {
@@ -29,7 +30,7 @@ function keyCondition({ vaultRecipient, policy }: WorkstationState): Condition {
       id: 'vault-key',
       ok: false,
       says: 'Your vault holds no platform backup key',
-      fix: 'flui backup platform setup',
+      fix: fluiCommand('backup platform setup'),
     };
   }
   if (policy?.recipient && policy.recipient !== vaultRecipient) {
@@ -37,7 +38,7 @@ function keyCondition({ vaultRecipient, policy }: WorkstationState): Condition {
       id: 'vault-key',
       ok: false,
       says: 'The platform backup is sealed to a key your vault does not hold',
-      fix: 'flui backup platform setup',
+      fix: fluiCommand('backup platform setup'),
     };
   }
   return {
@@ -56,7 +57,7 @@ function recoveryCondition({
       id: 'recovery-copy',
       ok: false,
       says: 'No recovery copy of the key exists yet',
-      fix: 'flui backup platform setup',
+      fix: fluiCommand('backup platform setup'),
     };
   }
   if (!recovery) {
@@ -64,7 +65,7 @@ function recoveryCondition({
       id: 'recovery-copy',
       ok: false,
       says: 'No recovery copy of the key is recorded on this workstation',
-      fix: 'flui backup platform setup',
+      fix: fluiCommand('backup platform setup'),
     };
   }
   if (recovery.recipient !== vaultRecipient) {
@@ -72,7 +73,7 @@ function recoveryCondition({
       id: 'recovery-copy',
       ok: false,
       says: `The recovery copy written ${recovery.writtenAt.slice(0, 10)} holds an older key`,
-      fix: `flui backup platform init --out ${recovery.path} --force`,
+      fix: fluiCommand(`backup platform init --out ${recovery.path} --force`),
     };
   }
   return {

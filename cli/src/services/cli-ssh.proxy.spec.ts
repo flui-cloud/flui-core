@@ -10,7 +10,7 @@ describe('reaching a workload node through the control', () => {
       '/tmp/k-cert.pub',
     );
     expect(proxy).toBe(
-      'ProxyCommand=ssh -i /tmp/k -o CertificateFile=/tmp/k-cert.pub -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PasswordAuthentication=no -p 22 -W %h:%p flui-jump@49.13.132.151',
+      'ProxyCommand=ssh -i /tmp/k -o CertificateFile=/tmp/k-cert.pub -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o PasswordAuthentication=no -p 22 -W %h:%p flui-jump@49.13.132.151',
     );
   });
 });

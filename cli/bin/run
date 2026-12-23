@@ -14,4 +14,17 @@ dotenv.config({ path: path.join(process.cwd(), '.env') });
 // (when invoked via `pnpm link --global`, CWD is wherever the user is).
 require('module-alias')(path.join(__dirname, '..'));
 
-require('@oclif/core').run().then(require('@oclif/core').flush).catch(require('@oclif/core').Errors.handle)
+// The CLI accepts the installation's self-signed certificate on purpose (see
+// auth/login); Node would otherwise repeat that choice as a warning on every run.
+const emitWarning = process.emitWarning;
+process.emitWarning = function (warning, ...rest) {
+  const text = typeof warning === 'string' ? warning : warning && warning.message;
+  if (text && text.includes('NODE_TLS_REJECT_UNAUTHORIZED')) return;
+  return emitWarning.call(process, warning, ...rest);
+};
+
+const { takeGlobalProfile } = require('../lib/cli/src/lib/global-profile');
+const global = takeGlobalProfile(process.argv.slice(2));
+if (global.profile) process.env.FLUI_PROFILE = global.profile;
+
+require('@oclif/core').run(global.argv).then(require('@oclif/core').flush).catch(require('@oclif/core').Errors.handle)

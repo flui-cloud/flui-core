@@ -6,6 +6,7 @@ import ora from 'ora';
 import { BackupClient } from '../../../lib/backup-client';
 import { printContextBanner } from '../../../lib/context-banner';
 import { ProfileManager } from '../../../lib/profile-manager';
+import { fluiCommand } from '../../../lib/flui-command';
 import { promptMaskedInput } from '../../../lib/prompts';
 import { requireOpenVault } from '../../../lib/vault/require-vault';
 import {
@@ -211,17 +212,20 @@ export default class BackupPlatformInit extends Command {
       this.log(
         chalk.yellow(
           '   Policies still seal to the previous key until you register the new one:\n' +
-            '     flui backup platform init --policy <policy-id> --force',
+            `     ${fluiCommand('backup platform init --policy <policy-id> --force')}`,
         ),
       );
       this.log('');
     } else if (!policy) {
       this.log(`   ${chalk.bold('Next step —')} turn the backup on:`);
       this.log(
-        `     ${chalk.cyan('flui backup enable platform -D <destination-id>')}`,
+        `     ${chalk.cyan(fluiCommand('backup enable platform -D <destination-id>'))}`,
       );
+      const listDestinations = fluiCommand('backup destination list');
       this.log(
-        `   ${chalk.dim('The recipient is taken from your vault; see destinations with `flui backup destination list`.')}`,
+        chalk.dim(
+          `   The recipient is taken from your vault; see destinations with \`${listDestinations}\`.`,
+        ),
       );
     }
     this.printReminder(outPath);

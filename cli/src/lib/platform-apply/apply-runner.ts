@@ -18,6 +18,7 @@ import {
   retirePreviousControlSql,
   rolePasswordsSql,
 } from './apply-sql';
+import { fluiCommand } from '../flui-command';
 import {
   API,
   ApplyProgress,
@@ -254,7 +255,7 @@ async function startServices(
   await cp.scale(API, Math.max(apiReplicas, 1));
   if (!(await cp.waitReady(API, 600_000))) {
     throw new ApplyStopped(
-      'The API did not report ready within 10 minutes after the load. Read its log in the console or with `flui logs`.',
+      `The API did not report ready within 10 minutes after the load. Read its log in the console or with \`${fluiCommand('logs')}\`.`,
     );
   }
 }

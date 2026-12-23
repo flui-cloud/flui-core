@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import chalk from 'chalk';
 import { ConfigStorage } from '../../lib/config-storage';
 import { ProfileManager } from '../../lib/profile-manager';
+import { fluiCommand } from '../../lib/flui-command';
 import { ApiClient } from '../../lib/api-client';
 import { SandboxClient } from '../../lib/sandbox-client';
 import {
@@ -404,7 +405,7 @@ export default class AuthLogin extends Command {
     );
     this.log(
       chalk.dim(
-        `To rotate: run 'flui login' again or 'flui auth generate-api-key'.`,
+        `To rotate: run '${fluiCommand('login', profile)}' again or '${fluiCommand('auth generate-api-key', profile)}'.`,
       ),
     );
     await this.noticeTrial(storage, apiUrl, apiKey.key);

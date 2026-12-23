@@ -6,11 +6,18 @@ jest.mock('chalk', () => {
   };
 });
 
+import { ProfileManager } from './profile-manager';
 import {
   readinessLines,
   readinessVerdict,
   workstationConditions,
 } from './platform-readiness';
+
+beforeEach(() => {
+  jest.spyOn(ProfileManager, 'listProfiles').mockReturnValue(['default']);
+});
+
+afterEach(() => jest.restoreAllMocks());
 
 const record = {
   writtenAt: '2026-12-20T10:00:00.000Z',

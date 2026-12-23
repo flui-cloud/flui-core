@@ -1,5 +1,7 @@
 import { Command } from '@oclif/core';
 import chalk from 'chalk';
+import { profiled } from '../../../lib/flui-command';
+import { ProfileManager } from '../../../lib/profile-manager';
 import { RebuildJournal } from '../../../lib/rebuild/rebuild-record';
 import {
   installationOf,
@@ -18,7 +20,11 @@ export default class EnvRebuildClose extends Command {
     }
     const installation = installationOf(record);
     if (installation) await reportDoneSteps(installation, record);
-    const again = chalk.cyan(`flui env rebuild status --id ${record.id}`);
+    const profile =
+      record.steps.create?.facts?.profile ?? ProfileManager.getActiveProfile();
+    const again = chalk.cyan(
+      profiled(`flui env rebuild status --id ${record.id}`, profile),
+    );
     this.log(
       `\n   ${chalk.green('✔')} Rebuild ${record.id} closed. Read it again with ${again}\n`,
     );

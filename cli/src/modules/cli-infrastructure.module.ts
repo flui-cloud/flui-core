@@ -120,7 +120,9 @@ import { CommonModule } from 'src/modules/common/common.module';
       provide: 'BullQueue_infrastructure',
       useFactory: () => ({
         add: async (jobName: string, jobData: any) => {
-          console.log(`[CLI Mode] Spawning background job: ${jobName}`);
+          if (process.env.FLUI_DEBUG) {
+            console.log(`Starting background job: ${jobName}`);
+          }
 
           // Determine the path to the compiled worker script
           // In development: cli/lib/cli/src/background/cluster-worker.js
@@ -145,8 +147,9 @@ import { CommonModule } from 'src/modules/common/common.module';
           // Detach from parent so CLI can exit immediately
           child.unref();
 
-          console.log(`[CLI Mode] Background job spawned (PID: ${child.pid})`);
-          console.log(`[CLI Mode] Job will continue running in background`);
+          if (process.env.FLUI_DEBUG) {
+            console.log(`Background job started (PID: ${child.pid})`);
+          }
 
           // Return immediately with a job ID
           return { id: `cli-bg-${Date.now()}-${child.pid}` };

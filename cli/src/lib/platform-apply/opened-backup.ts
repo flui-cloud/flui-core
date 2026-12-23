@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
 import { SecureKeyFile } from '../platform-dump';
+import { fluiCommand } from '../flui-command';
 
 export const CONTROL_PLANE_SQL_FILE = 'flui-control-plane.sql';
 export const INSTALL_KEYS_FILE = 'install-keys.env';
@@ -86,14 +87,14 @@ export function readOpenedBackup(dirInput: string): OpenedBackup {
   const file = (name: string) => path.join(dir, name);
   if (!fs.existsSync(dir)) {
     throw new Error(
-      `${dir} does not exist. Open the backup first with \`flui backup platform restore --out ${dirInput}\`.`,
+      `${dir} does not exist. Open the backup first with \`${fluiCommand('backup platform restore')} --out ${dirInput}\`.`,
     );
   }
   const sqlPath = file(CONTROL_PLANE_SQL_FILE);
   for (const required of [CONTROL_PLANE_SQL_FILE, INSTALL_KEYS_FILE]) {
     if (!fs.existsSync(file(required))) {
       throw new Error(
-        `${dir} has no ${required}: it is not a folder written by \`flui backup platform restore\`.`,
+        `${dir} has no ${required}: it is not a folder written by \`${fluiCommand('backup platform restore')}\`.`,
       );
     }
   }

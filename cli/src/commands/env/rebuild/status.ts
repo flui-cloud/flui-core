@@ -1,5 +1,7 @@
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
+import { fluiCommand, profiled } from '../../../lib/flui-command';
+import { ProfileManager } from '../../../lib/profile-manager';
 import { RebuildJournal } from '../../../lib/rebuild/rebuild-record';
 import {
   nextStep,
@@ -29,7 +31,7 @@ export default class EnvRebuildStatus extends Command {
       }
       this.log(
         '\n   No rebuild in progress. One starts with the first step, finding the platform backup:\n' +
-          `   ${chalk.cyan('flui backup platform download --bucket <bucket> --endpoint <endpoint>')}\n`,
+          `   ${chalk.cyan(fluiCommand('backup platform download --bucket <bucket> --endpoint <endpoint>'))}\n`,
       );
       return;
     }
@@ -80,8 +82,11 @@ export default class EnvRebuildStatus extends Command {
     });
     for (const w of warnings) this.log(chalk.red(`\n   ⚠  ${w}`));
     if (next) {
+      const profile =
+        record.steps.create?.facts?.profile ??
+        ProfileManager.getActiveProfile();
       this.log(`\n   ${chalk.bold('Next')}: ${next.title}`);
-      this.log(`   ${chalk.cyan(next.command(record))}\n`);
+      this.log(`   ${chalk.cyan(profiled(next.command(record), profile))}\n`);
     } else {
       this.log(`\n   ${chalk.green('✔')} Closed ${record.closedAt}\n`);
     }

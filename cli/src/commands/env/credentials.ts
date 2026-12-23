@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import ora, { Ora } from 'ora';
 import { getNestApp, closeNestApp } from '../../lib/nest-app';
 import { printContextBanner } from '../../lib/context-banner';
+import { fluiCommand } from '../../lib/flui-command';
 import { systemHostsOf } from '../../lib/domain-install';
 import { CliControlClusterService } from '../../services/cli-control-cluster.service';
 import { EncryptionService } from 'src/modules/shared/encryption/services/encryption.service';
@@ -311,7 +312,7 @@ function usableCluster(
     spinner?.fail('No control cluster found');
     console.log(chalk.yellow('\n⚠️  No control cluster exists.\n'));
     console.log(chalk.dim('Create one with:'));
-    console.log(`   ${chalk.cyan('flui env create')}\n`);
+    console.log(`   ${chalk.cyan(fluiCommand('env create'))}\n`);
     return false;
   }
   if (cluster.status !== ClusterStatus.READY) {

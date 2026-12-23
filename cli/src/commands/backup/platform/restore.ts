@@ -9,6 +9,7 @@ import {
 } from 'src/modules/shared/encryption/platform-cipher';
 import { openPlatformDump, writeSecureKeys } from '../../../lib/platform-dump';
 import { ProfileManager } from '../../../lib/profile-manager';
+import { fluiCommand } from '../../../lib/flui-command';
 import {
   RESTORE_MANIFEST_FILE,
   restoreManifest,
@@ -215,14 +216,14 @@ export default class BackupPlatformRestore extends Command {
       '# Without them the restored database loads and every encrypted column',
       '# — provider tokens, kubeconfigs, SSH keys, app secrets — is unreadable.',
       '#',
-      '# Export this one, then run `flui env create`:',
+      `# Export this one, then run \`${fluiCommand('env create')}\`:`,
       `FLUI_RESTORE_ENCRYPTION_KEY=${manifest.encryptionKey}`,
     ];
     if (manifest.sshKeyEncryptionKey) {
       envLines.push(
         '#',
         '# These are minted inside the cluster and cannot be passed to `env create`.',
-        '# `flui backup platform apply` puts them back after the install.',
+        `# \`${fluiCommand('backup platform apply')}\` puts them back after the install.`,
         `SSH_KEY_ENCRYPTION_KEY=${manifest.sshKeyEncryptionKey}`,
       );
     }
@@ -324,17 +325,19 @@ export default class BackupPlatformRestore extends Command {
     const exportKey = chalk.cyan(
       `export $(grep FLUI_RESTORE_ENCRYPTION_KEY ${from}/install-keys.env)`,
     );
-    const apply = chalk.cyan(`flui backup platform apply --from ${from}`);
+    const apply = chalk.cyan(
+      `${fluiCommand('backup platform apply')} --from ${from}`,
+    );
     const steps = [
-      `create the fresh installation with the original key: ${exportKey}, then ${chalk.cyan('flui env create')}`,
+      `create the fresh installation with the original key: ${exportKey}, then ${chalk.cyan(fluiCommand('env create'))}`,
       `turn it into this one: ${apply}`,
       ...(manifest.secureKeys?.length
         ? [
             `put the files of ${chalk.cyan('secure-keys/')} into the API's key directory (/secure/keys), keeping their permissions`,
           ]
         : []),
-      `sign in as this installation's administrator: ${chalk.cyan('flui auth login')}`,
-      `bring back the applications that ran on the old control cluster: ${chalk.cyan('flui cluster rebuild-control --plan')}, then without ${chalk.cyan('--plan')}`,
+      `sign in as this installation's administrator: ${chalk.cyan(fluiCommand('auth login'))}`,
+      `bring back the applications that ran on the old control cluster: ${chalk.cyan(fluiCommand('cluster rebuild-control --plan'))}, then without ${chalk.cyan('--plan')}`,
     ];
     this.log(`   ${chalk.bold('Next')}:`);
     steps.forEach((step, i) => this.log(`     ${i + 1}. ${step}`));

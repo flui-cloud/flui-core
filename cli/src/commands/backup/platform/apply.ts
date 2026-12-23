@@ -31,6 +31,7 @@ import {
   platformIdentities,
 } from '../../../lib/platform-apply/sealed-backup';
 import { ProfileManager } from '../../../lib/profile-manager';
+import { fluiCommand } from '../../../lib/flui-command';
 import {
   ApplyResult,
   ApplyStopped,
@@ -215,7 +216,7 @@ export default class BackupPlatformApply extends Command {
       this.log(chalk.red(`   ${describeError(err)}`));
       this.log(
         chalk.dim(
-          '   Read `flui env status` before running the command again: it says whether the API is still up.',
+          `   Read \`${fluiCommand('env status')}\` before running the command again: it says whether the API is still up.`,
         ),
       );
       this.log('');
@@ -232,7 +233,7 @@ export default class BackupPlatformApply extends Command {
     const cluster = await control.getControlCluster();
     if (!cluster) {
       this.error(
-        'This profile has no installation. Create the fresh one first with the encryption key of the backup: FLUI_RESTORE_ENCRYPTION_KEY=$(flui backup platform restore --bundle <keybundle.age> --print-key) flui env create',
+        `This profile has no installation. Create the fresh one first with the encryption key of the backup: FLUI_RESTORE_ENCRYPTION_KEY=$(${fluiCommand('backup platform restore')} --bundle <keybundle.age> --print-key) ${fluiCommand('env create')}`,
       );
     }
     if (cluster.status !== ClusterStatus.READY || !cluster.masterIpAddress) {
@@ -294,7 +295,7 @@ export default class BackupPlatformApply extends Command {
     if (!result.ownRowPresent) {
       this.log(
         chalk.yellow(
-          "   ⚠  The API has not recorded this installation's own control cluster yet; `flui cluster list` should show it within a minute.",
+          `   ⚠  The API has not recorded this installation's own control cluster yet; \`${fluiCommand('cluster list')}\` should show it within a minute.`,
         ),
       );
     }
@@ -305,9 +306,9 @@ export default class BackupPlatformApply extends Command {
     this.log('');
     this.log(`   ${chalk.bold('Next')}:`);
     const steps = [
-      `${chalk.cyan('flui auth login')}, as the previous installation's administrator`,
-      `${chalk.cyan('flui app list --cluster ' + backup.masterEnvId)}, to check that the applications of the lost control cluster are on record`,
-      `${chalk.cyan('flui cluster rebuild-control --plan')}, then without ${chalk.cyan('--plan')}, to bring back the applications that ran on the lost control cluster`,
+      `${chalk.cyan(fluiCommand('auth login'))}, as the previous installation's administrator`,
+      `${chalk.cyan(fluiCommand('app list --cluster ' + backup.masterEnvId))}, to check that the applications of the lost control cluster are on record`,
+      `${chalk.cyan(fluiCommand('cluster rebuild-control --plan'))}, then without ${chalk.cyan('--plan')}, to bring back the applications that ran on the lost control cluster`,
     ];
     if (backup.plaintextDir) {
       steps.push(
