@@ -366,7 +366,8 @@ function judgeWithheld(
         'modified on this master: no release this installation may come from reproduces its copy. Pass --overwrite-modified to replace it anyway.',
     };
   }
-  if (!held.declaresProvenance) {
+  const overwriting = modified && options.allowOverwriteModified;
+  if (!held.declaresProvenance && !overwriting) {
     return {
       name,
       action: 'skip',

@@ -505,6 +505,20 @@ describe('a file changed by hand on the master', () => {
     );
   });
 
+  it('is replaced on request even when its copy predates the owner labels', () => {
+    const unlabelled = {
+      ...modified,
+      currentWithheld: {
+        ...modified.currentWithheld,
+        declaresProvenance: false,
+      },
+    };
+    expect(judge(unlabelled).reason).toMatch(/modified on this master/);
+    expect(judge(unlabelled, { allowOverwriteModified: true }).action).toBe(
+      'replace',
+    );
+  });
+
   it('is still unchanged when it already matches the release', () => {
     expect(
       judge({
