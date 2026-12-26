@@ -14,7 +14,7 @@ import {
   type ProfileKey,
 } from './vault/vault-crypto';
 import { VaultLockedError, getProfileKey } from './vault/session-key';
-import { VaultFile } from './vault/vault-file';
+import { VaultFile, VaultNotInitialisedError } from './vault/vault-file';
 
 /**
  * The sealing primitives, applied to whichever key is in play — the vault's, or
@@ -99,6 +99,10 @@ export class ConfigStorage {
    * unlock` re-seals those profiles and removes it.
    */
   private get encryptionKey(): Buffer {
+    return this.openEncryptionKey();
+  }
+
+  private openEncryptionKey(): Buffer {
     if (this.resolvedKey) return this.resolvedKey;
 
     const candidates: Array<{ source: 'vault' | 'legacy'; key: Buffer }> = [];
@@ -130,6 +134,22 @@ export class ConfigStorage {
     this.keySource = chosen.source;
     this.resolvedKey = chosen.key;
     return chosen.key;
+  }
+
+  /**
+   * Refuses before any work when a secret could not be kept at the end of it,
+   * and says whether the vault is closed or was never made.
+   */
+  assertCanKeepSecrets(): void {
+    if (this.resolvedKey) return;
+    if (
+      !getProfileKey(this.profileName) &&
+      !existsSync(this.encryptionKeyFile) &&
+      !new VaultFile().exists()
+    ) {
+      throw new VaultNotInitialisedError();
+    }
+    this.openEncryptionKey();
   }
 
   /** The key this profile turned out to use; resolved once per instance. */

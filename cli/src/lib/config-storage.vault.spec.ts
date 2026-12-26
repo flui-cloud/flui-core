@@ -16,6 +16,7 @@ import {
   forgetProfileKeys,
   setProfileKey,
 } from './vault/session-key';
+import { VaultFile } from './vault/vault-file';
 import { ProfileManager } from './profile-manager';
 
 const PROFILE = 'a-profile';
@@ -109,6 +110,41 @@ describe('ConfigStorage under the vault', () => {
       setProfileKey(PROFILE, deriveProfileKey(MASTER, 'a-different-profile'));
 
       expect(() => new ConfigStorage(PROFILE).getApiKeyOrThrow()).toThrow();
+    });
+  });
+
+  describe('before work that ends in storing a secret', () => {
+    const vaultExists = (yes: boolean) =>
+      jest.spyOn(VaultFile.prototype, 'exists').mockReturnValue(yes);
+
+    it('says to create the vault on a computer that never had one', () => {
+      vaultExists(false);
+      expect(() => new ConfigStorage(PROFILE).assertCanKeepSecrets()).toThrow(
+        /flui vault init/,
+      );
+    });
+
+    it('says to unlock the one that is there', () => {
+      vaultExists(true);
+      expect(() => new ConfigStorage(PROFILE).assertCanKeepSecrets()).toThrow(
+        /flui vault unlock/,
+      );
+    });
+
+    it('is quiet when the vault is open', () => {
+      vaultExists(true);
+      setProfileKey(PROFILE, deriveProfileKey(MASTER, PROFILE));
+      expect(() =>
+        new ConfigStorage(PROFILE).assertCanKeepSecrets(),
+      ).not.toThrow();
+    });
+
+    it('is quiet for a profile from before the vault', () => {
+      vaultExists(false);
+      seedLegacyProfile();
+      expect(() =>
+        new ConfigStorage(PROFILE).assertCanKeepSecrets(),
+      ).not.toThrow();
     });
   });
 

@@ -6,8 +6,15 @@ import { execFile } from 'node:child_process';
 import chalk from 'chalk';
 import { ConfigStorage } from '../../lib/config-storage';
 import { ProfileManager } from '../../lib/profile-manager';
+import { openProfileKey } from '../../lib/vault/open-profile-key';
+import { VaultNotInitialisedError } from '../../lib/vault/vault-file';
 import { fluiCommand } from '../../lib/flui-command';
 import { ApiClient } from '../../lib/api-client';
+import {
+  CertificateTrust,
+  hostOf,
+  refusalToSignIn,
+} from '../../lib/certificate-trust';
 import { SandboxClient } from '../../lib/sandbox-client';
 import {
   TRIAL_NOTICE_PREFERENCE,
@@ -29,10 +36,6 @@ import {
 // Must match FLUI_CLI_CALLBACK_PORTS in oidc-bootstrap.service.ts
 const CALLBACK_PORTS = [8899, 8900, 8901, 8902, 8910];
 
-// Native fetch doesn't respect Node's https.Agent, so disable TLS verification
-// globally for this process. Required for self-signed / ACME-staging certs.
-// TODO: remove once production TLS certs are in place.
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 const LOGIN_TIMEOUT_MS = 120_000;
 
 interface AuthConfig {
@@ -263,6 +266,11 @@ export default class AuthLogin extends Command {
       description: 'Name for the generated API key',
       default: 'cli',
     }),
+    'allow-unverified-certificate': Flags.boolean({
+      description:
+        'Sign in although the certificate of the installation does not verify: only for your own, while its certificate is not issued yet',
+      default: false,
+    }),
     prompt: Flags.string({
       description:
         "OIDC prompt. 'select_account' (default) shows the account picker so you confirm or switch user before minting an API key; 'login' forces re-authentication; '' reuses the current SSO session silently.",
@@ -279,12 +287,18 @@ export default class AuthLogin extends Command {
 
     this.log(chalk.dim(`Profile: ${profile}  API: ${apiUrl}`));
 
+    await this.assertCanKeepTheKey(storage, profile);
+
+    const unverified = flags['allow-unverified-certificate'];
+    await this.assertCertificate(apiUrl, unverified);
+
     // 1. Fetch auth config from API
     const config = await this.fetchAuthConfig(apiUrl);
     const { issuer, clientId: cliClientId } = this.oidcClient(
       config,
       flags.try,
     );
+    await this.assertCertificate(issuer, unverified);
     const loginHint = flags.try ? await this.admitVisitor(apiUrl) : null;
 
     // 2. PKCE + state
@@ -434,6 +448,43 @@ export default class AuthLogin extends Command {
       );
     } catch {
       // A login that worked is not undone by a notice that could not be read.
+    }
+  }
+
+  /**
+   * Before the browser opens: a sign-in whose key cannot be saved is lost. On a
+   * new computer, in a terminal, the vault is made here.
+   */
+  private async assertCanKeepTheKey(
+    storage: ConfigStorage,
+    profile: string,
+  ): Promise<void> {
+    try {
+      storage.assertCanKeepSecrets();
+    } catch (error) {
+      if (error instanceof VaultNotInitialisedError && process.stdin.isTTY) {
+        this.log(
+          '\nFlui keeps the key of this sign-in in a vault on this computer.',
+        );
+        await this.config.runCommand('vault:init');
+        await openProfileKey(profile);
+        storage.assertCanKeepSecrets();
+        return;
+      }
+      this.error(error instanceof Error ? error.message : String(error), {
+        exit: 1,
+      });
+    }
+  }
+
+  private async assertCertificate(url: string, allow: boolean): Promise<void> {
+    const refusal = await refusalToSignIn(url, { allowUnverified: allow });
+    if (refusal) this.error(refusal, { exit: 1 });
+    const host = hostOf(url);
+    // Native fetch ignores https.Agent: this is the only way to reach an
+    // installation whose certificate is not issued yet.
+    if (host && !new CertificateTrust().mustVerify(host)) {
+      process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
     }
   }
 

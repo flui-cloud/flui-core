@@ -1,5 +1,5 @@
 import axios from 'axios';
-import * as https from 'node:https';
+import { InstallationAgent } from '../certificate-trust';
 import { Json, isRecord } from './mcp-types';
 
 export interface UpstreamAnswer {
@@ -14,13 +14,13 @@ export type UpstreamPost = (
   body: string,
 ) => Promise<UpstreamAnswer>;
 
-const unverified = new https.Agent({ rejectUnauthorized: false });
+const agent = new InstallationAgent();
 
 export const axiosPost: UpstreamPost = async (url, headers, body) => {
   const res = await axios.post(url, body, {
     headers,
     timeout: 120_000,
-    httpsAgent: unverified,
+    httpsAgent: agent,
     responseType: 'text',
     transformResponse: (data) => data,
     validateStatus: () => true,

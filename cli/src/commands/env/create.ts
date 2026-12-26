@@ -22,6 +22,7 @@ import { VnetProvisioningService } from '../../lib/services/vnet-provisioning.se
 import { ApiClient } from '../../lib/api-client';
 import { nodeSizesFromProvider } from '../../lib/node-sizes-from-provider';
 import { ConfigStorage } from '../../lib/config-storage';
+import { CertificateTrust } from '../../lib/certificate-trust';
 import { ProfileManager } from '../../lib/profile-manager';
 import {
   DomainDnsProvider,
@@ -849,6 +850,9 @@ export default class EnvCreate extends Command {
       );
       if (overrideBanner) {
         console.log(overrideBanner);
+      }
+      if (flags.domain) {
+        new CertificateTrust().startOver(normalizeDomain(flags.domain));
       }
       if (acmeStaging) {
         console.log(

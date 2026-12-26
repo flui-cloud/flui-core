@@ -1,8 +1,12 @@
 import axios, { AxiosInstance, AxiosError } from 'axios';
-import * as https from 'node:https';
 import { Readable } from 'node:stream';
 import { Injectable } from '@nestjs/common';
 import { NodeSizeDto } from '../../../src/modules/providers/dto/node-size.dto';
+import {
+  InstallationAgent,
+  certificateMessage,
+  isCertificateError,
+} from './certificate-trust';
 import { errorCodeOf, visitorErrorMessage } from './visitor-session';
 
 /**
@@ -42,7 +46,7 @@ export class ApiClient {
         'Content-Type': 'application/json',
         ...(config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {}),
       },
-      httpsAgent: new https.Agent({ rejectUnauthorized: false }),
+      httpsAgent: new InstallationAgent(),
     });
 
     // Add response interceptor for error handling
@@ -230,6 +234,9 @@ export function unansweredMessage(
       `The Flui API did not answer ${url} within ${seconds ?? 'the allowed'} seconds. ` +
       'The request may still be running on the API — check before retrying.'
     );
+  }
+  if (error.code && isCertificateError(error.code)) {
+    return certificateMessage(url, error.code);
   }
   if (error.code === 'ECONNREFUSED' || error.code === 'ENOTFOUND') {
     return `The Flui API at ${url} cannot be reached (${error.code}). Check the API URL and the network.`;
