@@ -9,6 +9,7 @@ import {
   Max,
   MaxLength,
   Min,
+  MinLength,
 } from 'class-validator';
 import {
   SandboxTrialCohort,
@@ -57,6 +58,36 @@ export class SandboxSessionTrialDto {
       'Set once the trial ended: until then the stopped applications can still be read and their databases downloaded.',
   })
   graceEndsAt: string | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    example: 0,
+    description:
+      'Days the stopped applications and their data are kept after the end. 0 when they are deleted right away.',
+  })
+  graceDays: number;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'Until when an invitation keeps its space; it ends with the first deploy. Null without an invitation, or once the trial started.',
+  })
+  invitationEndsAt: string | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'Set while an operator has the trial suspended: applications stopped, nothing can be changed.',
+  })
+  suspendedAt: string | null;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiProperty({ nullable: true, type: String })
+  suspendedReason: string | null;
 }
 
 export class SandboxTrialDto extends SandboxSessionTrialDto {
@@ -80,6 +111,15 @@ export class SandboxTrialDto extends SandboxSessionTrialDto {
   @ApiProperty({ nullable: true, type: String })
   invitedAt: string | null;
 
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'For an ended trial: when its space and its account were confirmed deleted.',
+  })
+  closedAt: string | null;
+
   @Sensitivity(Sensitivity.ARBITRARY_TEXT)
   @ApiProperty({ nullable: true, type: String })
   note: string | null;
@@ -97,7 +137,7 @@ export class SandboxTrialDto extends SandboxSessionTrialDto {
     nullable: true,
     enum: ['sent', 'pending', 'unreachable'],
     description:
-      'For an ended trial: whether the end was mailed. While it is `pending` the area is not deleted.',
+      'For an ended trial: whether the end was mailed. It is tried for three days, and nothing waits for it.',
   })
   endNotice: 'sent' | 'pending' | 'unreachable' | null;
 
@@ -181,6 +221,18 @@ export class RequestSandboxTrialDto {
 export class SandboxTrialRequestResultDto {
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({
+    enum: ['invited', 'waitlisted'],
+    description:
+      '`invited`: a space is kept for this address and the invitation was sent. `waitlisted`: every space is taken, and the invitation follows when one is free.',
+  })
+  state: 'invited' | 'waitlisted';
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ nullable: true, type: Number, example: 3 })
+  position: number | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
     description:
       'Whether the invitation was mailed. False when no mail connection is configured.',
   })
@@ -243,6 +295,38 @@ export class ExtendSandboxTrialDto {
   @IsString()
   @MaxLength(500)
   note?: string;
+}
+
+export class SandboxTrialSpacesDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    enum: ['free', 'full'],
+    description:
+      '`free` when a person asking now would be invited at once; `full` when they would join the waiting list.',
+  })
+  spaces: 'free' | 'full';
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    example: 30,
+    description: 'Days a trial lasts, counted from its first deploy.',
+  })
+  trialDays: number;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ example: 14, description: 'Days an invitation can be used.' })
+  invitationDays: number;
+}
+
+export class SuspendSandboxTrialDto {
+  @ApiProperty({
+    example: 'Mining cryptocurrency',
+    description: 'Shown to the guest.',
+  })
+  @IsString()
+  @MinLength(3)
+  @MaxLength(300)
+  reason: string;
 }
 
 export class EndSandboxTrialDto {

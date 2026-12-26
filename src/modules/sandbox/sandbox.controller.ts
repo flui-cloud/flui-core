@@ -13,6 +13,7 @@ import { Public } from '../auth/decorators/public.decorator';
 import { RequirePermission } from '../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../iam/constants/iam-permissions';
 import { SANDBOX_ALLOWLIST, SANDBOX_AREAS } from './constants/sandbox-fence';
+import { visitorReads } from './stand-in/sandbox-showcase';
 import { SandboxCapacityDto } from './dto/sandbox-capacity.dto';
 import { SandboxLimitsDto } from './dto/sandbox-limits.dto';
 import { SANDBOX_CONFIG, SandboxConfig } from './sandbox.config';
@@ -82,6 +83,7 @@ export class SandboxController {
         level: r.level ?? 'full',
         visitor: r.visitor === true,
       })),
+      visitorReads: visitorReads(),
       areas: SANDBOX_AREAS,
       quota: {
         cpu: `${this.config.quota.cpuLimit} cores`,
@@ -169,6 +171,7 @@ export class SandboxController {
       clusterId: t.clusterId,
       claimedAt: t.claimedAt,
       expiresAt: t.expiresAt,
+      asleepSince: t.asleepSince,
       reapedAt: t.reapedAt,
       reapAttempts: t.reapAttempts,
       lastError: t.lastError,

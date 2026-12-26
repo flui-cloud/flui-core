@@ -40,7 +40,11 @@ describe('SandboxReserveService.findAbandoned', () => {
     await service.findAbandoned();
 
     const where = (seen[0] as { where: Array<{ state: string }> }).where;
-    expect(where.map((w) => w.state)).toEqual(['failed', 'provisioning']);
+    expect(where.map((w) => w.state)).toEqual([
+      'failed',
+      'cleaning',
+      'provisioning',
+    ]);
   });
 });
 

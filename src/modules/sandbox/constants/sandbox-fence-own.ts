@@ -257,6 +257,14 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     why: 'Install a catalog application into your own tenancy.',
   },
   {
+    // The door for an image of one's own: what `flui deploy` sends for a
+    // manifest that names an image. The definition is private to the guest, and
+    // it goes through the same room and capacity checks as a catalog install.
+    verbs: ['POST'],
+    pattern: '/catalog/install-from-yaml',
+    why: 'Deploy an image of your own from a flui.yaml.',
+  },
+  {
     // Answered from the guest's own space, never the cluster's machines: the
     // wizard asks it before installing, to say whether the app fits.
     verbs: ['POST'],
@@ -324,6 +332,11 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     verbs: ['POST'],
     pattern: '/sandbox/keep',
     why: 'Keep the applications in your own area for longer.',
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/sandbox/wake',
+    why: 'Start your applications again after your space slept.',
   },
   {
     verbs: ['POST'],

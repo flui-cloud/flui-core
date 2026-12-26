@@ -359,16 +359,16 @@ export class CatalogController {
     };
     if (access.isSandbox) {
       stripSandboxInstallPlacement(installDto);
+      await this.trialFit?.assertFits(user.userId, definition, installDto);
     }
     await this.assertMayReuse(user, installDto.dependencyChoices);
     await this.assertMayUseIdentity(user, installDto);
-    const { install } = await this.installer.install(
+    return this.queueInstall(
       definition.slug,
       installDto,
-      user.userId,
-      user.email,
+      user,
+      access.isSandbox,
     );
-    return this.toResponse(install);
   }
 
   @ApiBearerAuth()
@@ -409,6 +409,15 @@ export class CatalogController {
     await this.assertMayUseIdentity(user, dto);
     // The requirements↔cluster gate (incl. internal-hosting) now lives in
     // installer.install(), so every caller (HTTP, install-from-yaml, MCP) shares it.
+    return this.queueInstall(slug, dto, user, access.isSandbox);
+  }
+
+  private async queueInstall(
+    slug: string,
+    dto: InstallCatalogAppDto,
+    user: AuthenticatedUser | undefined,
+    isSandbox: boolean,
+  ): Promise<CatalogInstallResponseDto> {
     try {
       const { install } = await this.installer.install(
         slug,
@@ -418,7 +427,7 @@ export class CatalogController {
       );
       return this.toResponse(install);
     } catch (error) {
-      if (access.isSandbox && error instanceof ClusterCapacityError) {
+      if (isSandbox && error instanceof ClusterCapacityError) {
         throw new ServiceUnavailableException({
           code: SANDBOX_TRIAL_FULL_CODE,
           message: trialFullMessage(error.appName),

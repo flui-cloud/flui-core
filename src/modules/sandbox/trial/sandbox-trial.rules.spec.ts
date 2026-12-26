@@ -11,6 +11,7 @@ import {
   dueReminder,
   endOfDay,
   endTrial,
+  invitationStands,
   extendTrial,
   remindersAfter,
   startTrial,
@@ -33,6 +34,8 @@ const trial = (over: Partial<Parameters<typeof trialView>[0]> = {}) => ({
   ...over,
 });
 
+const TIMES = { graceMs: 14 * DAY_MS, inviteMs: 14 * DAY_MS };
+
 describe('trial configuration', () => {
   it('is on by default: 30 days, 90 for the first users, 14 of grace, reminders at 7 and 1', () => {
     const config = loadTrialConfig({});
@@ -41,6 +44,8 @@ describe('trial configuration', () => {
       days: 30,
       earlyDays: 90,
       graceMs: 14 * DAY_MS,
+      inviteMs: 14 * DAY_MS,
+      retentionMs: 30 * DAY_MS,
       reminderDays: [7, 1],
       requestUrl: null,
       requestTokenHash: null,
@@ -206,11 +211,33 @@ describe('endTrial', () => {
   });
 });
 
+describe('invitationStands', () => {
+  const invited = (over: object) => ({
+    state: SandboxTrialState.INVITED,
+    invitedAt: days(-13),
+    ...over,
+  });
+
+  it('keeps a space until it expires, and for as long as its trial runs', () => {
+    const stands = (over: object) =>
+      invitationStands(invited(over), TIMES.inviteMs, NOW);
+    expect(stands({})).toBe(true);
+    expect(stands({ state: SandboxTrialState.WAITING })).toBe(true);
+    expect(stands({ invitedAt: days(-14) })).toBe(false);
+    expect(
+      stands({ state: SandboxTrialState.ACTIVE, invitedAt: days(-29) }),
+    ).toBe(true);
+    expect(stands({ state: SandboxTrialState.ENDED })).toBe(false);
+    expect(stands({ state: SandboxTrialState.WAITLISTED })).toBe(false);
+    expect(stands({ invitedAt: null })).toBe(false);
+  });
+});
+
 describe('trialView', () => {
   it('rounds the days left up', () => {
     const view = trialView(
       trial({ endsAt: new Date(days(2).getTime() + 1000) }),
-      14 * DAY_MS,
+      TIMES,
       NOW,
     );
     expect(view.daysLeft).toBe(3);
@@ -225,13 +252,13 @@ describe('trialView', () => {
           startedAt: null,
           endsAt: null,
         }),
-        14 * DAY_MS,
+        TIMES,
         NOW,
       ).daysLeft,
     ).toBe(30);
     const ended = trialView(
       trial({ state: SandboxTrialState.ENDED, endsAt: days(-1) }),
-      14 * DAY_MS,
+      TIMES,
       NOW,
     );
     expect(ended.daysLeft).toBe(0);

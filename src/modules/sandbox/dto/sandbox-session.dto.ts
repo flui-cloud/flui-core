@@ -74,6 +74,14 @@ export class SandboxSessionDto {
   catalogExcluded: string[];
 
   @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description:
+      'Since when the guest\u2019s applications are stopped because nobody used the space, with their data kept. `POST /sandbox/wake` starts them. Null while awake.',
+  })
+  asleepSince?: string | null;
+
+  @ApiPropertyOptional({
     type: SandboxSessionTrialDto,
     nullable: true,
     description:

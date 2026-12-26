@@ -20,6 +20,7 @@ import {
 } from '../../auth/utils/credential-ceiling.util';
 import { DATA_DOOR_KEY } from '../../iam/decorators/data-door.decorator';
 import { OPEN_ON_SHOWCASE_KEY } from '../../iam/decorators/open-on-showcase.decorator';
+import { isSandboxStandInRequest } from '../../sandbox/stand-in/sandbox-stand-in';
 import { isShowcase } from '../../iam/constants/iam-showcase';
 
 export const APP_ACTION_KEY = 'app_action';
@@ -63,6 +64,7 @@ export class AppAccessGuard implements CanActivate {
       .getRequest<Request & { user?: AuthenticatedUser }>();
     const user = req.user;
     if (!user) throw new ForbiddenException('Unauthenticated');
+    if (isSandboxStandInRequest(req)) return true;
 
     // Three spellings appear across the API for the same thing. Reading only
     // `id` made this guard a no-op wherever a route said `:appId` — it would

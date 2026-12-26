@@ -16,6 +16,11 @@ export class SandboxTenancyDto {
   @ApiProperty() clusterId: string;
   @ApiPropertyOptional() claimedAt?: Date | null;
   @ApiPropertyOptional() expiresAt?: Date | null;
+  @ApiPropertyOptional({
+    description:
+      'Since when its applications are stopped because nobody used the area. Their data is kept.',
+  })
+  asleepSince?: Date | null;
   @ApiPropertyOptional() reapedAt?: Date | null;
 
   @ApiProperty({

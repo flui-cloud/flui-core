@@ -15,7 +15,10 @@ import {
   findSandboxProjection,
 } from '../constants/sandbox-projection';
 import { sandboxLevelOf } from '../constants/sandbox-fence';
-import { findSandboxStandIn } from '../stand-in/sandbox-stand-in';
+import {
+  SANDBOX_STAND_IN,
+  SandboxStandInRequest,
+} from '../stand-in/sandbox-stand-in';
 import { SandboxScopeService } from '../services/sandbox-scope.service';
 
 /**
@@ -42,7 +45,7 @@ export class SandboxProjectionInterceptor implements NestInterceptor {
 
     const req = context
       .switchToHttp()
-      .getRequest<Request & SandboxGuestRequest>();
+      .getRequest<Request & SandboxGuestRequest & SandboxStandInRequest>();
     const guest = req[SANDBOX_GUEST_REQUEST];
     if (!guest) return next.handle();
 
@@ -53,10 +56,8 @@ export class SandboxProjectionInterceptor implements NestInterceptor {
     const params = req.params as Record<string, string | undefined>;
     // Served instead of the handler, never alongside it: the real one would
     // reach the instance's own provider, which is exactly what this replaces.
-    const visitor = guest.visitor === true;
-    const standIn = visitor
-      ? findSandboxStandIn(req.method, path, route, params)
-      : null;
+    const audience = guest.visitor === true ? 'visitor' : 'guest';
+    const standIn = req[SANDBOX_STAND_IN];
 
     // A route shown for real on the guest's own cluster can answer from the
     // example world when it names the example cluster; the header says which.
@@ -67,12 +68,7 @@ export class SandboxProjectionInterceptor implements NestInterceptor {
         SANDBOX_LEVEL_HEADER,
         standIn
           ? 'stand-in'
-          : sandboxLevelOf(
-              req.method,
-              path,
-              route,
-              visitor ? 'visitor' : 'guest',
-            ),
+          : sandboxLevelOf(req.method, path, route, audience),
       );
     }
 
@@ -91,7 +87,7 @@ export class SandboxProjectionInterceptor implements NestInterceptor {
         switchMap((body) =>
           from(
             this.scopes
-              .resolve(guest.userId, rule.needs, visitor)
+              .resolve(guest.userId, rule.needs, audience === 'visitor')
               .then((scope) =>
                 rule.project(body, scope, req.params as SandboxRouteParams),
               ),

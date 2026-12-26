@@ -14,7 +14,9 @@ export enum SandboxTenantState {
   READY = 'ready',
   /** A visitor holds it. The countdown runs from `claimedAt`. */
   CLAIMED = 'claimed',
-  /** Past its deadline, or released early. The reaper owns it now. */
+  /** Its removal was asked for and is not confirmed yet: the space is not free. */
+  CLEANING = 'cleaning',
+  /** Taken apart, and confirmed gone. */
   EXPIRED = 'expired',
   /** Something went wrong mid-provision or mid-reap. The sweep retries it. */
   FAILED = 'failed',
@@ -72,6 +74,18 @@ export class SandboxTenantEntity {
   @Column({ type: 'timestamptz', nullable: true })
   expiryWarnedAt: Date | null;
 
+  /** Since when the space's applications are stopped for want of use; null while awake. */
+  @Column({ type: 'timestamptz', nullable: true })
+  asleepSince: Date | null;
+
+  /** What going to sleep stopped, and waking starts: never what the guest stopped. */
+  @Column({ type: 'jsonb', default: () => "'[]'" })
+  sleepingAppIds: string[];
+
+  /** The last time somebody woke it. Apart from `lastActiveAt`, which only the guest moves. */
+  @Column({ type: 'timestamptz', nullable: true })
+  wokenAt: Date | null;
+
   /** Identity-provider user id, needed to delete the account at the end. */
   @Column({ type: 'varchar', length: 64, nullable: true })
   idpUserId: string | null;
@@ -94,6 +108,10 @@ export class SandboxTenantEntity {
 
   @Column({ type: 'timestamptz', nullable: true })
   reapedAt: Date | null;
+
+  /** When its removal was first asked for; still set while it is not confirmed. */
+  @Column({ type: 'timestamptz', nullable: true })
+  cleaningSince: Date | null;
 
   @Column({ type: 'text', nullable: true })
   lastError: string | null;

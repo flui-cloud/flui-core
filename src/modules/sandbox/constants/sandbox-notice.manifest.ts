@@ -72,7 +72,7 @@ export function buildHoldingMiddleware(): string {
       errors: {
         status: ['502-503'],
         service: { name: NOTICE_NAME, port: 80 },
-        query: '/holding',
+        query: '/holding?url={url}',
       },
     },
   });
@@ -117,6 +117,7 @@ export function buildNoticeDeployment(
   notice: SandboxConfig['notice'],
   allowMasterPlacement: boolean,
   holdingWindow: string | null = null,
+  apiUrl: string | null = null,
 ): string {
   const env = [
     {
@@ -131,6 +132,8 @@ export function buildNoticeDeployment(
     ...(holdingWindow
       ? [{ name: 'HOLDING_WINDOW', value: holdingWindow }]
       : []),
+    // Asked whether the space behind an address sleeps, and to wake it.
+    ...(apiUrl ? [{ name: 'SPACES_API_URL', value: apiUrl }] : []),
     { name: 'PORT', value: '8080' },
   ];
   return JSON.stringify({

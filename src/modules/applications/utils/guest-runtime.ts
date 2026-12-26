@@ -1,4 +1,5 @@
 import { loadSandboxConfig } from '../../sandbox/sandbox.config';
+import { FluiStorageClass } from '../../infrastructure/clusters/constants/storage-conventions';
 import type { ApplicationEntity } from '../entities/application.entity';
 
 /** The application as it is rendered on the guests' cluster: with the guest runtime baseline. */
@@ -10,6 +11,23 @@ export function withGuestRuntime<
     ...app,
     securityContext: { ...app.securityContext, guestBaseline: true },
   };
+}
+
+/**
+ * The volumes of a new application on the guests' cluster go to the node's own
+ * storage: the byte ceiling of a guest's space is enforced there and nowhere
+ * else, and the default kind would let one guest fill the disk of all.
+ */
+export function withGuestStorage<T extends { storageClass?: string }>(
+  volumes: readonly T[],
+  clusterId: string,
+  sandboxClusterId: string | null = loadSandboxConfig().clusterId,
+): T[] {
+  if (!sandboxClusterId || clusterId !== sandboxClusterId) return [...volumes];
+  return volumes.map((volume) => ({
+    ...volume,
+    storageClass: volume.storageClass ?? FluiStorageClass.LOCAL,
+  }));
 }
 
 export const EGRESS_BANDWIDTH_ANNOTATION = 'kubernetes.io/egress-bandwidth';

@@ -86,6 +86,11 @@ export interface SandboxConfig {
   expiryWarningMs: number;
   /** How long a freed space is held for the first person waiting. */
   waitlistOfferMs: number;
+  /**
+   * Without an action for this long a trial's applications are stopped, with
+   * their data kept, until somebody wakes them. Zero never does.
+   */
+  sleepAfterMs: number;
   /** A guest account not seen for this long, and holding no area, is deleted. */
   accountIdleMs: number;
   /** The trial each guest gets, counted from their first deploy. */
@@ -102,6 +107,10 @@ export interface SandboxTrialConfig {
   earlyDays: number;
   /** After the end, the area stays, its applications stopped, for this long. */
   graceMs: number;
+  /** An invitation not used by a first deploy in this time gives its space back. */
+  inviteMs: number;
+  /** How long the record of a finished trial, or of an unused invitation, is kept. */
+  retentionMs: number;
   /** Days before the end at which the guest is mailed, largest first. */
   reminderDays: number[];
   requestUrl: string | null;
@@ -122,6 +131,8 @@ export function loadTrialConfig(env: NodeJS.ProcessEnv): SandboxTrialConfig {
     days,
     earlyDays: Math.floor(num(env.SANDBOX_TRIAL_EARLY_DAYS, 90)),
     graceMs: numOrZero(env.SANDBOX_TRIAL_GRACE_DAYS, 14) * DAY_MS,
+    inviteMs: num(env.SANDBOX_TRIAL_INVITE_DAYS, 14) * DAY_MS,
+    retentionMs: numOrZero(env.SANDBOX_TRIAL_RETENTION_DAYS, 30) * DAY_MS,
     reminderDays: reminderDays(env.SANDBOX_TRIAL_REMINDER_DAYS),
     requestUrl: requestUrl(env.SANDBOX_TRIAL_REQUEST_URL),
     requestTokenHash: requestTokenHash(env.SANDBOX_TRIAL_REQUEST_TOKEN),
@@ -273,6 +284,7 @@ export function loadSandboxConfig(
     ),
     expiryWarningMs: hours(num(env.SANDBOX_EXPIRY_WARNING_HOURS, 6)),
     waitlistOfferMs: hours(num(env.SANDBOX_WAITLIST_OFFER_HOURS, 4)),
+    sleepAfterMs: hours(numOrZero(env.SANDBOX_SLEEP_AFTER_HOURS, 24)),
     accountIdleMs: hours(24 * num(env.SANDBOX_ACCOUNT_IDLE_DAYS, 30)),
     trial: withTrialOverrides(loadTrialConfig(env)),
   });

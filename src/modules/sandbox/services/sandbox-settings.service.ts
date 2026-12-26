@@ -6,6 +6,7 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -23,6 +24,7 @@ import {
   SandboxTenantState,
 } from '../entities/sandbox-tenant.entity';
 import { SandboxSettingsDto } from '../dto/sandbox-settings.dto';
+import { SandboxSeatLimit } from '../gate/sandbox-seat-limit';
 import { applySandboxOverrides, SandboxOverrides } from '../sandbox-overrides';
 import {
   loadSandboxConfig,
@@ -69,6 +71,7 @@ export class SandboxSettingsService implements OnModuleInit, OnModuleDestroy {
     private readonly clusters: Repository<ClusterEntity>,
     @InjectRepository(SandboxTenantEntity)
     private readonly tenants: Repository<SandboxTenantEntity>,
+    @Optional() private readonly limit?: SandboxSeatLimit,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -115,6 +118,7 @@ export class SandboxSettingsService implements OnModuleInit, OnModuleDestroy {
       clusterSource: sourceOf(row?.clusterId),
       maxSlots: row?.maxSlots ?? env.maxSlots,
       maxSlotsSource: sourceOf(row?.maxSlots),
+      slotsInMemory: (await this.limit?.inMemory()) ?? null,
       claimedAreas,
       trialRequestUrl: row?.trialRequestUrl ?? envTrial.requestUrl,
       trialRequestUrlSource: sourceOf(row?.trialRequestUrl),

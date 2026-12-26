@@ -18,7 +18,10 @@ type Trial = Pick<
   | 'endedAt'
   | 'remindersSent'
   | 'endNoticeAt'
->;
+> &
+  Partial<
+    Pick<SandboxTrialEntity, 'invitedAt' | 'suspendedAt' | 'suspendedReason'>
+  >;
 
 /**
  * The address one person's accounts share: GitHub, Google and a mailbox sign
@@ -39,6 +42,24 @@ export function cohortDays(
   config: Pick<SandboxTrialConfig, 'days' | 'earlyDays'>,
 ): number {
   return cohort === SandboxTrialCohort.EARLY ? config.earlyDays : config.days;
+}
+
+/**
+ * Whether an invitation still opens a space. Unused, until it expires; once its
+ * trial runs, for as long as the trial does, also after an area was emptied.
+ */
+export function invitationStands(
+  trial: Pick<SandboxTrialEntity, 'state' | 'invitedAt'>,
+  inviteMs: number,
+  now: Date,
+): boolean {
+  if (!trial.invitedAt) return false;
+  if (trial.state === SandboxTrialState.ACTIVE) return true;
+  return (
+    (trial.state === SandboxTrialState.INVITED ||
+      trial.state === SandboxTrialState.WAITING) &&
+    trial.invitedAt.getTime() + inviteMs > now.getTime()
+  );
 }
 
 export function hasStarted(trial: Pick<Trial, 'startedAt'>): boolean {
@@ -207,9 +228,20 @@ export interface TrialView {
   endsAt: string | null;
   daysLeft: number;
   graceEndsAt: string | null;
+  graceDays: number;
+  invitationEndsAt: string | null;
+  suspendedAt: string | null;
+  suspendedReason: string | null;
 }
 
-export function trialView(trial: Trial, graceMs: number, now: Date): TrialView {
+export function trialView(
+  trial: Trial,
+  { graceMs, inviteMs }: Pick<SandboxTrialConfig, 'graceMs' | 'inviteMs'>,
+  now: Date,
+): TrialView {
+  const unused =
+    trial.state === SandboxTrialState.INVITED ||
+    trial.state === SandboxTrialState.WAITING;
   const endsAt = trial.endsAt;
   let daysLeft = trial.days;
   if (trial.state === SandboxTrialState.ENDED) daysLeft = 0;
@@ -230,5 +262,12 @@ export function trialView(trial: Trial, graceMs: number, now: Date): TrialView {
       trial.state === SandboxTrialState.ENDED && endsAt
         ? areaDeadline(endsAt, graceMs).toISOString()
         : null,
+    graceDays: Math.round(graceMs / DAY_MS),
+    invitationEndsAt:
+      unused && trial.invitedAt
+        ? new Date(trial.invitedAt.getTime() + inviteMs).toISOString()
+        : null,
+    suspendedAt: trial.suspendedAt?.toISOString() ?? null,
+    suspendedReason: trial.suspendedReason ?? null,
   };
 }

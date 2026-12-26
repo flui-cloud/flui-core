@@ -12,7 +12,6 @@
  * says. `key` is the stable handle the interface matches on; the wording above
  * it may change freely.
  */
-import { SHOWCASE_BANNER } from '../../applications/constants/showcase-banner';
 import { SandboxLevel } from './sandbox-fence-core';
 
 export interface SandboxArea {
@@ -31,8 +30,11 @@ export const SANDBOX_AREAS: SandboxArea[] = [
   {
     key: 'workloads',
     area: 'Your applications, databases and tools',
-    level: 'full',
-    why: 'Yours to deploy, scale, read and delete, exactly as on your own instance.',
+    level: 'stand-in',
+    why: 'An example shop: its applications and databases, with their logs and metrics. One of them keeps restarting, so there is something to find.',
+    guestLevel: 'full',
+    guestWhy:
+      'Yours to deploy, scale, read and delete, exactly as on your own instance.',
   },
   {
     // A section of its own on the workload page, under its own heading, rather
@@ -43,13 +45,10 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     //
     // Each application still carries `showcase: true` and `readOnly: true`: the
     // grouping is the interface's, the facts are the API's.
-    //
-    // The sentence is the showcase's own, imported rather than restated, so the
-    // showcase and the list of limits cannot end up promising different things.
     key: 'showcase',
     area: 'The applications Flui runs here',
-    level: 'read-only',
-    why: SHOWCASE_BANNER,
+    level: 'stand-in',
+    why: 'The example applications of this demo.',
     guestLevel: 'closed',
     guestWhy:
       'The showcase is for visitors looking around. In your trial, what you see is your own.',
@@ -58,19 +57,23 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'catalog',
     area: 'The app catalogue',
     level: 'full',
-    why: 'Install anything from it into your own space.',
+    why: 'Everything Flui can install, with what each one needs.',
+    guestWhy: 'Install anything from it into your own space.',
   },
   {
     key: 'repositories',
     area: 'Building from your own git repository',
-    level: 'full',
-    why: 'Install Flui\u2019s GitHub App on your account or an organisation, choose the repositories it may see, and deploy from them: Flui writes the build workflow into the repository and keeps the images on this instance, so there is no token to paste. When your trial ends Flui forgets its GitHub sign-in and removes itself from your own account; an organisation keeps it until you remove it there, and the workflow file stays in your repository.',
+    level: 'closed',
+    why: 'Connecting a repository of yours needs a Flui of your own.',
+    guestLevel: 'full',
+    guestWhy:
+      'Install Flui\u2019s GitHub App on your account or an organisation, choose the repositories it may see, and deploy from them: Flui writes the build workflow into the repository and keeps the images on this instance, so there is no token to paste. When your trial ends Flui forgets its GitHub sign-in and removes itself from your own account; an organisation keeps it until you remove it there, and the workflow file stays in your repository.',
   },
   {
     key: 'cluster',
     area: 'The cluster you are on',
-    level: 'read-only',
-    why: 'You can see how many nodes there are and how they are doing. It is shared, so changing one changes it for every guest on it.',
+    level: 'stand-in',
+    why: 'An example cluster of three servers. Nothing here runs on a real machine.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'The cluster is shared with other guests, so its machines, load and versions belong to the installation. Your space shows what you use of it.',
@@ -78,8 +81,11 @@ export const SANDBOX_AREAS: SandboxArea[] = [
   {
     key: 'certificates',
     area: 'Certificates and endpoints',
-    level: 'read-only',
-    why: 'Your applications get a real certificate on a real name — you can watch it happen. Pointing a domain you own at a machine you share is a door we keep shut.',
+    level: 'stand-in',
+    why: 'The example shop\u2019s addresses and their certificates.',
+    guestLevel: 'read-only',
+    guestWhy:
+      'Your applications get a real certificate on a real name — you can watch it happen. Pointing a domain you own at a machine you share is a door we keep shut.',
   },
   {
     key: 'providers',
@@ -94,7 +100,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'firewall',
     area: 'Firewalls',
     level: 'stand-in',
-    why: 'One rule on a shared machine is a rule for everybody on it, so these are example rules on example machines.',
+    why: 'Example rules, applied to the servers of the example cluster.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'Firewall rules protect the whole installation, and the other guests on it.',
@@ -103,7 +109,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'storage',
     area: 'Cluster storage',
     level: 'stand-in',
-    why: 'The real volume holds every guest\u2019s data, so this is an example cluster\u2019s: its disk, the claims on it and one left behind by a deleted application.',
+    why: 'The example cluster\u2019s disk, the claims on it and one left behind by a deleted application.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'The cluster\u2019s disks hold every guest\u2019s data. Your own volumes are on your applications\u2019 pages.',
@@ -112,7 +118,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'pricing',
     area: 'What a cluster costs',
     level: 'stand-in',
-    why: 'The real bill is the operator\u2019s. This is an example month for the example machines and a volume, priced the way Flui prices your own.',
+    why: 'An example month for the example servers and a volume, priced the way Flui prices your own.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'The bill is the installation\u2019s. Your space shows what you use.',
@@ -121,7 +127,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'scaling',
     area: 'Scaling',
     level: 'stand-in',
-    why: 'Adding and removing nodes is the instance\u2019s decision, so this is an example group with its own limits, costs and history of decisions.',
+    why: 'An example group of servers with its own limits, costs and history of decisions.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'Adding and removing machines is the installation\u2019s decision, taken for every guest at once.',
@@ -130,7 +136,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'topology',
     area: 'Topology',
     level: 'stand-in',
-    why: 'The real map is the operator\u2019s whole fleet, so this is an example company\u2019s: five clusters, their servers and the apps on them, changing live.',
+    why: 'An example company\u2019s fleet: three clusters, their servers and the applications on them, changing live.',
     guestLevel: 'full',
     guestWhy:
       'Your applications and how they connect. The machines under them belong to the installation.',
@@ -139,7 +145,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'dns-zones',
     area: 'DNS zones and custom domains',
     level: 'stand-in',
-    why: 'The zone belongs to the instance, not to a tenancy. This is an example one — your applications still get a real name with a real certificate.',
+    why: 'An example zone with its records.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'The zones belong to the installation. Your applications still get a real name with a real certificate.',
@@ -148,7 +154,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'backups',
     area: 'Backups, snapshots and restores',
     level: 'stand-in',
-    why: 'Everything here is deleted in 24 hours by design, so there is nothing to protect. These are example schedules and runs.',
+    why: 'Example schedules and runs.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'Backups are kept in the installation\u2019s own storage, for everybody on it.',
@@ -157,7 +163,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'access',
     area: 'Access — users, roles and grants',
     level: 'stand-in',
-    why: 'The real list here is the other guests and the operator, which is nobody\u2019s business but theirs. This is an example organisation, so you can see how access is actually handed out.',
+    why: 'An example organisation, so you can see how access is handed out.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'The people and roles here are the installation\u2019s and the other guests\u2019.',
@@ -166,7 +172,9 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'keys',
     area: 'SSH keys',
     level: 'closed',
-    why: 'A key into a machine you share is a key into everybody\u2019s. None is shown here, not even an invented one.',
+    why: 'No key is shown here, not even an invented one.',
+    guestWhy:
+      'A key into a machine you share is a key into everybody\u2019s. None is shown here, not even an invented one.',
   },
   {
     // The one credential a guest may mint, and the reason the trial has an
@@ -180,19 +188,24 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     // type into their own editor, and until the key screen exists there is
     // nowhere else it is written down. The stdio bridge is for clients that
     // cannot speak streamable HTTP; it reads the same key out of FLUI_MCP_KEY.
-    why: 'Hand an agent a key of your own and let it deploy and operate your applications, with the same limits you have here. Point it at POST /api/v1/mcp on this instance with an `Authorization: Bearer <your key>` header, and switch it off again by revoking the key.',
+    why: 'Create a key for your coding agent and it reads the same example data you do, over MCP. It changes nothing.',
+    guestWhy:
+      'Hand an agent a key of your own and let it deploy and operate your applications, with the same limits you have here. Point it at POST /api/v1/mcp on this instance with an `Authorization: Bearer <your key>` header, and switch it off again by revoking the key.',
   },
   {
     key: 'account',
     area: 'Your own account',
-    level: 'full',
-    why: 'Change your name and password, set up an authenticator app and sign out of other sessions. The GitHub or Google sign-in you entered with stays linked for the whole trial.',
+    level: 'closed',
+    why: 'You are looking around without an account, so there is nothing to set.',
+    guestWhy:
+      'Change your name and password, set up an authenticator app and sign out of other sessions. The GitHub or Google sign-in you entered with stays linked for the whole trial.',
+    guestLevel: 'full',
   },
   {
     key: 'platform-config',
     area: 'Cluster-wide variables and secrets',
     level: 'stand-in',
-    why: "The real ones belong to the platform, not to a tenancy, so this shows an example organisation's sets: values for ordinary settings, only the names of sensitive ones. Your application's own variables are yours to edit.",
+    why: 'An example organisation\u2019s sets: values for ordinary settings, only the names of sensitive ones.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'These are the platform\u2019s own settings. Your applications\u2019 variables are on their pages.',
@@ -206,14 +219,17 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     // route on the machine, whoever owns it.
     key: 'gateway',
     area: 'Gateway routes and policies',
-    level: 'full',
-    why: 'The routes of your own applications are yours to add, protect and remove \u2014 under the subdomain this sandbox serves you from, and never on a name somebody else is already answering for. The cluster-wide list of everybody\u2019s routes is not shown.',
+    level: 'closed',
+    why: 'Routes and their policies are on the pages of your own applications, in a Flui of your own.',
+    guestLevel: 'full',
+    guestWhy:
+      'The routes of your own applications are yours to add, protect and remove \u2014 under the subdomain this sandbox serves you from, and never on a name somebody else is already answering for. The cluster-wide list of everybody\u2019s routes is not shown.',
   },
   {
     key: 'migrations',
     area: 'Migrations between clusters',
-    level: 'read-only',
-    why: 'Moving a workload to another cluster needs a second cluster of your own, which a trial does not have. What is recorded here is shown as it is.',
+    level: 'closed',
+    why: 'Moving an application between clusters needs a Flui of your own.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'Moving your applications to a Flui of your own is on its way; a trial has one space to move from.',
@@ -222,7 +238,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'mail',
     area: 'Mail',
     level: 'stand-in',
-    why: 'The real one shows recipients \u2014 other people\u2019s addresses. This is an example account with its own traffic, domain proofs and bounces.',
+    why: 'An example account with its own traffic, domain proofs and bounces.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'Mail goes out from the installation\u2019s own accounts, to other people\u2019s addresses.',
@@ -243,7 +259,9 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'assistant',
     area: 'The assistant',
     level: 'full',
-    why: 'Ask it, and let it act inside these same limits. It runs on the instance’s own model and this area comes with a share of it; your own coding agent can carry on over MCP, on your account.',
+    why: 'Ask it about Flui and about the example data. It changes nothing.',
+    guestWhy:
+      'Ask it, and let it act inside these same limits. It runs on the instance’s own model and this area comes with a share of it; your own coding agent can carry on over MCP, on your account.',
   },
   {
     // Read by a person on the screen and by their agent through the MCP tool,
@@ -252,8 +270,11 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     // by an agent quoting the house rules back at them.
     key: 'operating-context',
     area: 'How this installation is run',
-    level: 'read-only',
-    why: 'The notes the operators wrote about how things are done here — the platform’s and this cluster’s. You and your agent can read them; writing one belongs to whoever runs the instance.',
+    level: 'closed',
+    why: 'The notes a team writes about how things are done. This demo has none to show.',
+    guestLevel: 'read-only',
+    guestWhy:
+      'The notes the operators wrote about how things are done here — the platform’s and this cluster’s. You and your agent can read them; writing one belongs to whoever runs the instance.',
   },
   {
     key: 'credentials',
@@ -267,7 +288,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'live',
     area: 'The installation right now',
     level: 'closed',
-    why: 'Nodes, requests and alerts of the whole installation.',
+    why: 'What is happening on a Flui of your own, all in one place.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'This reads the whole installation at once: its machines, every guest\u2019s traffic and its alerts. Your applications\u2019 own pages show theirs.',
@@ -276,7 +297,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'security',
     area: 'Security of the installation',
     level: 'closed',
-    why: 'Open ports, nodes and vulnerabilities of the whole installation.',
+    why: 'The open ports, servers and vulnerabilities of a Flui of your own.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'It lists the installation\u2019s open ports, machines and vulnerabilities, which nobody outside should read.',
@@ -285,7 +306,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'updates',
     area: 'Updates of the platform',
     level: 'closed',
-    why: 'Updating the platform is the operator\u2019s.',
+    why: 'Keeping a Flui of your own up to date.',
     guestLevel: 'not-in-trial',
     guestWhy: 'Updating Flui itself is done by whoever runs the installation.',
   },
@@ -293,7 +314,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'costs',
     area: 'What the installation costs',
     level: 'closed',
-    why: 'The bill is the operator\u2019s.',
+    why: 'What a Flui of your own costs each month.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'The bill is the installation\u2019s. Your space shows what you use.',
@@ -302,7 +323,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'system-apps',
     area: 'The platform\u2019s own applications',
     level: 'closed',
-    why: 'They run the installation itself.',
+    why: 'The applications Flui itself is made of.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'These run the installation itself, on a cluster guests do not use.',
@@ -311,7 +332,7 @@ export const SANDBOX_AREAS: SandboxArea[] = [
     key: 'image-registry',
     area: 'The image registry',
     level: 'closed',
-    why: 'It holds every image built on the installation.',
+    why: 'The images a Flui of your own builds and keeps.',
     guestLevel: 'not-in-trial',
     guestWhy:
       'It holds the images of every application on the installation. Your applications\u2019 versions are on their pages.',

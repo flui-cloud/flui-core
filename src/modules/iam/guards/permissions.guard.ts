@@ -93,7 +93,7 @@ export class PermissionsGuard implements CanActivate {
     // no privileged read behind this to protect. Refusing here would close a
     // section the fence has deliberately opened, which is how a guest ends up
     // with a menu entry that leads to an error.
-    if (req[SANDBOX_GUEST_REQUEST] && isSandboxStandInRequest(req)) return true;
+    if (isSandboxStandInRequest(req)) return true;
 
     // A guest reading something the fence opened to them by name.
     //

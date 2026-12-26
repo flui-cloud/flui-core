@@ -68,9 +68,7 @@ export class OidcProfileSyncService {
       this.recentFailures.delete(user.oidcSub);
 
       const saved = await this.userRepo.save(user);
-      this.logger.log(
-        `Synced profile for sub ${user.oidcSub} (${saved.email})`,
-      );
+      this.logger.log(`Synced profile for sub ${user.oidcSub}`);
       return saved;
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

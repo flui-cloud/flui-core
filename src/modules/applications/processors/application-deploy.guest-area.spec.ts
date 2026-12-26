@@ -45,7 +45,7 @@ describe('ApplicationDeployProcessor reading a guest area', () => {
     expect(listPodsByLabel).toHaveBeenCalledWith(
       'kc',
       'p-area-1',
-      'flui-app-id!=app-1',
+      'flui-app-id!=app-1,flui.cloud/pooler-of!=app-1',
     );
   });
 

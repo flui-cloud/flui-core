@@ -5,6 +5,10 @@ import { IamRoleBindingEntity } from '../../iam/entities/iam-role-binding.entity
 import { IAM_ROLE } from '../../iam/constants/iam-roles';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { USER_KIND, UserKind } from '../../auth/entities/user.entity';
+import {
+  SandboxRemovedGuestEntity,
+  identityHash,
+} from '../entities/sandbox-removed-guest.entity';
 import { SandboxVisitorEntity } from '../entities/sandbox-visitor.entity';
 import {
   SandboxVisitorLoginClientEntity,
@@ -38,6 +42,8 @@ export interface SandboxGuestEnrolment {
    * or null for anybody else.
    */
   isRetiredVisitor?(idpUserId: string): Promise<RetiredVisitor | null>;
+  /** Whether this identity was a guest whose account was deleted. */
+  isRemovedGuest?(idpUserId: string): Promise<boolean>;
   /**
    * Whether a token was issued to one of the two "try" applications, also
    * after the visitors' entrance was shut.
@@ -64,6 +70,9 @@ export class SandboxGuestEnrolmentService implements SandboxGuestEnrolment {
     @InjectRepository(SandboxVisitorLoginClientEntity)
     private readonly loginClients: Repository<SandboxVisitorLoginClientEntity>,
     @Optional() private readonly trials?: SandboxTrialLedger,
+    @Optional()
+    @InjectRepository(SandboxRemovedGuestEntity)
+    private readonly removed?: Repository<SandboxRemovedGuestEntity>,
   ) {}
 
   async enrol(person: NewPerson, manager?: EntityManager): Promise<boolean> {
@@ -107,6 +116,14 @@ export class SandboxGuestEnrolmentService implements SandboxGuestEnrolment {
     });
     if (!row) return null;
     return row.linkedUserId ? 'merged' : 'removed';
+  }
+
+  async isRemovedGuest(idpUserId: string): Promise<boolean> {
+    return (
+      (await this.removed?.exists({
+        where: { idpUserHash: identityHash(idpUserId) },
+      })) ?? false
+    );
   }
 
   async isTryClient(clientId: string | null): Promise<boolean> {

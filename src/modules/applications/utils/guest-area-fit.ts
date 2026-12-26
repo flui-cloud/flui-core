@@ -210,7 +210,9 @@ export function areaInUse(pods: PodInArea[]): Footprint {
  * later, or one that grew, starts with the room that is left instead of being
  * refused, and a redeploy always finds the room its own pods leave. A container
  * that declares nothing gets the area's default; none passes the per-container
- * maximum.
+ * maximum. The application's own pooler is left out of `othersInUse` and
+ * subtracted here: on a first install it is not running yet, and its room would
+ * otherwise be given away.
  */
 export function fitStackToArea<T extends StackMember>(
   app: T,
@@ -222,6 +224,7 @@ export function fitStackToArea<T extends StackMember>(
   const wanted = sum(members.map((m) => times(podOf(m, quota), copiesOf(m))));
   const held = sum(members.map(poolerOf));
   const own = times(podOf(app, quota), copiesOf(app));
+  const taken = othersInUse && plus(othersInUse, poolerOf(app));
   const area: Footprint = {
     cpuRequest: cpu(quota.cpuRequest),
     cpuLimit: cpu(quota.cpuLimit),
@@ -230,9 +233,7 @@ export function fitStackToArea<T extends StackMember>(
   };
   const share = each((d) => {
     const ofStack = Math.max(area[d] - held[d], 0) / wanted[d];
-    const ofRoom = othersInUse
-      ? Math.max(area[d] - othersInUse[d], 0) / own[d]
-      : 1;
+    const ofRoom = taken ? Math.max(area[d] - taken[d], 0) / own[d] : 1;
     return Math.min(1, ofStack, ofRoom);
   });
   const fit = <C extends Declared>(c: C): C => ({

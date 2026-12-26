@@ -10,6 +10,8 @@ export function colorTrialState(state: string): string {
     case 'waiting':
     case 'invited':
       return chalk.cyan(state);
+    case 'waitlisted':
+      return chalk.blue('waiting list');
     case 'ended':
       return chalk.yellow(state);
     default:
@@ -20,7 +22,19 @@ export function colorTrialState(state: string): string {
 const day = (iso: string | null): string => (iso ? iso.slice(0, 10) : '—');
 
 function remaining(t: SandboxTrial): string {
-  if (t.state === 'ended') return chalk.dim(`kept until ${day(t.graceEndsAt)}`);
+  if (t.closedAt) return chalk.dim(`deleted ${day(t.closedAt)}`);
+  if (t.state === 'ended') {
+    return Date.parse(t.graceEndsAt ?? '') > Date.now()
+      ? chalk.dim(`kept until ${day(t.graceEndsAt)}`)
+      : chalk.dim('being deleted');
+  }
+  if (t.state === 'waitlisted')
+    return chalk.dim('invited when a space is free');
+  if (t.invitationEndsAt) {
+    return Date.parse(t.invitationEndsAt) > Date.now()
+      ? chalk.dim(`space kept until ${day(t.invitationEndsAt)}`)
+      : chalk.yellow(`invitation expired ${day(t.invitationEndsAt)}`);
+  }
   if (!t.startedAt) return chalk.dim(`${t.days}d from first deploy`);
   return `${t.daysLeft}d left, until ${day(t.endsAt)}`;
 }
@@ -37,11 +51,16 @@ export function trialLines(t: SandboxTrial): string[] {
     t.changes ? `${t.changes} change${t.changes === 1 ? '' : 's'}` : null,
   ].filter(Boolean);
   if (details.length) lines.push(chalk.dim(`     ${details.join(' · ')}`));
-  if (t.endNotice === 'pending') {
+  if (t.suspendedAt) {
     lines.push(
       chalk.yellow(
-        '     the end could not be mailed yet: the space is kept until it is',
+        `     suspended ${day(t.suspendedAt)}: ${t.suspendedReason ?? 'no reason given'}`,
       ),
+    );
+  }
+  if (t.endNotice === 'pending') {
+    lines.push(
+      chalk.dim('     the end could not be mailed; the deletion does not wait'),
     );
   }
   if (t.note) lines.push(chalk.dim(`     note: ${t.note}`));

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { FindOptionsWhere, LessThan, Not, Repository } from 'typeorm';
+import { FindOptionsWhere, IsNull, LessThan, Not, Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import {
   SandboxTenantEntity,
@@ -86,6 +86,7 @@ export class SandboxReserveService {
     return this.tenants.find({
       where: [
         { state: SandboxTenantState.FAILED },
+        { state: SandboxTenantState.CLEANING },
         {
           state: SandboxTenantState.PROVISIONING,
           createdAt: LessThan(stuckSince),
@@ -137,6 +138,7 @@ export class SandboxReserveService {
       [SandboxTenantState.PROVISIONING]: 0,
       [SandboxTenantState.READY]: 0,
       [SandboxTenantState.CLAIMED]: 0,
+      [SandboxTenantState.CLEANING]: 0,
       [SandboxTenantState.EXPIRED]: 0,
       [SandboxTenantState.FAILED]: 0,
       [SandboxTenantState.NEEDS_ATTENTION]: 0,
@@ -182,6 +184,16 @@ export class SandboxReserveService {
     await this.tenants.update(id, {
       state: SandboxTenantState.EXPIRED,
       reapedAt: new Date(),
+      cleaningSince: null,
+      lastError: null,
+    });
+  }
+
+  /** Its removal was asked for; the next sweep looks again whether it is gone. */
+  async markCleaning(id: string, since: Date): Promise<void> {
+    await this.tenants.update(id, {
+      state: SandboxTenantState.CLEANING,
+      cleaningSince: since,
       lastError: null,
     });
   }
@@ -217,6 +229,17 @@ export class SandboxReserveService {
 
   async setDeadline(id: string, expiresAt: Date): Promise<void> {
     await this.tenants.update(id, { expiresAt });
+  }
+
+  /** Whether anything handed to this person is still being taken apart. */
+  async hasUnfinishedFor(userId: string): Promise<boolean> {
+    return this.tenants.exists({
+      where: {
+        userId,
+        claimedAt: Not(IsNull()),
+        state: Not(SandboxTenantState.EXPIRED),
+      },
+    });
   }
 
   async findActiveForUser(userId: string): Promise<SandboxTenantEntity | null> {

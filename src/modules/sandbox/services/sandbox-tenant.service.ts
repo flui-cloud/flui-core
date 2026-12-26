@@ -1,12 +1,5 @@
-import {
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-  Optional,
-} from '@nestjs/common';
-import { SandboxTrialLedger } from '../trial/sandbox-trial-ledger';
-import { SandboxTrialState } from '../entities/sandbox-trial.entity';
+import { Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { GuestDataEraserService } from '../erasure/guest-data-eraser.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { SandboxTenantEntity } from '../entities/sandbox-tenant.entity';
@@ -35,11 +28,9 @@ import {
   IDENTITY_DIRECTORY,
   IIdentityDirectory,
 } from '../../auth/interfaces/identity-directory.interface';
-import { USER_KIND, UserEntity } from '../../auth/entities/user.entity';
+import { UserEntity } from '../../auth/entities/user.entity';
 import { UserManagementService } from '../../auth/services/user-management.service';
 import { ApiKeyEntity } from '../../auth/entities/api-key.entity';
-import { IamRoleBindingEntity } from '../../iam/entities/iam-role-binding.entity';
-import { IAM_ROLE } from '../../iam/constants/iam-roles';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationDeployService } from '../../applications/services/application-deploy.service';
 import {
@@ -55,6 +46,9 @@ import { TenancySubdomainService } from '../../dns/services/tenancy-subdomain.se
 import { SandboxSubdomainService } from '../../dns/services/sandbox-subdomain.service';
 import { GitHubTokensForgetService } from '../../repositories/services/github-tokens-forget.service';
 import { FluiRegistryPublisherService } from '../../flui-registry/services/flui-registry-publisher.service';
+
+/** Past this a removal that is still not confirmed needs a person. */
+const CLEANING_LIMIT_MS = 30 * 60_000;
 
 /**
  * Building a tenancy and taking it apart again.
@@ -80,8 +74,6 @@ export class SandboxTenantService {
     @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
-    @InjectRepository(IamRoleBindingEntity)
-    private readonly bindings: Repository<IamRoleBindingEntity>,
     @InjectRepository(ApiKeyEntity)
     private readonly apiKeys: Repository<ApiKeyEntity>,
     @InjectRepository(ApplicationEntity)
@@ -101,7 +93,7 @@ export class SandboxTenantService {
     private readonly githubTokens: GitHubTokensForgetService,
     private readonly registry: FluiRegistryPublisherService,
     private readonly trialNotice: SandboxNoticeService,
-    @Optional() private readonly trials?: SandboxTrialLedger,
+    private readonly eraser: GuestDataEraserService,
   ) {}
 
   /**
@@ -289,63 +281,6 @@ export class SandboxTenantService {
   }
 
   /**
-   * Demo guests nobody has seen for a while, holding no area: their account
-   * goes, at the identity provider and here, with their grants, keys and
-   * place in line. Only guests: a person the operator invited is never
-   * removed by a clock.
-   */
-  async deleteIdleGuestAccounts(now = new Date()): Promise<number> {
-    const guests = await this.bindings.find({
-      where: { principalType: 'user', role: IAM_ROLE.SANDBOX },
-      select: { principalRef: true },
-    });
-    const before = now.getTime() - this.config.accountIdleMs;
-    let deleted = 0;
-
-    for (const ref of new Set(guests.map((g) => g.principalRef))) {
-      const user = await this.users
-        .findOne({ where: { id: ref } })
-        .catch(() => null);
-      if (!user || user.isAdmin || user.kind === USER_KIND.VISITOR) continue;
-      const seen = (user.lastSeenAt ?? user.createdAt).getTime();
-      if (seen > before) continue;
-      const holding = await this.reserve.findActiveForUser(user.id);
-      if (holding) continue;
-      const trial = await this.trials?.forUser(user.id);
-      if (trial?.state === SandboxTrialState.ACTIVE) continue;
-
-      try {
-        await this.userManagement.detachRoleBindings({
-          id: user.id,
-          email: user.email,
-        });
-        await this.apiKeys.delete({ userId: user.id });
-        if (user.oidcSub) {
-          await this.directory
-            .deleteUser(user.oidcSub)
-            .catch((error: unknown) => {
-              if (!(error instanceof NotFoundException)) throw error;
-            });
-        }
-        await this.projects.removePersonal(user.id);
-        await this.users.delete({ id: user.id });
-        await this.trials?.detachUser(user.id);
-        deleted += 1;
-      } catch (error) {
-        this.logger.warn(
-          `Could not delete idle guest ${user.id}: ${this.msg(error)}`,
-        );
-      }
-    }
-    if (deleted > 0) {
-      this.logger.log(
-        `Deleted ${deleted} demo guest account(s) idle for too long`,
-      );
-    }
-    return deleted;
-  }
-
-  /**
    * Areas handed out that hold nothing any more: their guest's applications
    * expired or were deleted. Taking them back is what frees the slot.
    */
@@ -377,6 +312,41 @@ export class SandboxTenantService {
     }
   }
 
+  private async deleteApplications(tenant: SandboxTenantEntity): Promise<void> {
+    // Read the grouping before the applications go: deleting them sets their
+    // projectId to NULL via the foreign key, and a project nothing points at
+    // is a "Demo" row that outlives every tenancy that ever had one.
+    const grouped = await this.applications.find({
+      where: {
+        clusterId: tenant.clusterId,
+        k8sNamespace: tenant.namespace,
+        deletedAt: IsNull(),
+      },
+      select: { id: true, projectId: true, imageRegistryHost: true },
+    });
+    const projectIds = new Set(
+      grouped
+        .map((app) => app.projectId)
+        .filter((id): id is string => typeof id === 'string'),
+    );
+
+    // Before the applications: a row they own is found through them.
+    await this.eraser.eraseApplications(grouped.map((app) => app.id));
+    await this.applications.delete({
+      clusterId: tenant.clusterId,
+      k8sNamespace: tenant.namespace,
+    });
+    for (const app of grouped) await this.registry.forgetApplication(app);
+
+    if (tenant.projectId) projectIds.add(tenant.projectId);
+    for (const projectId of projectIds) {
+      await this.projects.remove(projectId).catch((error: unknown) => {
+        if (!(error instanceof NotFoundException)) throw error;
+      });
+    }
+    if (tenant.userId) await this.projects.removePersonal(tenant.userId);
+  }
+
   /**
    * Take a tenancy apart. Order matters: the namespace goes first because it is
    * the only step that costs real resources, so a failure later leaves nothing
@@ -385,6 +355,7 @@ export class SandboxTenantService {
   async reap(tenant: SandboxTenantEntity): Promise<void> {
     const failures: string[] = [];
     const notes: string[] = [];
+    let remains: string | null = null;
 
     const cluster = await this.clusters.findOne({
       where: { id: tenant.clusterId },
@@ -403,6 +374,7 @@ export class SandboxTenantService {
       try {
         const kubeconfig = await this.kubeconfigFor(tenant.clusterId);
         await this.k8s.deleteNamespace(kubeconfig, tenant.namespace);
+        remains = await this.k8s.namespaceRemains(kubeconfig, tenant.namespace);
       } catch (error) {
         failures.push(`namespace: ${this.msg(error)}`);
       }
@@ -417,36 +389,7 @@ export class SandboxTenantService {
     await this.releaseTenancyCertificate(cluster, tenant, notes, failures);
 
     try {
-      // Read the grouping before the applications go: deleting them sets their
-      // projectId to NULL via the foreign key, and a project nothing points at
-      // is a "Demo" row that outlives every tenancy that ever had one.
-      const grouped = await this.applications.find({
-        where: {
-          clusterId: tenant.clusterId,
-          k8sNamespace: tenant.namespace,
-          deletedAt: IsNull(),
-        },
-        select: { id: true, projectId: true, imageRegistryHost: true },
-      });
-      const projectIds = new Set(
-        grouped
-          .map((app) => app.projectId)
-          .filter((id): id is string => typeof id === 'string'),
-      );
-
-      await this.applications.delete({
-        clusterId: tenant.clusterId,
-        k8sNamespace: tenant.namespace,
-      });
-      for (const app of grouped) await this.registry.forgetApplication(app);
-
-      if (tenant.projectId) projectIds.add(tenant.projectId);
-      for (const projectId of projectIds) {
-        await this.projects.remove(projectId).catch((error: unknown) => {
-          if (!(error instanceof NotFoundException)) throw error;
-        });
-      }
-      if (tenant.userId) await this.projects.removePersonal(tenant.userId);
+      await this.deleteApplications(tenant);
     } catch (error) {
       failures.push(`applications: ${this.msg(error)}`);
     }
@@ -456,7 +399,7 @@ export class SandboxTenantService {
     // carries an identity made for it; looking one up by email for an area
     // handed to a real person would find, and delete, that person.
     if (tenant.projectId) {
-      await this.finishReap(tenant, failures, notes);
+      await this.finishReap(tenant, failures, notes, remains);
       return;
     }
 
@@ -513,14 +456,26 @@ export class SandboxTenantService {
       failures.push('local user: kept, the identity it mirrors is still there');
     }
 
-    await this.finishReap(tenant, failures, notes);
+    await this.finishReap(tenant, failures, notes, remains);
   }
 
   private async finishReap(
     tenant: SandboxTenantEntity,
     failures: string[],
     notes: string[],
+    remains: string | null,
   ): Promise<void> {
+    if (failures.length === 0 && remains) {
+      const since = tenant.cleaningSince ?? new Date();
+      if (Date.now() - since.getTime() < CLEANING_LIMIT_MS) {
+        await this.reserve.markCleaning(tenant.id, since);
+        this.logger.debug(`${tenant.namespace} is still going: ${remains}`);
+        return;
+      }
+      failures.push(
+        `${remains} still there ${Math.round(CLEANING_LIMIT_MS / 60_000)} minutes after its removal was asked for`,
+      );
+    }
     if (failures.length > 0) {
       // Deliberately not thrown: a partial reap must still be recorded, or the
       // next run starts from the beginning and the namespace outlives everything.

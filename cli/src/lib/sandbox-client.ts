@@ -8,6 +8,7 @@ export interface SandboxTenancy {
   clusterId: string;
   claimedAt?: string | null;
   expiresAt?: string | null;
+  asleepSince?: string | null;
   reapedAt?: string | null;
   reapAttempts: number;
   lastError?: string | null;
@@ -50,13 +51,16 @@ export interface VisitorStats {
 }
 
 export interface TrialView {
-  state: 'invited' | 'waiting' | 'active' | 'ended';
+  state: 'waitlisted' | 'invited' | 'waiting' | 'active' | 'ended';
   cohort: 'standard' | 'early';
   days: number;
   startedAt: string | null;
   endsAt: string | null;
   daysLeft: number;
   graceEndsAt: string | null;
+  invitationEndsAt?: string | null;
+  suspendedAt?: string | null;
+  suspendedReason?: string | null;
 }
 
 export interface SandboxTrial extends TrialView {
@@ -67,6 +71,7 @@ export interface SandboxTrial extends TrialView {
   invitedAt: string | null;
   note: string | null;
   remindersSent: number[];
+  closedAt?: string | null;
   endNotice: 'sent' | 'pending' | 'unreachable' | null;
   lastSeenAt: string | null;
   area: string | null;
@@ -77,6 +82,7 @@ export interface SandboxTrial extends TrialView {
 export interface SandboxSession {
   hasArea: boolean;
   visitor: boolean;
+  asleepSince?: string | null;
   trial?: TrialView | null;
 }
 
@@ -97,6 +103,7 @@ export interface SandboxSettings {
   clusterSource: 'set' | 'environment';
   maxSlots: number;
   maxSlotsSource: 'set' | 'environment';
+  slotsInMemory?: number | null;
   claimedAreas: number;
   trialRequestUrl?: string | null;
   trialRequestUrlSource?: 'set' | 'environment';
@@ -141,6 +148,11 @@ export class SandboxClient {
       clusterId,
       ...(force ? { force: true } : {}),
     });
+  }
+
+  /** For a guest: starts what the space's sleep stopped. */
+  async wake(): Promise<SandboxSession> {
+    return this.api.post<SandboxSession>('/sandbox/wake');
   }
 
   async listTenancies(): Promise<SandboxTenancy[]> {
@@ -207,6 +219,20 @@ export class SandboxClient {
     return this.api.post<SandboxTrial>(
       `/sandbox/trials/${encodeURIComponent(ref)}/extend`,
       change,
+    );
+  }
+
+  async suspendTrial(ref: string, reason: string): Promise<SandboxTrial> {
+    return this.api.post<SandboxTrial>(
+      `/sandbox/trials/${encodeURIComponent(ref)}/suspend`,
+      { reason },
+    );
+  }
+
+  async resumeTrial(ref: string): Promise<SandboxTrial> {
+    return this.api.post<SandboxTrial>(
+      `/sandbox/trials/${encodeURIComponent(ref)}/resume`,
+      {},
     );
   }
 

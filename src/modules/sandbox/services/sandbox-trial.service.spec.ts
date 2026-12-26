@@ -9,6 +9,8 @@ jest.mock('@octokit/auth-app', () => ({ createAppAuth: jest.fn() }));
 jest.mock('libsodium-wrappers', () => ({ ready: Promise.resolve() }));
 
 import { SandboxTrialService } from './sandbox-trial.service';
+import { SandboxTrialAppsService } from './sandbox-trial-apps.service';
+import { matches } from '../testing/memory-repository';
 import {
   SandboxTrialCohort,
   SandboxTrialEntity,
@@ -50,29 +52,16 @@ const build = (
     env?: Record<string, string>;
     area?: { id: string; expiresAt: Date } | null;
     apps?: Array<{ id: string; status: string }>;
+    stopFails?: boolean;
   } = {},
 ) => {
   const calls: string[] = [];
   const deadlines: Array<{ id: string; at: Date }> = [];
   const changes: unknown[] = [];
   const links: string[] = [];
-  const matches = (row: Row, where: Record<string, unknown>) =>
-    Object.entries(where).every(([k, v]) => {
-      const value = (row as Record<string, unknown>)[k];
-      if (v && typeof v === 'object' && '_type' in (v as object)) {
-        const op = v as { _type: string; _value: Date };
-        const at = (value as Date | null)?.getTime();
-        if (op._type === 'moreThan')
-          return at !== undefined && at > op._value.getTime();
-        if (op._type === 'lessThanOrEqual')
-          return at !== undefined && at <= op._value.getTime();
-        if (op._type === 'isNull') return value === null || value === undefined;
-      }
-      return value === v;
-    });
   const trials = {
-    find: async ({ where }: { where?: Record<string, unknown> } = {}) =>
-      where ? rows.filter((r) => matches(r, where)) : rows,
+    find: async ({ where }: { where?: never } = {}) =>
+      rows.filter((r) => matches(r, where)),
     findOne: async ({
       where,
     }: {
@@ -107,6 +96,12 @@ const build = (
           clusterId: 'c1',
         }
       : opts.area && { namespace: 'p-ada', clusterId: 'c1', ...opts.area };
+  const reserve = {
+    findActiveForUser: async () => area,
+    setDeadline: async (id: string, at: Date) => {
+      deadlines.push({ id, at });
+    },
+  };
   const service = new SandboxTrialService(
     trials as never,
     {
@@ -122,21 +117,29 @@ const build = (
       find: async () => [],
       findOne: async () => ({ email: 'ada@example.com', lastSeenAt: null }),
     } as never,
-    { find: async () => opts.apps ?? [] } as never,
+    new SandboxTrialAppsService(
+      { find: async () => opts.apps ?? [] } as never,
+      {
+        stop: async (id: string) => {
+          if (opts.stopFails) throw new Error('cluster unreachable');
+          calls.push(`stop:${id}`);
+          for (const app of opts.apps ?? []) {
+            if (app.id === id) app.status = 'stopped';
+          }
+        },
+        start: async (id: string) => {
+          calls.push(`start:${id}`);
+        },
+      } as never,
+      reserve as never,
+    ),
     {
-      stop: async (id: string) => {
-        calls.push(`stop:${id}`);
-      },
-      start: async (id: string) => {
-        calls.push(`start:${id}`);
+      revokeKeys: async (id: string) => {
+        calls.push(`revoke:${id}`);
+        return 1;
       },
     } as never,
-    {
-      findActiveForUser: async () => area,
-      setDeadline: async (id: string, at: Date) => {
-        deadlines.push({ id, at });
-      },
-    } as never,
+    reserve as never,
     { forUser: async () => null } as never,
     {
       trialInvitation: async (i: {
@@ -152,8 +155,8 @@ const build = (
         calls.push(`remind:${i.to}:${i.daysLeft}`);
         return opts.mailOk ?? true;
       },
-      trialEnded: async (i: { to: string; keptUntil: Date }) => {
-        calls.push(`ended:${i.to}:${i.keptUntil.toISOString()}`);
+      trialEnded: async (i: { to: string; keptUntil: Date | null }) => {
+        calls.push(`ended:${i.to}:${i.keptUntil?.toISOString() ?? 'gone'}`);
         return opts.mailOk ?? true;
       },
     } as never,
@@ -223,7 +226,7 @@ describe('SandboxTrialService invitation links', () => {
 
   it('mails a link to the demo carrying a code, and keeps only its hash', async () => {
     const { service, rows, links } = build([]);
-    await service.invite({ email: 'work@example.com' }, null, NOW);
+    await service.invite({ email: 'work@example.com' }, null);
     expect(links[0]).toMatch(
       /^https:\/\/demo\.example\.com\/try\?invite=[A-Za-z0-9_-]{32}$/,
     );
@@ -232,8 +235,8 @@ describe('SandboxTrialService invitation links', () => {
 
   it('replaces the code when the same address is invited again', async () => {
     const { service, rows, links } = build([]);
-    await service.invite({ email: 'work@example.com' }, null, NOW);
-    await service.invite({ email: 'work@example.com' }, null, NOW);
+    await service.invite({ email: 'work@example.com' }, null);
+    await service.invite({ email: 'work@example.com' }, null);
     expect(rows).toHaveLength(1);
     expect(codeOf(links[0])).not.toBe(codeOf(links[1]));
     expect(rows[0].inviteCodeHash).toBe(inviteCodeHash(codeOf(links[1])));
@@ -250,7 +253,7 @@ describe('SandboxTrialService invitation links', () => {
       endsAt: null,
     });
     const { service, rows, links } = build([own]);
-    await service.invite({ email: 'work@example.com' }, null, NOW);
+    await service.invite({ email: 'work@example.com' }, null);
     const result = await service.redeem('u-gh', codeOf(links[0]));
     expect(result).toEqual({ state: SandboxTrialState.WAITING, days: 30 });
     expect(rows.map((r) => r.id)).not.toContain('own');
@@ -264,7 +267,7 @@ describe('SandboxTrialService invitation links', () => {
 
   it('answers the same to the account that already took it up', async () => {
     const { service, links } = build([]);
-    await service.invite({ email: 'work@example.com' }, null, NOW);
+    await service.invite({ email: 'work@example.com' }, null);
     await service.redeem('u-1', codeOf(links[0]));
     await expect(service.redeem('u-1', codeOf(links[0]))).resolves.toEqual({
       state: SandboxTrialState.WAITING,
@@ -274,18 +277,38 @@ describe('SandboxTrialService invitation links', () => {
 
   it('refuses a second account once the first took it up', async () => {
     const { service, links } = build([]);
-    await service.invite({ email: 'work@example.com' }, null, NOW);
+    await service.invite({ email: 'work@example.com' }, null);
     await service.redeem('u-1', codeOf(links[0]));
     await expect(service.redeem('u-2', codeOf(links[0]))).rejects.toMatchObject(
       { response: { code: 'TRIAL_INVITATION_USED' } },
     );
   });
 
+  it('refuses an invitation past its time', async () => {
+    const { service, links } = build([]);
+    await service.invite(
+      { email: 'work@example.com' },
+      null,
+      new Date(Date.now() - 15 * DAY_MS),
+    );
+    await expect(service.redeem('u-1', codeOf(links[0]))).rejects.toMatchObject(
+      { response: { code: 'TRIAL_INVITATION_EXPIRED' } },
+    );
+  });
+
+  it('sends the link again without giving the invitation more time', async () => {
+    const { service, rows } = build([]);
+    const first = new Date(Date.now() - 5 * DAY_MS);
+    await service.invite({ email: 'work@example.com' }, null, first);
+    await service.invite({ email: 'work@example.com' }, null, new Date(), true);
+    expect(rows[0].invitedAt).toEqual(first);
+  });
+
   it('leaves the invitation unused when the account already has a trial running', async () => {
     const { service, rows, links } = build([
       trialRow({ id: 'running', userId: 'u-1' }),
     ]);
-    await service.invite({ email: 'work@example.com' }, null, NOW);
+    await service.invite({ email: 'work@example.com' }, null);
     await expect(service.redeem('u-1', codeOf(links[0]))).rejects.toMatchObject(
       { response: { code: 'TRIAL_ALREADY_STARTED' } },
     );
@@ -324,14 +347,22 @@ describe('SandboxTrialService.extend and end', () => {
   });
 
   it('brings an ended trial back and starts the applications its end stopped', async () => {
-    const { service, rows, calls } = build([
-      trialRow({
-        state: SandboxTrialState.ENDED,
-        endsAt: days(-3),
-        endedAt: days(-3),
-        stoppedAppIds: ['app-1', 'app-2'],
-      }),
-    ]);
+    const { service, rows, calls } = build(
+      [
+        trialRow({
+          state: SandboxTrialState.ENDED,
+          endsAt: days(-3),
+          endedAt: days(-3),
+          stoppedAppIds: ['app-1', 'app-2'],
+        }),
+      ],
+      {
+        apps: [
+          { id: 'app-1', status: 'stopped' },
+          { id: 'app-2', status: 'stopped' },
+        ],
+      },
+    );
     await service.extend(TRIAL_ID, { days: 15 }, 'o', undefined, NOW);
     expect(rows[0].state).toBe(SandboxTrialState.ACTIVE);
     expect(rows[0].stoppedAppIds).toEqual([]);
@@ -359,6 +390,7 @@ describe('SandboxTrialService.extend and end', () => {
       stoppedAppIds: ['web'],
       endNoticeAt: NOW,
     });
+    expect(calls.indexOf('revoke:u1')).toBeLessThan(calls.indexOf('stop:web'));
     expect(calls).toContain('stop:web');
     expect(calls).not.toContain('stop:old');
     expect(deadlines[0]).toEqual({ id: 'area-1', at: days(14) });
@@ -369,6 +401,47 @@ describe('SandboxTrialService.extend and end', () => {
     await expect(service.end('nobody@example.com', 'o')).rejects.toThrow(
       'No trial for "nobody@example.com"',
     );
+  });
+});
+
+describe('SandboxTrialService suspension', () => {
+  it('stops a guest at once and opens the trial again without losing its clock', async () => {
+    const { service, rows, calls, changes } = build([trialRow()], {
+      apps: [{ id: 'web', status: 'running' }],
+    });
+    const held = await service.suspend(TRIAL_ID, ' mining ', 'o', NOW);
+    expect(held).toMatchObject({ state: 'active', suspendedReason: 'mining' });
+    expect(calls).toEqual(['revoke:u1', 'stop:web']);
+
+    const open = await service.resume(TRIAL_ID, 'o', NOW);
+    expect(open).toMatchObject({ suspendedAt: null, suspendedReason: null });
+    expect(calls).toContain('start:web');
+    expect(rows[0].endsAt).toEqual(days(10));
+    expect(changes).toMatchObject([{ kind: 'suspend' }, { kind: 'resume' }]);
+  });
+
+  it('stays suspended when the applications cannot be stopped yet', async () => {
+    const { service, rows } = build([trialRow()], {
+      apps: [{ id: 'web', status: 'running' }],
+      stopFails: true,
+    });
+    await service.suspend(TRIAL_ID, 'mining', 'o', NOW);
+    expect(rows[0].suspendedAt).toEqual(NOW);
+    expect(rows[0].stoppedAppIds).toEqual([]);
+  });
+
+  it('starts nothing when a suspended trial is extended', async () => {
+    const { service, calls } = build([
+      trialRow({
+        state: SandboxTrialState.ENDED,
+        endsAt: days(-1),
+        endedAt: days(-1),
+        suspendedAt: days(-2),
+        stoppedAppIds: ['web'],
+      }),
+    ]);
+    await service.extend(TRIAL_ID, { days: 5 }, 'o', undefined, NOW);
+    expect(calls).toEqual([]);
   });
 });
 
@@ -405,56 +478,55 @@ describe('SandboxTrialService.runPass', () => {
     expect(calls.some((c) => c.startsWith('ended:ada@example.com'))).toBe(true);
   });
 
-  it('keeps the area a day longer while the end cannot be mailed', async () => {
+  it('never lets an end mail that fails hold the space longer', async () => {
     const { service, deadlines, rows } = build(
       [
         trialRow({
           state: SandboxTrialState.ENDED,
-          endsAt: days(-14),
-          endedAt: days(-14),
-        }),
-      ],
-      { mailOk: false, area: { id: 'area-1', expiresAt: days(0.1) } },
-    );
-    const done = await service.runPass(NOW);
-    expect(done.postponed).toBe(1);
-    expect(rows[0].endNoticeAt).toBeNull();
-    expect(deadlines).toEqual([{ id: 'area-1', at: days(1) }]);
-  });
-
-  it('gives at least a day after a late end mail before the area goes', async () => {
-    const { deadlines, service } = build(
-      [
-        trialRow({
-          state: SandboxTrialState.ENDED,
-          endsAt: days(-14),
-          endedAt: days(-14),
-        }),
-      ],
-      { area: { id: 'area-1', expiresAt: days(0.1) } },
-    );
-    await service.runPass(NOW);
-    expect(deadlines).toEqual([{ id: 'area-1', at: days(1) }]);
-  });
-
-  it('does not wait for a person nobody can mail', async () => {
-    const { service, deadlines } = build(
-      [
-        trialRow({
-          state: SandboxTrialState.ENDED,
-          email: 'oidc-1@flui.invalid',
-          endsAt: days(-14),
+          endsAt: days(-1),
+          endedAt: days(-1),
         }),
       ],
       { mailOk: false },
     );
-    const service2 = service as unknown as {
-      users: { findOne: () => Promise<unknown> };
-    };
-    service2.users.findOne = async () => ({ email: 'oidc-1@flui.invalid' });
-    const done = await service.runPass(NOW);
-    expect(done.postponed).toBe(0);
+    expect((await service.runPass(NOW)).noticed).toBe(0);
+    expect(rows[0].endNoticeAt).toBeNull();
     expect(deadlines).toEqual([]);
+  });
+
+  it('gives the end mail up after three days', async () => {
+    const { service, calls } = build([
+      trialRow({
+        state: SandboxTrialState.ENDED,
+        endsAt: days(-4),
+        endedAt: days(-4),
+      }),
+    ]);
+    await service.runPass(NOW);
+    expect(calls).toEqual([]);
+  });
+
+  it('says everything is being deleted when nothing is kept after the end', async () => {
+    const { service, calls } = build([trialRow({ endsAt: days(-0.01) })], {
+      env: { SANDBOX_TRIAL_GRACE_DAYS: '0' },
+    });
+    await service.runPass(NOW);
+    expect(calls).toContain('ended:ada@example.com:gone');
+  });
+
+  it('asks again to stop what the end could not stop', async () => {
+    const ended = trialRow({
+      state: SandboxTrialState.ENDED,
+      endsAt: days(-1),
+      endedAt: days(-1),
+      endNoticeAt: days(-1),
+    });
+    const { service, rows, calls } = build([ended], {
+      apps: [{ id: 'web', status: 'running' }],
+    });
+    await service.runPass(NOW);
+    expect(calls).toEqual(['stop:web']);
+    expect(rows[0].stoppedAppIds).toEqual(['web']);
   });
 
   it('does nothing when trials are off', async () => {
@@ -465,7 +537,6 @@ describe('SandboxTrialService.runPass', () => {
       reminded: 0,
       ended: 0,
       noticed: 0,
-      postponed: 0,
     });
     expect(calls).toEqual([]);
   });

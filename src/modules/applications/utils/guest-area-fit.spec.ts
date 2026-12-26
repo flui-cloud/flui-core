@@ -211,6 +211,46 @@ describe('an application fitted to a guest area', () => {
       '384Mi',
     );
   });
+
+  it('leaves room for its own pooler beside an application already running at full size', () => {
+    const shop = member(
+      'shop',
+      { request: '20m', limit: '200m' },
+      { request: '32Mi', limit: '128Mi' },
+    );
+    const database = {
+      ...member(
+        'pg',
+        { request: '100m', limit: '1' },
+        { request: '256Mi', limit: '512Mi' },
+      ),
+      pooler: { enabled: true, replicas: 1 },
+    } as unknown as StackMember;
+    const pooler: Footprint = {
+      cpuRequest: 25,
+      cpuLimit: 500,
+      memoryRequest: 32 * MI,
+      memoryLimit: 128 * MI,
+    };
+
+    const fitted = fitStackToArea(
+      database,
+      [database, shop],
+      quota,
+      footprintOf(shop),
+    );
+    const all = total([shop, fitted]);
+
+    expect(all.cpuLimit + pooler.cpuLimit).toBeLessThanOrEqual(
+      parseCpuMillis(quota.cpuLimit),
+    );
+    expect(all.cpuRequest + pooler.cpuRequest).toBeLessThanOrEqual(
+      parseCpuMillis(quota.cpuRequest),
+    );
+    expect(all.memoryRequest + pooler.memoryRequest).toBeLessThanOrEqual(
+      parseStorageQuantityToBytes(quota.memoryRequest),
+    );
+  });
 });
 
 describe('what the pods of an area hold', () => {

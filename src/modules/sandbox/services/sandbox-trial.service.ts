@@ -8,7 +8,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
+import {
+  In,
+  IsNull,
+  LessThanOrEqual,
+  MoreThan,
+  Not,
+  Repository,
+} from 'typeorm';
 import {
   SandboxTrialCohort,
   SandboxTrialEntity,
@@ -20,9 +27,6 @@ import {
   SandboxTenantState,
 } from '../entities/sandbox-tenant.entity';
 import { UserEntity } from '../../auth/entities/user.entity';
-import { ApplicationEntity } from '../../applications/entities/application.entity';
-import { ApplicationStatus } from '../../applications/enums/application-status.enum';
-import { AppManagementService } from '../../applications/services/app-management.service';
 import { isPlaceholderEmail } from '../../auth/utils/placeholder-email.util';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { SandboxTrialLedger } from '../trial/sandbox-trial-ledger';
@@ -34,6 +38,7 @@ import {
   dueReminder,
   endTrial,
   extendTrial,
+  invitationStands,
   remindersAfter,
   trialEmailKey,
 } from '../trial/sandbox-trial.rules';
@@ -47,6 +52,8 @@ import {
 import { SandboxNoticeMailService } from './sandbox-notice-mail.service';
 import { SandboxEntryService } from './sandbox-entry.service';
 import { SandboxReserveService } from './sandbox-reserve.service';
+import { SandboxTrialAppsService } from './sandbox-trial-apps.service';
+import { SandboxGuestAccountsService } from './sandbox-guest-accounts.service';
 import {
   SandboxTrialDto,
   SandboxTrialInvitationResultDto,
@@ -60,13 +67,15 @@ export interface TrialPassSummary {
   reminded: number;
   ended: number;
   noticed: number;
-  postponed: number;
 }
+
+/** After this the end mail is given up: the screens say it, and nothing waited for it. */
+const END_NOTICE_TRIED_MS = 3 * DAY_MS;
 
 /**
  * The operator's side of the trials, and the pass that keeps them: reminders
- * before the end, the end itself, and the mail that has to arrive before an
- * ended trial's applications may be deleted.
+ * before the end, and the end itself, which shuts every way in and stops the
+ * applications whether or not its mail can be delivered.
  */
 @Injectable()
 export class SandboxTrialService {
@@ -81,9 +90,8 @@ export class SandboxTrialService {
     private readonly tenants: Repository<SandboxTenantEntity>,
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
-    @InjectRepository(ApplicationEntity)
-    private readonly applications: Repository<ApplicationEntity>,
-    private readonly apps: AppManagementService,
+    private readonly apps: SandboxTrialAppsService,
+    private readonly accounts: SandboxGuestAccountsService,
     private readonly reserve: SandboxReserveService,
     private readonly ledger: SandboxTrialLedger,
     private readonly notices: SandboxNoticeMailService,
@@ -123,7 +131,7 @@ export class SandboxTrialService {
         users.find((u) => u.id === t.userId) ?? null,
         areas.find((a) => a.userId === t.userId) ?? null,
         counts.get(t.id) ?? 0,
-        this.graceMs,
+        this.config.trial,
         now,
       ),
     );
@@ -133,6 +141,8 @@ export class SandboxTrialService {
     input: { email: string; early?: boolean; days?: number; note?: string },
     byUserId: string | null,
     now = new Date(),
+    /** Send the link again without giving the invitation more time. */
+    again = false,
   ): Promise<SandboxTrialInvitationResultDto> {
     this.assertTrialsOn();
     const key = trialEmailKey(input.email);
@@ -169,11 +179,15 @@ export class SandboxTrialService {
         stoppedAppIds: [],
       });
     const code = newInviteCode();
+    const invitedAt = again && trial.invitedAt ? trial.invitedAt : now;
     Object.assign(trial, {
       cohort,
       days,
+      state: trial.userId
+        ? SandboxTrialState.WAITING
+        : SandboxTrialState.INVITED,
       invitedBy: byUserId,
-      invitedAt: now,
+      invitedAt,
       note: input.note ?? trial.note ?? null,
       inviteCodeHash: inviteCodeHash(code),
     });
@@ -186,6 +200,7 @@ export class SandboxTrialService {
     const mailed = await this.notices.trialInvitation({
       to: input.email.trim(),
       days,
+      validUntil: new Date(invitedAt.getTime() + this.config.trial.inviteMs),
       dashboardUrl: invitationLink(this.entry.origin, code),
     });
     return { trial: await this.dtoOf(saved, now), mailed };
@@ -213,6 +228,13 @@ export class SandboxTrialService {
         code: 'TRIAL_INVITATION_USED',
         message:
           'This invitation is already tied to another account. Sign in with the account you used the first time.',
+      });
+    }
+    if (!invitationStands(invited, this.config.trial.inviteMs, new Date())) {
+      throw new GoneException({
+        code: 'TRIAL_INVITATION_EXPIRED',
+        message:
+          'This invitation has expired. Ask for a new one where you asked the first time.',
       });
     }
     const taken = await this.trials.manager.transaction(async (manager) => {
@@ -253,8 +275,9 @@ export class SandboxTrialService {
       trial,
       asTrialRequest(() => extendTrial(trial, change, now)),
     );
-    if (wasEnded) {
-      await this.startApps(trial.stoppedAppIds);
+    trial.closedAt = null;
+    if (wasEnded && !trial.suspendedAt) {
+      await this.apps.start(trial.stoppedAppIds);
       trial.stoppedAppIds = [];
     }
     const saved = await this.trials.save(trial);
@@ -282,13 +305,57 @@ export class SandboxTrialService {
     return this.dtoOf(saved, now);
   }
 
+  /**
+   * Stops a guest at once: applications stopped, keys gone, nothing can be
+   * changed or deployed. They still sign in and read why. The clock runs on.
+   */
+  async suspend(
+    ref: string,
+    reason: string,
+    byUserId: string | null,
+    now = new Date(),
+  ): Promise<SandboxTrialDto> {
+    this.assertTrialsOn();
+    const trial = await this.resolve(ref);
+    if (trial.suspendedAt) return this.dtoOf(trial, now);
+    trial.suspendedAt = now;
+    trial.suspendedReason = reason.trim();
+    // Written before the applications are asked to stop, so nothing new starts meanwhile.
+    await this.trials.save(trial);
+    if (trial.userId) await this.accounts.revokeKeys(trial.userId);
+    await this.stopInto(trial);
+    const saved = await this.trials.save(trial);
+    await this.record(saved, 'suspend', byUserId, reason, {
+      previousDays: trial.days,
+      previousEndsAt: trial.endsAt,
+    });
+    return this.dtoOf(saved, now);
+  }
+
+  async resume(
+    ref: string,
+    byUserId: string | null,
+    now = new Date(),
+  ): Promise<SandboxTrialDto> {
+    this.assertTrialsOn();
+    const trial = await this.resolve(ref);
+    if (!trial.suspendedAt) return this.dtoOf(trial, now);
+    trial.suspendedAt = null;
+    trial.suspendedReason = null;
+    if (trial.state === SandboxTrialState.ACTIVE) {
+      await this.apps.start(trial.stoppedAppIds);
+      trial.stoppedAppIds = [];
+    }
+    const saved = await this.trials.save(trial);
+    await this.record(saved, 'resume', byUserId, undefined, {
+      previousDays: trial.days,
+      previousEndsAt: trial.endsAt,
+    });
+    return this.dtoOf(saved, now);
+  }
+
   async runPass(now = new Date()): Promise<TrialPassSummary> {
-    const summary: TrialPassSummary = {
-      reminded: 0,
-      ended: 0,
-      noticed: 0,
-      postponed: 0,
-    };
+    const summary: TrialPassSummary = { reminded: 0, ended: 0, noticed: 0 };
     if (!this.config.enabled || !this.config.trial.enabled) return summary;
 
     const running = await this.trials.find({
@@ -313,14 +380,38 @@ export class SandboxTrialService {
     }
 
     const unnoticed = await this.trials.find({
-      where: { state: SandboxTrialState.ENDED, endNoticeAt: IsNull() },
+      where: {
+        state: SandboxTrialState.ENDED,
+        endNoticeAt: IsNull(),
+        endedAt: MoreThan(new Date(now.getTime() - END_NOTICE_TRIED_MS)),
+      },
     });
     for (const trial of unnoticed) {
-      const outcome = await this.deliverEndNotice(trial, now);
-      if (outcome === 'sent') summary.noticed += 1;
-      if (outcome === 'postponed') summary.postponed += 1;
+      if (await this.deliverEndNotice(trial, now)) summary.noticed += 1;
     }
+    await this.keepStopped();
     return summary;
+  }
+
+  /** Whatever could not be stopped at the end or at a suspension is asked again. */
+  private async keepStopped(): Promise<void> {
+    const shut = await this.trials.find({
+      where: [
+        { state: SandboxTrialState.ENDED, closedAt: IsNull() },
+        { suspendedAt: Not(IsNull()), closedAt: IsNull() },
+      ],
+    });
+    for (const trial of shut) {
+      if (await this.stopInto(trial)) await this.trials.save(trial);
+    }
+  }
+
+  private async stopInto(trial: SandboxTrialEntity): Promise<number> {
+    const stopped = await this.apps.stopAll(trial.userId);
+    trial.stoppedAppIds = [
+      ...new Set([...(trial.stoppedAppIds ?? []), ...stopped]),
+    ];
+    return stopped.length;
   }
 
   private async remind(trial: SandboxTrialEntity, now: Date): Promise<boolean> {
@@ -350,97 +441,35 @@ export class SandboxTrialService {
   }
 
   private async finish(trial: SandboxTrialEntity): Promise<SandboxTrialEntity> {
-    const stopped = await this.stopApps(trial.userId);
-    trial.stoppedAppIds = [
-      ...new Set([...(trial.stoppedAppIds ?? []), ...stopped]),
-    ];
+    // The end stands before anything else is tried: from here nothing new starts.
+    await this.trials.save(trial);
+    if (trial.userId) await this.accounts.revokeKeys(trial.userId);
+    const stopped = await this.stopInto(trial);
     const saved = await this.trials.save(trial);
     await this.alignArea(saved);
     this.logger.log(
-      `Trial ${saved.id} ended; ${stopped.length} application(s) stopped`,
+      `Trial ${saved.id} ended; ${stopped} application(s) stopped`,
     );
     return saved;
   }
 
-  /**
-   * The end mail has to arrive before anything is deleted. Until it does, the
-   * area's deadline moves so that at least a day is left after a delivery. An
-   * address nobody can mail is not waited for: the screen told them already.
-   */
+  /** Tried until it is delivered or given up; the end and the removal never wait for it. */
   private async deliverEndNotice(
     trial: SandboxTrialEntity,
     now: Date,
-  ): Promise<'sent' | 'postponed' | 'unreachable'> {
+  ): Promise<boolean> {
     const to = await this.reachableEmail(trial);
-    if (!to || !trial.endsAt) return 'unreachable';
-    const area = trial.userId
-      ? await this.reserve.findActiveForUser(trial.userId)
-      : null;
-    const keptUntil = new Date(
-      Math.max(
-        areaDeadline(trial.endsAt, this.graceMs).getTime(),
-        area?.expiresAt?.getTime() ?? 0,
-        now.getTime() + DAY_MS,
-      ),
-    );
+    if (!to || !trial.endsAt) return false;
+    const keptUntil = areaDeadline(trial.endsAt, this.graceMs);
     const sent = await this.notices.trialEnded({
       to,
-      keptUntil,
+      keptUntil: keptUntil.getTime() > now.getTime() ? keptUntil : null,
       dashboardUrl: this.entry.origin,
     });
-    if (sent) {
-      trial.endNoticeAt = now;
-      await this.trials.save(trial);
-      if (area && (area.expiresAt?.getTime() ?? 0) < keptUntil.getTime()) {
-        await this.reserve.setDeadline(area.id, keptUntil);
-      }
-      return 'sent';
-    }
-    const floor = now.getTime() + DAY_MS;
-    if (area && (area.expiresAt?.getTime() ?? 0) < floor) {
-      await this.reserve.setDeadline(area.id, new Date(floor));
-      this.logger.warn(
-        `The end of trial ${trial.id} could not be mailed; its area stays one more day`,
-      );
-    }
-    return 'postponed';
-  }
-
-  private async stopApps(userId: string | null): Promise<string[]> {
-    const apps = await this.appsOf(userId);
-    const stopped: string[] = [];
-    for (const app of apps) {
-      if (app.status === ApplicationStatus.STOPPED) continue;
-      try {
-        await this.apps.stop(app.id);
-        stopped.push(app.id);
-      } catch (error) {
-        this.logger.warn(`Could not stop ${app.id}: ${msg(error)}`);
-      }
-    }
-    return stopped;
-  }
-
-  private async startApps(ids: string[]): Promise<void> {
-    for (const id of ids ?? []) {
-      await this.apps.start(id).catch((error: unknown) => {
-        this.logger.warn(`Could not start ${id} again: ${msg(error)}`);
-      });
-    }
-  }
-
-  private async appsOf(userId: string | null): Promise<ApplicationEntity[]> {
-    if (!userId) return [];
-    const area = await this.reserve.findActiveForUser(userId);
-    if (!area) return [];
-    return this.applications.find({
-      where: {
-        clusterId: area.clusterId,
-        k8sNamespace: area.namespace,
-        deletedAt: IsNull(),
-      },
-      select: { id: true, status: true },
-    });
+    if (!sent) return false;
+    trial.endNoticeAt = now;
+    await this.trials.save(trial);
+    return true;
   }
 
   private async alignArea(trial: SandboxTrialEntity): Promise<void> {
@@ -488,7 +517,7 @@ export class SandboxTrialService {
 
   private async record(
     trial: SandboxTrialEntity,
-    kind: 'extend' | 'end' | 'invite',
+    kind: SandboxTrialExtensionEntity['kind'],
     byUserId: string | null,
     note: string | undefined,
     before: { previousDays: number; previousEndsAt: Date | null },
@@ -541,7 +570,7 @@ export class SandboxTrialService {
       user,
       area,
       counts.get(trial.id) ?? 0,
-      this.graceMs,
+      this.config.trial,
       now,
     );
   }

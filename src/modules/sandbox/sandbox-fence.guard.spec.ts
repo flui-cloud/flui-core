@@ -7,6 +7,7 @@ jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
 
+import { SANDBOX_SIGN_IN_REQUIRED_CODE } from './constants/sandbox-visitor';
 import {
   Controller,
   Delete,
@@ -256,20 +257,26 @@ describe('SandboxFenceGuard over HTTP', () => {
      */
     it('reads platform variables from the example world, never the handler', async () => {
       visitor();
-      const res = await http()
-        .get('/variables/clusters/c1/namespaces/flui-system')
-        .expect(200);
+      const example = '/variables/clusters/example-cluster-1/namespaces';
+      const res = await http().get(`${example}/flui-system`).expect(200);
       expect(res.body).toEqual([]);
-      const own = await http()
-        .get('/variables/clusters/c1/namespaces/default')
-        .expect(200);
-      expect(Array.isArray(own.body)).toBe(true);
+      const own = await http().get(`${example}/default`).expect(200);
       expect(own.body.length).toBeGreaterThan(0);
-      await http().get('/variables/clusters/c2/namespaces/default').expect(403);
       const write = await http()
-        .put('/variables/clusters/c1/namespaces/flui-system/flui-secrets')
-        .expect(403);
-      expect(write.body.code).toBe(SANDBOX_STAND_IN_WRITE_CODE);
+        .put(`${example}/flui-system/flui-secrets`)
+        .expect(401);
+      expect(write.body.code).toBe(SANDBOX_SIGN_IN_REQUIRED_CODE);
+    });
+
+    it('answers a visitor alike for a cluster of this installation and for one that never existed', async () => {
+      visitor();
+      const [real, invented] = await Promise.all(
+        ['c1', 'c-never-was'].map((id) =>
+          http().get(`/variables/clusters/${id}/namespaces/default`),
+        ),
+      );
+      expect(real.status).toBe(404);
+      expect(real.body).toEqual(invented.body);
     });
 
     /**
@@ -308,12 +315,8 @@ describe('SandboxFenceGuard over HTTP', () => {
       await http().get('/applications/app-1/logs').expect(200);
     });
 
-    /**
-     * The example cluster is the one other id a guest may name, and only on a
-     * route the example world answers: the scaling group's page reads its
-     * machines. Anywhere else the id is refused like any cluster not its own.
-     */
-    it('names the example cluster only where the example world answers', async () => {
+    /** The example cluster is the one id a visitor may name, on every route. */
+    it('shows a visitor the example cluster and its machines, never this one', async () => {
       visitor();
       const res = await http()
         .get('/infrastructure/clusters/example-cluster-1/nodes')
@@ -324,8 +327,9 @@ describe('SandboxFenceGuard over HTTP', () => {
       expect(res.headers['x-flui-sandbox-level']).toBe('stand-in');
       await http()
         .get('/infrastructure/clusters/example-cluster-1')
-        .expect(403);
-      await http().get('/infrastructure/clusters/c2/nodes').expect(403);
+        .expect(200);
+      await http().get('/infrastructure/clusters/c1/nodes').expect(404);
+      await http().get('/infrastructure/clusters/c2/nodes').expect(404);
     });
 
     /**

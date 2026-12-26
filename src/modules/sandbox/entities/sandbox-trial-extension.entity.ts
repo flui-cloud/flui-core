@@ -20,7 +20,7 @@ export class SandboxTrialExtensionEntity {
   byUserId: string | null;
 
   @Column({ type: 'varchar', length: 16 })
-  kind: 'extend' | 'end' | 'invite';
+  kind: 'extend' | 'end' | 'invite' | 'suspend' | 'resume';
 
   @Column({ type: 'int' })
   previousDays: number;

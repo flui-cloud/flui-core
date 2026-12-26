@@ -13,10 +13,12 @@ import { CatalogController } from './catalog.controller';
  * from the catalog.
  */
 describe('installing from a manifest of your own', () => {
-  const build = (isSandbox: boolean) => {
-    const installer = {
-      install: jest.fn(async () => ({ install: { id: 'i1' } })),
-    };
+  const build = (
+    isSandbox: boolean,
+    install: () => Promise<unknown> = async () => ({ install: { id: 'i1' } }),
+  ) => {
+    const installer = { install: jest.fn(install) };
+    const trialFit = { assertFits: jest.fn(async () => undefined) };
     const controller = new CatalogController(
       {
         upsertFromYaml: jest.fn(async () => ({ slug: 'mine', name: 'Mine' })),
@@ -27,11 +29,14 @@ describe('installing from a manifest of your own', () => {
       {} as never,
       { assertCanCreate: jest.fn(async () => ({ isSandbox })) } as never,
       {} as never,
+      undefined,
+      undefined,
+      trialFit as never,
     );
     jest
       .spyOn(controller as never, 'toResponse' as never)
       .mockImplementation((() => ({})) as never);
-    return { controller, installer };
+    return { controller, installer, trialFit };
   };
   const req = { user: { userId: 'u1', email: 'u1@example.com' } } as never;
   const body = {
@@ -58,5 +63,20 @@ describe('installing from a manifest of your own', () => {
       Record<string, unknown>,
     ];
     expect(dto.allowMasterPlacement).toBe(true);
+  });
+
+  it('holds a guest to their own space before anything is queued', async () => {
+    const { controller, installer, trialFit } = build(true);
+    trialFit.assertFits.mockRejectedValueOnce(new Error('too big'));
+    await expect(controller.installFromYaml(body, req)).rejects.toThrow(
+      'too big',
+    );
+    expect(installer.install).not.toHaveBeenCalled();
+  });
+
+  it('never measures anyone else against a trial space', async () => {
+    const { controller, trialFit } = build(false);
+    await controller.installFromYaml(body, req);
+    expect(trialFit.assertFits).not.toHaveBeenCalled();
   });
 });

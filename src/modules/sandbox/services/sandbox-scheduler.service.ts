@@ -1,5 +1,8 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { SandboxTrialService } from './sandbox-trial.service';
+import { SandboxGuestAccountsService } from './sandbox-guest-accounts.service';
+import { SandboxTrialClosingService } from './sandbox-trial-closing.service';
+import { SandboxTrialRequestsService } from './sandbox-trial-requests.service';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { SandboxCapacityService } from './sandbox-capacity.service';
@@ -10,6 +13,8 @@ import { SandboxNoticeService } from './sandbox-notice.service';
 import { SandboxCapacityAlertService } from './sandbox-capacity-alert.service';
 import { SandboxTenantState } from '../entities/sandbox-tenant.entity';
 import { SandboxStorageQuotaService } from './sandbox-storage-quota.service';
+import { SandboxSeatsService } from './sandbox-seats.service';
+import { SandboxSleepService } from './sandbox-sleep.service';
 import { SandboxWaitlistService } from './sandbox-waitlist.service';
 
 /**
@@ -35,6 +40,7 @@ export class SandboxSchedulerService {
   private sweeping = false;
   private capping = false;
   private trialPass = false;
+  private measuring = false;
 
   constructor(
     private readonly reserve: SandboxReserveService,
@@ -47,6 +53,11 @@ export class SandboxSchedulerService {
     @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
     private readonly waitlist: SandboxWaitlistService,
     @Optional() private readonly trials?: SandboxTrialService,
+    @Optional() private readonly accounts?: SandboxGuestAccountsService,
+    @Optional() private readonly closing?: SandboxTrialClosingService,
+    @Optional() private readonly requests?: SandboxTrialRequestsService,
+    @Optional() private readonly seats?: SandboxSeatsService,
+    @Optional() private readonly sleep?: SandboxSleepService,
   ) {}
 
   private warnedGone = false;
@@ -120,12 +131,16 @@ export class SandboxSchedulerService {
     if (!this.config.enabled || !this.trials || this.trialPass) return;
     this.trialPass = true;
     try {
-      const done = await this.trials.runPass();
-      if (done.reminded + done.ended + done.noticed + done.postponed > 0) {
-        this.logger.log(
-          `Trials: ${done.reminded} reminded, ${done.ended} ended, ${done.noticed} told of their end, ${done.postponed} kept a day longer for an undelivered end mail`,
-        );
-      }
+      const done = {
+        ...(await this.trials.runPass()),
+        ...(await this.closing?.runPass()),
+        asleep: (await this.sleep?.sleepIdle()) ?? 0,
+        invited: (await this.requests?.inviteWaiting()) ?? 0,
+      };
+      const said = Object.entries(done)
+        .filter(([, count]) => count > 0)
+        .map(([what, count]) => `${count} ${what}`);
+      if (said.length > 0) this.logger.log(`Trials: ${said.join(', ')}`);
     } catch (error) {
       this.logger.error(
         `Trial pass failed: ${error instanceof Error ? error.message : String(error)}`,
@@ -135,11 +150,28 @@ export class SandboxSchedulerService {
     }
   }
 
+  /** How many spaces the memory really in use has room for, read again every minute. */
+  @Cron(CronExpression.EVERY_MINUTE)
+  async measureSeats(): Promise<void> {
+    if (!this.config.enabled || !this.seats || this.measuring) return;
+    if (!(await this.sandboxClusterThere())) return;
+    this.measuring = true;
+    try {
+      await this.seats.measure();
+    } catch (error) {
+      this.logger.warn(
+        `Memory of the guests' cluster not read: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      this.measuring = false;
+    }
+  }
+
   @Cron(CronExpression.EVERY_HOUR)
   async deleteIdleGuests(): Promise<void> {
     if (!this.config.enabled) return;
     try {
-      await this.tenants.deleteIdleGuestAccounts();
+      await this.accounts?.deleteIdle();
     } catch (error) {
       this.logger.error(
         `Idle guest sweep failed: ${error instanceof Error ? error.message : String(error)}`,

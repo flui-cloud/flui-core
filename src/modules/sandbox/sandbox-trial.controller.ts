@@ -20,7 +20,8 @@ import { Public } from '../auth/decorators/public.decorator';
 import { SANDBOX_CONFIG, SandboxConfig } from './sandbox.config';
 import { assertRequestToken } from './trial/sandbox-trial-request-token';
 import { SandboxTrialService } from './services/sandbox-trial.service';
-import { endOfDay } from './trial/sandbox-trial.rules';
+import { SandboxTrialRequestsService } from './services/sandbox-trial-requests.service';
+import { DAY_MS, endOfDay } from './trial/sandbox-trial.rules';
 import {
   EndSandboxTrialDto,
   ExtendSandboxTrialDto,
@@ -31,6 +32,8 @@ import {
   SandboxTrialInvitationResultDto,
   SandboxTrialRedemptionDto,
   SandboxTrialRequestResultDto,
+  SandboxTrialSpacesDto,
+  SuspendSandboxTrialDto,
 } from './dto/sandbox-trial.dto';
 import {
   SANDBOX_GUEST_REQUEST,
@@ -51,6 +54,7 @@ const REF_PARAM = {
 export class SandboxTrialController {
   constructor(
     private readonly trials: SandboxTrialService,
+    private readonly requests: SandboxTrialRequestsService,
     @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
   ) {}
 
@@ -59,7 +63,7 @@ export class SandboxTrialController {
   @ApiOperation({
     summary: 'Every trial: who, how long, how much is left, and its space',
     description:
-      'Newest first. `endNotice: pending` on an ended trial means its end could not be mailed yet, and its space is kept until it is.',
+      'Newest first. `closedAt` on an ended trial means its space and its account were confirmed deleted.',
   })
   @ApiResponse({ status: 200, type: SandboxTrialDto, isArray: true })
   list(): Promise<SandboxTrialDto[]> {
@@ -89,7 +93,7 @@ export class SandboxTrialController {
     summary:
       'Invite a person who asked for a trial, on behalf of the trial front door',
     description:
-      'For the service that takes trial requests and invites without a person in between. It proves itself with the trial request token (Settings › Demo, `flui sandbox requests`, or `SANDBOX_TRIAL_REQUEST_TOKEN`) as a bearer token and can do nothing else: no length of its own, no extension, no end. Answers 404 while no token is configured, and 409 when the address already has a trial running.',
+      'For the service that takes trial requests and invites without a person in between. While a space is free the address is invited and the space kept for it; otherwise it joins the waiting list and is invited when one is free. The service proves itself with the trial request token (Settings › Demo, `flui sandbox requests`, or `SANDBOX_TRIAL_REQUEST_TOKEN`) as a bearer token and can do nothing else: no length of its own, no extension, no end. Answers 404 while no token is configured, and 409 when the address already has a trial running.',
   })
   @ApiResponse({ status: 200, type: SandboxTrialRequestResultDto })
   async request(
@@ -97,11 +101,28 @@ export class SandboxTrialController {
     @Headers('authorization') authorization?: string,
   ): Promise<SandboxTrialRequestResultDto> {
     assertRequestToken(this.config.trial.requestTokenHash, authorization);
-    const { mailed } = await this.trials.invite(
-      { email: body.email, note: body.note },
-      null,
-    );
-    return { mailed };
+    return this.requests.request({ email: body.email, note: body.note });
+  }
+
+  @Get('requests/spaces')
+  @Public()
+  @ApiOperation({
+    summary: 'Whether a trial asked for now would start with an invitation',
+    description:
+      'For the service that takes trial requests, with the same token as `POST /sandbox/trials/requests`. Says free or full, never how many.',
+  })
+  @ApiResponse({ status: 200, type: SandboxTrialSpacesDto })
+  async spaces(
+    @Headers('authorization') authorization?: string,
+  ): Promise<SandboxTrialSpacesDto> {
+    const { trial } = this.config;
+    assertRequestToken(trial.requestTokenHash, authorization);
+    const free = this.config.enabled && (await this.requests.spacesFree()) > 0;
+    return {
+      spaces: free ? 'free' : 'full',
+      trialDays: trial.days,
+      invitationDays: Math.round(trial.inviteMs / DAY_MS),
+    };
   }
 
   @Post('invitations/redeem')
@@ -151,13 +172,48 @@ export class SandboxTrialController {
     );
   }
 
+  @Post(':ref/suspend')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission(IAM_PERMISSION.SANDBOX_TRIALS)
+  @ApiOperation({
+    summary: 'Stop a guest at once',
+    description:
+      'Applications stopped, keys revoked, and nothing can be changed or deployed until the trial is resumed. The guest still signs in and reads the reason. The clock of the trial runs on.',
+  })
+  @ApiParam(REF_PARAM)
+  @ApiResponse({ status: 200, type: SandboxTrialDto })
+  suspend(
+    @Param('ref') ref: string,
+    @Body() body: SuspendSandboxTrialDto,
+    @Req() req: Request,
+  ): Promise<SandboxTrialDto> {
+    return this.trials.suspend(ref, body.reason, actor(req));
+  }
+
+  @Post(':ref/resume')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission(IAM_PERMISSION.SANDBOX_TRIALS)
+  @ApiOperation({
+    summary: 'Open a suspended trial again',
+    description:
+      'Its applications start again. Keys revoked by the suspension do not come back.',
+  })
+  @ApiParam(REF_PARAM)
+  @ApiResponse({ status: 200, type: SandboxTrialDto })
+  resume(
+    @Param('ref') ref: string,
+    @Req() req: Request,
+  ): Promise<SandboxTrialDto> {
+    return this.trials.resume(ref, actor(req));
+  }
+
   @Post(':ref/end')
   @HttpCode(HttpStatus.OK)
   @RequirePermission(IAM_PERMISSION.SANDBOX_TRIALS)
   @ApiOperation({
     summary: 'End a trial now',
     description:
-      'The same end the clock would bring: applications stopped, the space kept for the grace period, the person mailed.',
+      'The same end the clock would bring: keys revoked, applications stopped, the space kept for the grace period if there is one, the person mailed.',
   })
   @ApiParam(REF_PARAM)
   @ApiResponse({ status: 200, type: SandboxTrialDto })

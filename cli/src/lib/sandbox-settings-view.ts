@@ -33,9 +33,17 @@ export function sandboxSettingsLines(s: SandboxSettings): string[] {
     `   Demo       ${s.enabled ? 'on' : chalk.red('off in the environment')}`,
     `   New areas  ${door} ${from(s.acceptingClaimsSource)}`,
     `   Cluster    ${cluster} ${from(s.clusterSource)}`,
-    `   Areas      at most ${slots} ${from(s.maxSlotsSource)}; ${s.claimedAreas} held now`,
+    `   Areas      at most ${slots} ${from(s.maxSlotsSource)}; ${s.claimedAreas} held now${inMemory(s)}`,
     ...requestLines(s),
   ];
+}
+
+/** Absent on an older installation, null while the cluster cannot be read. */
+function inMemory(s: SandboxSettings): string {
+  const { slotsInMemory: room } = s;
+  if (room === undefined || room === null) return '';
+  const text = `; the memory in use has room for ${room}`;
+  return room < s.maxSlots ? chalk.yellow(text) : text;
 }
 
 /** Older installations do not report the request settings: no line then. */

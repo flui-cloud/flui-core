@@ -250,6 +250,7 @@ export function exampleScalingGroup(
     shapes: SHAPES.map((s) => s.serverType),
     strategy: 'cheapest',
     settleSeconds: 120,
+    memoryTriggerPercent: null,
     limits: { hourlyBillingOnly: true, maxMonthlyCost: CEILING_EUR },
     provision: 'automatic',
     standingOrders: [],

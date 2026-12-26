@@ -18,3 +18,13 @@ export function visitorGone(): UnauthorizedException {
     message: 'This visit has ended. Open the demo again.',
   });
 }
+
+export const GUEST_REMOVED_CODE = 'GUEST_REMOVED';
+
+export function guestRemoved(): UnauthorizedException {
+  return new UnauthorizedException({
+    statusCode: 401,
+    code: GUEST_REMOVED_CODE,
+    message: 'This trial is over and its account was deleted.',
+  });
+}

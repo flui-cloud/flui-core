@@ -81,7 +81,22 @@ describe('egress policy', () => {
         '169.254.0.0/16',
       ]),
     );
-    expect(open.spec.egress[0].ports).toBeUndefined();
+    const reaches = (port: number, protocol = 'TCP') =>
+      (
+        open.spec.egress[0].ports as Array<{
+          protocol: string;
+          port: number;
+          endPort?: number;
+        }>
+      ).some(
+        (p) =>
+          p.protocol === protocol &&
+          port >= p.port &&
+          port <= (p.endPort ?? p.port),
+      );
+    expect([22, 80, 443, 465, 587, 5432].every((p) => reaches(p))).toBe(true);
+    expect(reaches(53, 'UDP')).toBe(true);
+    expect(reaches(25)).toBe(false);
 
     const restricted = load(
       buildEgressNetworkPolicy(
@@ -113,6 +128,7 @@ describe('egress policy', () => {
     expect(describeEgress(null)).toBe(
       'Outbound traffic is open on every port.',
     );
+    expect(describeEgress(null, true)).toContain('every port but 25');
     expect(describeEgress({ ports: parseEgressPorts('80,443,53/udp') })).toBe(
       'Outbound traffic leaving the cluster is allowed on ports 53/udp, 80, 443; for any other port ask your administrator.',
     );

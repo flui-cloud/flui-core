@@ -44,7 +44,13 @@ function make(existingKey: boolean, areas: string[] = ['p-area-1']) {
       }),
     } as never,
     { find: async () => areas.map((namespace) => ({ namespace })) } as never,
-    { clusterId: 'c1', notice, allowMasterPlacement: false } as never,
+    {
+      clusterId: 'c1',
+      notice,
+      allowMasterPlacement: false,
+      trial: { enabled: true },
+      sleepAfterMs: 1,
+    } as never,
   );
   return { service, applied };
 }
@@ -82,7 +88,7 @@ describe('trial notice on the sandbox cluster', () => {
     expect(holding?.spec.errors).toEqual({
       status: ['502-503'],
       service: { name: 'flui-trial-notice', port: 80 },
-      query: '/holding',
+      query: '/holding?url={url}',
     });
     const env = applied.find((m) => m.kind === 'Deployment')?.spec.template.spec
       .containers[0].env;
@@ -110,6 +116,19 @@ describe('trial notice on the sandbox cluster', () => {
     });
     expect(env.some((e: any) => e.name === 'NOTICE_ABUSE_URL')).toBe(false);
     expect(deployment.spec.template.spec.tolerations).toBeUndefined();
+  });
+
+  it('knows where to ask about a sleeping space only when told', () => {
+    const asks = (url: string | null) =>
+      JSON.parse(
+        buildNoticeDeployment('img:1', notice, false, null, url),
+      ).spec.template.spec.containers[0].env.find(
+        (e: any) => e.name === 'SPACES_API_URL',
+      );
+    expect(asks('https://api.example.com/api/v1')?.value).toBe(
+      'https://api.example.com/api/v1',
+    );
+    expect(asks(null)).toBeUndefined();
   });
 
   it('may run on the master only where guests may', () => {

@@ -98,8 +98,15 @@ export function formatEgressPorts(ports: EgressPort[]): string {
 }
 
 /** What a person or an agent is told about the rule their applications live under. */
-export function describeEgress(policy: EgressPolicy | null): string {
-  if (!policy) return 'Outbound traffic is open on every port.';
+export function describeEgress(
+  policy: EgressPolicy | null,
+  guest = false,
+): string {
+  if (!policy) {
+    return guest
+      ? 'Outbound traffic is open on every port but 25: send mail through a provider, on 465 or 587.'
+      : 'Outbound traffic is open on every port.';
+  }
   if (policy.ports.length === 0) {
     return 'Outbound traffic leaving the cluster is closed on every port; ask your administrator to open one.';
   }
@@ -113,6 +120,22 @@ export function describeEgress(policy: EgressPolicy | null): string {
 export function clusterInternalCidrs(nodeNetwork?: string | null): string[] {
   return [...CLUSTER_RESERVED_CIDRS, ...(nodeNetwork ? [nodeNetwork] : [])];
 }
+
+/**
+ * What a guest area may reach while no rule is set: every port but 25, where
+ * mail is handed from server to server. A stranger's container there gets the
+ * installation's addresses listed as a source of spam; a mail provider is
+ * reached with an account, on 465 or 587, and stays open.
+ */
+const GUEST_DEFAULT_PORTS = `        - protocol: TCP
+          port: 1
+          endPort: 24
+        - protocol: TCP
+          port: 26
+          endPort: 65535
+        - protocol: UDP
+          port: 1
+          endPort: 65535`;
 
 function portLines(ports: EgressPort[]): string {
   return ports
@@ -163,7 +186,7 @@ ${excepted}`
     );
   }
   if (!policy) {
-    rules.push(internet);
+    rules.push(`${internet}\n      ports:\n${GUEST_DEFAULT_PORTS}`);
   } else if (policy.ports.length > 0) {
     rules.push(`${internet}\n      ports:\n${portLines(policy.ports)}`);
   }

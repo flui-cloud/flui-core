@@ -5,6 +5,10 @@ jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
 
 import { SandboxController } from './sandbox.controller';
+import {
+  findVisitorStandIn,
+  isVisitorReadForReal,
+} from './stand-in/sandbox-showcase';
 import { loadSandboxConfig } from './sandbox.config';
 
 describe('GET /sandbox/limits and the visitor', () => {
@@ -27,5 +31,18 @@ describe('GET /sandbox/limits and the visitor', () => {
 
   it('answers the flag on every rule', () => {
     for (const r of limits.allowed) expect(typeof r.visitor).toBe('boolean');
+  });
+
+  it('lists for a visitor exactly what the guard lets through', () => {
+    for (const pattern of limits.visitorReads) {
+      expect(
+        !!findVisitorStandIn('GET', pattern, true) ||
+          isVisitorReadForReal(pattern, true) ||
+          pattern.includes(':'),
+      ).toBe(true);
+    }
+    expect(limits.visitorReads).toContain('/backups/platform/readiness');
+    expect(limits.visitorReads).not.toContain('/observability/now');
+    expect(limits.visitorReads).not.toContain('/platform/updates');
   });
 });

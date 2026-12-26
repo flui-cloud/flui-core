@@ -70,9 +70,12 @@ export default class SandboxList extends Command {
 
     this.log('');
     for (const t of rows) {
+      const asleep = t.asleepSince
+        ? chalk.dim(`, asleep since ${when(t.asleepSince)}`)
+        : '';
       const age =
         t.state === 'claimed'
-          ? `expires ${when(t.expiresAt)}`
+          ? `expires ${when(t.expiresAt)}${asleep}`
           : chalk.dim(`created ${when(t.createdAt)}`);
       this.log(
         `   ${chalk.bold(t.namespace.padEnd(28))} ${colorState(t.state).padEnd(24)} ${age}`,

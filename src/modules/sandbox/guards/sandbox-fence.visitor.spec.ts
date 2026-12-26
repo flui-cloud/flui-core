@@ -105,6 +105,8 @@ const access = (over: Partial<PrincipalAccess>): PrincipalAccess => ({
   ...over,
 });
 
+import { SANDBOX_NOT_IN_SHOWCASE_CODE } from '../stand-in/sandbox-showcase';
+
 describe('SandboxFenceGuard and a visitor who has not signed in', () => {
   let app: INestApplication;
   let resolved: PrincipalAccess;
@@ -152,8 +154,9 @@ describe('SandboxFenceGuard and a visitor who has not signed in', () => {
       resolved = access({ isSandbox: true, isVisitor: true });
     });
 
-    it('reads what a guest reads', async () => {
-      await http().get('/applications/app-1/logs').expect(200);
+    it('is never let through to a handler that reads an application', async () => {
+      const res = await http().get('/applications/app-1/logs').expect(403);
+      expect(res.body.code).toBe(SANDBOX_NOT_IN_SHOWCASE_CODE);
     });
 
     it.each([

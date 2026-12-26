@@ -13,7 +13,6 @@ import {
 } from '../interfaces/policy-engine.interface';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { IamPrincipal, principalFromUser } from '../interfaces/iam.types';
-import { SANDBOX_GUEST_REQUEST } from '../../sandbox/guards/sandbox-fence.guard';
 import { isSandboxStandInRequest } from '../../sandbox/stand-in/sandbox-stand-in';
 import { isSafeVerb } from '../constants/iam-sections';
 import { IS_PUBLIC_KEY } from '../../auth/decorators/public.decorator';
@@ -58,11 +57,10 @@ export class SectionAccessGuard implements CanActivate {
       method?: string;
       route?: { path?: string };
       path?: string;
-      [SANDBOX_GUEST_REQUEST]?: unknown;
     }>();
     // Answered from the example world before the handler is reached; there is no
     // section behind it to gate.
-    if (req[SANDBOX_GUEST_REQUEST] && isSandboxStandInRequest(req)) return true;
+    if (isSandboxStandInRequest(req)) return true;
 
     const user = req.user;
     if (!user) throw new ForbiddenException('Unauthenticated');

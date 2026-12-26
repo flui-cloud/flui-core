@@ -32,6 +32,7 @@ import {
   SANDBOX_GUEST_REQUEST,
   SandboxGuestRequest,
 } from './guards/sandbox-fence.guard';
+import { SandboxSleepService } from './services/sandbox-sleep.service';
 import { SANDBOX_ACTIVITY, SandboxActivity } from './gate/sandbox-activity';
 
 /**
@@ -51,6 +52,7 @@ export class SandboxClaimController {
     @Optional()
     @Inject(SANDBOX_SPACE)
     private readonly space?: SandboxSpaceReader,
+    @Optional() private readonly sleep?: SandboxSleepService,
   ) {}
 
   /**
@@ -67,6 +69,22 @@ export class SandboxClaimController {
   async keep(@Req() req: Request): Promise<SandboxSessionDto> {
     const user = req.user as AuthenticatedUser | undefined;
     if (user?.userId) await this.activity.touch(user.userId);
+    const session = await this.session(req);
+    if (!session) throw new NotFoundException('You are not a demo guest');
+    return session;
+  }
+
+  @Post('wake')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Start the applications of your demo space again after it slept',
+    description:
+      'Starts what going to sleep stopped, databases first. Does nothing to a space that is awake.',
+  })
+  @ApiResponse({ status: 200, type: SandboxSessionDto })
+  async wake(@Req() req: Request): Promise<SandboxSessionDto> {
+    const user = req.user as AuthenticatedUser | undefined;
+    if (user?.userId) await this.sleep?.wakeOf(user.userId);
     const session = await this.session(req);
     if (!session) throw new NotFoundException('You are not a demo guest');
     return session;
@@ -155,6 +173,7 @@ export class SandboxClaimController {
       ttlHours: this.config.ttlHours,
       workloadTtlHours: this.config.workloadTtlHours,
       appsKeptUntil: appsKeptUntil(tenant, this.config.workloadIdleMs),
+      asleepSince: tenant?.asleepSince?.toISOString() ?? null,
       loginUrl: this.entry.origin,
       catalogExcluded: trialExcludedCatalog(),
     };

@@ -1,0 +1,62 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`what a visitor of the demo is served reads for real only what names no application, server or other person 1`] = `
+[
+  "/auth/me",
+  "/me/permissions",
+  "/me/sections",
+  "/version",
+  "/health/**",
+  "/sandbox/limits",
+  "/sandbox/session",
+  "/sandbox/space",
+  "/sandbox/space/estimate",
+  "/sandbox/visitor/upgrade/providers",
+  "/templates",
+  "/images/profiles",
+  "/catalog",
+  "/catalog/:slug",
+  "/catalog/:slug/yaml",
+  "/catalog/building-blocks",
+  "/auth/api-key-groups",
+  "/auth/api-keys",
+  "/auth/agent-skill",
+  "/agent/proposals",
+  "/agent/proposals/:id",
+  "/agent/concessions",
+  "/agent/activity",
+  "/agent/activity/identities",
+  "/agent/activity/:id",
+  "/management/providers/:provider/logo",
+  "/assistant/v1/info",
+  "/assistant/v1/recommendations",
+  "/assistant/v1/usage",
+  "/repositories/github/setup/status",
+  "/repositories/github/status",
+]
+`;
+
+exports[`what a visitor of the demo is served sorts every read a guest has into example, own session, or refused 1`] = `
+[
+  "/me/**",
+  "/applications/:id/**",
+  "/catalog/:slug/clients",
+  "/catalog/installs/:id",
+  "/infrastructure/operations/:id",
+  "/sandbox/space/vulnerabilities",
+  "/agent/concessions/:id/operations",
+  "/account",
+  "/account/password-policy",
+  "/repositories/github-app/install-url",
+  "/repositories/github-app/packages-pat/status",
+  "/repositories/github-app/installations/mine",
+  "/repositories/github/search/public",
+  "/repositories/github/public/branches",
+  "/repositories/available",
+  "/repositories/:id",
+  "/repositories/:id/branches",
+  "/repositories/:id/commits",
+  "/repositories/:id/check-dockerfile",
+  "/repositories/:id/manifests",
+]
+`;

@@ -1,5 +1,7 @@
 import { SandboxSlotGateService } from './sandbox-slot-gate';
 import { loadSandboxConfig } from '../sandbox.config';
+import { MemoryRepository, matches } from '../testing/memory-repository';
+import { SandboxTrialLedger } from '../trial/sandbox-trial-ledger';
 import { SandboxTenantState } from '../entities/sandbox-tenant.entity';
 
 type Area = {
@@ -27,17 +29,13 @@ const build = (
   waiting: Waiting[] = [],
 ) => {
   const projectUpdates: Array<{ where: unknown; set: unknown }> = [];
-  const matches = (a: Area, where: Record<string, unknown>) =>
-    Object.entries(where).every(([k, v]) => {
-      if (v && typeof v === 'object')
-        return (a as Record<string, unknown>)[k] != null;
-      return (a as Record<string, unknown>)[k] === v;
-    });
   const tenants = {
     findOne: async ({ where }: { where: Record<string, unknown> }) =>
       areas.find((a) => matches(a, where)) ?? null,
     count: async ({ where }: { where: Record<string, unknown> }) =>
       areas.filter((a) => matches(a, where)).length,
+    find: async ({ where }: { where: Record<string, unknown> }) =>
+      areas.filter((a) => matches(a, where)),
     update: async (id: string, set: Partial<Area>) => {
       Object.assign(areas.find((a) => a.id === id)!, set);
     },
@@ -353,19 +351,20 @@ describe('SandboxSlotGateService with trials', () => {
     trial: Record<string, unknown>,
     areas: Area[] = [area({ id: 'a1' })],
     env: Record<string, string> = {},
+    others: Record<string, unknown>[] = [],
   ) => {
     const built = build(areas, env);
     const started: unknown[] = [];
-    (built.gate as unknown as { trials: unknown }).trials = {
-      ensureFor: async () => trial,
-      ended: () => ({ code: 'SANDBOX_TRIAL_ENDED' }),
-      areaDeadlineFor: (t: { days: number }, now: Date) =>
-        new Date(now.getTime() + (t.days + 14) * DAY),
-      start: async (t: unknown) => {
-        started.push(t);
-        return t;
-      },
+    const ledger = new SandboxTrialLedger(
+      new MemoryRepository([trial, ...others]) as never,
+      loadSandboxConfig({ SANDBOX_ENABLED: 'true', ...env }),
+    );
+    ledger.ensureFor = async () => trial as never;
+    ledger.start = async (t) => {
+      started.push(t);
+      return t;
     };
+    (built.gate as unknown as { trials: unknown }).trials = ledger;
     return { ...built, started };
   };
 
@@ -422,8 +421,109 @@ describe('SandboxSlotGateService with trials', () => {
       area({ id: 'a1', state: SandboxTenantState.CLAIMED, userId: 'u1' }),
     ]);
     await expect(gate.assertCanCreate('u1', 'c1')).rejects.toMatchObject({
-      code: 'SANDBOX_TRIAL_ENDED',
+      response: { code: 'SANDBOX_TRIAL_ENDED' },
     });
     expect(started).toEqual([]);
+  });
+
+  const PAUSED = { SANDBOX_ACCEPTING_CLAIMS: 'false' };
+  const invitedDaysAgo = (n: number) => ({
+    state: 'waiting',
+    days: 30,
+    startedAt: null,
+    userId: 'u1',
+    invitedAt: new Date(Date.now() - n * DAY),
+  });
+
+  it('says an invitation expired, rather than that the demo is closed', async () => {
+    const { gate } = withTrial(invitedDaysAgo(15), undefined, PAUSED);
+    await expect(gate.assertCanCreate('u1', 'c1')).rejects.toMatchObject({
+      response: { code: 'SANDBOX_INVITATION_EXPIRED' },
+    });
+  });
+
+  it('does not send a person on the waiting list back to ask again', async () => {
+    const { gate } = withTrial(
+      { state: 'waitlisted', days: 30, startedAt: null, userId: 'u1' },
+      undefined,
+      PAUSED,
+    );
+    await expect(gate.assertCanCreate('u1', 'c1')).rejects.toMatchObject({
+      response: {
+        code: 'SANDBOX_CLOSED',
+        requestUrl: null,
+        message: expect.stringContaining('waiting list'),
+      },
+    });
+  });
+
+  it('lets a guest whose trial runs deploy again after emptying their area, though the invitation is old', async () => {
+    const running = {
+      ...invitedDaysAgo(20),
+      state: 'active',
+      startedAt: new Date(Date.now() - 19 * DAY),
+      endsAt: new Date(Date.now() + 11 * DAY),
+    };
+    const own = area({
+      id: 'old',
+      state: SandboxTenantState.CLEANING,
+      userId: 'u1',
+    });
+    const { gate, areas } = withTrial(running, [own, area({ id: 'a1' })], {
+      ...PAUSED,
+      SANDBOX_MAX_SLOTS: '1',
+    });
+    await gate.assertCanCreate('u1', 'c1');
+    expect(areas[1].state).toBe(SandboxTenantState.CLAIMED);
+  });
+
+  it('refuses a suspended guest and says why', async () => {
+    const { gate } = withTrial({
+      ...invitedDaysAgo(1),
+      suspendedAt: new Date(),
+      suspendedReason: 'mining',
+    });
+    await expect(gate.assertCanCreate('u1', 'c1')).rejects.toMatchObject({
+      response: {
+        code: 'SANDBOX_TRIAL_SUSPENDED',
+        message: expect.stringContaining('mining'),
+      },
+    });
+  });
+
+  it('keeps the space of an invitation from somebody without one', async () => {
+    const newcomer = {
+      state: 'waiting',
+      days: 30,
+      startedAt: null,
+      invitedAt: null,
+      userId: 'u2',
+    };
+    const env = { SANDBOX_MAX_SLOTS: '1' };
+    const { gate } = withTrial(newcomer, undefined, env, [invitedDaysAgo(1)]);
+    await expect(gate.assertCanCreate('u2', 'c1')).rejects.toMatchObject({
+      response: { code: 'SANDBOX_FULL' },
+    });
+    const expired = withTrial(newcomer, undefined, env, [invitedDaysAgo(15)]);
+    await expired.gate.assertCanCreate('u2', 'c1');
+  });
+
+  it('counts a space until its removal is confirmed', async () => {
+    for (const state of [
+      SandboxTenantState.CLEANING,
+      SandboxTenantState.FAILED,
+      SandboxTenantState.NEEDS_ATTENTION,
+    ]) {
+      const leaving = {
+        ...area({ id: 'x', state, userId: 'u8' }),
+        claimedAt: new Date(0),
+      };
+      const { gate } = build([leaving, area({ id: 'z' })], {
+        SANDBOX_MAX_SLOTS: '1',
+      });
+      await expect(gate.assertCanCreate('u5', 'c1')).rejects.toMatchObject({
+        response: { code: 'SANDBOX_FULL' },
+      });
+    }
   });
 });

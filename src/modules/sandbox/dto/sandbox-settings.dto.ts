@@ -65,6 +65,15 @@ export class SandboxSettingsDto {
   maxSlotsSource: SandboxSettingSource;
 
   @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    nullable: true,
+    type: Number,
+    description:
+      'How many areas the memory really in use leaves room for, the held ones included. The lower of this and `maxSlots` holds. Null while the cluster cannot be read.',
+  })
+  slotsInMemory: number | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({ description: 'Areas guests hold now, on any cluster.' })
   claimedAreas: number;
 

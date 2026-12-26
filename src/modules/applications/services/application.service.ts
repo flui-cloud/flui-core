@@ -64,6 +64,7 @@ import {
 } from '../../infrastructure/shared/services/kubernetes.service';
 import { ResourceProfilesService } from '../../images/services/resource-profiles.service';
 import { ProjectsService } from '../../projects/projects.service';
+import { withGuestStorage } from '../utils/guest-runtime';
 import { ownerUserIdFor } from '../utils/application-owner.util';
 import {
   assertNoClientNamespace,
@@ -223,7 +224,7 @@ export class ApplicationService {
       configFiles: dto.configFiles ?? null,
       companions: dto.companions ?? null,
       healthProbe: dto.healthProbe ?? null,
-      volumes: dto.volumes ?? [],
+      volumes: withGuestStorage(dto.volumes ?? [], clusterId),
       workloadKind: dto.workloadKind ?? 'Deployment',
       persistenceScope: dto.persistenceScope ?? 'shared',
       dedicatedNodeName: dto.dedicatedNodeName ?? null,

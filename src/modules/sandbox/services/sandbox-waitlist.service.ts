@@ -1,11 +1,11 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
+import { IsNull, LessThanOrEqual, Repository } from 'typeorm';
+import { SandboxSeatLimit } from '../gate/sandbox-seat-limit';
+import { seatsTaken } from '../gate/sandbox-seats';
+import { SandboxTrialLedger } from '../trial/sandbox-trial-ledger';
 import { SandboxWaitlistEntity } from '../entities/sandbox-waitlist.entity';
-import {
-  SandboxTenantEntity,
-  SandboxTenantState,
-} from '../entities/sandbox-tenant.entity';
+import { SandboxTenantEntity } from '../entities/sandbox-tenant.entity';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { SandboxNoticeMailService } from './sandbox-notice-mail.service';
 import { SandboxEntryService } from './sandbox-entry.service';
@@ -28,19 +28,25 @@ export class SandboxWaitlistService {
     @Inject(SANDBOX_CONFIG) private readonly config: SandboxConfig,
     private readonly notices: SandboxNoticeMailService,
     private readonly entry: SandboxEntryService,
+    @Optional() private readonly trials?: SandboxTrialLedger,
+    @Optional() private readonly limit?: SandboxSeatLimit,
   ) {}
 
   /** Returns how many offers went out. */
   async offerFreedSlots(now = new Date()): Promise<number> {
     await this.waitlist.delete({ offerExpiresAt: LessThanOrEqual(now) });
 
-    const inUse = await this.tenants.count({
-      where: { state: SandboxTenantState.CLAIMED },
-    });
-    const held = await this.waitlist.count({
-      where: { offerExpiresAt: MoreThan(now) },
-    });
-    const free = this.config.maxSlots - inUse - held;
+    const seats = await seatsTaken(
+      {
+        tenants: this.tenants,
+        waitlist: this.waitlist,
+        trials: this.trials?.rows ?? null,
+      },
+      this.config.trial.inviteMs,
+      now,
+    );
+    const most = (await this.limit?.now()) ?? this.config.maxSlots;
+    const free = most - seats.occupied - seats.offered - seats.invited;
     if (free <= 0) return 0;
 
     const next = await this.waitlist.find({

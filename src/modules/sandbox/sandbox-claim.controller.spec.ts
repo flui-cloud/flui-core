@@ -1,3 +1,10 @@
+jest.mock('@kubernetes/client-node', () => ({}));
+jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
+jest.mock('jose', () => ({}));
+jest.mock('@octokit/rest', () => ({ Octokit: class {} }));
+jest.mock('@octokit/auth-app', () => ({ createAppAuth: jest.fn() }));
+jest.mock('libsodium-wrappers', () => ({ ready: Promise.resolve() }));
+
 import { Request } from 'express';
 import { NotFoundException } from '@nestjs/common';
 import { SandboxClaimController } from './sandbox-claim.controller';

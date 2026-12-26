@@ -6,7 +6,6 @@ import {
   SANDBOX_AREAS,
 } from './sandbox-fence';
 import { findSandboxStandIn } from '../stand-in/sandbox-stand-in';
-import { SHOWCASE_BANNER } from '../../applications/constants/showcase-banner';
 import { handIsToldTo } from '../../operating-context/hands/entry-hands';
 import { EntryScope } from '../../operating-context/operating-context.core';
 import { PrincipalAccess } from '../../iam/interfaces/iam.types';
@@ -289,10 +288,11 @@ describe('sandbox allowlist', () => {
 
     it('tells a guest the git entrance is theirs, with no token to paste, and what is left behind', () => {
       const area = SANDBOX_AREAS.find((a) => a.key === 'repositories');
-      expect(area?.level).toBe('full');
-      expect(area?.why).toContain('GitHub App');
-      expect(area?.why).toContain('no token to paste');
-      expect(area?.why).toContain('workflow file stays');
+      expect(area?.level).toBe('closed');
+      expect(area?.guestLevel).toBe('full');
+      expect(area?.guestWhy).toContain('GitHub App');
+      expect(area?.guestWhy).toContain('no token to paste');
+      expect(area?.guestWhy).toContain('workflow file stays');
     });
 
     /**
@@ -398,21 +398,14 @@ describe('sandbox allowlist', () => {
     expect(isSandboxAllowed('GET', '/showcase/immich')).toBe(false);
   });
 
-  /**
-   * The banner is one sentence with one home. It is the showcase's own constant,
-   * read here rather than restated, so the section label a guest is shown and
-   * the promise the showcase makes cannot end up being two different promises.
-   */
-  it('introduces the showcase with the showcase’s own sentence', () => {
-    const area = SANDBOX_AREAS.find((a) => a.key === 'showcase');
-    expect(area?.level).toBe('read-only');
-    expect(area?.why).toBe(SHOWCASE_BANNER);
-    expect(sandboxLevelOf('GET', '/showcase')).toBe(area?.level);
-  });
-
-  it('promises no space of their own to a visitor or a guest without an area', () => {
-    expect(SHOWCASE_BANNER).toContain('read-only');
-    expect(SHOWCASE_BANNER).not.toMatch(/yours alone|your own/i);
+  it('tells a visitor what they see is an example, never a machine they share', () => {
+    for (const area of SANDBOX_AREAS) {
+      expect(area.why).not.toMatch(/guest|shared|this instance|installation/i);
+    }
+    for (const key of ['workloads', 'cluster', 'showcase']) {
+      const area = SANDBOX_AREAS.find((a) => a.key === key);
+      expect(area?.level).toBe('stand-in');
+    }
   });
 
   /**
@@ -559,9 +552,11 @@ describe('sandbox allowlist', () => {
 
   it('names the operating context in the list of limits a guest is shown', () => {
     const area = SANDBOX_AREAS.find((a) => a.key === 'operating-context');
-    expect(area?.level).toBe('read-only');
-    expect(sandboxLevelOf('GET', '/operating-context')).toBe(area?.level);
-    expect(area?.why).toContain('agent');
+    expect(area?.guestLevel).toBe('read-only');
+    expect(sandboxLevelOf('GET', '/operating-context', false, 'guest')).toBe(
+      area?.guestLevel,
+    );
+    expect(area?.guestWhy).toContain('agent');
   });
 
   it('explains every refusal it makes wholesale', () => {

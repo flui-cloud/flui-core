@@ -7,7 +7,7 @@ import { trialLines } from '../trials';
 
 export default class SandboxTrialEnd extends Command {
   static readonly description =
-    'End a trial now: its applications stop, its space is kept for the grace period, the person is mailed';
+    'End a trial now: its applications stop, its keys are revoked, and its space is deleted after the grace period, if there is one';
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> ada@example.com',
     '<%= config.bin %> <%= command.id %> ada@example.com --yes --note "abuse"',
@@ -36,7 +36,7 @@ export default class SandboxTrialEnd extends Command {
       this.log(
         chalk.yellow(
           `\n   The trial of ${chalk.bold(args.ref)} ends now: its applications stop, ` +
-            `and its space is deleted when the grace period runs out.`,
+            `its keys are revoked, and its space is deleted after the grace period, if there is one.`,
         ),
       );
       const ok = await confirmByTypingPrompt(

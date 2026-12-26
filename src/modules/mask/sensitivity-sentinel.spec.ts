@@ -3142,6 +3142,7 @@ const MASK_EXEMPT: string[] = [
   'SandboxLimitsDto.allowed', // modules/sandbox/dto/sandbox-limits.dto.ts
   'SandboxLimitsDto.areas', // modules/sandbox/dto/sandbox-limits.dto.ts
   'SandboxLimitsDto.quota', // modules/sandbox/dto/sandbox-limits.dto.ts
+  'SandboxLimitsDto.visitorReads', // modules/sandbox/dto/sandbox-limits.dto.ts
   'SandboxQuotaDto.cpu', // modules/sandbox/dto/sandbox-limits.dto.ts
   'SandboxQuotaDto.memory', // modules/sandbox/dto/sandbox-limits.dto.ts
   'SandboxQuotaDto.pods', // modules/sandbox/dto/sandbox-limits.dto.ts
@@ -3155,6 +3156,7 @@ const MASK_EXEMPT: string[] = [
   'SandboxSessionDto.ttlHours', // modules/sandbox/dto/sandbox-session.dto.ts
   'SandboxSessionDto.visitor', // modules/sandbox/dto/sandbox-session.dto.ts
   'SandboxSessionDto.workloadTtlHours', // modules/sandbox/dto/sandbox-session.dto.ts
+  'SandboxSessionDto.asleepSince', // modules/sandbox/dto/sandbox-session.dto.ts
   'SandboxTenancyDto.claimedAt', // modules/sandbox/dto/sandbox-tenancy.dto.ts
   'SandboxTenancyDto.clusterId', // modules/sandbox/dto/sandbox-tenancy.dto.ts
   'SandboxTenancyDto.createdAt', // modules/sandbox/dto/sandbox-tenancy.dto.ts
@@ -3165,6 +3167,7 @@ const MASK_EXEMPT: string[] = [
   'SandboxTenancyDto.reapAttempts', // modules/sandbox/dto/sandbox-tenancy.dto.ts
   'SandboxTenancyDto.reapedAt', // modules/sandbox/dto/sandbox-tenancy.dto.ts
   'SandboxTenancyDto.state', // modules/sandbox/dto/sandbox-tenancy.dto.ts
+  'SandboxTenancyDto.asleepSince', // modules/sandbox/dto/sandbox-tenancy.dto.ts
   'SandboxTestGuestDto.email', // modules/sandbox/dto/sandbox-guest-test.dto.ts
   'SandboxTestGuestDto.groups', // modules/sandbox/dto/sandbox-guest-test.dto.ts
   'SandboxTestGuestDto.idpUserId', // modules/sandbox/dto/sandbox-guest-test.dto.ts
@@ -3245,10 +3248,17 @@ const MASK_EXEMPT: string[] = [
   'DecisionOperationDto.step', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'DecisionOperationDto.error', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'DecisionOperationDto.finishedAt', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'NextPurchaseDto.price', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'NextPurchaseDto.reason', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'NextPurchaseDto.region', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'NextPurchaseDto.server', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'SandboxSpaceAddressDto.host', // modules/sandbox/dto/sandbox-wake.dto.ts
+  'SandboxSpaceStateDto.state', // modules/sandbox/dto/sandbox-wake.dto.ts
   'ScalingGroupResponseDto.settleSeconds', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'ScalingGroupResponseDto.shapes', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'ScalingGroupResponseDto.standingOrders', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'ScalingGroupResponseDto.strategy', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'ScalingGroupResponseDto.memoryTriggerPercent', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'ScalingLimitsResponseDto.hourlyBillingOnly', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'ScalingLimitsResponseDto.maxMonthlyCost', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'ScalingPreviewDto.asks', // modules/infrastructure/scaling/dto/scaling-preview.dto.ts
@@ -3469,6 +3479,7 @@ const MASK_EXEMPT: string[] = [
   'SuppressionDto.reason', // modules/mail/dto/suppression.dto.ts
   'SuppressionDto.scope', // modules/mail/dto/suppression.dto.ts
   'SuppressionDto.source', // modules/mail/dto/suppression.dto.ts
+  'SuspendSandboxTrialDto.reason', // modules/sandbox/dto/sandbox-trial.dto.ts
   'SyncApiDomainDto.fluiApiApplicationId', // modules/dns/dto/sync-api-domain.dto.ts
   'SyncApiDomainDto.fluiWebApplicationId', // modules/dns/dto/sync-api-domain.dto.ts
   'SyncApiDomainDto.zitadelApplicationId', // modules/dns/dto/sync-api-domain.dto.ts

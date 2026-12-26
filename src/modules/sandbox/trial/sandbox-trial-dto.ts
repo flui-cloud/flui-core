@@ -6,6 +6,7 @@ import {
   SandboxTrialEntity,
   SandboxTrialState,
 } from '../entities/sandbox-trial.entity';
+import { SandboxTrialConfig } from '../sandbox.config';
 import { trialView } from './sandbox-trial.rules';
 
 /** One trial as the owner's list shows it: the person, the time, the space. */
@@ -14,10 +15,10 @@ export function trialDto(
   user: Pick<UserEntity, 'email' | 'lastSeenAt'> | null,
   area: SandboxTenantEntity | null,
   changes: number,
-  graceMs: number,
+  times: Pick<SandboxTrialConfig, 'graceMs' | 'inviteMs'>,
   now: Date,
 ): SandboxTrialDto {
-  const view = trialView(trial, graceMs, now);
+  const view = trialView(trial, times, now);
   const email = trial.email ?? user?.email ?? null;
   let endNotice: SandboxTrialDto['endNotice'] = null;
   if (trial.state === SandboxTrialState.ENDED) {
@@ -33,6 +34,7 @@ export function trialDto(
     ...view,
     endedAt: trial.endedAt?.toISOString() ?? null,
     invitedAt: trial.invitedAt?.toISOString() ?? null,
+    closedAt: trial.closedAt?.toISOString() ?? null,
     note: trial.note,
     remindersSent: trial.remindersSent ?? [],
     endNotice,

@@ -8,6 +8,8 @@ import {
 } from 'typeorm';
 
 export enum SandboxTrialState {
+  /** Asked while every space was taken; invited when one is free. */
+  WAITLISTED = 'waitlisted',
   /** The operator invited an address nobody has signed in with yet. */
   INVITED = 'invited',
   /** Signed in, nothing deployed: the clock has not started. */
@@ -83,13 +85,25 @@ export class SandboxTrialEntity {
   @Column({ type: 'int', array: true, default: () => "'{}'" })
   remindersSent: number[];
 
-  /** When the end-of-trial mail was delivered; the area is not reaped before. */
+  /** When the end-of-trial mail was delivered. */
   @Column({ type: 'timestamptz', nullable: true })
   endNoticeAt: Date | null;
 
   /** The applications the end stopped, started again by an extension. */
   @Column({ type: 'uuid', array: true, default: () => "'{}'" })
   stoppedAppIds: string[];
+
+  /** Stopped by an operator: nothing runs and nothing can be deployed. */
+  @Column({ type: 'timestamptz', nullable: true })
+  suspendedAt: Date | null;
+
+  /** Why, as the guest reads it. */
+  @Column({ type: 'text', nullable: true })
+  suspendedReason: string | null;
+
+  /** When the space, the account and their data were confirmed gone. */
+  @Column({ type: 'timestamptz', nullable: true })
+  closedAt: Date | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

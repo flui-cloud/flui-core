@@ -12,21 +12,35 @@ import {
   DAY_MS,
   TrialView,
   areaDeadline,
+  invitationStands,
   startTrial,
   trialEmailKey,
   trialView,
 } from './sandbox-trial.rules';
 
 export const SANDBOX_TRIAL_ENDED_CODE = 'SANDBOX_TRIAL_ENDED';
+export const SANDBOX_TRIAL_SUSPENDED_CODE = 'SANDBOX_TRIAL_SUSPENDED';
+
+export function trialSuspendedException(
+  trial: Pick<SandboxTrialEntity, 'suspendedReason'>,
+): ForbiddenException {
+  const why = trial.suspendedReason ? ` Reason: ${trial.suspendedReason}.` : '';
+  return new ForbiddenException({
+    statusCode: 403,
+    code: SANDBOX_TRIAL_SUSPENDED_CODE,
+    message: `The team that runs this demo suspended your trial, and your applications are stopped.${why} Write to them to have it opened again.`,
+  });
+}
 
 export function trialEndedException(
   trial: Pick<SandboxTrialEntity, 'endsAt'>,
   graceMs: number,
 ): ForbiddenException {
   const ended = trial.endsAt ? ` on ${day(trial.endsAt)}` : '';
-  const kept = trial.endsAt
-    ? ` Your applications stay stopped until ${day(areaDeadline(trial.endsAt, graceMs))}, and you can still read them and download their databases.`
-    : '';
+  const kept =
+    trial.endsAt && graceMs > 0
+      ? ` Your applications stay stopped until ${day(areaDeadline(trial.endsAt, graceMs))}, and you can still read them and download their databases.`
+      : '';
   return new ForbiddenException({
     statusCode: 403,
     code: SANDBOX_TRIAL_ENDED_CODE,
@@ -57,6 +71,11 @@ export class SandboxTrialLedger {
 
   get enabled(): boolean {
     return this.config.trial.enabled;
+  }
+
+  /** Null while trials are off, so nothing counts invitations that mean nothing. */
+  get rows(): Repository<SandboxTrialEntity> | null {
+    return this.enabled ? this.trials : null;
   }
 
   forUser(userId: string): Promise<SandboxTrialEntity | null> {
@@ -155,6 +174,17 @@ export class SandboxTrialLedger {
     return repo.save(shared);
   }
 
+  /** Refuses whoever may no longer change anything: suspended, or past the end. */
+  assertOpen(trial: SandboxTrialEntity | null): void {
+    if (!trial) return;
+    if (trial.state === SandboxTrialState.ENDED) throw this.ended(trial);
+    if (trial.suspendedAt) throw trialSuspendedException(trial);
+  }
+
+  stands(trial: SandboxTrialEntity | null, now = new Date()): boolean {
+    return !!trial && invitationStands(trial, this.config.trial.inviteMs, now);
+  }
+
   /** The first deploy. Idempotent: a trial already running keeps its end. */
   async start(
     trial: SandboxTrialEntity,
@@ -194,7 +224,7 @@ export class SandboxTrialLedger {
         remindersSent: [],
         endNoticeAt: null,
       },
-      this.config.trial.graceMs,
+      this.config.trial,
       now,
     );
   }

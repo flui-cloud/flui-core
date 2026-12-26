@@ -25,13 +25,21 @@ import {
   SandboxGuestEnrolment,
 } from '../../sandbox/gate/sandbox-guest-enrolment';
 import { isTryClient } from '../../sandbox/visitors/visitor.config';
-import { visitorGone, visitorMerged } from '../utils/visitor-gone.util';
+import {
+  guestRemoved,
+  visitorGone,
+  visitorMerged,
+} from '../utils/visitor-gone.util';
 import { describeError } from '../../shared/utils/error.util';
+import { isPlaceholderEmail } from '../utils/placeholder-email.util';
+import { withTimeout } from '../../infrastructure/shared/utils/with-timeout.util';
 
 export {
   VISITOR_GONE_CODE,
   VISITOR_MERGED_CODE,
 } from '../utils/visitor-gone.util';
+
+const FIRST_PROFILE_WAIT_MS = 3_000;
 
 const ROLE_PRECEDENCE: IdentityRole[] = [
   IdentityRole.ADMIN,
@@ -121,14 +129,18 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     noteSeen(this.userRepo, user);
     // Refresh the OIDC profile out-of-band: authentication must never block on a
     // provider round-trip, otherwise a slow/stalled provider hangs every request
-    // once the sync TTL lapses.
-    void this.profileSync
+    // once the sync TTL lapses. Only a person's very first request waits, and
+    // briefly: until then the account has no name but the placeholder.
+    const synced = this.profileSync
       .syncFromProvider(user)
       .catch((err: unknown) =>
         JwtStrategy.logger.warn(
           `Background profile sync failed: ${describeError(err)}`,
         ),
       );
+    if (!user.profileSyncedAt && isPlaceholderEmail(user.email)) {
+      await withTimeout(synced, FIRST_PROFILE_WAIT_MS);
+    }
 
     return {
       userId: user.id,
@@ -198,6 +210,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     if (retired === 'removed' || (await this.isTryToken(clientId))) {
       throw visitorGone();
     }
+    if (await this.guestEnrolment?.isRemovedGuest?.(sub)) throw guestRemoved();
 
     // Permissions are granted to an email, so a login carries its address
     // into Flui only once the provider has proven it: with open registration
@@ -215,7 +228,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         byEmail.role = claimedRole;
         byEmail.isAdmin = isAdminFromClaim;
         JwtStrategy.logger.log(
-          `Linked existing user ${email} to OIDC sub ${sub}`,
+          `Linked existing user ${byEmail.id} to OIDC sub ${sub}`,
         );
         return this.userRepo.save(byEmail);
       }
@@ -230,7 +243,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
     const saved = await this.userRepo.save(created);
     JwtStrategy.logger.log(
-      `Provisioned new local user ${saved.email} (id=${saved.id}, role=${claimedRole}) for sub ${sub}`,
+      `Provisioned new local user ${saved.id} (role=${claimedRole}) for sub ${sub}`,
     );
     await this.guestEnrolment?.enrol({
       userId: saved.id,

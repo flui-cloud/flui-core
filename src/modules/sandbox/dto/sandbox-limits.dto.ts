@@ -16,7 +16,7 @@ export class SandboxAllowedDto {
   @ApiProperty({
     example: false,
     description:
-      'Whether a visitor may make these writes too. Reads are always open to visitors; the demo refuses any other write as read-only.',
+      'Whether a visitor may make these writes too. The demo refuses any other write as read-only; what a visitor may read is in `visitorReads`.',
   })
   visitor: boolean;
 }
@@ -76,6 +76,14 @@ export class SandboxQuotaDto {
 export class SandboxLimitsDto {
   @ApiProperty({ type: [SandboxAllowedDto] })
   allowed: SandboxAllowedDto[];
+
+  @ApiProperty({
+    type: [String],
+    example: ['/infrastructure/clusters'],
+    description:
+      'Every read a visitor may make. Any other is refused: a visitor is shown example data only.',
+  })
+  visitorReads: string[];
 
   @ApiProperty({ type: [SandboxAreaDto] })
   areas: SandboxAreaDto[];

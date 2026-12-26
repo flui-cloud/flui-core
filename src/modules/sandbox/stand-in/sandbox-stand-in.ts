@@ -272,29 +272,21 @@ export const SANDBOX_STAND_IN_WRITE_CODE = 'SANDBOX_STAND_IN';
 export const SANDBOX_STAND_IN_WRITE_MESSAGE =
   'This section is showing example data, so there is nothing here to change. Your own applications, databases and their settings are real and yours to edit.';
 
+/** Set by the fence on a visitor's request, with the rule that will answer it. */
+export const SANDBOX_STAND_IN = Symbol('sandboxStandIn');
+
+export interface SandboxStandInRequest {
+  [SANDBOX_STAND_IN]?: SandboxStandInRule;
+}
+
 /**
  * Whether this request will be answered from the example world.
  *
  * The guards downstream of the fence protect a handler that, for these requests,
  * never runs — the projection interceptor answers first. Making them refuse
  * would close a section the fence has deliberately opened, so they step aside
- * for exactly these paths and for a guest only.
+ * for exactly the requests the fence marked. A signed-in guest is never marked:
+ * the same route answers them for real, and every guard applies.
  */
-export function isSandboxStandInRequest(req: {
-  method?: string;
-  route?: { path?: string };
-  path?: string;
-  params?: unknown;
-}): boolean {
-  const raw = req.route?.path ?? req.path ?? '';
-  const path = raw.replace(/^\/api\/v\d+/, '');
-  return Boolean(
-    req.method &&
-      findSandboxStandIn(
-        req.method,
-        path,
-        req.route?.path !== undefined,
-        req.params as SandboxStandInParams | undefined,
-      ),
-  );
-}
+export const isSandboxStandInRequest = (req: unknown): boolean =>
+  (req as SandboxStandInRequest)[SANDBOX_STAND_IN] !== undefined;

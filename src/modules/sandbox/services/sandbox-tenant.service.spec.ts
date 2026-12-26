@@ -69,6 +69,8 @@ const build = (
     },
     markReady: async () => marks.push({ kind: 'ready' }),
     markExpired: async () => marks.push({ kind: 'expired' }),
+    markCleaning: async (_id: string, since: Date) =>
+      marks.push({ kind: 'cleaning', detail: since.toISOString() }),
     markWarned: async () => marks.push({ kind: 'warned' }),
     markFailed: async (_id: string, detail: string) =>
       marks.push({ kind: 'failed', detail }),
@@ -96,7 +98,9 @@ const build = (
       calls.push('delete-ns');
       if (breakages.namespace) throw new Error('api server down');
     },
+    namespaceRemains: async () => cluster.remains,
   };
+  const cluster: { remains: string | null } = { remains: null };
   const encryption = { decrypt: () => 'kubeconfig' };
   const directory = {
     createUser: async () => ({ id: 'idp-1', email: tenantRow.email }),
@@ -121,13 +125,6 @@ const build = (
     save: async (u: Record<string, unknown>) => ({ ...u, id: 'u1' }),
     create: (u: Record<string, unknown>) => u,
     delete: async () => calls.push('delete-user'),
-  };
-  const bindings = {
-    save: async (b: unknown) => {
-      calls.push('binding');
-      return b;
-    },
-    create: (b: unknown) => b,
   };
   const apiKeys = {
     delete: async (where: { userId: string }) => {
@@ -239,7 +236,6 @@ const build = (
     directory as never,
     config,
     users as never,
-    bindings as never,
     apiKeys as never,
     applications as never,
     clusters as never,
@@ -276,8 +272,14 @@ const build = (
         calls.push('trial-notice');
       },
     } as never,
+    {
+      eraseApplications: async (ids: string[]) => {
+        calls.push(`erase-data:${ids.join(',')}`);
+        return ids.length;
+      },
+    } as never,
   );
-  return { service, calls, marks, namespaceLabels, recorded };
+  return { service, calls, marks, namespaceLabels, recorded, cluster };
 };
 
 describe('SandboxTenantService.provision', () => {
@@ -330,6 +332,7 @@ describe('SandboxTenantService.reap', () => {
       // The master Secret lives in `flui-system`, so deleting the namespace
       // does not take the tenancy's certificate with it.
       'release-tenancy-certificate',
+      'erase-data:a1',
       'delete-apps',
       // The rows go without the usual teardown, so their images on the
       // instance registry are removed here.
@@ -738,127 +741,33 @@ describe('SandboxTenantService and the lifetime of what a guest deploys', () => 
   });
 });
 
-describe('SandboxTenantService and idle guest accounts', () => {
-  const DAY = 86_400_000;
-  const NOW = new Date('2026-10-07T12:00:00Z');
-  const daysAgo = (d: number) => new Date(NOW.getTime() - d * DAY);
+describe('SandboxTenantService.reap, until the space is confirmed gone', () => {
+  it('keeps the space taken while the namespace or a volume is still there', async () => {
+    const { service, marks, cluster, calls } = build();
+    cluster.remains = 'namespace';
+    await service.reap(tenantRow);
+    expect(marks.map((m) => m.kind)).toEqual(['cleaning']);
 
-  const withGuests = (
-    people: Array<{
-      id: string;
-      lastSeenAt: Date | null;
-      createdAt: Date;
-      isAdmin?: boolean;
-      kind?: string;
-    }>,
-    holding: string[] = [],
-  ) => {
-    const built = build();
-    const internals = built.service as unknown as {
-      bindings: { find: () => Promise<unknown[]> };
-      users: {
-        findOne: (q: { where: { id: string } }) => Promise<unknown>;
-        delete: (w: { id: string }) => Promise<void>;
-      };
-      reserve: { findActiveForUser: (id: string) => Promise<unknown> };
-    };
-    internals.bindings.find = async () =>
-      people.map((p) => ({ principalRef: p.id }));
-    internals.users.findOne = async ({ where }) => {
-      const p = people.find((x) => x.id === where.id);
-      return p
-        ? {
-            ...p,
-            email: `${p.id}@example.com`,
-            oidcSub: `sub-${p.id}`,
-            isAdmin: !!p.isAdmin,
-            kind: p.kind ?? 'person',
-          }
-        : null;
-    };
-    internals.users.delete = async ({ id }) => {
-      built.calls.push(`delete-user:${id}`);
-    };
-    internals.reserve.findActiveForUser = async (id) =>
-      holding.includes(id) ? { id } : null;
-    return built;
-  };
+    cluster.remains = '1 volume(s)';
+    await service.reap({ ...tenantRow, cleaningSince: new Date() });
+    expect(marks.map((m) => m.kind)).toEqual(['cleaning', 'cleaning']);
 
-  it('deletes a guest not seen for a month who holds no area, account and all', async () => {
-    const { service, calls } = withGuests(
-      [
-        { id: 'old', lastSeenAt: daysAgo(31), createdAt: daysAgo(60) },
-        { id: 'recent', lastSeenAt: daysAgo(2), createdAt: daysAgo(60) },
-        { id: 'busy', lastSeenAt: daysAgo(40), createdAt: daysAgo(60) },
-        {
-          id: 'boss',
-          lastSeenAt: daysAgo(90),
-          createdAt: daysAgo(99),
-          isAdmin: true,
-        },
-      ],
-      ['busy'],
-    );
-
-    expect(await service.deleteIdleGuestAccounts(NOW)).toBe(1);
-    expect(calls).toContain('delete-user:old');
-    expect(calls).toContain('delete-idp:sub-old');
-    expect(calls).toContain('delete-api-keys:old');
-    expect(calls.filter((c) => c.startsWith('delete-user:'))).toEqual([
-      'delete-user:old',
-    ]);
+    cluster.remains = null;
+    await service.reap({ ...tenantRow, cleaningSince: new Date() });
+    expect(marks.at(-1)?.kind).toBe('expired');
+    expect(calls).toContain('erase-data:a1');
   });
 
-  it('counts from sign-up for a guest never seen since', async () => {
-    const { service } = withGuests([
-      { id: 'never', lastSeenAt: null, createdAt: daysAgo(45) },
-    ]);
-    expect(await service.deleteIdleGuestAccounts(NOW)).toBe(1);
-  });
-
-  it('leaves a visitor to the visitors’ own sweep', async () => {
-    const { service, calls } = withGuests([
-      {
-        id: 'visitor',
-        lastSeenAt: daysAgo(90),
-        createdAt: daysAgo(99),
-        kind: 'visitor',
-      },
-    ]);
-    expect(await service.deleteIdleGuestAccounts(NOW)).toBe(0);
-    expect(calls.some((c) => c.startsWith('delete-'))).toBe(false);
-  });
-
-  const withTrials = (states: Record<string, string>) => {
-    const built = withGuests([
-      { id: 'running', lastSeenAt: daysAgo(40), createdAt: daysAgo(60) },
-      { id: 'over', lastSeenAt: daysAgo(40), createdAt: daysAgo(60) },
-    ]);
-    const detached: string[] = [];
-    (built.service as unknown as { trials: unknown }).trials = {
-      forUser: async (id: string) =>
-        states[id] ? { state: states[id] } : null,
-      detachUser: async (id: string) => {
-        detached.push(id);
-      },
-    };
-    return { ...built, detached };
-  };
-
-  it('keeps a guest whose trial is still running, however long since they were seen', async () => {
-    const { service, calls } = withTrials({
-      running: 'active',
-      over: 'ended',
+  it('asks for a person when it is still there half an hour later', async () => {
+    const { service, marks, cluster } = build();
+    cluster.remains = '1 volume(s)';
+    await service.reap({
+      ...tenantRow,
+      cleaningSince: new Date(Date.now() - 31 * 60_000),
     });
-    expect(await service.deleteIdleGuestAccounts(NOW)).toBe(1);
-    expect(calls).toContain('delete-user:over');
-    expect(calls).not.toContain('delete-user:running');
-  });
-
-  it('leaves the trial behind when the account goes, so the same address finds it again', async () => {
-    const { service, detached } = withTrials({ over: 'ended' });
-    await service.deleteIdleGuestAccounts(NOW);
-    expect(detached.sort()).toEqual(['over', 'running']);
+    expect(marks).toEqual([
+      { kind: 'failed', detail: expect.stringContaining('1 volume(s) still') },
+    ]);
   });
 });
 

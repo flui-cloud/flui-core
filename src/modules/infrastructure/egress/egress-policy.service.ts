@@ -31,11 +31,11 @@ export interface EgressView {
   summary: string;
 }
 
-function toView(policy: EgressPolicy | null): EgressView {
+function toView(policy: EgressPolicy | null, guest = false): EgressView {
   return {
     open: !policy,
     ports: policy?.ports ?? [],
-    summary: describeEgress(policy),
+    summary: describeEgress(policy, guest),
   };
 }
 
@@ -79,7 +79,10 @@ export class EgressPolicyService {
     if (!app?.clusterId) {
       throw new NotFoundException(`Application ${appId} not found`);
     }
-    return this.view(app.clusterId);
+    return toView(
+      await this.policyOf(app.clusterId),
+      app.clusterId === loadSandboxConfig().clusterId,
+    );
   }
 
   async change(
@@ -213,7 +216,7 @@ export class EgressPolicyService {
           'Namespace',
           namespace,
         );
-        if (!ns) continue;
+        if (!ns || ns.metadata?.deletionTimestamp) continue;
         const labels: Record<string, string> = ns.metadata?.labels ?? {};
         if (isSystemNamespace(labels)) continue;
         await this.applyTo(

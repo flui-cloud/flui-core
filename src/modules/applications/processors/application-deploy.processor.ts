@@ -66,7 +66,10 @@ import {
 import { droppedAutoscalers } from '../utils/dropped-autoscaler.util';
 import { ScheduledJobsService } from '../services/scheduled-jobs.service';
 import { applyAppManifest } from '../utils/app-manifest-scope';
-import { poolerManifestsToApply } from '../utils/db-pooler.core';
+import {
+  POOLER_OF_LABEL,
+  poolerManifestsToApply,
+} from '../utils/db-pooler.core';
 import { assertSecretReferences } from '../utils/secret-reference.policy';
 import { withGuestRuntime } from '../utils/guest-runtime';
 import { SandboxTenantEntity } from '../../sandbox/entities/sandbox-tenant.entity';
@@ -1128,7 +1131,7 @@ export class ApplicationDeployProcessor {
         await this.kubernetesService.listPodsByLabel(
           kubeconfig,
           app.k8sNamespace,
-          `flui-app-id!=${app.id}`,
+          `flui-app-id!=${app.id},${POOLER_OF_LABEL}!=${app.id}`,
         ),
       );
     } catch (err) {

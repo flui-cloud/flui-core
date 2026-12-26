@@ -1,3 +1,7 @@
+import { SandboxWakeController } from './sandbox-wake.controller';
+import { SandboxSeatsService } from './services/sandbox-seats.service';
+import { SandboxSleepService } from './services/sandbox-sleep.service';
+import { AppEndpointEntity } from '../dns/entities/app-endpoint.entity';
 import { forwardRef, Module } from '@nestjs/common';
 import { SandboxWaitlistEntity } from './entities/sandbox-waitlist.entity';
 import { SandboxGateModule } from './gate/sandbox-slot-gate';
@@ -16,6 +20,12 @@ import { SandboxController } from './sandbox.controller';
 import { SandboxSettingsController } from './sandbox-settings.controller';
 import { SandboxTrialController } from './sandbox-trial.controller';
 import { SandboxTrialService } from './services/sandbox-trial.service';
+import { SandboxTrialAppsService } from './services/sandbox-trial-apps.service';
+import { SandboxTrialRequestsService } from './services/sandbox-trial-requests.service';
+import { SandboxTrialClosingService } from './services/sandbox-trial-closing.service';
+import { SandboxGuestAccountsService } from './services/sandbox-guest-accounts.service';
+import { GuestDataEraserService } from './erasure/guest-data-eraser.service';
+import { SandboxRemovedGuestEntity } from './entities/sandbox-removed-guest.entity';
 import { SandboxTrialEntity } from './entities/sandbox-trial.entity';
 import { SandboxSettingsEntity } from './entities/sandbox-settings.entity';
 import { SandboxSettingsService } from './services/sandbox-settings.service';
@@ -107,11 +117,13 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
       SandboxVisitorRefusalEntity,
       SandboxTrialEntity,
       SandboxTrialExtensionEntity,
+      SandboxRemovedGuestEntity,
       SandboxSettingsEntity,
       UserEntity,
       ApiKeyEntity,
       IamRoleBindingEntity,
       ApplicationEntity,
+      AppEndpointEntity,
       ClusterEntity,
       // Bound at TypeORM level rather than through CatalogModule, which is
       // already a forwardRef here: the pre-pull only reads image references.
@@ -147,6 +159,7 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
     SandboxSettingsController,
     SandboxTrialController,
     SandboxClaimController,
+    SandboxWakeController,
     SandboxVisitorController,
     SandboxVisitorUpgradeController,
     SandboxVisitorStatsController,
@@ -177,6 +190,13 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
     SandboxReserveService,
     SandboxTenantService,
     SandboxTrialService,
+    SandboxTrialAppsService,
+    SandboxSeatsService,
+    SandboxSleepService,
+    SandboxTrialRequestsService,
+    SandboxTrialClosingService,
+    SandboxGuestAccountsService,
+    GuestDataEraserService,
     SandboxSchedulerService,
     SandboxStorageQuotaService,
     SandboxVisitorTestService,

@@ -10,6 +10,7 @@ import {
   SandboxTenantEntity,
   SandboxTenantState,
 } from '../entities/sandbox-tenant.entity';
+import { publicApiBaseUrl } from '../../../config/public-urls';
 import { SANDBOX_CONFIG, SandboxConfig } from '../sandbox.config';
 import { SANDBOX_CLUSTER_GONE } from './sandbox-capacity.service';
 import { describeWindow } from '../../infrastructure/maintenance/maintenance-window.core';
@@ -102,6 +103,9 @@ export class SandboxNoticeService {
         this.config.notice,
         this.config.allowMasterPlacement,
         holdingWindow,
+        this.config.trial.enabled && this.config.sleepAfterMs
+          ? publicApiBaseUrl((key) => process.env[key])
+          : null,
       ),
     );
     if (servesHoldingPage(image)) {
