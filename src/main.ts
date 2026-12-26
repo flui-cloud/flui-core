@@ -11,6 +11,7 @@ import { HttpExceptionFilter } from './filters/http-exception.filter';
 import { MalformedIdentifierFilter } from './filters/malformed-identifier.filter';
 import { runWithActorContext } from './modules/auth/utils/actor-context';
 import Redis from 'ioredis';
+import { BoundedCloseAdapter } from './common/http/bounded-close.adapter';
 import { RedisIoAdapter } from './common/websocket/redis-io.adapter';
 import { runMigrationsOnce } from './config/migrations-once';
 
@@ -115,15 +116,19 @@ async function bootstrap() {
   }
 
   const isProduction = process.env.NODE_ENV === 'production';
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-    logger: isProduction ? new ConsoleLogger({ json: true }) : undefined,
-    // Keep the bytes as they arrived, for the webhook handlers that verify a
-    // signature over them. Without it `req.rawBody` is undefined and the only
-    // fallback is re-serialising the parsed body — a different string whenever
-    // key order or spacing differs, which turns a correct signature into a
-    // permanent mismatch.
-    rawBody: true,
-  });
+  const app = await NestFactory.create<NestExpressApplication>(
+    AppModule,
+    new BoundedCloseAdapter(),
+    {
+      logger: isProduction ? new ConsoleLogger({ json: true }) : undefined,
+      // Keep the bytes as they arrived, for the webhook handlers that verify a
+      // signature over them. Without it `req.rawBody` is undefined and the only
+      // fallback is re-serialising the parsed body — a different string whenever
+      // key order or spacing differs, which turns a correct signature into a
+      // permanent mismatch.
+      rawBody: true,
+    },
+  );
 
   // Opens the per-request actor context. It has to wrap the whole request —
   // guards included, since the guard is what fills it — so it is middleware and

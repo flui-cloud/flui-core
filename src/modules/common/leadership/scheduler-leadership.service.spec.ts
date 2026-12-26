@@ -94,7 +94,7 @@ describe('one copy of the API runs the scheduled work', () => {
     const b = copy(db);
     await a.service.check();
     await b.service.check();
-    await a.service.onApplicationShutdown();
+    await a.service.beforeApplicationShutdown();
     expect(a.jobs.every((j) => !j.isActive)).toBe(true);
     await b.service.check();
     expect(b.service.isLeader()).toBe(true);
@@ -127,7 +127,7 @@ describe('one copy of the API runs the scheduled work', () => {
     const seen: boolean[] = [];
     a.service.onChange((l) => seen.push(l));
     await a.service.check();
-    await a.service.onApplicationShutdown();
+    await a.service.beforeApplicationShutdown();
     expect(seen).toEqual([false, true, false]);
   });
 
@@ -144,7 +144,7 @@ describe('one copy of the API runs the scheduled work', () => {
 
     let stopped = false;
     const stopping = a.service
-      .onApplicationShutdown()
+      .beforeApplicationShutdown()
       .then(() => (stopped = true));
     await new Promise((r) => setImmediate(r));
     expect(stopped).toBe(false);
@@ -153,6 +153,21 @@ describe('one copy of the API runs the scheduled work', () => {
 
     finish();
     await stopping;
+    await b.service.check();
+    expect(b.service.isLeader()).toBe(true);
+  });
+
+  it('stays out of the running once it is stopping, even with a check under way', async () => {
+    const db = new FakeDatabase();
+    const a = copy(db);
+    const b = copy(db);
+    await a.service.check();
+    const underWay = a.service.check();
+    await a.service.beforeApplicationShutdown();
+    await underWay;
+    await a.service.check();
+    expect(a.service.isLeader()).toBe(false);
+    expect(a.jobs.every((j) => !j.isActive)).toBe(true);
     await b.service.check();
     expect(b.service.isLeader()).toBe(true);
   });

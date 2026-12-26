@@ -1,8 +1,8 @@
 import {
+  BeforeApplicationShutdown,
   Injectable,
   Logger,
   OnApplicationBootstrap,
-  OnApplicationShutdown,
 } from '@nestjs/common';
 import { SchedulerRegistry } from '@nestjs/schedule';
 import { DataSource, QueryRunner } from 'typeorm';
@@ -30,17 +30,19 @@ export const LOCAL_JOB = 'local:';
  * on a connection of its own, so it goes with the copy: when that copy stops
  * or loses the database, another one takes over within a poll. On shutdown it
  * keeps the lock until the runs already started have finished, for a while,
- * so the next leader never starts the same work beside them.
+ * so the next leader never starts the same work beside them. It does so before
+ * the HTTP server closes, which can wait a long time on an open connection.
  */
 @Injectable()
 export class SchedulerLeadershipService
-  implements OnApplicationBootstrap, OnApplicationShutdown
+  implements OnApplicationBootstrap, BeforeApplicationShutdown
 {
   private readonly logger = new Logger(SchedulerLeadershipService.name);
   private runner: QueryRunner | null = null;
   private leader = false;
   private timer: NodeJS.Timeout | null = null;
   private checking = false;
+  private stopping = false;
   private readonly listeners = new Set<(leader: boolean) => void>();
   private readonly inFlight = new Set<Promise<void>>();
   private readonly tracked = new WeakSet<object>();
@@ -68,7 +70,8 @@ export class SchedulerLeadershipService
     this.timer.unref();
   }
 
-  async onApplicationShutdown(): Promise<void> {
+  async beforeApplicationShutdown(): Promise<void> {
+    this.stopping = true;
     if (this.timer) clearInterval(this.timer);
     this.setLeader(false);
     this.applyToJobs();
@@ -100,10 +103,12 @@ export class SchedulerLeadershipService
 
   /** Takes the lock if it is free, confirms it is still held, and makes the jobs agree. */
   async check(): Promise<void> {
-    if (this.checking) return;
+    if (this.checking || this.stopping) return;
     this.checking = true;
     try {
-      this.setLeader(await this.holdsLock());
+      const held = await this.holdsLock();
+      if (this.stopping) return;
+      this.setLeader(held);
     } catch (error) {
       this.logger.warn(
         `Lost the database while checking who runs the scheduled work: ${
@@ -113,7 +118,7 @@ export class SchedulerLeadershipService
       this.setLeader(false);
       await this.release();
     } finally {
-      this.applyToJobs();
+      if (!this.stopping) this.applyToJobs();
       this.checking = false;
     }
   }
