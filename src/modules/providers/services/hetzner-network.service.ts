@@ -33,6 +33,7 @@ export class HetznerNetworkService implements INetworkProvider {
   constructor(private readonly apiToken: string) {
     const configuration = new Configuration({
       accessToken: this.apiToken,
+      basePath: process.env.HETZNER_API_BASE_PATH || undefined,
     });
 
     this.networksApi = new NetworksApi(configuration);

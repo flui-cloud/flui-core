@@ -214,10 +214,18 @@ export class PurchaseHoldDto {
   @ApiProperty({
     nullable: true,
     description:
-      'Set when the machine was sold out: nothing was created, and the hold ends by itself at this time, when availability decides again. Null means it holds until a person asks to try again.',
+      'Set when the hold ends by itself at this time: the machine was sold out and nothing was created, or it never joined and is given back. Null means it holds until a person asks to try again.',
   })
   @Sensitivity(Sensitivity.PUBLIC)
   until: string | null;
+
+  @ApiProperty({
+    nullable: true,
+    enum: ['sold-out', 'did-not-join'],
+    description: 'Why a hold that ends by itself started. Null on any other.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  cause: 'sold-out' | 'did-not-join' | null;
 }
 
 export class DecisionOperationDto {
@@ -458,6 +466,13 @@ export class ScalingGroupResponseDto {
       'How long an app must be stuck before this buys. Never a wait for a cheaper machine.',
   })
   settleSeconds: number;
+
+  @ApiProperty({
+    nullable: true,
+    description:
+      'Percent of memory in use at which this group adds a node, even with nothing waiting. Null is off.',
+  })
+  memoryTriggerPercent: number | null;
 
   @ApiProperty({ type: ScalingLimitsResponseDto })
   limits: ScalingLimitsResponseDto;
@@ -912,4 +927,28 @@ export class RemovalPreviewDto {
       'The same without the list of what moves, for a screen that lists it apart',
   })
   headline: string;
+}
+
+/** Read by the person deciding a purchase an agent asked for: one machine, one price. */
+export class NextPurchaseDto {
+  @ApiProperty({ example: 'cx33', nullable: true, type: String })
+  server: string | null;
+
+  @ApiProperty({ example: 'fsn1', nullable: true, type: String })
+  region: string | null;
+
+  @ApiProperty({
+    example: '€8.99 a month (€0.0144/h)',
+    nullable: true,
+    type: String,
+    description:
+      'The provider’s list price. Null when nothing is to be added, or when the provider publishes no price.',
+  })
+  price: string | null;
+
+  @ApiProperty({
+    example: '2 apps with nowhere to run, waiting for 31s.',
+    description: 'What makes the group propose it, or why it proposes nothing',
+  })
+  reason: string;
 }

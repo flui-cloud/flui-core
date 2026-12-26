@@ -1,3 +1,5 @@
+jest.mock('@kubernetes/client-node', () => ({}));
+
 import { NotFoundException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { ScalingOverviewService } from './scaling-overview.service';

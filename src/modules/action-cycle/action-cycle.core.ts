@@ -96,6 +96,10 @@ const SUBJECT_TABLES: readonly [RegExp, string][] = [
   [/^[A-Z]+ \/applications\/:id(\/|$)/, 'applications'],
   [/^[A-Z]+ \/auth\/api-keys\/:id(\/|$)/, 'api_keys'],
   [/^[A-Z]+ \/infrastructure\/clusters\/:id(\/|$)/, 'infrastructure_clusters'],
+  [
+    /^[A-Z]+ \/infrastructure\/scaling-groups\/:id(\/|$)/,
+    'infrastructure_scaling_groups',
+  ],
 ];
 
 export function subjectTableOf(action: string): string | undefined {

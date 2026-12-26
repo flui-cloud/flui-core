@@ -9,7 +9,10 @@ import {
   ClusterEntity,
   ClusterStatus,
 } from '../../clusters/entities/cluster.entity';
-import { InfrastructureOperationEntity } from '../../servers/entities/infrastructure-operations.entity';
+import {
+  InfrastructureOperationEntity,
+  OperationStatus,
+} from '../../servers/entities/infrastructure-operations.entity';
 import { ClusterScalingService } from '../../clusters/services/cluster-scaling.service';
 import { AutoscaleReconcilerRegistry } from '../../clusters/services/autoscale-reconciler.registry';
 import { ScalingGroupEntity } from '../entities/scaling-group.entity';
@@ -91,6 +94,7 @@ function harness(
   const operations = {
     count: jest.fn().mockResolvedValue(inFlight),
     findOne: jest.fn().mockResolvedValue(null),
+    find: jest.fn().mockResolvedValue([]),
   };
   const groups = { find: jest.fn().mockResolvedValue([group()]) };
   const clusterRows = { findOne: jest.fn().mockResolvedValue(cluster) };
@@ -125,6 +129,33 @@ function harness(
   return { service, clusters, operations, groups, registry };
 }
 
+describe('a removal that failed', () => {
+  it('is not ordered again before its pause is over, and says when it will be', async () => {
+    const h = harness();
+    h.operations.find.mockResolvedValue([
+      {
+        status: OperationStatus.FAILED,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        errorMessage: 'the server could not be deleted',
+      },
+    ]);
+
+    const acted = await h.service.act(
+      group(),
+      cluster,
+      assessment({ intent: intent({ kind: 'remove', node: 'n-2' }) }),
+    );
+
+    expect(h.clusters.removeWorker).not.toHaveBeenCalled();
+    expect(acted).toMatchObject({
+      outcome: 'alerted',
+      did: 'Removed nothing.',
+    });
+    expect(acted?.asks).toContain('the server could not be deleted');
+  });
+});
+
 describe('the only thing with hands', () => {
   it('buys nothing while another copy of the API is acting on the same cluster', async () => {
     const h = harness(HETZNER, 0, false);
@@ -143,6 +174,9 @@ describe('the only thing with hands', () => {
       1,
       'cx32',
       'fsn1',
+      null,
+      null,
+      false,
     );
     expect(acted).toMatchObject({ outcome: 'added', operationId: 'op-1' });
   });
@@ -237,6 +271,9 @@ describe('the only thing with hands', () => {
       1,
       'cx32',
       'hel1',
+      null,
+      null,
+      false,
     );
     expect(acted?.did).toContain('in hel1');
   });

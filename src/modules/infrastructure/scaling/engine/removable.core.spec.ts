@@ -59,4 +59,12 @@ describe('pickRemovable', () => {
     expect(pickRemovable([fleet[0], server, dataHost], null)).toBeNull();
     expect(pickRemovable([...fleet, server], null)?.name).toBe('worker-4');
   });
+
+  it('gives back a temporary node before a dearer one that stays', () => {
+    const temporary = {
+      ...node('worker-7', 'nbg1', 0.001),
+      metadata: { temporary: true },
+    } as unknown as ClusterNodeEntity;
+    expect(pickRemovable([...fleet, temporary], null)?.name).toBe('worker-7');
+  });
 });

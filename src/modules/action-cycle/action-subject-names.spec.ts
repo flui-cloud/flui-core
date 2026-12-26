@@ -4,7 +4,7 @@ import { subjectTableOf } from './action-cycle.core';
 const ID = '9f68e8cd-1259-44eb-bcaa-74beeef24ba1';
 
 describe('a request names its subject', () => {
-  it('knows which routes name an application, a key or a cluster', () => {
+  it('knows which routes name an application, a key, a cluster or a scaling group', () => {
     expect(subjectTableOf('DELETE /applications/:id/install')).toBe(
       'applications',
     );
@@ -12,6 +12,9 @@ describe('a request names its subject', () => {
     expect(subjectTableOf('POST /infrastructure/clusters/:id/workers')).toBe(
       'infrastructure_clusters',
     );
+    expect(
+      subjectTableOf('PATCH /infrastructure/scaling-groups/:id/floor'),
+    ).toBe('infrastructure_scaling_groups');
     expect(subjectTableOf('DELETE /app-migrations/:id')).toBeUndefined();
   });
 

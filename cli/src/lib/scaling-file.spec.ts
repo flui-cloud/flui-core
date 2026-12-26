@@ -54,6 +54,7 @@ describe('parseScalingGroupFile', () => {
       shapes: ['cx32', 'cpx31'],
       strategy: 'cheapest',
       settleSeconds: 45,
+      memoryTriggerPercent: null,
       limits: { hourlyBillingOnly: true, maxMonthlyCost: 40 },
       provision: 'automatic',
       standingOrders: [
@@ -144,6 +145,15 @@ describe('parseScalingGroupFile', () => {
       'kind: ScalingGroup\nname: g\nbounds: {min: 1, desired: 1, max: 1}\nsettleSeconds: 5400\n',
     );
     expect(problems.join('\n')).toContain('outage with a timer on it');
+  });
+
+  it('reads the memory trigger, and refuses one nobody could act on', () => {
+    const of = (value: string) =>
+      `kind: ScalingGroup\nname: g\nbounds: {min: 1, desired: 1, max: 2}\nmemoryTriggerPercent: ${value}\n`;
+    const [doc] = parseScalingGroupFile(of('80'));
+    expect(doc.group.memoryTriggerPercent).toBe(80);
+    expect(problemsOf(of('99')).join('\n')).toContain('out of memory');
+    expect(problemsOf(of('20')).join('\n')).toContain('memoryTriggerPercent');
   });
 
   it('keeps a cap of zero apart from no cap at all', () => {

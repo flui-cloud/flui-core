@@ -89,6 +89,13 @@ export class ScalingGroupEntity {
   settleSeconds: number;
 
   /**
+   * Percent of memory in use at which the fleet counts as full, whatever its
+   * apps reserve. Null: only an app with nowhere to run buys a node.
+   */
+  @Column({ type: 'int', nullable: true })
+  memoryTriggerPercent: number | null;
+
+  /**
    * Refuse machines billed monthly-only: giving one back saves nothing, so
    * scaling down would cost as much as staying large.
    *

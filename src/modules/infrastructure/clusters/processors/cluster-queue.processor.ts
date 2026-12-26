@@ -79,6 +79,7 @@ import {
   operationWarnings,
 } from './control-hub-hooks';
 import { removalPreflight } from './removal-preflight';
+import { nodesThatStay } from '../utils/temporary-node';
 import { MasterEvacuationService } from '../services/master-evacuation.service';
 import { movesSentence } from '../../scaling/engine/drain.core';
 import { retryHeldDelivery } from '../../../common/leadership/held-delivery';
@@ -103,6 +104,7 @@ const ZONE_RECONCILE_ATTEMPTS = 5;
 const ZONE_RECONCILE_DELAY_MS = 30_000;
 
 const REMOVAL_HAND_ON_LIMIT = 5;
+const NODE_UNKNOWN_TO_CLUSTER = 'NODE_UNKNOWN_TO_CLUSTER';
 
 const CREATION_STOP_WAIT_MS = 30 * 60_000;
 const CREATION_STOP_POLL_MS = 10_000;
@@ -2024,6 +2026,7 @@ export class ClusterQueueProcessor {
       serverType,
       region,
       haRole,
+      temporary,
     } = job.data;
     const startedAt = Date.now();
     this.logger.log(
@@ -2095,6 +2098,7 @@ export class ClusterQueueProcessor {
         serverType,
         region,
         haRole,
+        temporary,
       );
 
       await this.updateOperationStep(operationId, 1, 100, {
@@ -2114,11 +2118,12 @@ export class ClusterQueueProcessor {
       );
 
       // Master-protection: a control cluster crossing single-node → multi-node
-      // gets its master tainted so new pods land on the fresh worker(s).
+      // gets its master tainted so new pods land on the fresh worker(s). A worker
+      // that leaves again does not count: everything would move there and back.
       await this.maybeProtectMasterOnScaleOut(
         cluster,
-        preCluster?.nodes?.length ?? 1,
-        created.length,
+        nodesThatStay(preCluster?.nodes).length,
+        temporary ? 0 : created.length,
       );
 
       // STEP 3 - FINALIZE
@@ -2276,7 +2281,7 @@ export class ClusterQueueProcessor {
       // nowhere to start, the API and the dashboard among them.
       await this.maybeUntaintMasterOnScaleIn(
         cluster,
-        (cluster.nodes?.length ?? 1) - 1,
+        nodesThatStay(cluster.nodes).filter((n) => n.id !== node.id).length,
       );
 
       // STEP 0 - CORDON
@@ -2300,7 +2305,12 @@ export class ClusterQueueProcessor {
 
       const masterIp = cluster.masterIpAddress;
       const nodeName = node.serverName;
-      await this.cordonNode(masterIp, nodeName, warnings);
+      const unknownToCluster = warnings.some(
+        (w) => w.code === NODE_UNKNOWN_TO_CLUSTER,
+      );
+      if (!unknownToCluster) {
+        await this.cordonNode(masterIp, nodeName, warnings);
+      }
       await this.updateOperationStep(operationId, 0, 100, {
         message: 'Cordon step done',
       });
@@ -2321,7 +2331,7 @@ export class ClusterQueueProcessor {
         timestamp: new Date(),
       } as InfrastructureOperationProgressDto);
 
-      if (masterIp) {
+      if (masterIp && !unknownToCluster) {
         try {
           await this.runOnMaster(
             masterIp,
@@ -2348,7 +2358,7 @@ export class ClusterQueueProcessor {
           } as InfrastructureOperationProgressDto);
           await this.assertSafeToDestroy(masterIp, nodeName, e.message);
         }
-      } else {
+      } else if (!unknownToCluster) {
         warnings.push({
           code: 'DRAIN_SKIPPED',
           reason: 'Master address unavailable',
@@ -2520,7 +2530,7 @@ export class ClusterQueueProcessor {
       // single-node again — untaint the master so workloads can schedule on it.
       await this.maybeUntaintMasterOnScaleIn(
         cluster,
-        (cluster.nodes?.length ?? 1) - 1,
+        nodesThatStay(cluster.nodes).filter((n) => n.id !== node.id).length,
       );
 
       // STEP 4 - FINALIZE
@@ -2620,12 +2630,20 @@ export class ClusterQueueProcessor {
   > {
     if (cluster.masterIpAddress) {
       try {
-        const ready = await this.runOnMaster(
+        const readiness = await this.nodeReadiness(
           cluster.masterIpAddress,
-          `kubectl get node ${node.serverName} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'`,
-          30000,
+          node.serverName,
         );
-        if (ready.trim().replaceAll("'", '') !== 'True') return [];
+        if (readiness === 'unknown-to-cluster') {
+          return [
+            {
+              code: NODE_UNKNOWN_TO_CLUSTER,
+              reason:
+                'The cluster does not know this node, so nothing runs on it and there was nothing to empty.',
+            },
+          ];
+        }
+        if (readiness === 'not-ready') return [];
       } catch {
         // Unreadable is not lost: the preflight below asks again and holds.
       }
@@ -2647,6 +2665,25 @@ export class ClusterQueueProcessor {
           },
         ]
       : [];
+  }
+
+  /**
+   * What the control plane says of a node. One it has never heard of, or no
+   * longer lists, is an answer and not a failed reading: a server whose join
+   * failed holds no work, and refusing to give it back keeps it billed.
+   */
+  private async nodeReadiness(
+    masterIp: string,
+    nodeName: string,
+  ): Promise<'ready' | 'not-ready' | 'unknown-to-cluster'> {
+    const answer = await this.runOnMaster(
+      masterIp,
+      `kubectl get node ${nodeName} --ignore-not-found -o jsonpath='{.metadata.name}={.status.conditions[?(@.type=="Ready")].status}'`,
+      30000,
+    );
+    const said = answer.trim().replaceAll("'", '');
+    if (said === '' || said === '=') return 'unknown-to-cluster';
+    return said.endsWith('=True') ? 'ready' : 'not-ready';
   }
 
   /**
@@ -2687,13 +2724,9 @@ export class ClusterQueueProcessor {
     nodeName: string,
     drainFailure: string,
   ): Promise<void> {
-    let ready: string;
+    let readiness: Awaited<ReturnType<typeof this.nodeReadiness>>;
     try {
-      ready = await this.runOnMaster(
-        masterIp,
-        `kubectl get node ${nodeName} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}'`,
-        30000,
-      );
+      readiness = await this.nodeReadiness(masterIp, nodeName);
     } catch (e) {
       throw new Error(
         `Refusing to destroy ${nodeName}: it could not be drained ` +
@@ -2701,7 +2734,7 @@ export class ClusterQueueProcessor {
           `(${(e as Error).message}).`,
       );
     }
-    if (ready.trim().replace(/'/g, '') !== 'True') return;
+    if (readiness !== 'ready') return;
     throw new Error(
       `Refusing to destroy ${nodeName}: the node is still ready and could ` +
         `not be drained (${drainFailure}). Its workloads would be killed ` +

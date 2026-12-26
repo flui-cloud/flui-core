@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { waitsForRoom } from '../../infrastructure/shared/utils/waits-for-room.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -10,6 +10,10 @@ import { EncryptionService } from '../../shared/encryption/services/encryption.s
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { AppResourcesRepository } from '../repositories/app-resources.repository';
 import { ApplicationManifestGeneratorService } from './application-manifest-generator.service';
+import {
+  AppWorkload,
+  WaitingAppPlacementService,
+} from './waiting-app-placement.service';
 import { ApplicationReleaseService } from './application-release.service';
 import { ApplicationEntity } from '../entities/application.entity';
 import { AppResourceEntity } from '../entities/app-resource.entity';
@@ -68,6 +72,7 @@ export class ApplicationReconciliationService {
     private readonly appResourcesRepository: AppResourcesRepository,
     private readonly manifestGenerator: ApplicationManifestGeneratorService,
     private readonly releaseService: ApplicationReleaseService,
+    @Optional() private readonly waitingApps?: WaitingAppPlacementService,
   ) {}
 
   /**
@@ -333,6 +338,7 @@ export class ApplicationReconciliationService {
       newStatus = room.someRunning
         ? ApplicationStatus.RUNNING
         : ApplicationStatus.WAITING_FOR_ROOM;
+      if (!room.someRunning) await this.placeAgain(app, kubeconfig, resources);
     }
 
     const stuckRollout = room
@@ -697,6 +703,26 @@ export class ApplicationReconciliationService {
    * that never started is waiting for room, and one that is serving with some
    * replicas still to place is running.
    */
+  private async placeAgain(
+    app: ApplicationEntity,
+    kubeconfig: string,
+    resources: { kind: string; name: string }[],
+  ): Promise<void> {
+    try {
+      await this.waitingApps?.placeAgain(
+        app,
+        kubeconfig,
+        resources.filter((resource): resource is AppWorkload =>
+          ['Deployment', 'StatefulSet'].includes(resource.kind),
+        ),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Could not look for another machine for ${app.slug}: ${(err as Error).message}`,
+      );
+    }
+  }
+
   private async roomWaitOf(
     app: ApplicationEntity,
     kubeconfig: string,

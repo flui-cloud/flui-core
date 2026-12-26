@@ -293,6 +293,13 @@ export function describeSettle(seconds: number): string {
   );
 }
 
+export function describeMemoryTrigger(percent: number | null): string {
+  return percent === null
+    ? 'off — only an app with nowhere to run adds a node.'
+    : `${percent}% — with this much memory in use on every machine for three minutes, this adds a node; ` +
+        'with one machine full and another not, apps that keep nothing on it start again on the other.';
+}
+
 const BOUND_MEANINGS = {
   min: 'held now, always',
   desired:
@@ -625,6 +632,7 @@ export function toScalingGroupDocument(
     shapes: group.shapes ?? [],
     strategy: group.strategy,
     settleSeconds: group.settleSeconds,
+    memoryTriggerPercent: group.memoryTriggerPercent ?? null,
     limits: {
       hourlyBillingOnly: group.limits.hourlyBillingOnly,
       maxMonthlyCost: group.limits.maxMonthlyCost,

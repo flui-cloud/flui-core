@@ -73,6 +73,7 @@ import { VolumeKopiaSnapshotService } from './services/volume-kopia-snapshot.ser
 import { VolumeBackupDestinationService } from './services/volume-backup-destination.service';
 import { KopiaVolumeEngineService } from './services/kopia-volume-engine.service';
 import { KopiaCliService } from '../backups/services/kopia-cli.service';
+import { WaitingAppPlacementService } from './services/waiting-app-placement.service';
 import { DedicatedPlacementService } from './services/dedicated-placement.service';
 import { ApplicationDeployProcessor } from './processors/application-deploy.processor';
 import { ApplicationTeardownService } from './processors/application-teardown.service';
@@ -258,6 +259,7 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     StatefulSetVolumeSwapService,
     SpareVolumesService,
     DedicatedPlacementService,
+    WaitingAppPlacementService,
     ApplicationEventsGateway,
     AppOperationRunner,
 

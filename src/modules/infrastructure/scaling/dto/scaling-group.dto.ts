@@ -16,6 +16,7 @@ import {
   PLACEMENT_STRATEGIES,
   PlacementStrategy,
   MAX_FLEET_NODES,
+  MEMORY_TRIGGER_RANGE,
   MIN_FLEET_NODES,
   PROVISION_MODES,
   ProvisionMode,
@@ -117,6 +118,13 @@ export class WriteScalingGroupDto {
   @Max(3600)
   settleSeconds?: number;
 
+  /** Null turns it off. Below 50 a healthy fleet would never stop growing. */
+  @IsOptional()
+  @IsInt()
+  @Min(MEMORY_TRIGGER_RANGE.min)
+  @Max(MEMORY_TRIGGER_RANGE.max)
+  memoryTriggerPercent?: number | null;
+
   @IsOptional()
   @ValidateNested()
   @Type(() => ScalingLimitsDto)
@@ -180,6 +188,13 @@ export class EditScalingGroupDto {
   @Min(0)
   @Max(3600)
   settleSeconds?: number;
+
+  /** Null turns it off. Below 50 a healthy fleet would never stop growing. */
+  @IsOptional()
+  @IsInt()
+  @Min(MEMORY_TRIGGER_RANGE.min)
+  @Max(MEMORY_TRIGGER_RANGE.max)
+  memoryTriggerPercent?: number | null;
 
   @IsOptional()
   @ValidateNested()

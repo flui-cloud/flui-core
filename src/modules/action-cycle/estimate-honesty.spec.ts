@@ -21,6 +21,8 @@ import { join } from 'path';
  * what it answers, which a person has to have read.
  */
 const PRICES_OR_PREVIEWS: Record<string, string> = {
+  '/infrastructure/scaling-groups/:id/next-purchase':
+    'returns the machine the group would add and its list price',
   '/infrastructure/clusters/:id/capacity-plan':
     'returns resize candidates with a monthly cost delta',
   '/infrastructure/clusters/:id/nodes/:nodeId/scale/preview':

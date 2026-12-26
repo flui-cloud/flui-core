@@ -28,6 +28,7 @@ import { ScalingAlarmService } from './engine/scaling-alarm.service';
 import { ScalingActuatorService } from './engine/scaling-actuator.service';
 import { RemovalPreviewService } from './services/removal-preview.service';
 import { DrainFeasibilityService } from './engine/drain-feasibility.service';
+import { MemoryPressureService } from './engine/memory-pressure.service';
 import { NodeReserveService } from './engine/node-reserve.service';
 
 @Module({
@@ -71,6 +72,7 @@ import { NodeReserveService } from './engine/node-reserve.service';
     UnschedulablePodsService,
     DrainFeasibilityService,
     NodeReserveService,
+    MemoryPressureService,
     ScalingEngineService,
     ScalingActuatorService,
     ScalingAlarmService,

@@ -43,9 +43,10 @@ export class HetznerBootstrapSeeder implements IProviderBootstrapSeeder {
     const token = env.PROVIDER_HETZNER_API_KEY;
     if (!token || !instanceName) return instanceId;
 
+    const base = env.HETZNER_API_BASE_PATH || 'https://api.hetzner.cloud/v1';
     try {
       const res = await fetch(
-        `https://api.hetzner.cloud/v1/servers?name=${encodeURIComponent(instanceName)}`,
+        `${base}/servers?name=${encodeURIComponent(instanceName)}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (!res.ok) {

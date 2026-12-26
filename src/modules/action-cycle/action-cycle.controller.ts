@@ -19,6 +19,7 @@ import { RequestWithApiKey } from '../auth/strategies/api-key.strategy';
 import { asksEveryTime } from './action-cycle.core';
 
 export const AGENT_MAY_NOT_DECIDE_CODE = 'AGENT_MAY_NOT_DECIDE';
+export const KEY_MAY_NOT_DECIDE_CODE = 'KEY_MAY_NOT_DECIDE';
 
 /**
  * The routes a person answers a request on, and manages what they have already
@@ -81,6 +82,7 @@ export class ActionCycleController {
     @Body() dto: DecideProposalDto,
   ) {
     this.refuseAgents(req);
+    this.refuseKeys(req);
     const { proposal, concession } = await this.cycle.decideProposal(
       id,
       this.userId(req),
@@ -163,6 +165,22 @@ export class ActionCycleController {
         'An agent credential cannot answer its own request. Ask the person you act ' +
         'for to allow it — you will find out by retrying the original call. Do not ' +
         'retry this one.',
+    });
+  }
+
+  /**
+   * The key `flui login` saves lies on the same computer as the agent, which
+   * can read it: an answer signed with it would not show that a person gave it.
+   */
+  private refuseKeys(req: Request): void {
+    const actor = actorFromRequest(req as Request & RequestWithApiKey);
+    if (actor.kind !== 'key') return;
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: KEY_MAY_NOT_DECIDE_CODE,
+      message:
+        'A request is answered in the dashboard, signed in as the person it is addressed to, ' +
+        'and not with an API key.',
     });
   }
 }

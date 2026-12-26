@@ -10,6 +10,7 @@ type GroupFields = Pick<
   | 'shapes'
   | 'strategy'
   | 'settleSeconds'
+  | 'memoryTriggerPercent'
   | 'hourlyBillingOnly'
   | 'maxMonthlyCost'
   | 'provision'
@@ -27,6 +28,7 @@ export function snapshotOf(group: GroupFields): GroupFields {
     shapes: group.shapes ?? [],
     strategy: group.strategy,
     settleSeconds: group.settleSeconds,
+    memoryTriggerPercent: group.memoryTriggerPercent ?? null,
     hourlyBillingOnly: group.hourlyBillingOnly,
     maxMonthlyCost: group.maxMonthlyCost ?? null,
     provision: group.provision,
@@ -71,6 +73,12 @@ export function groupChanges(
   if (before.settleSeconds !== after.settleSeconds) {
     out.push(
       `wait before acting ${before.settleSeconds}s → ${after.settleSeconds}s`,
+    );
+  }
+  if (before.memoryTriggerPercent !== after.memoryTriggerPercent) {
+    const at = (value: number | null) => (value === null ? 'off' : `${value}%`);
+    out.push(
+      `memory trigger ${at(before.memoryTriggerPercent)} → ${at(after.memoryTriggerPercent)}`,
     );
   }
   if (before.hourlyBillingOnly !== after.hourlyBillingOnly) {

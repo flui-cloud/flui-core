@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
+import { isTemporaryNode } from '../../infrastructure/clusters/utils/temporary-node';
 import { ApplicationEntity } from '../entities/application.entity';
 
 export interface DedicatedPlacementReport {
@@ -54,13 +55,33 @@ export class DedicatedPlacementService {
     });
   }
 
-  /** Worker with the most headroom, or null when the cluster has no worker. */
+  /**
+   * Worker with the most headroom, or null when the cluster has none that may
+   * hold data. One bought for a passing load may not: a single disk on it would
+   * keep it, and its bill, for good.
+   */
   async selectBestWorker(app: ApplicationEntity): Promise<string | null> {
+    return (await this.bestWorker(app))?.nodeName ?? null;
+  }
+
+  /** Another worker that has room now, or null when there is none. */
+  async workerWithRoom(app: ApplicationEntity): Promise<string | null> {
+    const best = await this.bestWorker(app);
+    return best?.fits && best.nodeName !== app.dedicatedNodeName
+      ? best.nodeName
+      : null;
+  }
+
+  private async bestWorker(
+    app: ApplicationEntity,
+  ): Promise<{ nodeName: string; fits: boolean } | null> {
     const kubeconfig = await this.resolveKubeconfig(app);
     if (!kubeconfig) return null;
 
-    const workers =
-      await this.kubernetesService.listWorkerNodeCapacities(kubeconfig);
+    const temporary = await this.temporaryNodes(app.clusterId);
+    const workers = (
+      await this.kubernetesService.listWorkerNodeCapacities(kubeconfig)
+    ).filter((worker) => !temporary.has(worker.nodeName));
     if (workers.length === 0) return null;
 
     const required = this.requiredResources(app);
@@ -76,7 +97,19 @@ export class DedicatedPlacementService {
     // none fit → still return the roomiest so the precheck reports a real node
     const pool = fitting.length > 0 ? fitting : workers;
     pool.sort((a, b) => score(b) - score(a));
-    return pool[0].nodeName;
+    return { nodeName: pool[0].nodeName, fits: fitting.length > 0 };
+  }
+
+  private async temporaryNodes(clusterId: string): Promise<Set<string>> {
+    const cluster = await this.clusterRepository.findOne({
+      where: { id: clusterId },
+      relations: ['nodes'],
+    });
+    return new Set(
+      (cluster?.nodes ?? [])
+        .filter(isTemporaryNode)
+        .map((node) => node.serverName),
+    );
   }
 
   async evaluate(

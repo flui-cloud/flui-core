@@ -137,6 +137,7 @@ interface Harness {
 function harness(
   capability: ProviderScalingCapability = HETZNER,
   shapes: ShapeFact[] = [CX32],
+  memory?: { read: jest.Mock; withoutNode?: jest.Mock },
 ): Harness {
   const nodes = { find: jest.fn().mockResolvedValue([]) };
   const pods = { read: jest.fn().mockResolvedValue(waiting()) };
@@ -175,6 +176,8 @@ function harness(
       catalogue as unknown as AvailabilityCatalogueService,
       facts as unknown as ShapeFactsService,
       drain as unknown as DrainFeasibilityService,
+      undefined,
+      memory as never,
     ),
     pods,
     nodes,
@@ -182,6 +185,60 @@ function harness(
     groups,
   };
 }
+
+describe('a server that was bought and never joined', () => {
+  const lost = () =>
+    ({
+      ...worker('lost'),
+      status: 'error',
+      metadata: { joinError: { message: 'x', neverJoined: true } },
+    }) as unknown as ClusterNodeEntity;
+
+  it('goes back first, even while something waits for room', async () => {
+    const h = harness();
+    h.nodes.find.mockResolvedValue([master(), lost()]);
+
+    const decision = await h.engine.assess(group({ maxNodes: 2 }), cluster());
+
+    expect(decision.intent).toMatchObject({
+      kind: 'remove',
+      node: 'n-lost',
+      neverJoined: true,
+      fleetNodes: 1,
+    });
+    expect(h.drain.check).not.toHaveBeenCalled();
+  });
+
+  it('does not take the place of a node that works', async () => {
+    const h = harness({ ...HETZNER, canProvision: false });
+    h.nodes.find.mockResolvedValue([master(), lost()]);
+
+    const { preview } = await h.engine.assess(
+      group({ maxNodes: 2 }),
+      cluster(),
+    );
+
+    expect(preview.ladder.map((r) => r.note ?? '').join(' ')).not.toContain(
+      'may not go past',
+    );
+  });
+
+  it('leaves alone a node that joined and only reads as failed', async () => {
+    const h = harness();
+    h.nodes.find.mockResolvedValue([
+      master(),
+      {
+        ...worker('refused'),
+        status: 'error',
+        metadata: { joinError: { message: 'joined as an agent' } },
+      },
+    ]);
+
+    const decision = await h.engine.assess(group(), cluster());
+
+    expect(decision.intent?.kind).toBe('add');
+  });
+});
 
 describe('the preview a person reads', () => {
   const capped = () => group({ maxMonthlyCost: 1 });
@@ -774,4 +831,108 @@ describe('what the decision says about the ceiling it cleared', () => {
 
     expect(assessment.why).not.toContain('floor');
   });
+});
+
+describe('memory in use', () => {
+  const NONE: UnschedulablePods = {
+    count: 0,
+    oldestWaitingSeconds: null,
+    largestRequest: null,
+    message: null,
+  };
+  const at = (name: string, usedMi: number) => ({
+    name,
+    usedMi,
+    allocatableMi: 1000,
+  });
+  const watched = (
+    reading: unknown,
+    after: unknown = { fits: true, percent: 40, node: 'w1' },
+  ) => {
+    const memory = {
+      read: jest.fn().mockResolvedValue(reading),
+      withoutNode: jest.fn().mockResolvedValue(after),
+    };
+    const h = harness(HETZNER, [CX32], memory);
+    h.drain.check.mockResolvedValue({ ok: true, blockers: [], cleared: [] });
+    h.pods.read.mockResolvedValue(NONE);
+    h.nodes.find.mockResolvedValue([master(), worker('w1')]);
+    return { ...h, memory };
+  };
+
+  it('is not read for a group that did not ask', async () => {
+    const h = watched(null);
+    await h.engine.assess(group(), cluster());
+    expect(h.memory.read).not.toHaveBeenCalled();
+  });
+
+  it('buys a node that goes back, once every machine is full', async () => {
+    const h = watched({
+      state: 'short',
+      fullest: at('m', 900),
+      emptiest: at('w1', 850),
+      toMove: [],
+    });
+    const decision = await h.engine.assess(
+      group({ memoryTriggerPercent: 80 }),
+      cluster(),
+    );
+    expect(decision.saw).toContain('85%');
+    expect(decision.intent).toMatchObject({ kind: 'add', temporary: true });
+  });
+
+  it('moves apps and buys nothing while one machine has room', async () => {
+    const apps = [{ namespace: 'g', workload: 'web', app: 'web', usedMi: 90 }];
+    const h = watched({
+      state: 'uneven',
+      fullest: at('m', 900),
+      emptiest: at('w1', 200),
+      toMove: apps,
+    });
+    const decision = await h.engine.assess(
+      group({ memoryTriggerPercent: 80 }),
+      cluster(),
+    );
+    expect(decision.intent).toBeNull();
+    expect(decision.relief).toEqual({ fullest: 'm', apps });
+  });
+
+  it.each([
+    ['would be bought again', { fits: false, percent: 75, node: 'm' }],
+    ['could not be weighed', null],
+  ])('keeps a node past the target when it %s', async (_, after) => {
+    const h = watched(
+      {
+        state: 'calm',
+        fullest: at('m', 500),
+        emptiest: at('w1', 400),
+        toMove: [],
+      },
+      after,
+    );
+    const decision = await h.engine.assess(
+      group({ desiredNodes: 1, memoryTriggerPercent: 80 }),
+      cluster(),
+    );
+    expect(decision.did).toBe('Kept w1.');
+    expect(decision.intent).toBeNull();
+  });
+});
+
+describe('work that waits past the target', () => {
+  it.each([
+    [false, true],
+    [true, false],
+    [undefined, false],
+  ])(
+    'with keepsData %s gets a temporary node: %s',
+    async (keepsData, temporary) => {
+      const h = harness();
+      h.pods.read.mockResolvedValue(waiting({ keepsData }));
+      h.nodes.find.mockResolvedValue([master(), worker('w1')]);
+      const decision = await h.engine.assess(group(), cluster());
+      expect(decision.intent?.kind).toBe('add');
+      expect(Boolean(decision.intent?.temporary)).toBe(temporary);
+    },
+  );
 });

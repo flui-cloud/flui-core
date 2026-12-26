@@ -84,6 +84,12 @@ import { liveControlWhere } from '../utils/live-control-cluster.util';
 // A server first syncs etcd from the cluster, so it is given longer than a worker.
 const SERVER_JOIN_TIMEOUT_MS = 600_000;
 const SERVER_LABEL_WAIT_MS = 120_000;
+/**
+ * Longer than everything the install script waits for on its own: up to three
+ * minutes for the shared storage before it joins. Shorter, and a node is given
+ * up on seconds before it turns Ready.
+ */
+const JOIN_TIMEOUT_MS = 480_000;
 const SERVER_LABEL_POLL_MS = 5_000;
 function labelsOf(node: {
   metadata?: { labels?: Record<string, string> };
@@ -108,12 +114,14 @@ function workerNodeMetadata(
   index: number,
   haRole: HaNodeRole | null,
   joinLater: boolean,
+  temporary: boolean,
 ): Record<string, unknown> {
   const metadata: Record<string, unknown> = {
     workerIndex: index,
     ...haRoleMetadata(haRole),
   };
   if (joinLater) metadata.joinLater = true;
+  if (temporary) metadata.temporary = true;
   return metadata;
 }
 
@@ -125,6 +133,7 @@ interface WorkerNodeOptions {
   captureInstallLog?: boolean;
   /** Bought with the cluster: prepares itself and waits to be told where to join. */
   joinLater?: boolean;
+  temporary?: boolean;
 }
 
 /** Within the longest a certificate may live, which a CA rotation waits out. */
@@ -753,6 +762,7 @@ export class ClusterOrchestrationService {
     serverType?: string | null,
     region?: string | null,
     haRole?: HaNodeRole | null,
+    temporary = false,
   ): Promise<ClusterNodeEntity[]> {
     const role = haRole ? ` (${haRole})` : '';
     this.logger.log(
@@ -799,6 +809,7 @@ export class ClusterOrchestrationService {
               serverType,
               region,
               haRole: haRole ?? null,
+              temporary,
               // One log per operation: several workers booting at once would
               // interleave into the same stream at conflicting offsets.
               captureInstallLog: count === 1,
@@ -968,6 +979,7 @@ export class ClusterOrchestrationService {
       haRole = null,
       captureInstallLog = false,
       joinLater = false,
+      temporary = false,
     }: WorkerNodeOptions = {},
   ): Promise<ClusterNodeEntity> {
     const serverName = `${cluster.name}-worker-${index}`;
@@ -992,7 +1004,7 @@ export class ClusterOrchestrationService {
       cluster,
       serverName,
       NodeType.WORKER,
-      workerNodeMetadata(index, haRole, joinLater),
+      workerNodeMetadata(index, haRole, joinLater, temporary),
       shape,
       location,
     );
@@ -1302,6 +1314,7 @@ export class ClusterOrchestrationService {
         joinError: {
           message: err instanceof Error ? err.message : String(err),
           timestamp: new Date().toISOString(),
+          neverJoined: true,
         },
       };
       await this.nodeRepository.save(node);
@@ -1372,7 +1385,7 @@ export class ClusterOrchestrationService {
   private async waitForNodeReady(
     cluster: ClusterEntity,
     nodeName: string,
-    timeoutMs = 240000,
+    timeoutMs = JOIN_TIMEOUT_MS,
     intervalMs = 10000,
     onTick?: () => Promise<void>,
   ): Promise<Record<string, string>> {

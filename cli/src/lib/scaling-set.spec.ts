@@ -29,6 +29,18 @@ describe('flui scaling set', () => {
     });
   });
 
+  it('sets the memory trigger, turns it off, and refuses what is not a percentage', () => {
+    expect(changeOf(group, { 'memory-trigger': '80%' })).toEqual({
+      memoryTriggerPercent: 80,
+    });
+    expect(changeOf(group, { 'memory-trigger': 'off' })).toEqual({
+      memoryTriggerPercent: null,
+    });
+    expect(() => changeOf(group, { 'memory-trigger': '30' })).toThrow(
+      '--memory-trigger',
+    );
+  });
+
   it('refuses a ceiling that is not an amount', () => {
     expect(() => changeOf(group, { 'max-monthly': 'lots' })).toThrow(
       '--max-monthly',

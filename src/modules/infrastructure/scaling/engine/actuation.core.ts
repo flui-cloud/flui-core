@@ -4,6 +4,7 @@ import {
   ScalingIntent,
   buysOnItsOwn,
 } from '../scaling.core';
+import type { PurchaseHoldCause } from './purchase-hold';
 
 /**
  * Why a decision stayed a decision.
@@ -29,6 +30,7 @@ export type ActuationRefusal =
   | 'outside-the-network'
   | 'purchase-in-flight'
   | 'last-purchase-failed'
+  | 'last-removal-failed'
   | 'just-added'
   | 'cluster-not-ready';
 
@@ -52,7 +54,14 @@ export interface ActuationFacts {
    * The last purchase on this cluster, when it failed and nobody has asked the
    * group to try again since. Null once a later purchase went through.
    */
-  failedPurchase: { at: Date; error: string | null; until?: Date } | null;
+  failedPurchase: {
+    at: Date;
+    error: string | null;
+    until?: Date;
+    cause?: PurchaseHoldCause;
+  } | null;
+  /** The last removal here, when it failed and its pause is not over yet. */
+  failedRemoval?: { at: Date; error: string | null; until: Date } | null;
   /** Minutes since a node last joined this cluster, or null if none ever did. */
   minutesSinceAdded: number | null;
   /** When that node joined — said as a time, so the sentence is the same on every pass. */
@@ -126,7 +135,7 @@ export function mayAct(facts: ActuationFacts): ActuationVerdict {
     );
   }
 
-  const failed = failedPurchaseRefusal(facts);
+  const failed = failedPurchaseRefusal(facts) ?? failedRemovalRefusal(facts);
   if (failed) return failed;
 
   const held = justAddedRefusal(facts);
@@ -143,7 +152,9 @@ export function mayAct(facts: ActuationFacts): ActuationVerdict {
     return {
       act: true,
       refusal: null,
-      because: 'The fleet is above its target and the node can be emptied.',
+      because: intent.neverJoined
+        ? 'It never joined, so nothing runs on it, and it is billed until it is removed.'
+        : 'The fleet is above its target and the node can be emptied.',
     };
   }
 
@@ -180,9 +191,11 @@ function justAddedRefusal(facts: ActuationFacts): ActuationVerdict | null {
   const { intent } = facts;
   // The stand-in of a replacement was bought to take this node's place, not
   // for a load that may return: holding the old node back only pays for both.
+  // A node that never joined carries no load at all.
   if (
     intent.kind === 'remove' &&
     !intent.completesReplacement &&
+    !intent.neverJoined &&
     facts.minutesSinceAdded !== null &&
     facts.minutesSinceAdded < HOLD_AFTER_ADD_MINUTES
   ) {
@@ -229,8 +242,14 @@ function failedPurchaseRefusal(facts: ActuationFacts): ActuationVerdict | null {
   // pass buys again — once a minute, for as long as the cause lasts. Where the
   // failure comes after the server exists, every retry leaves one behind.
   if (intent.kind !== 'remove' && facts.failedPurchase) {
-    const { at, error, until } = facts.failedPurchase;
+    const { at, error, until, cause: heldBy } = facts.failedPurchase;
     const when = `at ${clock(at)}`;
+    if (until && heldBy === 'did-not-join') {
+      return no(
+        'last-purchase-failed',
+        `The machine Flui ordered ${when} never joined the cluster, and it is given back. Flui tries another one from ${clock(until)}, without anyone asking.`,
+      );
+    }
     if (until) {
       return no(
         'last-purchase-failed',
@@ -244,6 +263,20 @@ function failedPurchaseRefusal(facts: ActuationFacts): ActuationVerdict | null {
     );
   }
   return null;
+}
+
+/**
+ * A removal that failed is still what the fleet calls for, so without a pause
+ * the next pass orders it again, once a minute, for as long as the cause lasts.
+ */
+function failedRemovalRefusal(facts: ActuationFacts): ActuationVerdict | null {
+  if (facts.intent.kind !== 'remove' || !facts.failedRemoval) return null;
+  const { at, error, until } = facts.failedRemoval;
+  const cause = error ? `: ${withoutTrailingStops(error)}.` : '.';
+  return no(
+    'last-removal-failed',
+    `Flui tried to remove a node at ${clock(at)} and could not${cause} The node is still there and still billed. Flui tries again at ${clock(until)}.`,
+  );
 }
 
 /**

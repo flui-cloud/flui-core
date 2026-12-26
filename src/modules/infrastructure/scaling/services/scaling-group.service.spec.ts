@@ -1,3 +1,5 @@
+jest.mock('@kubernetes/client-node', () => ({}));
+
 import {
   BadRequestException,
   ConflictException,
@@ -984,6 +986,7 @@ describe('a group held back by a failed purchase', () => {
       failedAt: '2026-09-24T12:28:00.000Z',
       error: 'SSH key already exists',
       until: null,
+      cause: null,
     });
   });
 

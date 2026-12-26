@@ -17,6 +17,7 @@ import {
   describeActuation,
   describeCapability,
   describeDrain,
+  describeMemoryTrigger,
   describeSettle,
   describeStandingOrder,
   describeStrategy,
@@ -118,11 +119,21 @@ export default class ScalingGet extends Command {
     console.log(
       `  ${'settle'.padEnd(11)}${chalk.dim(describeSettle(group.settleSeconds))}`,
     );
+    console.log(
+      `  ${'memory'.padEnd(11)}${chalk.dim(describeMemoryTrigger(group.memoryTriggerPercent ?? null))}`,
+    );
     console.log(`  ${'limits'.padEnd(11)}${this.limitsLine(group)}`);
     console.log(`  ${'provision'.padEnd(11)}${group.provision}`);
     this.printActuation(group);
     this.printPurchase(group);
-    if (group.purchaseHeld?.until) {
+    if (
+      group.purchaseHeld?.until &&
+      group.purchaseHeld.cause === 'did-not-join'
+    ) {
+      console.log(
+        `  ${'paused'.padEnd(11)}${chalk.yellow('node given back')} — the machine ordered at ${new Date(group.purchaseHeld.failedAt).toLocaleTimeString()} never joined the cluster; another one is tried from ${new Date(group.purchaseHeld.until).toLocaleTimeString()}`,
+      );
+    } else if (group.purchaseHeld?.until) {
       console.log(
         `  ${'paused'.padEnd(11)}${chalk.yellow('sold out')} — the machine ordered at ${new Date(group.purchaseHeld.failedAt).toLocaleTimeString()} was not available and nothing was created; availability decides again at ${new Date(group.purchaseHeld.until).toLocaleTimeString()}`,
       );

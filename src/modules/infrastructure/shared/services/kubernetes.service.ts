@@ -1673,6 +1673,31 @@ export class KubernetesService {
     );
   }
 
+  /** Ties a workload to one machine by name, dropping a tie to the control plane. */
+  async tieWorkloadToNode(
+    kubeconfigContent: string,
+    kind: 'Deployment' | 'StatefulSet',
+    namespace: string,
+    name: string,
+    nodeName: string,
+  ): Promise<void> {
+    await this.strategicPatchWorkload(kubeconfigContent, {
+      apiVersion: 'apps/v1',
+      kind,
+      metadata: { name, namespace },
+      spec: {
+        template: {
+          spec: {
+            nodeSelector: {
+              'kubernetes.io/hostname': nodeName,
+              'node-role.kubernetes.io/control-plane': null,
+            },
+          },
+        },
+      },
+    });
+  }
+
   /**
    * Finds the workloads that mount a PVC, with the replica count they are at.
    *
@@ -2285,6 +2310,29 @@ export class KubernetesService {
       }
       throw error;
     }
+  }
+
+  /**
+   * What is still there of a namespace asked to go, or null once nothing is:
+   * the namespace itself while it terminates, then the volumes it had, which
+   * are released after it and hold the disk until they are deleted.
+   */
+  async namespaceRemains(
+    kubeconfigContent: string,
+    namespace: string,
+  ): Promise<string | null> {
+    const { coreApi } = this.getKubeClient(kubeconfigContent);
+    try {
+      await coreApi.readNamespace({ name: namespace });
+      return 'namespace';
+    } catch (error) {
+      if (this.httpCode(error) !== 404) throw error;
+    }
+    const { items } = await coreApi.listPersistentVolume();
+    const left = items.filter(
+      (volume) => volume.spec?.claimRef?.namespace === namespace,
+    ).length;
+    return left > 0 ? `${left} volume(s)` : null;
   }
 
   /**

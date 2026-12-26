@@ -217,6 +217,22 @@ export const APPROVE_PURCHASE_CONSEQUENCE =
   'stays manual: nothing else is added on its own. If the proposal changed ' +
   'since it was read, nothing is added.';
 
+/** Says the number asked for, which is the whole of this request. */
+export function floorClause(body: unknown): string | undefined {
+  const min = (body as { min?: unknown } | undefined)?.min;
+  return typeof min === 'number' && Number.isInteger(min)
+    ? `to ${min}`
+    : undefined;
+}
+
+/** Names the machine in the request, so what is approved is what was read. */
+export function purchaseClause(body: unknown): string | undefined {
+  const { shape, region } = (body ?? {}) as Record<string, unknown>;
+  return typeof shape === 'string' && typeof region === 'string'
+    ? `a ${shape} in ${region}`
+    : undefined;
+}
+
 export const APPROVE_REMOVAL_CONSEQUENCE =
   'One node is drained and removed now, the one the group names, and ' +
   'billing for it stops once it is deleted. Its work moves to the nodes that ' +

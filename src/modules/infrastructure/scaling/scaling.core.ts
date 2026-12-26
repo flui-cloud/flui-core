@@ -196,8 +196,18 @@ export interface ScalingIntent {
    * `replaced` is a word the vocabulary has and nothing ever writes.
    */
   completesReplacement?: boolean;
+  /** True where the node was bought and never became part of the cluster. */
+  neverJoined?: boolean;
+  /**
+   * True on a purchase past the target for work that keeps nothing on disk. No
+   * app with a disk of its own is ever placed there, so it can always go back.
+   */
+  temporary?: boolean;
   /** What the fleet already commits. A floor wherever `unpricedNodes` is not 0. */
   fleetMonthlyEur: number;
   unpricedNodes: number;
   fleetNodes: number;
 }
+
+/** Below, a machine is half empty; above, it is out of memory before help arrives. */
+export const MEMORY_TRIGGER_RANGE = { min: 50, max: 95 };

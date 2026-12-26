@@ -1,3 +1,4 @@
+import { MEMORY_TRIGGER_RANGE } from 'src/modules/infrastructure/scaling/scaling.core';
 import type { ScalingGroupResponseDto } from 'src/modules/infrastructure/scaling/dto/scaling-response.dto';
 import type { EditScalingGroupDto } from 'src/modules/infrastructure/scaling/dto/scaling-group.dto';
 
@@ -12,6 +13,7 @@ export type SetFlags = {
   max?: number;
   strategy?: string;
   settle?: number;
+  'memory-trigger'?: string;
 };
 
 /**
@@ -53,7 +55,22 @@ export function changeOf(
   if (flags.regions !== undefined) change.regions = list(flags.regions);
   if (flags.strategy !== undefined) change.strategy = flags.strategy as never;
   if (flags.settle !== undefined) change.settleSeconds = flags.settle;
+  if (flags['memory-trigger'] !== undefined) {
+    change.memoryTriggerPercent = memoryTrigger(flags['memory-trigger']);
+  }
   return change;
+}
+
+function memoryTrigger(value: string): number | null {
+  if (value.trim().toLowerCase() === 'off') return null;
+  const n = Number(value.replace(/%$/, ''));
+  const { min, max } = MEMORY_TRIGGER_RANGE;
+  if (!Number.isInteger(n) || n < min || n > max) {
+    throw new Error(
+      `--memory-trigger takes a percentage from ${min} to ${max}, or "off", not "${value}"`,
+    );
+  }
+  return n;
 }
 
 function monthly(value: string): number | null {

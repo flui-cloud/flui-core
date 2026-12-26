@@ -49,6 +49,15 @@ import { pickRemovable } from './removable.core';
 import { giveBackReasons, giveBackSentence } from './give-back.core';
 import { fitSummary } from './fit.core';
 import { DrainFeasibilityService } from './drain-feasibility.service';
+import {
+  MemoryOfFleet,
+  MemoryPressureService,
+} from './memory-pressure.service';
+import {
+  MovableApp,
+  RETURN_GAP_POINTS,
+  percentUsed,
+} from './memory-pressure.core';
 import { NodeReserveService } from './node-reserve.service';
 import { fleetArchitecture } from './reserve.core';
 import { withTimeout } from '../../shared/utils/with-timeout.util';
@@ -101,6 +110,10 @@ export interface ScalingAssessment {
   fulfilledExpansions: boolean;
   /** Nodes named by replace orders that are no longer in the fleet: those orders are done. */
   fulfilledReplacements: string[];
+  /** Apps to start again off a machine short of memory, where one has room. */
+  relief?: { fullest: string; apps: MovableApp[] };
+  /** No machine is short of memory any more. */
+  memorySettled?: boolean;
 }
 
 /** Everything a decision carries but the identity of what it was decided about. */
@@ -141,6 +154,7 @@ export class ScalingEngineService {
     private readonly shapes: ShapeFactsService,
     private readonly drain: DrainFeasibilityService,
     @Optional() private readonly reserves?: NodeReserveService,
+    @Optional() private readonly memory?: MemoryPressureService,
   ) {}
 
   async preview(groupId: string): Promise<ScalingPreviewDto> {
@@ -226,10 +240,13 @@ export class ScalingEngineService {
   async assess(
     group: ScalingGroupEntity,
     cluster: ClusterEntity,
+    { observe = false }: { observe?: boolean } = {},
   ): Promise<ScalingAssessment> {
     const capability = this.groups.capabilityOf(cluster.provider);
     const waiting = await this.pending.read(cluster);
-    const rows = await this.fleetRows(cluster);
+    const recorded = await this.fleetRows(cluster);
+    const lost = recorded.find(neverJoined) ?? null;
+    const rows = recorded.filter((row) => !neverJoined(row));
     const fleet = fleetOf(rows, {
       nodes: cluster.nodeCount ?? 0,
       shape: cluster.nodeSize ?? null,
@@ -248,14 +265,18 @@ export class ScalingEngineService {
     const held = heldBecause(waiting);
     const preview = toPreview(group.id, waiting, held, urgency, input);
 
-    const decision = await this.decide(
-      input,
-      group,
-      cluster,
-      rows,
-      waiting,
-      urgency,
-    );
+    const decision =
+      lost && capability.canProvision
+        ? giveBackNeverJoined(lost, input)
+        : await this.decide(
+            input,
+            group,
+            cluster,
+            rows,
+            waiting,
+            urgency,
+            observe,
+          );
     return {
       ...decision,
       groupId: group.id,
@@ -279,6 +300,7 @@ export class ScalingEngineService {
     rows: ClusterNodeEntity[],
     waiting: UnschedulablePods | null,
     urgency: LadderResult,
+    observe: boolean,
   ): Promise<DecisionDraft> {
     if (!waiting) {
       // The floor is not a reading of the cluster: it is a fact about the
@@ -329,7 +351,13 @@ export class ScalingEngineService {
           drain: null,
         };
       }
-      return this.fromLadder(input, urgency, 'urgency', sawPending(waiting));
+      return this.fromLadder(
+        input,
+        urgency,
+        'urgency',
+        sawPending(waiting),
+        input.fleet.nodes >= group.desiredNodes && waiting.keepsData === false,
+      );
     }
 
     if (input.fleet.nodes < group.minNodes) {
@@ -341,7 +369,27 @@ export class ScalingEngineService {
       );
     }
 
-    return this.opportunity(input, group, cluster, rows);
+    const threshold = group.memoryTriggerPercent;
+    const memory =
+      threshold && this.memory
+        ? await this.memory.read(group.id, cluster, threshold, observe)
+        : null;
+    if (memory?.state === 'short') {
+      return this.fromLadder(
+        input,
+        urgency,
+        'urgency',
+        `Every machine that takes work has at least ${percentUsed(memory.emptiest)}% of its memory in use, against the ${threshold}% this group adds a node at.`,
+        input.fleet.nodes >= group.desiredNodes,
+      );
+    }
+    if (memory?.state === 'uneven') return unevenMemory(memory, threshold);
+
+    const settled = memory?.state === 'calm';
+    return {
+      ...(await this.opportunity(input, group, cluster, rows)),
+      ...(settled ? { memorySettled: true } : {}),
+    };
   }
 
   /**
@@ -675,6 +723,8 @@ export class ScalingEngineService {
     if (!fit.fits) {
       return words(`Kept ${candidate.name}.`, fitSummary(fit), drain);
     }
+    const kept = await this.memoryKeeps(group, cluster, node);
+    if (kept) return words(`Kept ${candidate.name}.`, kept, drain);
 
     return {
       force: 'opportunity',
@@ -704,11 +754,32 @@ export class ScalingEngineService {
     };
   }
 
+  /**
+   * Why the memory in use keeps a node, or null when it may go. What apps
+   * reserve can fit on the machines that stay while what they use does not, and
+   * the node would be bought again minutes later.
+   */
+  private async memoryKeeps(
+    group: ScalingGroupEntity,
+    cluster: ClusterEntity,
+    node: ClusterNodeEntity,
+  ): Promise<string | null> {
+    const threshold = group.memoryTriggerPercent;
+    if (!threshold || !this.memory) return null;
+    const after = await this.memory.withoutNode(cluster, node, threshold);
+    if (!after) {
+      return `The cluster could not be asked how much memory is in use, so nothing says the machines that stay can take what runs on ${node.serverName}.`;
+    }
+    if (after.fits) return null;
+    return `Without it the machines that stay would come too close to the ${threshold}% of memory at which this group adds a node again. It goes back once at least ${RETURN_GAP_POINTS} points are left.`;
+  }
+
   private fromLadder(
     input: LadderInput,
     result: LadderResult,
     force: ScalingForce,
     saw: string,
+    temporary = false,
   ): DecisionDraft {
     const considered = result.rungs
       .filter((rung) => rung !== result.chosen)
@@ -726,7 +797,10 @@ export class ScalingEngineService {
         region: result.chosen.region,
         hourlyEur: result.chosen.hourlyEur,
         considered,
-        intent: addIntent(result.chosen, input.fleet),
+        intent: {
+          ...addIntent(result.chosen, input.fleet),
+          ...(temporary ? { temporary } : {}),
+        },
         drain: null,
       };
     }
@@ -828,6 +902,84 @@ const NOT_ACTED =
 function notActed(input: LadderInput): string {
   const floor = budgetFloorNote(input);
   return floor ? `${NOT_ACTED} ${floor}` : NOT_ACTED;
+}
+
+/** One machine is full and another is not: apps move, nothing is bought. */
+function unevenMemory(memory: MemoryOfFleet, threshold: number): DecisionDraft {
+  const { fullest, emptiest, toMove } = memory;
+  const saw = `${fullest.name} has ${percentUsed(fullest)}% of its memory in use and ${emptiest.name} has ${percentUsed(emptiest)}%, against the ${threshold}% this group acts at.`;
+  const draft = {
+    force: 'opportunity' as const,
+    saw,
+    asks: null,
+    shape: null,
+    region: null,
+    hourlyEur: null,
+    considered: [],
+    intent: null,
+    drain: null,
+  };
+  if (!toMove.length) {
+    return {
+      ...draft,
+      outcome: 'declined',
+      did: 'Nothing.',
+      why: `Nothing on ${fullest.name} can start again elsewhere right now: what runs there keeps its data on it, belongs to Flui, or started moments ago.`,
+    };
+  }
+  return {
+    ...draft,
+    outcome: 'declined',
+    did: `Would start ${toMove.map((app) => app.app).join(', ')} again on ${emptiest.name}.`,
+    why: `${fullest.name} is short of memory and ${emptiest.name} has room. Only apps that keep nothing on the machine move.`,
+    relief: { fullest: fullest.name, apps: toMove },
+  };
+}
+
+/**
+ * A server that was bought and never became part of the cluster. It holds no
+ * work and does not count towards the fleet, but it is billed.
+ */
+function neverJoined(row: ClusterNodeEntity): boolean {
+  return (
+    row.nodeType !== NodeType.MASTER &&
+    row.status === NodeStatus.ERROR &&
+    row.metadata?.joinError?.neverJoined === true
+  );
+}
+
+/**
+ * Before anything else, waiting work included: the next purchase would meet the
+ * same limits with a useless machine already counted against the bill.
+ */
+function giveBackNeverJoined(
+  node: ClusterNodeEntity,
+  input: LadderInput,
+): DecisionDraft {
+  return {
+    force: 'opportunity',
+    outcome: 'declined',
+    saw: `${node.serverName} was added and never joined the cluster. It is billed and runs nothing.`,
+    did: `Would remove ${node.serverName}, which never joined the cluster.`,
+    why: notActed(input),
+    asks: null,
+    shape: node.serverType ?? null,
+    region: node.region ?? null,
+    hourlyEur: node.hourlyPriceEur ?? null,
+    considered: [],
+    intent: {
+      kind: 'remove',
+      shape: node.serverType ?? null,
+      region: node.region ?? null,
+      hourlyEur: node.hourlyPriceEur ?? null,
+      node: node.id,
+      neverJoined: true,
+      fleetMonthlyEur: input.fleet.committedMonthlyEur,
+      unpricedNodes: input.fleet.unpricedNodes,
+      fleetNodes: input.fleet.nodes,
+    },
+    drain: null,
+  };
 }
 
 const nodeWord = (count: number): string => (count === 1 ? 'node' : 'nodes');

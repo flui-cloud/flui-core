@@ -50,6 +50,8 @@ export interface AddWorkerJobData {
   region?: string | null;
   /** Added by an operator for a role in a cluster across three locations. */
   haRole?: HaNodeRole | null;
+  /** Bought for a load that will pass: holds no app's data, and goes back first. */
+  temporary?: boolean;
 }
 
 export interface RemoveWorkerJobData {
@@ -154,6 +156,7 @@ export class ClusterScalingService {
     region?: string | null,
     by?: string | null,
     haRole?: HaNodeRole | null,
+    temporary = false,
   ): Promise<InfrastructureOperationEntity> {
     if (count < 1 || count > MAX_WORKERS_PER_CALL) {
       throw new BadRequestException(
@@ -231,6 +234,7 @@ export class ClusterScalingService {
         serverType: serverType ?? cluster.nodeSize,
         region: region ?? cluster.region,
         ...(haRole && { haRole }),
+        ...(temporary && { temporary }),
         operationSteps: steps,
         estimatedDurationInSeconds: 240 * count,
         initiatedBy: by ?? null,
@@ -251,6 +255,7 @@ export class ClusterScalingService {
       serverType: serverType ?? null,
       region: region ?? null,
       haRole: haRole ?? null,
+      ...(temporary && { temporary }),
     };
 
     await this.infrastructureQueue.add('add-worker', jobData, {

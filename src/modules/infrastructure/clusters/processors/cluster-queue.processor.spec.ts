@@ -462,12 +462,19 @@ describe('ClusterQueueProcessor.handleRemoveWorker', () => {
     };
   }
 
+  /** The node as the cluster lists it: its name, then what it says of Ready. */
+  function listed(ready: string) {
+    return `'workload-1-worker-1=${ready.replaceAll("'", '')}'`;
+  }
+
   /** The readiness probe answers `ready`; every other command succeeds. */
   function readyIs(ready: string) {
     return jest
       .fn()
       .mockImplementation((_target, command: string) =>
-        Promise.resolve(command.includes('kubectl get node') ? ready : ''),
+        Promise.resolve(
+          command.includes('kubectl get node') ? listed(ready) : '',
+        ),
       );
   }
 
@@ -480,14 +487,14 @@ describe('ClusterQueueProcessor.handleRemoveWorker', () => {
       if (command.includes('kubectl get node')) {
         return ready instanceof Error
           ? Promise.reject(ready)
-          : Promise.resolve(ready);
+          : Promise.resolve(listed(ready));
       }
       return Promise.resolve('');
     });
   }
 
   it('reaches the master through the certificate path, never a stored key', async () => {
-    const run = jest.fn().mockResolvedValue('');
+    const run = readyIs('False');
     const t = build(run);
 
     await t.run();
@@ -565,6 +572,22 @@ describe('ClusterQueueProcessor.handleRemoveWorker', () => {
     await expect(t.run()).rejects.toThrow(/Refusing to destroy/);
 
     expect(t.nodeRepository.delete).not.toHaveBeenCalled();
+  });
+
+  it('gives back a server the cluster has never known, without trying to empty it', async () => {
+    const run = jest.fn().mockResolvedValue('');
+    const t = build(run);
+
+    await t.run();
+
+    const commands = run.mock.calls.map((c) => c[1] as string);
+    expect(commands.some((c) => /cordon|drain/.test(c))).toBe(false);
+    expect(t.nodeRepository.delete).toHaveBeenCalledWith({ id: 'node-w1' });
+    expect(
+      (t.operation.metadata.warnings as Array<{ code: string }>).map(
+        (w) => w.code,
+      ),
+    ).toEqual(['NODE_UNKNOWN_TO_CLUSTER']);
   });
 
   it('removes a node the control plane has already lost, which no drain could empty', async () => {
@@ -708,7 +731,9 @@ describe('ClusterQueueProcessor.handleRemoveWorker', () => {
     const order: string[] = [];
     const run = jest.fn().mockImplementation((_target, command: string) => {
       if (command.includes('kubectl cordon')) order.push('cordon');
-      return Promise.resolve('');
+      return Promise.resolve(
+        command.includes('kubectl get node') ? listed('False') : '',
+      );
     });
     const t = build(run, { clusterType: ClusterType.CONTROL });
     const opened = jest

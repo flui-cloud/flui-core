@@ -29,6 +29,8 @@ import {
   APPROVE_PURCHASE_CONSEQUENCE,
   APPROVE_REMOVAL_CONSEQUENCE,
   FLOOR_CONSEQUENCE,
+  floorClause,
+  purchaseClause,
   scalingConsequenceClause,
 } from './scaling-consequence';
 import {
@@ -53,7 +55,9 @@ import {
   ScalingDecisionResponseDto,
   ScalingGroupResponseDto,
   RemovalPreviewDto,
+  NextPurchaseDto,
 } from './dto/scaling-response.dto';
+import { money } from './cost-scenarios.core';
 import { ShapeOrderingService } from './catalogue/shape-ordering.service';
 import { ScalingEngineService } from './engine/scaling-engine.service';
 import { ScalingReconcilerService } from './engine/scaling-reconciler.service';
@@ -306,6 +310,7 @@ export class ScalingController {
     action: 'PATCH /infrastructure/scaling-groups/:id/floor',
     bind: ['id'],
     sentence: 'change how many nodes scaling group {id} holds at least',
+    clause: floorClause,
     consequence: FLOOR_CONSEQUENCE,
   })
   @ApiOperation({
@@ -381,6 +386,8 @@ export class ScalingController {
     action: 'POST /infrastructure/scaling-groups/:id/approve-purchase',
     bind: ['id'],
     sentence: 'add the node scaling group {id} proposes, once',
+    clause: purchaseClause,
+    estimate: '/infrastructure/scaling-groups/:id/next-purchase',
     consequence: APPROVE_PURCHASE_CONSEQUENCE,
   })
   @HttpCode(200)
@@ -471,6 +478,36 @@ export class ScalingController {
   @ApiResponse(GROUP_MISSING)
   async preview(@Param('id') id: string): Promise<ScalingPreviewDto> {
     return this.engine.preview(id);
+  }
+
+  @Get('scaling-groups/:id/next-purchase')
+  @RequirePermission(IAM_PERMISSION.CLUSTER_READ)
+  @ApiOperation({
+    summary: 'The machine this group would add now, and its price',
+    description:
+      'What a person approving a purchase is asked to pay for, in four lines. The same decision `approve-purchase` takes, spending nothing.',
+  })
+  @ApiParam({ name: 'id', description: GROUP_ID })
+  @ApiResponse({ status: 200, type: NextPurchaseDto })
+  @ApiResponse(GROUP_MISSING)
+  async nextPurchase(@Param('id') id: string): Promise<NextPurchaseDto> {
+    const next = await this.reconciler.proposedPurchase(id);
+    if (!next.shape) {
+      return { server: null, region: null, price: null, reason: next.did };
+    }
+    const group = await this.groups.get(id);
+    const { shapes } = await this.ordering.order({
+      ...group,
+      regions: next.region ? [next.region] : group.regions,
+    });
+    const monthly = shapes.find((entry) => entry.shape === next.shape)?.facts
+      ?.monthlyEur;
+    return {
+      server: next.shape,
+      region: next.region,
+      price: priceLine(monthly ?? null, next.hourlyEur),
+      reason: next.saw,
+    };
   }
 
   @Post('clusters/:clusterId/scaling/what-if')
@@ -613,4 +650,12 @@ function askOf(body: WhatIfRequestDto): WhatIfAsk {
   }
 }
 
-/** Who acted, as the decision log names them: the person, or an agent acting for them. */
+function priceLine(
+  monthly: number | null,
+  hourly: number | null,
+): string | null {
+  const perHour = hourly === null ? null : `€${hourly}/h`;
+  if (monthly === null) return perHour;
+  const perMonth = `€${money(monthly)} a month`;
+  return perHour ? `${perMonth} (${perHour})` : perMonth;
+}

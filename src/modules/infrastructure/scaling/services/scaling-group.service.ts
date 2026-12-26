@@ -35,6 +35,7 @@ import {
   buysOnItsOwn,
 } from '../scaling.core';
 import { PurchaseHold, purchaseHold } from '../engine/purchase-hold';
+import { MemoryPressureService } from '../engine/memory-pressure.service';
 import { ShapeFactsService } from '../engine/shape-facts.service';
 import { ScalingCost, scalingCost } from '../cost-scenarios.core';
 import {
@@ -109,6 +110,7 @@ export class ScalingGroupService {
     private readonly nodes: Repository<ClusterNodeEntity>,
     @Optional() private readonly providers?: ProviderFactory,
     @Optional() private readonly facts?: ShapeFactsService,
+    @Optional() private readonly memory?: MemoryPressureService,
   ) {}
 
   /**
@@ -297,6 +299,7 @@ export class ScalingGroupService {
       shapes: await this.defaultShapes(cluster, capability),
       strategy: 'uniform',
       settleSeconds: 30,
+      memoryTriggerPercent: null,
       hourlyBillingOnly: true,
       maxMonthlyCost: null,
       provision: 'manual',
@@ -504,6 +507,7 @@ export class ScalingGroupService {
       shapes: dto.shapes ?? (await this.defaultShapes(cluster, capability)),
       strategy: dto.strategy ?? 'uniform',
       settleSeconds: dto.settleSeconds ?? 30,
+      memoryTriggerPercent: dto.memoryTriggerPercent ?? null,
       hourlyBillingOnly: dto.limits?.hourlyBillingOnly ?? true,
       maxMonthlyCost: dto.limits?.maxMonthlyCost ?? null,
       provision: dto.provision ?? 'manual',
@@ -557,6 +561,9 @@ export class ScalingGroupService {
     if (dto.settleSeconds !== undefined) {
       group.settleSeconds = dto.settleSeconds;
     }
+    if (dto.memoryTriggerPercent !== undefined) {
+      group.memoryTriggerPercent = dto.memoryTriggerPercent;
+    }
     if (dto.limits !== undefined) applyLimits(group, dto.limits);
     if (dto.provision !== undefined) group.provision = dto.provision;
     if (dto.standingOrders !== undefined) {
@@ -577,6 +584,7 @@ export class ScalingGroupService {
     await this.assertNameFree(group.clusterId, group.name, group.id);
 
     const saved = await this.groups.save(group);
+    await this.stopBalancing(before, saved, cluster);
     const changes = groupChanges(before, snapshotOf(saved));
     if (changes.length) {
       await this.recordPerson(
@@ -594,6 +602,27 @@ export class ScalingGroupService {
       buyable,
       await this.holdOf(saved),
     );
+  }
+
+  /**
+   * A group that no longer moves apps away from a full machine leaves no
+   * machine marked as the last choice: nothing would take the mark off later.
+   */
+  private async stopBalancing(
+    before: { memoryTriggerPercent: number | null; provision: string },
+    group: ScalingGroupEntity,
+    cluster: ClusterEntity,
+  ): Promise<void> {
+    const balances = (of: typeof before) =>
+      Boolean(of.memoryTriggerPercent) && of.provision === 'automatic';
+    if (!balances(before) || balances(group)) return;
+    await this.memory
+      ?.settle(cluster)
+      .catch((err: Error) =>
+        this.logger.warn(
+          `Could not take the memory mark off ${cluster.name}: ${err.message}`,
+        ),
+      );
   }
 
   /** Moves the floor and the target to `min` (`boundsAtFloor`). */
@@ -950,6 +979,7 @@ export class ScalingGroupService {
       shapes: group.shapes ?? [],
       strategy: group.strategy,
       settleSeconds: group.settleSeconds,
+      memoryTriggerPercent: group.memoryTriggerPercent ?? null,
       limits: {
         hourlyBillingOnly: group.hourlyBillingOnly,
         maxMonthlyCost: group.maxMonthlyCost,
@@ -971,6 +1001,7 @@ export class ScalingGroupService {
             failedAt: hold.failedAt.toISOString(),
             error: hold.error,
             until: hold.until?.toISOString() ?? null,
+            cause: hold.cause ?? null,
           }
         : null,
       purchase,

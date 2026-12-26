@@ -22,6 +22,7 @@ import { ScalingGroupService } from '../services/scaling-group.service';
 import { ScalingAssessment } from './scaling-engine.service';
 import { ActuationFacts, ActuationVerdict, mayAct } from './actuation.core';
 import { purchaseHold } from './purchase-hold';
+import { removalHold } from './removal-hold';
 import { buysOnItsOwn } from '../scaling.core';
 
 /** What acting changed about the decision that was going to be written. */
@@ -37,6 +38,8 @@ export interface Actuation {
   asks: string | null;
   /** The operation that is now under way, where one is. */
   operationId: string | null;
+  /** Apps started again on another machine: something happened, nothing was bought. */
+  moved?: string[];
 }
 
 const IN_FLIGHT = [OperationStatus.PENDING, OperationStatus.IN_PROGRESS];
@@ -196,6 +199,14 @@ export class ScalingActuatorService implements OnModuleInit {
         cluster.id,
         group.purchaseRetryAt,
       ),
+      failedRemoval:
+        intent.kind === 'remove'
+          ? await removalHold(
+              this.operations,
+              cluster.id,
+              group.purchaseRetryAt,
+            )
+          : null,
       ...(await this.lastJoin(cluster.id)),
       clusterRegion: cluster.region ?? null,
       reachableRegions: await this.groupService.buyableFor(cluster),
@@ -212,6 +223,7 @@ export class ScalingActuatorService implements OnModuleInit {
           intent.region,
           verdict,
           assessment,
+          Boolean(intent.temporary),
         );
       }
       // Nothing is removed unnamed: an intent that lost its node between the
@@ -278,10 +290,16 @@ export class ScalingActuatorService implements OnModuleInit {
     // machine and its price are already chosen and something is waiting on the
     // answer. Only `alerted` carries an ask, so this is the outcome that
     // reaches a person rather than sitting in the log.
-    if (verdict.refusal === 'last-purchase-failed') {
+    if (
+      verdict.refusal === 'last-purchase-failed' ||
+      verdict.refusal === 'last-removal-failed'
+    ) {
       return {
         outcome: 'alerted',
-        did: 'Added nothing.',
+        did:
+          verdict.refusal === 'last-removal-failed'
+            ? 'Removed nothing.'
+            : 'Added nothing.',
         why: verdict.because,
         asks: verdict.because,
         operationId: null,
@@ -321,6 +339,7 @@ export class ScalingActuatorService implements OnModuleInit {
     chosenRegion: string | null,
     verdict: ActuationVerdict,
     assessment: ScalingAssessment,
+    temporary: boolean,
   ): Promise<Actuation> {
     const region = chosenRegion ?? cluster.region;
     const operation = await this.clusters.addWorkers(
@@ -328,6 +347,9 @@ export class ScalingActuatorService implements OnModuleInit {
       1,
       shape,
       region,
+      null,
+      null,
+      temporary,
     );
     this.logger.log(
       `Scaling added a ${shape ?? 'default'} for cluster ${cluster.id} (operation ${operation.id})`,
@@ -370,7 +392,12 @@ export class ScalingActuatorService implements OnModuleInit {
   ): Promise<ActuationFacts['failedPurchase']> {
     const hold = await purchaseHold(this.operations, clusterId, retryAskedAt);
     if (!hold) return null;
-    return { at: hold.failedAt, error: hold.error, until: hold.until };
+    return {
+      at: hold.failedAt,
+      error: hold.error,
+      until: hold.until,
+      cause: hold.cause,
+    };
   }
 
   private async lastJoin(

@@ -70,6 +70,7 @@ const group = (
   buyableRegions: null,
   capability: hetzner,
   bounds: { min: 1, desired: 3, max: 5 },
+  memoryTriggerPercent: null,
   regions: ['fsn1', 'nbg1'],
   shapes: ['cx32', 'cpx31'],
   strategy: 'cheapest',
@@ -314,6 +315,7 @@ describe('toScalingGroupDocument', () => {
       shapes: ['cx32', 'cpx31'],
       strategy: 'cheapest',
       settleSeconds: 45,
+      memoryTriggerPercent: null,
       limits: { hourlyBillingOnly: true, maxMonthlyCost: 40 },
       provision: 'automatic',
       standingOrders: [

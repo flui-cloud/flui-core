@@ -31,6 +31,11 @@ export interface UnschedulablePods {
   oldestWaitingSeconds: number | null;
   largestRequest: PendingPodRequest | null;
   message: string | null;
+  /**
+   * Whether something waiting keeps its data on the machine it runs on, so the
+   * node bought for it is there to stay. Absent on readings that never asked.
+   */
+  keepsData?: boolean;
 }
 
 /**
@@ -128,6 +133,7 @@ export class UnschedulablePodsService {
       oldestWaitingSeconds,
       largestRequest: largest.request,
       message: this.schedulingMessage(largest.pod),
+      keepsData: waiting.some(({ pod }) => tiedToOneMachine(pod)),
     };
   }
 
@@ -162,6 +168,15 @@ export class UnschedulablePodsService {
   }
 }
 
+/** An app whose disk lives on its machine is tied to it, or to the master. */
+function tiedToOneMachine(pod: k8s.V1Pod): boolean {
+  const selector = pod.spec?.nodeSelector ?? {};
+  return (
+    'kubernetes.io/hostname' in selector ||
+    'node-role.kubernetes.io/control-plane' in selector
+  );
+}
+
 /**
  * What a pod may grow to. A container with no limit is counted at its request:
  * it has no ceiling, and inventing one would be a figure nobody set.
@@ -187,12 +202,6 @@ export function podLimit(
   );
 }
 
-/**
- * What a pod asks a node to hold. Init containers run one at a time and before
- * the rest, so the pod needs the larger of the two totals, not their sum — the
- * same arithmetic the scheduler does. Shared by the side that buys and the
- * side that gives back, so both weigh a pod the same way.
- */
 /** Flui labels an application's pods with its slug; a pod without it is named as itself. */
 export function appOfPod(pod: k8s.V1Pod): string {
   const labels = pod.metadata?.labels ?? {};
@@ -204,6 +213,12 @@ export function appOfPod(pod: k8s.V1Pod): string {
   );
 }
 
+/**
+ * What a pod asks a node to hold. Init containers run one at a time and before
+ * the rest, so the pod needs the larger of the two totals, not their sum — the
+ * same arithmetic the scheduler does. Shared by the side that buys and the
+ * side that gives back, so both weigh a pod the same way.
+ */
 export function podRequest(
   pod: k8s.V1Pod,
   parse: Pick<KubernetesService, 'parseCpu' | 'parseMemory'>,

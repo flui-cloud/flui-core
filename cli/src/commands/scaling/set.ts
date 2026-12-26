@@ -97,6 +97,11 @@ export default class ScalingSet extends Command {
     settle: Flags.integer({
       description: 'Seconds an app must wait for room before the group acts',
     }),
+    'memory-trigger': Flags.string({
+      description:
+        'Percent of memory in use (50-95) at which the group adds a node even with nothing waiting, or "off"',
+      helpValue: '<percent|off>',
+    }),
     'dry-run': Flags.boolean({
       description: 'Show each setting before and after; write nothing',
       default: false,
@@ -223,6 +228,9 @@ function merged(
     ...(change.settleSeconds !== undefined
       ? { settleSeconds: change.settleSeconds }
       : {}),
+    ...(change.memoryTriggerPercent !== undefined
+      ? { memoryTriggerPercent: change.memoryTriggerPercent }
+      : {}),
   };
 }
 
@@ -236,6 +244,7 @@ function fieldsOf(group: ScalingGroupResponseDto) {
     shapes: group.shapes,
     strategy: group.strategy,
     settleSeconds: group.settleSeconds,
+    memoryTriggerPercent: group.memoryTriggerPercent ?? null,
     hourlyBillingOnly: group.limits.hourlyBillingOnly,
     maxMonthlyCost: group.limits.maxMonthlyCost ?? null,
     provision: group.provision,

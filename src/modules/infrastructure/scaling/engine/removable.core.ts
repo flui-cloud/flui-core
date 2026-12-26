@@ -3,6 +3,7 @@ import {
   NodeStatus,
   NodeType,
 } from '../../clusters/entities/cluster-node.entity';
+import { isTemporaryNode } from '../../clusters/utils/temporary-node';
 import { haRoleOf } from '../../clusters/utils/ha-node-role';
 
 /** A node the fleet could give back, named so something can actually remove it. */
@@ -15,7 +16,8 @@ export interface RemovableNode {
 /**
  * Which node the fleet gives back.
  *
- * The one a standing order named, when it named one. Otherwise the dearest
+ * The one a standing order named, when it named one. Otherwise one bought for a
+ * passing load, which holds no data and is there to go back; then the dearest
  * worker: coming back to the target is about the bill, and giving back the
  * cheapest machine of an oversized fleet is the version of this that costs
  * money to run. A group that spreads its nodes gives back from the region
@@ -49,6 +51,7 @@ export function pickRemovable(
     workers.find((row) => row.serverName === named || row.id === named) ??
     [...workers].sort(
       (a, b) =>
+        Number(isTemporaryNode(b)) - Number(isTemporaryNode(a)) ||
         crowd(b) - crowd(a) ||
         (b.hourlyPriceEur ?? -1) - (a.hourlyPriceEur ?? -1) ||
         a.serverName.localeCompare(b.serverName),

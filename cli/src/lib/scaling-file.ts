@@ -1,4 +1,5 @@
 import {
+  MEMORY_TRIGGER_RANGE,
   PLACEMENT_STRATEGIES,
   PROVISION_MODES,
   STANDING_ORDER_KINDS,
@@ -53,6 +54,7 @@ export interface ScalingGroupWrite {
   shapes: string[];
   strategy: PlacementStrategy;
   settleSeconds: number;
+  memoryTriggerPercent: number | null;
   limits: { hourlyBillingOnly: boolean; maxMonthlyCost: number | null };
   provision: ProvisionMode;
   standingOrders: StandingOrderWrite[];
@@ -80,6 +82,7 @@ const TOP_LEVEL_KEYS = [
   'shapes',
   'strategy',
   'settleSeconds',
+  'memoryTriggerPercent',
   'limits',
   'provision',
   'standingOrders',
@@ -179,6 +182,10 @@ export function parseScalingGroupDocument(
     problems,
   );
   const settleSeconds = readSettleSeconds(doc.settleSeconds, problems);
+  const memoryTriggerPercent = readMemoryTrigger(
+    doc.memoryTriggerPercent,
+    problems,
+  );
   const limits = readLimits(doc.limits, problems);
   const provision = readEnum(
     doc.provision,
@@ -206,6 +213,7 @@ export function parseScalingGroupDocument(
       shapes,
       strategy,
       settleSeconds,
+      memoryTriggerPercent,
       limits,
       provision,
       standingOrders,
@@ -401,6 +409,19 @@ function readRequirement(
     problems,
   );
   return { cpu, memory };
+}
+
+function readMemoryTrigger(input: unknown, problems: string[]): number | null {
+  if (input === undefined || input === null) return null;
+  const { min, max } = MEMORY_TRIGGER_RANGE;
+  const value = readInt(input, 'memoryTriggerPercent', min, problems);
+  if (value !== null && value > max) {
+    problems.push(
+      `\`memoryTriggerPercent\` is ${value}: past ${max} the machines are out of memory before a new one can arrive`,
+    );
+    return null;
+  }
+  return value;
 }
 
 function readSettleSeconds(input: unknown, problems: string[]): number {

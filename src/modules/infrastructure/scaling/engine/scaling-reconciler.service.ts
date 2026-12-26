@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Not, Repository } from 'typeorm';
 import {
@@ -14,6 +19,7 @@ import {
 } from './scaling-engine.service';
 import { Actuation, ScalingActuatorService } from './scaling-actuator.service';
 import { ScalingAlarmService } from './scaling-alarm.service';
+import { MemoryPressureService } from './memory-pressure.service';
 import { ScalingBellService } from '../../clusters/services/scaling-bell.service';
 import { clusterNotFound, groupNotFound } from '../scaling-errors';
 import { NOT_ENGINE_FORCES } from '../scaling.core';
@@ -56,6 +62,7 @@ export class ScalingReconcilerService {
     private readonly bell: ScalingBellService,
     @InjectRepository(ClusterNodeEntity)
     private readonly nodes: Repository<ClusterNodeEntity>,
+    @Optional() private readonly memory?: MemoryPressureService,
   ) {}
 
   async reconcileAll(): Promise<number> {
@@ -96,8 +103,13 @@ export class ScalingReconcilerService {
     group: ScalingGroupEntity,
     cluster: ClusterEntity,
   ): Promise<boolean> {
-    const assessment = await this.engine.assess(group, cluster);
-    const acted = await this.actuator.act(group, cluster, assessment);
+    const assessment = await this.engine.assess(group, cluster, {
+      observe: true,
+    });
+    if (assessment.memorySettled) await this.settleMemory(group, cluster);
+    const acted =
+      (await this.actuator.act(group, cluster, assessment)) ??
+      (await this.balanceMemory(group, cluster, assessment));
     if (
       assessment.fulfilledExpansions ||
       assessment.fulfilledReplacements?.length
@@ -108,7 +120,8 @@ export class ScalingReconcilerService {
     // Something happened to a machine, and that is never a repeat of anything:
     // the window below exists to stop a standing answer from being restated,
     // not to swallow the row that says money was spent.
-    if (!acted?.operationId && (await this.alreadySaid(assessment, acted))) {
+    const happened = Boolean(acted?.operationId || acted?.moved?.length);
+    if (!happened && (await this.alreadySaid(assessment, acted))) {
       return false;
     }
 
@@ -120,6 +133,50 @@ export class ScalingReconcilerService {
     // person reaches one instead of waiting to be found.
     await this.alarms.publish(group, row);
     return true;
+  }
+
+  /** Before anything else is tried: a removal on hold must not keep the mark on. */
+  private async settleMemory(
+    group: ScalingGroupEntity,
+    cluster: ClusterEntity,
+  ): Promise<void> {
+    if (!this.memory || group.provision !== 'automatic') return;
+    try {
+      await this.memory.settle(cluster);
+    } catch (err) {
+      this.logger.warn(
+        `Could not clear the memory mark on ${cluster.name}: ${(err as Error).message}`,
+      );
+    }
+  }
+
+  /**
+   * Moves apps off a machine short of memory, on a group that acts on its own.
+   * Nothing is bought here, so none of the actuator's gates apply; the consent
+   * does, because an app with one copy stops for the seconds it takes to start.
+   */
+  private async balanceMemory(
+    group: ScalingGroupEntity,
+    cluster: ClusterEntity,
+    assessment: ScalingAssessment,
+  ): Promise<Actuation | null> {
+    if (!this.memory || group.provision !== 'automatic') return null;
+    const relief = assessment.relief;
+    if (!relief) return null;
+    const moved = await this.memory.relieve(
+      cluster,
+      relief.fullest,
+      relief.apps,
+    );
+    if (!moved.length) return null;
+    return {
+      outcome: assessment.outcome,
+      did: `Started ${moved.join(', ')} again, away from ${relief.fullest}.`,
+      why: assessment.why,
+      asks: null,
+      operationId: null,
+      moved,
+    };
   }
 
   /**
@@ -175,6 +232,33 @@ export class ScalingReconcilerService {
     const saved = await this.decisions.save(this.decisions.create(row));
     await this.bell.ring(saved);
     return saved;
+  }
+
+  /**
+   * What approving would buy right now, read without buying it: the same
+   * question {@link approvePurchase} asks before it acts.
+   */
+  async proposedPurchase(groupId: string): Promise<{
+    shape: string | null;
+    region: string | null;
+    hourlyEur: number | null;
+    saw: string;
+    did: string;
+  }> {
+    const group = await this.groups.findOne({ where: { id: groupId } });
+    if (!group) throw groupNotFound(groupId);
+    const cluster = await this.clusters.findOne({
+      where: { id: group.clusterId },
+    });
+    if (!cluster) throw clusterNotFound(group.clusterId);
+    const { intent, saw, did } = withProposal(
+      await this.engine.assess(group, cluster),
+    );
+    if (!intent || intent.kind === 'remove') {
+      return { shape: null, region: null, hourlyEur: null, saw, did };
+    }
+    const { shape, region, hourlyEur } = intent;
+    return { shape, region, hourlyEur, saw, did };
   }
 
   /**

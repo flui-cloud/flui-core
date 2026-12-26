@@ -15,11 +15,10 @@ describe('SandboxTrialRequests1790000000067', () => {
     ]);
   });
 
-  it('runs last, right after the rebuild operation migration', () => {
+  it('runs right after the rebuild operation migration', () => {
     const at = migrations.indexOf(SandboxTrialRequests1790000000067);
     expect(migrations[at - 1].name).toBe(
       'InstallationRebuildOperation1790000000066',
     );
-    expect(at).toBe(migrations.length - 1);
   });
 });

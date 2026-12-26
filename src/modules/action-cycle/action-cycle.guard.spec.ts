@@ -578,6 +578,24 @@ describe('the action cycle', () => {
       expect(body.code).toBe('AGENT_MAY_NOT_DECIDE');
     });
 
+    it('refuses the key `flui login` saves beside the agent, and leaves the request open', async () => {
+      const { guard, controller, concessions } = build(DEPLOY);
+      const raised = await refusalOf(
+        guard.canActivate(contextFor(agentRequest())),
+      );
+      const loginKey = personRequest();
+      (loginKey as Record<string, unknown>)[
+        CURRENT_API_KEY_ID as unknown as string
+      ] = 'login-key';
+      const body = await refusalOf(
+        controller.decide(loginKey as never, raised.proposalId as string, {
+          decision: PROPOSAL_DECISION.ALWAYS,
+        }),
+      );
+      expect(body.code).toBe('KEY_MAY_NOT_DECIDE');
+      expect(concessions.rows).toHaveLength(0);
+    });
+
     it('lets the person the agent acts for answer it', async () => {
       const { guard, controller, concessions } = build(DEPLOY);
       const raised = await refusalOf(

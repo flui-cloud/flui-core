@@ -109,6 +109,32 @@ if [ -f "$DNS_PIN" ] && grep -qx 'DNS=1.1.1.1 8.8.8.8' "$DNS_PIN" \\
 fi
 `;
 
+/**
+ * The shared storage comes back on its own. A security update restarts the
+ * service, a server short of memory at that instant refuses it, and nothing
+ * else starts it again: every app on it loses its files, and a new node waits
+ * for it before it joins.
+ */
+export const SHARED_STORAGE_STEP = `EXPORTS=\${FLUI_EXPORTS:-/etc/exports}
+NFS_DROPIN=\${FLUI_NFS_DROPIN:-/etc/systemd/system/nfs-server.service.d/10-flui-restart.conf}
+if grep -q '^/var/lib/flui/storage ' "$EXPORTS" 2>/dev/null; then
+  if [ ! -f "$NFS_DROPIN" ]; then
+    mkdir -p "$(dirname "$NFS_DROPIN")"
+    printf '[Unit]\\nStartLimitIntervalSec=0\\n[Service]\\nRestart=on-failure\\nRestartSec=30\\n' > "$NFS_DROPIN"
+    systemctl daemon-reload
+    log "shared storage starts again on its own after a failure"
+  fi
+  if ! systemctl is-active nfs-server >/dev/null 2>&1; then
+    systemctl reset-failed nfs-server >/dev/null 2>&1 || true
+    if systemctl start nfs-server >/dev/null 2>&1; then
+      log "shared storage was stopped and is running again"
+    else
+      log "shared storage is stopped and could not be started"
+    fi
+  fi
+fi
+`;
+
 export const DEFAULT_BASELINE: BaselineOptions = { securityUpdates: true };
 
 export function nodeBaselineScript(
@@ -215,6 +241,7 @@ systemctl enable --now flui-metadata-guard.timer >/dev/null 2>&1 || log "could n
 /usr/local/lib/flui/metadata-guard.sh && log "pods cannot reach the metadata service"
 
 ${IPV6_RESOLVERS_STEP}
+${SHARED_STORAGE_STEP}
 EXPORTER=/etc/systemd/system/node-exporter.service
 if [ -f "$EXPORTER" ] && ! grep -qE -- '--collector.textfile.directory=${NODE_STATUS_DIR}( |$)' "$EXPORTER"; then
   if grep -q -- '--collector.textfile.directory=' "$EXPORTER"; then

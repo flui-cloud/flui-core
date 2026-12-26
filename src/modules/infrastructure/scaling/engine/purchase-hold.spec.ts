@@ -1,8 +1,10 @@
 import { OperationStatus } from '../../servers/entities/infrastructure-operations.entity';
-import { purchaseHold, soldOut } from './purchase-hold';
+import { JOINS_LOST_IN_A_ROW, purchaseHold, soldOut } from './purchase-hold';
 
-const repo = (row: Record<string, unknown> | null) =>
-  ({ findOne: async () => row }) as never;
+const repo = (
+  row: Record<string, unknown> | null,
+  recent: Record<string, unknown>[] = [],
+) => ({ findOne: async () => row, find: async () => recent }) as never;
 
 const failed = (errorMessage: string) => ({
   status: OperationStatus.FAILED,
@@ -41,6 +43,41 @@ describe('purchaseHold', () => {
       new Date('2026-09-25T10:11:00Z'),
     );
     expect(after).toBeNull();
+  });
+
+  describe('a machine that never joined', () => {
+    const row = failed(
+      'Node w-1 did not become Ready within 480s. Last status: unknown.',
+    );
+    const at = (time: string) => new Date(`2026-09-25T${time}Z`);
+
+    it('holds for a pause, then another one may be tried', async () => {
+      const during = await purchaseHold(
+        repo(row, [row]),
+        'c1',
+        null,
+        at('10:05:00'),
+      );
+      expect(during).toMatchObject({
+        cause: 'did-not-join',
+        until: at('10:10:00'),
+      });
+      expect(
+        await purchaseHold(repo(row, [row]), 'c1', null, at('10:11:00')),
+      ).toBeNull();
+    });
+
+    it('waits for a person once several in a row were lost', async () => {
+      const lost = Array.from({ length: JOINS_LOST_IN_A_ROW }, () => row);
+      const hold = await purchaseHold(
+        repo(row, lost),
+        'c1',
+        null,
+        at('12:00:00'),
+      );
+      expect(hold).not.toBeNull();
+      expect(hold?.until).toBeUndefined();
+    });
   });
 
   it('recognises the provider refusals that leave no server behind', () => {

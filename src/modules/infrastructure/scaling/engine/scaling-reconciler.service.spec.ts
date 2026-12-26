@@ -53,7 +53,10 @@ const assessment = (over: Partial<ScalingAssessment> = {}): ScalingAssessment =>
     ...over,
   }) as ScalingAssessment;
 
-function harness(last: ScalingDecisionEntity | null = null) {
+function harness(
+  last: ScalingDecisionEntity | null = null,
+  memory?: { relieve: jest.Mock; settle: jest.Mock },
+) {
   const decisions = {
     findOne: jest.fn().mockResolvedValue(last),
     create: jest.fn((row: unknown) => row),
@@ -79,6 +82,7 @@ function harness(last: ScalingDecisionEntity | null = null) {
     alarms as unknown as ScalingAlarmService,
     { ring: jest.fn().mockResolvedValue(undefined) } as never,
     { findOne: jest.fn().mockResolvedValue(null) } as never,
+    memory as never,
   );
   return { service, decisions, engine, actuator, alarms, groups };
 }
@@ -368,6 +372,15 @@ describe('a purchase a person approves on a manual group', () => {
     expect(row.operationId).toBe('op-2');
   });
 
+  it('names the machine it would buy, and buys nothing by naming it', async () => {
+    const { service, actuator } = approving(null);
+    await expect(service.proposedPurchase('g-1')).resolves.toMatchObject({
+      shape: 'cpx22',
+      region: 'fsn1',
+    });
+    expect(actuator.act).not.toHaveBeenCalled();
+  });
+
   it('says why when a gate refused', async () => {
     const { service } = approving({
       outcome: 'declined',
@@ -462,5 +475,70 @@ describe('a person approving the node a manual group gives back', () => {
     await expect(
       service.approveRemoval('g-1', { node: 'prod-worker-2' }, 'ada'),
     ).rejects.toThrow('nothing to remove');
+  });
+});
+
+describe('apps on a machine short of memory', () => {
+  const relief = {
+    fullest: 'w1',
+    apps: [{ namespace: 'g', workload: 'web', app: 'web', usedMi: 90 }],
+  };
+  const moving = (moved: string[] = ['web']) => ({
+    relieve: jest.fn().mockResolvedValue(moved),
+    settle: jest.fn().mockResolvedValue(undefined),
+  });
+  const automatic = { ...group, provision: 'automatic' } as ScalingGroupEntity;
+
+  it('start again elsewhere, and every time it is written down', async () => {
+    const memory = moving();
+    const h = harness(null, memory);
+    h.engine.assess.mockResolvedValue(assessment({ relief }));
+    await h.service.reconcile(automatic, cluster);
+    const last = {
+      ...h.decisions.save.mock.calls[0][0],
+      createdAt: new Date(),
+      at: new Date(),
+    };
+    h.decisions.findOne.mockResolvedValue(last);
+    await h.service.reconcile(automatic, cluster);
+    expect(memory.relieve).toHaveBeenCalledWith(cluster, 'w1', relief.apps);
+    expect(h.decisions.save).toHaveBeenCalledTimes(2);
+    expect(last.did).toBe('Started web again, away from w1.');
+  });
+
+  it('stay where they are on a group that does not act on its own', async () => {
+    const memory = moving();
+    const h = harness(null, memory);
+    h.engine.assess.mockResolvedValue(assessment({ relief }));
+    await h.service.reconcile(
+      { ...group, provision: 'manual' } as ScalingGroupEntity,
+      cluster,
+    );
+    expect(memory.relieve).not.toHaveBeenCalled();
+  });
+
+  it('are not kept away from it once the memory is back', async () => {
+    const memory = moving();
+    const h = harness(null, memory);
+    h.engine.assess.mockResolvedValue(assessment({ memorySettled: true }));
+    await h.service.reconcile(automatic, cluster);
+    expect(memory.settle).toHaveBeenCalledWith(cluster);
+  });
+
+  it('are not kept away from it while a removal waits, nor when clearing fails', async () => {
+    const memory = moving();
+    memory.settle.mockRejectedValue(new Error('conflict'));
+    const h = harness(null, memory);
+    h.engine.assess.mockResolvedValue(assessment({ memorySettled: true }));
+    h.actuator.act.mockResolvedValue({
+      outcome: 'declined',
+      did: 'Would remove w2.',
+      why: 'A node joined a moment ago.',
+      asks: null,
+      operationId: null,
+    });
+    await h.service.reconcile(automatic, cluster);
+    expect(memory.settle).toHaveBeenCalledWith(cluster);
+    expect(h.decisions.save).toHaveBeenCalledTimes(1);
   });
 });

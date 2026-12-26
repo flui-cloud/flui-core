@@ -116,12 +116,17 @@ interface GroupDto extends ScalingGroupAuthorityFacts {
   shapes: string[];
   strategy: string;
   settleSeconds: number;
+  memoryTriggerPercent?: number | null;
   limits: { hourlyBillingOnly: boolean; maxMonthlyCost: number | null };
   provision: 'automatic' | 'manual';
   acts?: ActuationDto;
   standingOrders: StandingOrderDto[];
   requirement: { cpu: string; memory: string } | null;
-  purchaseHeld?: { failedAt: string; error: string | null } | null;
+  purchaseHeld?: {
+    failedAt: string;
+    error: string | null;
+    until?: string | null;
+  } | null;
   purchase?: { state: string; says: string; operation: { id: string } } | null;
   cost?: CostDto;
 }
@@ -438,6 +443,7 @@ function groupView(group: GroupDto): Record<string, unknown> {
     shapesInOrderOfPreference: group.shapes,
     strategy: group.strategy,
     settleSeconds: group.settleSeconds,
+    memoryTriggerPercent: group.memoryTriggerPercent ?? null,
     limits: {
       hourlyBillingOnly: group.limits.hourlyBillingOnly,
       // Passed through as null on purpose: a zero here would read as "may spend
@@ -456,8 +462,9 @@ function groupView(group: GroupDto): Record<string, unknown> {
     purchase: group.purchase ?? null,
     ...(group.purchaseHeld
       ? {
-          purchaseHeldMeans:
-            'A node failed to join and this group adds nothing more until someone asks it to try again with scaling_group_retry_purchase. Tell the user what failed first: retrying before the cause is fixed only fails again.',
+          purchaseHeldMeans: group.purchaseHeld.until
+            ? 'The last node could not be added: it was sold out, or it never joined and is given back. The group tries again by itself at `until`; nobody has to do anything.'
+            : 'A node failed to join and this group adds nothing more until someone asks it to try again with scaling_group_retry_purchase. Tell the user what failed first: retrying before the cause is fixed only fails again.',
         }
       : {}),
     authorises: authorisedBy(group),
@@ -842,6 +849,12 @@ export const SCALING_TOOLS: ToolDef[] = [
         .optional()
         .describe(
           'How long a pod must have been stuck before this adds a node. Never a wait for a cheaper shape.',
+        ),
+      memoryTriggerPercent: coerceNumber(z.number().int().min(50).max(95))
+        .nullable()
+        .optional()
+        .describe(
+          'Percent of memory really in use, on every machine that takes work, at which this adds a node even with nothing waiting. A node added this way past the target holds no app data and goes back once the memory fits without it. When only one machine is full, apps that keep nothing on it start again on another. null turns it off, which is the default: then only an app with nowhere to run adds a node.',
         ),
       limits: z
         .strictObject({
