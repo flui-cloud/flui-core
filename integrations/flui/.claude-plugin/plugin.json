@@ -1,0 +1,36 @@
+{
+  "name": "flui",
+  "displayName": "Flui",
+  "version": "1.0.0",
+  "description": "See how Flui runs applications on your own servers, try it in the browser or in Docker, and connect the Flui you run.",
+  "author": {
+    "name": "Flui",
+    "email": "hello@flui.cloud",
+    "url": "https://flui.cloud"
+  },
+  "homepage": "https://flui.cloud",
+  "repository": "https://github.com/flui-cloud/flui-core",
+  "license": "AGPL-3.0-or-later",
+  "keywords": [
+    "flui",
+    "self-hosted",
+    "paas",
+    "deploy",
+    "servers",
+    "kubernetes",
+    "hetzner",
+    "scaleway",
+    "docker",
+    "mcp"
+  ],
+  "icon": "./assets/icon.png",
+  "documentationUrl": "https://docs.flui.cloud",
+  "supportUrl": "https://github.com/flui-cloud/flui-core/issues",
+  "privacyPolicyUrl": "https://flui.cloud/privacy",
+  "mcpServers": {
+    "flui": {
+      "type": "http",
+      "url": "https://mcp.flui.cloud/mcp"
+    }
+  }
+}

@@ -1,0 +1,164 @@
+name: Publish the demo image
+
+# Started by hand, for a release whose API and dashboard images are published:
+# the demo is those two images with a simulated provider around them.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release to build from, without the v (for example 0.16.0)'
+        required: true
+        type: string
+
+env:
+  IMAGE_NAME: ghcr.io/flui-cloud/demo
+
+jobs:
+  # One runner per architecture, so each image is also run where it was built:
+  # nothing is pushed until the whole scenario passed on it.
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-latest
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: v${{ inputs.version }}
+
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm run demo:test
+
+      - name: Bundle the example world
+        run: node demo/build-world.js
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Login to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Name the architecture
+        id: arch
+        run: echo "slug=${PLATFORM//\//-}" >> "$GITHUB_OUTPUT"
+        env:
+          PLATFORM: ${{ matrix.platform }}
+
+      - name: Build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: demo/Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            API_IMAGE=ghcr.io/flui-cloud/core:${{ inputs.version }}
+            WEB_IMAGE=ghcr.io/flui-cloud/dashboard:${{ inputs.version }}
+          cache-to: type=gha,mode=max,scope=demo-${{ steps.arch.outputs.slug }}
+          load: true
+          tags: flui-demo:check
+
+      - name: Walk the whole scenario in 512 MiB
+        run: |
+          docker run -d --name flui-demo --memory 512m -p 127.0.0.1:4280:4280 flui-demo:check
+          timeout 90 sh -c 'until curl -fsS http://localhost:4280/healthz; do sleep 1; done'
+          node demo/test/image.mjs --slow || { docker logs flui-demo; exit 1; }
+
+      - name: Push by digest
+        id: push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: demo/Dockerfile
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            API_IMAGE=ghcr.io/flui-cloud/core:${{ inputs.version }}
+            WEB_IMAGE=ghcr.io/flui-cloud/dashboard:${{ inputs.version }}
+          cache-from: type=gha,scope=demo-${{ steps.arch.outputs.slug }}
+          outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          sbom: true
+
+      - name: Export the digest
+        run: |
+          mkdir -p /tmp/digests
+          touch "/tmp/digests/${DIGEST#sha256:}"
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: digests-${{ steps.arch.outputs.slug }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      # Keyless signing: the signature names this workflow and this repository.
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          path: /tmp/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: Login to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Name the release
+        working-directory: /tmp/digests
+        run: |
+          docker buildx imagetools create -t "${IMAGE_NAME}:${VERSION}" \
+            --annotation "index:org.opencontainers.image.description=Flui with a simulated cloud provider, to try on your own computer." \
+            --annotation "index:org.opencontainers.image.source=https://github.com/flui-cloud/flui-core" \
+            --annotation "index:org.opencontainers.image.licenses=AGPL-3.0-or-later" \
+            $(printf "${IMAGE_NAME}@sha256:%s " *)
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: 'v3.1.6'
+
+      - name: Sign the published image
+        run: |
+          digest=$(docker buildx imagetools inspect "${IMAGE_NAME}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)
+          cosign sign --yes "${IMAGE_NAME}@${digest}"

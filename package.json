@@ -56,6 +56,8 @@
     "catalog:smoke-test": "ts-node -r tsconfig-paths/register ./scripts/catalog-smoke-test.ts",
     "catalog:validate-all": "ts-node -r tsconfig-paths/register ./scripts/catalog-validate-all.ts",
     "catalog:diagnose": "ts-node -r tsconfig-paths/register ./scripts/catalog-diagnose.ts",
+    "demo:test": "node --test demo/test/*.test.js",
+    "try:export": "ts-node -T -r tsconfig-paths/register ./scripts/try-world-export.ts",
     "kb:sync": "ts-node -r tsconfig-paths/register ./scripts/kb-sync.ts",
     "kb:cli-ref": "ts-node -r tsconfig-paths/register ./scripts/kb-cli-ref.ts",
     "kb:version": "ts-node -r tsconfig-paths/register ./scripts/kb-version-manifest.ts",

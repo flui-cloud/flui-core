@@ -1,0 +1,26 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "cloud.flui/flui",
+  "title": "Flui",
+  "description": "See how Flui runs applications on your own servers, try it, and connect the Flui you run.",
+  "version": "1.0.0",
+  "websiteUrl": "https://flui.cloud",
+  "repository": {
+    "url": "https://github.com/flui-cloud/flui-core",
+    "source": "github",
+    "subfolder": "integrations"
+  },
+  "icons": [
+    {
+      "src": "https://flui.cloud/icon-192.png",
+      "mimeType": "image/png",
+      "sizes": ["192x192"]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.flui.cloud/mcp"
+    }
+  ]
+}

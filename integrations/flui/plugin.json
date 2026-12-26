@@ -1,0 +1,49 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "flui",
+  "version": "1.0.0",
+  "description": "See how Flui runs applications on your own servers, open an example in the browser, and connect the Flui you run.",
+  "author": {
+    "name": "Flui",
+    "email": "hello@flui.cloud",
+    "url": "https://flui.cloud"
+  },
+  "homepage": "https://flui.cloud",
+  "repository": "https://github.com/flui-cloud/flui-core",
+  "license": "AGPL-3.0-or-later",
+  "keywords": [
+    "flui",
+    "self-hosted",
+    "paas",
+    "deploy",
+    "servers",
+    "kubernetes",
+    "hetzner",
+    "scaleway",
+    "docker",
+    "mcp"
+  ],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Flui",
+        "shortDescription": "Run apps on your own servers",
+        "longDescription": "Flui is an open-source platform to run applications on your own servers and cloud accounts. Ask to see an example cluster: its servers, private network, firewall rules, applications, scaling, logs and metrics. Ask what changes when a server is added, what it costs and who approves it. Ask for a way to use Flui yourself: a browser view with example data, a simulated infrastructure in Docker on your computer, or a space to deploy an application by invitation. If you already run Flui, it gives the exact steps to connect this agent to your own installation, where every change that matters waits for a person. The public server needs no account, reaches no installation and changes nothing.",
+        "developerName": "Flui",
+        "category": "Developer Tools",
+        "capabilities": ["Read"],
+        "websiteURL": "https://flui.cloud",
+        "supportURL": "https://github.com/flui-cloud/flui-core/issues",
+        "privacyPolicyURL": "https://flui.cloud/privacy",
+        "defaultPrompt": [
+          "Show me an example Flui cluster with its network and firewall",
+          "What changes when I add a server to a Flui cluster?",
+          "Help me connect this agent to my own Flui"
+        ],
+        "brandColor": "#2451C9",
+        "composerIcon": "./assets/icon.png",
+        "logo": "./assets/logo.png"
+      }
+    }
+  }
+}

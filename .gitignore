@@ -120,3 +120,7 @@ internal-docs/
 
 # Throwaway probe scripts (session-local, never committed)
 .probe/
+
+# The demo runs its sources as they are; only its build output stays out
+!/demo/**/*.js
+/demo/dist

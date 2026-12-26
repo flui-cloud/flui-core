@@ -1,0 +1,266 @@
+{
+  "organisation": "Northwind Labs",
+  "cluster": {
+    "name": "production",
+    "provider": "hetzner",
+    "region": "Falkenstein, Germany"
+  },
+  "servers": [
+    {
+      "name": "production-1",
+      "role": "control",
+      "type": "CX33",
+      "cpuCores": 4,
+      "memoryGb": 8,
+      "privateIp": "10.10.1.11"
+    },
+    {
+      "name": "production-2",
+      "role": "applications",
+      "type": "CX43",
+      "cpuCores": 8,
+      "memoryGb": 16,
+      "privateIp": "10.10.1.12"
+    },
+    {
+      "name": "production-3",
+      "role": "applications",
+      "type": "CX43",
+      "cpuCores": 8,
+      "memoryGb": 16,
+      "privateIp": "10.10.1.13"
+    }
+  ],
+  "applications": [
+    {
+      "name": "storefront",
+      "category": "web",
+      "status": "running",
+      "note": null,
+      "public": true,
+      "copies": [
+        {
+          "server": "production-2",
+          "count": 1
+        },
+        {
+          "server": "production-3",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "api",
+      "category": "web",
+      "status": "running",
+      "note": null,
+      "public": false,
+      "copies": [
+        {
+          "server": "production-2",
+          "count": 1
+        },
+        {
+          "server": "production-3",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "worker",
+      "category": "business",
+      "status": "warning",
+      "note": "Restarted 3 times in the last hour · OOMKilled",
+      "public": false,
+      "copies": [
+        {
+          "server": "production-3",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "postgres",
+      "category": "database",
+      "status": "running",
+      "note": null,
+      "public": false,
+      "copies": [
+        {
+          "server": "production-2",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "redis",
+      "category": "cache",
+      "status": "running",
+      "note": null,
+      "public": false,
+      "copies": [
+        {
+          "server": "production-3",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "meilisearch",
+      "category": "database",
+      "status": "running",
+      "note": null,
+      "public": false,
+      "copies": [
+        {
+          "server": "production-3",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "docs",
+      "category": "web",
+      "status": "running",
+      "note": null,
+      "public": true,
+      "copies": [
+        {
+          "server": "production-2",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "name": "umami",
+      "category": "monitoring",
+      "status": "running",
+      "note": null,
+      "public": true,
+      "copies": [
+        {
+          "server": "production-2",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "from": "Internet",
+      "to": "storefront"
+    },
+    {
+      "from": "Internet",
+      "to": "docs"
+    },
+    {
+      "from": "Internet",
+      "to": "umami"
+    },
+    {
+      "from": "storefront",
+      "to": "api"
+    },
+    {
+      "from": "api",
+      "to": "postgres"
+    },
+    {
+      "from": "api",
+      "to": "redis"
+    },
+    {
+      "from": "api",
+      "to": "meilisearch"
+    },
+    {
+      "from": "worker",
+      "to": "postgres"
+    },
+    {
+      "from": "worker",
+      "to": "redis"
+    },
+    {
+      "from": "umami",
+      "to": "postgres"
+    }
+  ],
+  "network": {
+    "name": "production-net",
+    "range": "10.10.0.0/16",
+    "subnets": [
+      {
+        "name": "production-subnet",
+        "range": "10.10.1.0/24"
+      }
+    ],
+    "attachedServers": 3
+  },
+  "firewall": {
+    "name": "production-firewall",
+    "appliesTo": "every server of the production cluster, new ones included",
+    "rules": [
+      {
+        "port": "443",
+        "protocol": "tcp",
+        "from": "anywhere",
+        "description": "HTTPS from anywhere"
+      },
+      {
+        "port": "80",
+        "protocol": "tcp",
+        "from": "anywhere",
+        "description": "HTTP, redirected to HTTPS"
+      },
+      {
+        "port": "6443",
+        "protocol": "tcp",
+        "from": "10.10.1.0/24",
+        "description": "Kubernetes API, inside the network only"
+      },
+      {
+        "port": "22",
+        "protocol": "tcp",
+        "from": "10.10.1.0/24",
+        "description": "SSH, inside the network only"
+      }
+    ]
+  },
+  "scaling": {
+    "group": "production-workers",
+    "minServers": 3,
+    "maxServers": 5,
+    "monthlyCeiling": 60,
+    "currency": "EUR",
+    "nextServer": {
+      "type": "CX43",
+      "monthlyPrice": 11.99,
+      "hourlyPrice": 0.0193
+    },
+    "history": [
+      {
+        "saw": "production-4 empty since its last application moved.",
+        "did": "Gave back production-4 (cx43, fsn1).",
+        "why": "A quiet night: the import had finished, and the other workers held everything else with room to spare."
+      },
+      {
+        "saw": "production-4 7% used for six hours.",
+        "did": "Moved its applications to the other workers.",
+        "why": "Everything on it fitted elsewhere, and nothing on it keeps data on the machine."
+      },
+      {
+        "saw": "production-4 ready.",
+        "did": "production-4 joined the cluster and the waiting application started on it.",
+        "why": "Added 12 minutes earlier."
+      },
+      {
+        "saw": "1 app with nowhere to run: the catalogue import asking for 3 CPU and 13 GiB.",
+        "did": "Added cx43 in fsn1.",
+        "why": "The cheapest machine on the list big enough for it, and the fleet stays under the spending ceiling of €60 a month."
+      }
+    ]
+  },
+  "appInTrouble": "Worker"
+}

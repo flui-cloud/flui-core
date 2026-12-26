@@ -1,0 +1,132 @@
+{
+  "version": 1,
+  "release": "0.16.0-rc.30",
+  "server": {
+    "name": "flui",
+    "version": "1.0.0",
+    "url": "https://mcp.flui.cloud/mcp"
+  },
+  "modes": [
+    {
+      "id": "showcase",
+      "title": "Explore in the browser",
+      "nature": "example data",
+      "summary": "Look around a Flui filled with example data: servers, network, firewall, applications, logs and metrics. Read-only.",
+      "account": "none",
+      "needs": ["A web browser"],
+      "result": "The view of the scenario you asked for opens in one click.",
+      "next": "Open the link. To change something instead, use the Docker demo."
+    },
+    {
+      "id": "docker",
+      "title": "Try it on your computer with Docker",
+      "nature": "simulated",
+      "summary": "Run the Flui dashboard on your own computer and change a simulated infrastructure: create a network, set firewall rules, add a server after approving its price. No real server is created and no traffic is filtered.",
+      "account": "none",
+      "needs": ["Docker on your computer", "About 1 GB of free disk space"],
+      "result": "The dashboard answers on your own computer, with one simulated server ready to outgrow.",
+      "next": "Run the command, then open the local address it prints."
+    },
+    {
+      "id": "playground",
+      "title": "Deploy for real in the Playground",
+      "nature": "real",
+      "summary": "Deploy an application of yours, from a container image or from the catalog, in a temporary space on servers Flui runs. By invitation, for trials with data that is not sensitive.",
+      "account": "email invitation",
+      "needs": [
+        "An invitation, sent by email",
+        "Nothing from your own cloud account"
+      ],
+      "result": "First the request or sign-in page. After the invitation, your application runs on a public address.",
+      "next": "Ask for an invitation, or sign in if you already have one."
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "cluster-growth",
+      "title": "One server is no longer enough",
+      "asks": "Add a server to the cluster and see what changes",
+      "modes": ["showcase", "docker"],
+      "path": "/cluster/example-cluster-1/scaling",
+      "dockerPath": "/cluster/00000000-0000-4000-8000-000000000001/scaling",
+      "shows": [
+        "The group of servers and its limits",
+        "The machine Flui would add, with its price",
+        "Why each past server was added or given back"
+      ]
+    },
+    {
+      "id": "network-and-firewall",
+      "title": "Network and firewall",
+      "asks": "See the private network and the firewall rules of a cluster",
+      "modes": ["showcase", "docker"],
+      "path": "/cluster/example-cluster-1/network",
+      "dockerPath": "/cluster/00000000-0000-4000-8000-000000000001/network",
+      "shows": [
+        "The private network and its subnet",
+        "The firewall rules of the cluster",
+        "The servers the rules apply to"
+      ]
+    },
+    {
+      "id": "topology",
+      "title": "The whole fleet on one map",
+      "asks": "See servers, applications and how they are connected",
+      "modes": ["showcase", "docker"],
+      "path": "/topology",
+      "dockerPath": "/topology",
+      "shows": [
+        "Clusters, servers and applications",
+        "Who calls whom",
+        "What needs attention"
+      ]
+    },
+    {
+      "id": "logs-and-metrics",
+      "title": "Find out why an application restarts",
+      "asks": "Read the logs and metrics of an application in trouble",
+      "modes": ["showcase", "docker"],
+      "path": "/apps/applications/example-app-4/logs",
+      "dockerPath": "/apps/applications/00000000-0000-4000-8000-000000000104/logs",
+      "shows": [
+        "The log lines around the restart",
+        "Memory reaching its limit",
+        "What to change"
+      ]
+    },
+    {
+      "id": "own-image",
+      "title": "Deploy your own container image",
+      "asks": "Run an image of yours on a public address",
+      "modes": ["playground"],
+      "path": "/",
+      "shows": [
+        "The deploy and its steps",
+        "The public address and its certificate",
+        "Logs and metrics of your application"
+      ]
+    },
+    {
+      "id": "flui-lab",
+      "title": "Flui Lab, an application to break on purpose",
+      "asks": "Deploy a ready-made application and watch how Flui shows its problems",
+      "modes": ["playground"],
+      "path": "/apps/catalog",
+      "shows": [
+        "Errors, slow answers and crashes on demand",
+        "Where Flui shows each one"
+      ]
+    }
+  ],
+  "docker": {
+    "image": "ghcr.io/flui-cloud/demo",
+    "container": "flui-demo",
+    "port": 4280,
+    "run": "docker run -d --name {container} -p 127.0.0.1:{port}:{port} -e FLUI_DEMO_PORT={port} {image}:{release}",
+    "open": "http://localhost:{port}",
+    "connect": "docker exec {container} flui-demo connect claude-code",
+    "logs": "docker logs {container}",
+    "remove": "docker rm -f {container}",
+    "check": "docker info"
+  }
+}

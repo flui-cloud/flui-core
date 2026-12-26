@@ -1,0 +1,19 @@
+{
+  "name": "flui-cloud",
+  "owner": {
+    "name": "Flui",
+    "email": "hello@flui.cloud"
+  },
+  "metadata": {
+    "description": "Plugins published by Flui"
+  },
+  "plugins": [
+    {
+      "name": "flui",
+      "source": "./integrations/flui",
+      "description": "See how Flui runs applications on your own servers, try it, and connect the Flui you run.",
+      "category": "development",
+      "homepage": "https://flui.cloud"
+    }
+  ]
+}

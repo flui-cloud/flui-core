@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+'use strict';
+const { secrets } = require('../lib/runtime');
+
+const PORT = Number(process.env.FLUI_DEMO_PORT) || 4280;
+const PUBLIC = process.env.FLUI_DEMO_URL || `http://localhost:${PORT}`;
+
+const HELP = `flui-demo <command>
+
+  status                     what the simulation is doing
+  load on|off                simulate more visitors than one server can serve
+  next-server fails          make the next server bought fail to start
+  reset                      back to the first day
+  connect claude-code|codex  the command that connects an agent to this demo
+`;
+
+/** The key opens this copy of the demo only, and stops working when the container is removed. */
+function connect(client) {
+  const { agentKey } = secrets();
+  const url = `${PUBLIC}/mcp`;
+  if (client === 'claude-code') return `claude mcp add --transport http flui-demo ${url} --header "Authorization: Bearer ${agentKey}"`;
+  if (client === 'codex') return `export FLUI_DEMO_KEY=${agentKey}\ncodex mcp add flui-demo --url ${url} --bearer-token-env-var FLUI_DEMO_KEY`;
+  return JSON.stringify({ mcpServers: { 'flui-demo': { type: 'http', url, headers: { Authorization: `Bearer ${agentKey}` } } } }, null, 2);
+}
+
+async function main([command, value]) {
+  if (command === 'connect') return console.log(connect(value));
+  const route = { status: ['GET', 'state'], load: ['POST', `load/${value}`], 'next-server': ['POST', `next-server/${value}`], reset: ['POST', 'reset'] }[command];
+  if (!route) return console.log(HELP);
+  const answer = await fetch(`http://127.0.0.1:${PORT}/demo/${route[1]}`, { method: route[0], headers: { 'x-flui-demo': '1' } });
+  if (!answer.ok) throw new Error((await answer.json()).message);
+  console.log(JSON.stringify(await answer.json(), null, 2));
+}
+
+main(process.argv.slice(2)).catch((error) => {
+  console.error(error.message);
+  process.exit(1);
+});

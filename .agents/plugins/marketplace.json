@@ -1,0 +1,20 @@
+{
+  "name": "flui-cloud",
+  "interface": {
+    "displayName": "Flui"
+  },
+  "plugins": [
+    {
+      "name": "flui",
+      "source": {
+        "source": "local",
+        "path": "./integrations/flui"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Developer Tools"
+    }
+  ]
+}
