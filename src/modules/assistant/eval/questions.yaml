@@ -580,7 +580,7 @@ questions:
     question: 'Which of these apps can I deploy or change as a guest?'
     must_include:
       - sign in|accedi|read-only|sola lettura
-    source: 'tasks/look-around-the-demo.mdx:54-80 (visitor looks, cannot deploy or install without signing in)'
+    source: 'visitor looks, cannot deploy or install without signing in'
 
   - id: pg4
     group: pagina-corrente

@@ -150,7 +150,7 @@ function render(n: InstallationNow): string {
 
 export default class Now extends Command {
   static readonly description =
-    'Everything that runs out first under a crowd, in one screen: nodes (CPU, memory, bandwidth), requests at each cluster (surges, rate-limited, server errors), the platform components against their limits, the image registry and the demo spaces, with the alerts firing. Yellow is past an alert threshold.';
+    'Everything that runs out first under a crowd, in one screen: nodes (CPU, memory, bandwidth), requests at each cluster (surges, rate-limited, server errors), the platform components against their limits, and the image registry, with the alerts firing. Yellow is past an alert threshold.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',

@@ -66,7 +66,8 @@ function cliVersion(): string {
 
 // Running a public demo and its guests is the Flui team's own business, not
 // something the documentation every installation ships describes.
-const UNDOCUMENTED_TOPICS = new Set(['sandbox']);
+const UNDOCUMENTED_TOPICS = new Set(['demo', 'sandbox', 'showcase', 'try']);
+const UNDOCUMENTED_FLAGS = new Set(['auth:login --try']);
 
 const documented = (id: string): boolean =>
   !UNDOCUMENTED_TOPICS.has(id.split(':')[0]);
@@ -106,13 +107,19 @@ function renderCommand(cmd: ManifestCommand): string {
   if (Object.keys(args).length) {
     lines.push('', 'Arguments:', ...renderArgs(args));
   }
-  const flags = cmd.flags ?? {};
+  const hidden = Object.keys(cmd.flags ?? {}).filter((name) =>
+    UNDOCUMENTED_FLAGS.has(`${cmd.id} --${name}`),
+  );
+  const flags = Object.fromEntries(
+    Object.entries(cmd.flags ?? {}).filter(([name]) => !hidden.includes(name)),
+  );
   if (Object.keys(flags).length) {
     lines.push('', 'Flags:', ...renderFlags(flags));
   }
   const examples = (cmd.examples ?? [])
     .map((e) => (typeof e === 'string' ? e : (e.command ?? '')))
-    .filter(Boolean);
+    .filter(Boolean)
+    .filter((e) => !hidden.some((name) => e.includes(`--${name}`)));
   if (examples.length) {
     lines.push('', 'Examples:', '```bash', ...examples, '```');
   }

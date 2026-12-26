@@ -6,7 +6,7 @@ import { listUsers, userLine } from '../../../lib/user-list';
 
 export default class IamUserList extends Command {
   static readonly description =
-    'The people who can sign in, and the demo’s visitors, each marked with its kind. Block one with `flui iam user block`.';
+    'The people who can sign in, and whoever is looking around without an account, each marked with its kind. Block one with `flui iam user block`.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
@@ -16,7 +16,8 @@ export default class IamUserList extends Command {
 
   static readonly flags = {
     kind: Flags.string({
-      description: 'Only visitors of the demo, or only everybody else',
+      description:
+        'Only people looking around without an account, or only everybody else',
       options: ['person', 'visitor'],
     }),
     email: Flags.string({ description: 'Only addresses containing this' }),

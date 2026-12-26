@@ -43,7 +43,7 @@ function kindTag(p: UsageByPerson): string {
 
 export default class InferenceUsage extends Command {
   static readonly description =
-    'What the assistant and the console copilots have spent, by model, by kind of person (the demo’s visitors, guests, people) and by person';
+    'What the assistant and the console copilots have spent, by model, by kind of person and by person';
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> --days 1',

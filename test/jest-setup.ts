@@ -1,5 +1,6 @@
 import * as http from 'node:http';
 import * as https from 'node:https';
+import * as net from 'node:net';
 
 /**
  * No connection pooling inside the test process.
@@ -35,3 +36,29 @@ const noPooling = (agent: http.Agent): void => {
 };
 noPooling(http.globalAgent);
 noPooling(https.globalAgent);
+
+/**
+ * A server a test opens on any free port listens on 127.0.0.1 only.
+ *
+ * `listen(0)` binds every interface, and macOS then hands out a port that
+ * another program already holds on 127.0.0.1. supertest calls 127.0.0.1, the
+ * more specific listener wins, and the request goes to that program: the test
+ * times out. `_listen2` is what `listen` itself ends in; passing a host to
+ * `listen` instead resolves it first, and supertest reads the port at once.
+ */
+type ListenNow = (
+  this: net.Server,
+  address: string,
+  port: number,
+  addressType: number,
+) => void;
+const proto = net.Server.prototype as unknown as {
+  listen: (...args: unknown[]) => net.Server;
+  _listen2: ListenNow;
+};
+const listen = proto.listen;
+proto.listen = function (this: net.Server, ...args: unknown[]): net.Server {
+  if (args.length !== 1 || args[0] !== 0) return listen.apply(this, args);
+  proto._listen2.call(this, '127.0.0.1', 0, 4);
+  return this;
+};

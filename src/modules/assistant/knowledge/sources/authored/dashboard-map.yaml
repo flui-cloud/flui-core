@@ -522,7 +522,7 @@ entries:
     menu: ['Workloads', 'Applications']
     route: /apps/applications
     title: 'Applications'
-    shows: 'A table of your applications with columns Application, Status, Cluster, Project, Ready, Source, Usage, Backup and Released, apps that need attention listed first. A summary line counts applications and clusters, and applications shared as a showcase appear in a separate "In the showcase" panel.'
+    shows: 'A table of your applications with columns Application, Status, Cluster, Project, Ready, Source, Usage, Backup and Released, apps that need attention listed first. A summary line counts applications and clusters.'
     actions:
       [
         'Add: Deploy from a repository or Install from the catalog',
@@ -622,7 +622,7 @@ entries:
         'flui-dashboard/src/app/features/components/application/application-detail.component.ts:359',
         'flui-dashboard/src/app/features/components/application/app-detail-sections.ts:8',
       ]
-    notes: 'The heading is the application name; the browser tab reads "Application Details". Open appears only for an app with a public endpoint. Restart is hidden for read-only access and disabled when the API reports it unavailable. Sections the caller may not open are left out, and opening one by its address lands on Overview; a section the API marks disabled is greyed with its reason. Alerts show for deleted apps, a failed deploy, replicas waiting for room (with Open scaling), showcase apps and read-only access.'
+    notes: 'The heading is the application name; the browser tab reads "Application Details". Open appears only for an app with a public endpoint. Restart is hidden for read-only access and disabled when the API reports it unavailable. Sections the caller may not open are left out, and opening one by its address lands on Overview; a section the API marks disabled is greyed with its reason. Alerts show for deleted apps, a failed deploy, replicas waiting for room (with Open scaling) and read-only access.'
   - id: app-tab-overview
     kind: subpage
     menu: null
@@ -1185,7 +1185,7 @@ entries:
         'flui-dashboard/src/app/features/components/application/app-clients-tab.component.ts:59',
         'flui-dashboard/src/app/features/components/application/app-db-connect-card.component.ts:161',
       ]
-    notes: "Opened from the Access tab (Open query console) or the Connect to this database card on the database Overview, the bundle recap and catalog install pages (Open SQL Console). Read-only by default; a caller with read-only access sees Read-only, the showcase's own data and cannot switch it off. The assistant receives the schema and the question, never result data."
+    notes: 'Opened from the Access tab (Open query console) or the Connect to this database card on the database Overview, the bundle recap and catalog install pages (Open SQL Console). Read-only by default; a caller with read-only access cannot switch it off. The assistant receives the schema and the question, never result data.'
   - id: data-consoles
     kind: subpage
     menu: null
