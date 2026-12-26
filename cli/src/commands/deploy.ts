@@ -884,7 +884,11 @@ export default class Deploy extends Command {
     const installation =
       local.valid && local.kind === 'Application'
         ? await this.askInstallation(raw, flags, filePath)
-        : { skipped: 'the manifest has to pass the schema first' };
+        : {
+            skipped: local.valid
+              ? 'they cover kind: Application only'
+              : 'the manifest has to pass the schema first',
+          };
     this.emitValidation(local, flags.json as boolean, installation);
   }
 

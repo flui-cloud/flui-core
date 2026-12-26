@@ -157,6 +157,14 @@ export function renderUpgradePlan(
   plan: UpgradePlanView,
   opts: { cluster?: string; withoutBackup?: boolean } = {},
 ): string[] {
+  if (!plan.targetVersion) {
+    return [
+      '',
+      `   ${chalk.bold(`Flui ${plan.fromVersion}`)}`,
+      ...plan.blockers.map((b) => `   ${b.message}`),
+      '',
+    ];
+  }
   const out: string[] = ['', planHeader(plan), ''];
   plan.phases.forEach((phase, i) => {
     const mark = phase.willRun ? '' : chalk.dim(' (nothing to do)');

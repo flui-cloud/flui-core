@@ -116,6 +116,26 @@ const plan = (over: Partial<UpgradePlanView> = {}): UpgradePlanView => ({
 });
 
 describe('flui env upgrade — the plan', () => {
+  it('says only that there is nothing to install when no release is on offer', () => {
+    const lines = renderUpgradePlan(
+      plan({
+        targetVersion: '',
+        blockers: [
+          {
+            phase: 'release',
+            message: 'This installation is already up to date.',
+          },
+        ],
+      }),
+    );
+    expect(lines).toEqual([
+      '',
+      '   Flui 0.19.0',
+      '   This installation is already up to date.',
+      '',
+    ]);
+  });
+
   it('prints the phases in the order they run, numbered', () => {
     const text = renderUpgradePlan(plan()).join('\n');
     const order = [

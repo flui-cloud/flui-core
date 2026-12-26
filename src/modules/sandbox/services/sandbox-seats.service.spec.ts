@@ -97,6 +97,7 @@ describe('SandboxSeatsService', () => {
         }),
         makeKubeConfig: () => ({}),
         parseMemory: (text: string) => Number.parseInt(text, 10),
+        nodeContainerFigures: async () => null,
       } as never,
       { decrypt: () => 'k' } as never,
       config,

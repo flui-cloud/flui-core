@@ -70,6 +70,7 @@ function harness(nodes: unknown[], pods: unknown[]) {
     getKubeClient: jest.fn().mockReturnValue({ coreApi }),
     makeKubeConfig: jest.fn().mockReturnValue({}),
     parseMemory: (text: string) => Number.parseInt(text, 10),
+    nodeContainerFigures: jest.fn().mockResolvedValue(null),
     restartWorkload: jest.fn().mockResolvedValue(undefined),
     mergePatchObject: jest.fn().mockResolvedValue(undefined),
   };

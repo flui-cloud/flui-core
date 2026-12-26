@@ -3274,6 +3274,23 @@ export class KubernetesService {
     }
   }
 
+  /** The kubelet's per-container figures of a node (`metrics/cadvisor`), as text; null when the node does not answer. */
+  async nodeContainerFigures(
+    kubeconfigContent: string,
+    nodeName: string,
+  ): Promise<string | null> {
+    const { coreApi } = this.getKubeClient(kubeconfigContent);
+    try {
+      const raw: unknown = await coreApi.connectGetNodeProxyWithPath({
+        name: nodeName,
+        path: 'metrics/cadvisor',
+      });
+      return typeof raw === 'string' ? raw : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** One key of a ConfigMap's data, or null when the ConfigMap or the key is missing. */
   async readConfigMapKey(
     kubeconfigContent: string,
