@@ -149,6 +149,20 @@ describe('stack preview tools', () => {
     expect(plan.text).toContain(JSON.stringify(workflowYaml));
   });
 
+  it.each(['stack_preview_plan', 'stack_preview_set'])(
+    'says each note once in %s, with its code',
+    async (name) => {
+      const noted = [{ code: 'forks_not_built', message: 'They are not.' }];
+      const { text } = await call(
+        name,
+        { projectId: P, stackId: S },
+        { create: true, notes: ['They are not.'], noted },
+      );
+      expect(text.split('They are not.')).toHaveLength(2);
+      expect(text).toContain('forks_not_built');
+    },
+  );
+
   it('cleans what a build said, and keeps the lines of the file', async () => {
     const said = await call(
       'stack_preview_get',

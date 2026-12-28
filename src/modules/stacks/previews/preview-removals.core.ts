@@ -1,4 +1,5 @@
 import type {
+  PreviewNoteDto,
   PreviewRemovedNowDto,
   PreviewToRemoveDto,
 } from '../dto/stack-previews.dto';
@@ -6,6 +7,7 @@ import {
   STACK_PREVIEWS_REMOVE_MORE_CODE,
   stackConflict,
 } from '../stack-errors';
+import { noteOf } from './preview-notes.core';
 
 type Going = Pick<
   PreviewRemovedNowDto,
@@ -15,8 +17,10 @@ type Going = Pick<
   ended?: boolean;
 };
 
-export const LAST_BACKUPS_MEAN =
-  'Before Flui removes an instance by itself it backs up its PostgreSQL and MariaDB databases, and nothing else of it. An instance that cannot be backed up is not removed, and goes on taking the place of one until somebody looks at it. These go without a backup all the same: one with code of another repository, one with data of the original that is not anonymized or with a key of the original, one that never became ready, and one without such a database. Each backup may be as big as its database, up to 20 GB, and is deleted after 30 days: nothing limits how much those of many pull requests take together in your storage.';
+export const LAST_BACKUPS_MEAN = noteOf(
+  'last_backups',
+  'Before Flui removes an instance by itself it backs up its PostgreSQL and MariaDB databases, and nothing else of it. An instance that cannot be backed up is not removed, and goes on taking the place of one until somebody looks at it. These go without a backup all the same: one with code of another repository, one with data of the original that is not anonymized or with a key of the original, one that never became ready, and one without such a database. Each backup may be as big as its database, up to 20 GB, and is deleted after 30 days: nothing limits how much those of many pull requests take together in your storage.',
+);
 
 const nameOf = (p: PreviewToRemoveDto): string =>
   `#${p.number} of ${p.repository}`;
@@ -35,21 +39,27 @@ export function removalNotes(
   going: Going[],
   unknown: string[],
   isSet: boolean,
-): string[] {
+): PreviewNoteDto[] {
   const lastBackup = isSet || going.some((g) => g.backedUp);
-  const notes: string[] = [];
+  const noted: PreviewNoteDto[] = [];
   if (going.length) {
     const many = `${going.length} instance${going.length === 1 ? '' : 's'}`;
-    notes.push(
-      `Saving this removes ${many}${lastBackup ? '' : ' at once, with the data inside'}, because ${becauseOf(going)}: ${inWords(going)}.${lastBackup ? backupsOf(going) : ''}`,
+    noted.push(
+      noteOf(
+        'removes_now',
+        `Saving this removes ${many}${lastBackup ? '' : ' at once, with the data inside'}, because ${becauseOf(going)}: ${inWords(going)}.${lastBackup ? backupsOf(going) : ''}`,
+      ),
     );
   }
   if (unknown.length) {
-    notes.push(
-      `GitHub does not say now whether these are closed: ${unknown.join(', ')}. The instance of one that is may be removed as soon as this is saved, ${lastBackup ? 'its PostgreSQL and MariaDB databases backed up first where they can be, and the rest with it.' : 'with the data inside.'}`,
+    noted.push(
+      noteOf(
+        'closed_unknown',
+        `GitHub does not say now whether these are closed: ${unknown.join(', ')}. The instance of one that is may be removed as soon as this is saved, ${lastBackup ? 'its PostgreSQL and MariaDB databases backed up first where they can be, and the rest with it.' : 'with the data inside.'}`,
+      ),
     );
   }
-  return notes;
+  return noted;
 }
 
 /** Of those that whoever reads this may look at, and nothing of the others. */

@@ -15,14 +15,26 @@ import {
   SHOP,
   previewsWorld,
 } from '../testing/previews-world';
+import type { SavedStackPreviewsDto } from '../dto/stack-previews.dto';
+import { STACK_CHANGING_CODE, stackConflict } from '../stack-errors';
+import { PREVIEW_NOTE_CODES } from './preview-notes.core';
 import { PreviewPlaceService } from './preview-place.service';
 import { StackPreviewSettingsService } from './stack-preview-settings.service';
 import { StackPreviewSettings, previewKey } from './stack-previews.core';
 
+type Said = 'notes' | 'noted';
 const P = 'p1';
 /** Signed in, and nobody Flui has on record. */
 const GHOST = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const as = (userId: string) => ({ userId }) as never;
+
+function withACodeEach<T extends Pick<SavedStackPreviewsDto, Said>>(
+  said: T,
+): T {
+  expect(said.noted.map((n) => n.message)).toEqual(said.notes);
+  for (const { code } of said.noted) expect(PREVIEW_NOTE_CODES).toContain(code);
+  return said;
+}
 
 function world(settings: Partial<StackPreviewSettings> | null = null) {
   const w = previewsWorld(settings);
@@ -161,10 +173,10 @@ function world(settings: Partial<StackPreviewSettings> | null = null) {
       },
     } as never,
   );
-  const set = (dto: object, user = ANNA) =>
-    service.set(as(user), P, SHOP, dto as never);
-  const plan = (dto: object, user = ANNA) =>
-    service.plan(as(user), P, SHOP, dto as never);
+  const set = async (dto: object, user = ANNA) =>
+    withACodeEach(await service.set(as(user), P, SHOP, dto as never));
+  const plan = async (dto: object, user = ANNA) =>
+    withACodeEach(await service.plan(as(user), P, SHOP, dto as never));
   return { ...w, service, facts, done, asked, foreseen, set, plan };
 }
 const codeOf = (asked: Promise<unknown>) =>
@@ -279,7 +291,9 @@ describe('a repository Flui no longer hears of', () => {
     expect((await w.plan(off)).notes).toContainEqual(
       expect.stringMatching(LEFT),
     );
-    expect((await w.set(off)).notes).toEqual([expect.stringMatching(LEFT)]);
+    expect((await w.set(off)).noted).toEqual([
+      { code: 'left_behind', message: expect.stringMatching(LEFT) },
+    ]);
     w.github.shop.close(1);
     await w.rounds.run();
     const [row] = (await w.service.get(as(ANNA), P, SHOP)).pullRequests;
@@ -323,11 +337,13 @@ describe('what saving would do', () => {
     const w = world();
     const notes = async (dto: object) => (await w.plan(dto)).notes.join(' ');
     const on = { create: true, comment: true };
-    expect(await notes(on)).toContain('which ask to sign in');
+    expect(await notes(on)).toContain(
+      'made from now on ask to sign in; one made before keeps',
+    );
     expect(await notes(on)).not.toContain('thrown away');
     w.stack.instanceDefaults = { signIn: false };
     expect(await notes({ ...on, onForcePush: 'recreate' })).toMatch(
-      /anybody can open.*thrown away and made again/s,
+      /Anybody can open those.*thrown away and made again/s,
     );
   });
 
@@ -350,10 +366,38 @@ describe('what saving would do', () => {
         expect(said).toMatch(/ask for a sign-in.*"mail" of the original/);
       }
       expect((await w.plan({ ...on, comment: true })).notes.join()).toContain(
-        'which ask to sign in',
+        'made from now on ask to sign in; one made before keeps',
       );
     },
   );
+
+  it('says of the addresses in the comments what becomes of those asked for by hand', async () => {
+    const w = world();
+    const on = { update: true, comment: true };
+    const said = async (dto: object = on) =>
+      (await w.plan(dto)).noted
+        .map((n) => n.code)
+        .filter((code) => /comments|open|original/.test(code));
+    w.rehearsal.shared = [{ name: 'mail' }];
+    expect(await said()).toEqual(['comments_readable']);
+    expect(w.rehearsal.asked).toEqual([]);
+    w.stack.instanceDefaults = { signIn: false };
+    expect(await said()).toEqual(['comments_readable']);
+    expect(await said({ update: true })).toEqual([]);
+    expect(w.rehearsal.asked).toHaveLength(1);
+    expect(await said({ ...on, create: true })).toEqual([
+      'uses_original',
+      'comments_readable',
+    ]);
+    expect(w.rehearsal.asked).toHaveLength(2);
+    w.rehearsal.shared = [];
+    expect(await said()).toEqual(['comments_open']);
+    // Nobody who may not copy the stack is refused its plan for that.
+    w.facts.partial = true;
+    w.rehearsal.asked.length = 0;
+    expect(await said()).toEqual(['comments_open']);
+    expect(w.rehearsal.asked).toEqual([]);
+  });
 
   it('keeps what is chosen for a history that is rewritten', async () => {
     const w = world();
@@ -411,6 +455,21 @@ describe('what saving would do', () => {
     ]);
     expect(await codeOf(w.set({ create: true }))).toBe('STACK_COPY_REFUSED');
     expect(await codeOf(w.set({ remove: true }))).toBe('done');
+  });
+
+  it('says it could not tell what an instance would be while the stack changes, and saves', async () => {
+    const w = world();
+    jest
+      .spyOn(w.copies, 'rehearse')
+      .mockRejectedValue(stackConflict(STACK_CHANGING_CODE, 'It is changing.'));
+    const said = {
+      code: 'not_checked',
+      message: expect.stringMatching(/could not check now.*It is changing\./),
+    };
+    const plan = await w.plan({ create: true });
+    expect(plan).toMatchObject({ blocked: [], copiedAsIs: [] });
+    expect(plan.noted).toContainEqual(said);
+    expect((await w.set({ create: true })).noted).toEqual([said]);
   });
 
   it('names each file and secret, and changes nothing', async () => {
@@ -700,7 +759,10 @@ describe('a wait before what is closed is removed', () => {
       expect(saved.filter(about)).toEqual(planned.filter(about));
       return saved.filter(about);
     };
-    return { ...w, notes };
+    const numberOf = (i: { origin: { pullRequest?: { number: number } } }) =>
+      i.origin.pullRequest?.number ?? 0;
+    const live = () => w.live().sort((a, b) => numberOf(a) - numberOf(b));
+    return { ...w, live, notes };
   }
   const TWO =
     'Saving this removes 2 instances at once, with the data inside, because the pull request is closed already: #1 of acme/shop, #2 of acme/shop.';
@@ -711,6 +773,18 @@ describe('a wait before what is closed is removed', () => {
     expect(await w.notes(ON)).toEqual([TWO]);
     await w.rounds.run();
     expect(w.live()).toHaveLength(1);
+  });
+
+  it('names them in the order of their pull requests, however they are stored', async () => {
+    const w = await three({});
+    w.github.shop.close(3, new Date(Date.now() - 5 * 3_600_000).toISOString());
+    const numbers = async () =>
+      (await w.plan(ON)).removesNow.map(({ number }) => number);
+    const stored = w.instances.rows;
+    stored.sort((a, b) => b.originKey.localeCompare(a.originKey));
+    expect(await numbers()).toEqual([1, 2, 3]);
+    stored.reverse();
+    expect(await numbers()).toEqual([1, 2, 3]);
   });
 
   it('gives them by name to whoever may read them, before and after saving', async () => {

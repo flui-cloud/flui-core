@@ -108,6 +108,12 @@ const plan = {
   ],
   needed: [],
   notes: ['Whoever can open a pull request can read them.'],
+  noted: [
+    {
+      code: 'values_readable',
+      message: 'Whoever can open a pull request can read them.',
+    },
+  ],
 };
 
 const forkPlan = {
@@ -165,6 +171,7 @@ beforeEach(() => {
       { component: 'api', pullRequestUrl: 'https://example.test/7', left: [] },
     ],
     notes: ['The instances there are stay.'],
+    noted: [{ code: 'left_behind', message: 'The instances there are stay.' }],
   });
 });
 
@@ -325,6 +332,15 @@ describe('flui stack preview', () => {
     });
   });
 
+  it('says each note once in plan, and its code only with -o json', async () => {
+    await Plan.run(['shop', '--create']);
+    expect(said().split(plan.notes[0])).toHaveLength(2);
+    expect(said()).not.toContain('values_readable');
+    out = [];
+    await Plan.run(['shop', '--create', '-o', 'json']);
+    expect(JSON.parse(said()).noted).toEqual(plan.noted);
+  });
+
   it('shows the whole file in plan, and saves nothing', async () => {
     await Plan.run(['shop', '--set-up', 'api']);
     expect(said()).toContain('| name: preview');
@@ -411,7 +427,10 @@ describe('flui stack preview', () => {
 
   it('prints only the answer with -o json', async () => {
     await SetPreviews.run(['shop', '--create', '--yes', '-o', 'json']);
-    expect(JSON.parse(said()).changed).toHaveLength(1);
+    expect(JSON.parse(said())).toMatchObject({
+      changed: [{ component: 'api' }],
+      noted: [{ code: 'left_behind' }],
+    });
     expect(api.post).not.toHaveBeenCalled();
   });
 

@@ -21,6 +21,10 @@ import {
   CopyPlanToConfirmDto,
   CopyPlanVariableDto,
 } from './stack-copy.dto';
+import {
+  PREVIEW_NOTE_CODES,
+  type PreviewNoteCode,
+} from '../previews/preview-notes.core';
 import { ON_FORCE_PUSH } from '../previews/stack-previews.core';
 import { CopyBlockedDto } from './stack-instance-response.dto';
 
@@ -495,6 +499,21 @@ export class PreviewRemovedNowDto {
   notBackedUpBecause: string | null;
 }
 
+export class PreviewNoteDto {
+  @ApiProperty({
+    enum: PREVIEW_NOTE_CODES,
+    enumName: 'PreviewNoteCode',
+    description:
+      'What it is about, whatever its words. `left_behind`: an instance stays where previews are not set up any more. `removes_now`: instances go once this is saved. `closed_unknown`: GitHub did not say whether some go too. `no_last_backup`: none can be made as things are. `last_backups`: what they hold, and what goes without one. `not_checked`: Flui could not tell now what an instance would be. `uses_original`: whoever opens an instance uses something of the original through it. `open_to_anybody`: the instances ask for no sign-in. `values_readable`: whoever can open a pull request can read values of the stack. `code_runs`: they can run code in the instance, and it takes none. `addresses_left_out`: variables that lead outside the stack are left out. `comments_readable`: who can read the comments. `comments_open`: the same, and anybody can open the addresses in them. `history_data_lost`: data is thrown away when a history is rewritten. `build_minutes`: whose minutes the builds use. `forks_allowed` and `forks_not_built`: what becomes of pull requests of other repositories. `in_your_name`: who Flui acts as.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  code: PreviewNoteCode;
+
+  @ApiProperty({ description: 'The same words as in `notes`.' })
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  message: string;
+}
+
 export class StackPreviewsPlanDto extends PreviewSwitchesDto {
   @ApiProperty({
     type: [PreviewWorkflowChangeDto],
@@ -546,6 +565,13 @@ export class StackPreviewsPlanDto extends PreviewSwitchesDto {
   notes: string[];
 
   @ApiProperty({
+    type: [PreviewNoteDto],
+    description: '`notes` in the same order, each with a code.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  noted: PreviewNoteDto[];
+
+  @ApiProperty({
     type: [PreviewRemovedNowDto],
     nullable: true,
     description:
@@ -593,6 +619,13 @@ export class SavedStackPreviewsDto extends StackPreviewsDto {
   })
   @Sensitivity(Sensitivity.ARBITRARY_TEXT)
   notes: string[];
+
+  @ApiProperty({
+    type: [PreviewNoteDto],
+    description: '`notes` in the same order, each with a code.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  noted: PreviewNoteDto[];
 
   @ApiProperty({
     type: [PreviewRemovedNowDto],

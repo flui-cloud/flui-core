@@ -35,6 +35,7 @@ import type { StackDetailResponseDto } from '../dto/stack-response.dto';
 import {
   AskPreviewDto,
   PreviewComponentDto,
+  PreviewNoteDto,
   PreviewPullRequestDto,
   PreviewRemovedNowDto,
   PreviewWorkflowChangeDto,
@@ -60,11 +61,7 @@ import {
   stackNotFound,
 } from '../stack-errors';
 import type { CopyRemap } from '../core/copy-remap.core';
-import {
-  opensUnasked,
-  sharedThrough,
-  inWords,
-} from '../core/instance-settings.core';
+import { opensUnasked, sharedThrough } from '../core/instance-settings.core';
 import { LastBackupPlanService } from '../last-backup/last-backup-plan.service';
 import {
   Foreseen,
@@ -73,6 +70,15 @@ import {
 import { neededOf } from '../dto/stack-copy.dto';
 import { ActingPersonService, isAdministrator } from './acting-person.service';
 import { PreviewCopiesService } from './preview-copies.service';
+import {
+  endsBy,
+  leftBehindNote,
+  noLastBackupNote,
+  notCheckedNote,
+  openedNote,
+  planNotes,
+  saidIn,
+} from './preview-notes.core';
 import { PreviewPlaceService } from './preview-place.service';
 import {
   LAST_BACKUPS_MEAN,
@@ -116,7 +122,7 @@ interface Asked {
   setUp: Component[];
   takeAway: Component[];
   problems: ConflictException[];
-  notes: string[];
+  noted: PreviewNoteDto[];
   /** Null when GitHub did not say which. */
   removesNow: PreviewRemovedNowDto[] | null;
   /** What an instance would be as the stack is now. Null when none is made, or it cannot be. */
@@ -167,7 +173,7 @@ export class StackPreviewSettingsService {
     dto: SetStackPreviewsDto,
   ): Promise<StackPreviewsPlanDto> {
     const { view, stack } = await this.open(user, projectId, stackId);
-    const { next, setUp, takeAway, problems, notes, removesNow, copy } =
+    const { next, setUp, takeAway, problems, noted, removesNow, copy } =
       await this.asked(user, view, stack, dto);
     const adds: PreviewWorkflowChangeDto[] = [];
     for (const { app, name } of setUp) {
@@ -201,6 +207,16 @@ export class StackPreviewSettingsService {
         workflowYaml: null,
       });
     }
+    const open =
+      next.comment &&
+      (view.partial
+        ? opensUnasked(stack.instanceDefaults, [])
+        : await this.wouldBeOpen(
+            user,
+            stack,
+            next.clusterId ?? stack.clusterId,
+            copy,
+          ));
     return {
       ...switchesOf(next),
       adds,
@@ -213,42 +229,16 @@ export class StackPreviewSettingsService {
       toConfirm: copy?.toConfirm ?? [],
       needed: neededOf(copy?.needed ?? []),
       removesNow,
-      notes: [
-        ...notes,
-        ...(copy
-          ? [
-              copy.copiedAsIs.length
-                ? 'Whoever can open a pull request in one of the repositories can run code in its instance, and so read the values it takes from this stack as they are. Give those that should not be read another value under environments.preview of flui.yaml, or make them secret.'
-                : 'Whoever can open a pull request in one of the repositories can run code in its instance. It takes no value from this stack as it is.',
-            ]
-          : []),
-        ...(copy?.toConfirm.length
-          ? [
-              'Some addresses lead outside the stack, so the instances go without those variables.',
-            ]
-          : []),
-        ...(next.comment
-          ? [
-              `The comments can be read by whoever can read the repository. They hold the addresses of the instances, which ${opensUnasked(stack.instanceDefaults, sharedOf(copy)) ? 'anybody can open, as this stack has it for its temporary instances' : 'ask to sign in'}, and never a value or an output.`,
-            ]
-          : []),
-        ...(next.onForcePush === 'recreate'
-          ? [
-              'When the history of a pull request is rewritten, the data in its instance is thrown away and made again, even after a release that may have left it half changed. An instance given data of the original keeps it.',
-            ]
-          : []),
-        ...(adds.length
-          ? ['The builds use the GitHub Actions minutes of each repository.']
-          : []),
-        stack.forkPreviews
-          ? 'An administrator allowed pull requests of other repositories on a cluster apart, so what is on here counts for them too. Their instances take nothing from this stack.'
-          : 'Pull requests of other repositories are not built, unless an administrator of Flui allows them for this stack.',
-        ...(isOn(next)
-          ? [
-              'What Flui does by itself is done in your name, for as long as you may do it, until somebody else saves these settings.',
-            ]
-          : []),
-      ],
+      ...saidIn([
+        ...noted,
+        ...planNotes({
+          stack,
+          next,
+          copy,
+          open,
+          builds: !!adds.length,
+        }),
+      ]),
     };
   }
 
@@ -260,7 +250,7 @@ export class StackPreviewSettingsService {
     dto: SetStackPreviewsDto,
   ): Promise<SavedStackPreviewsDto> {
     const { view, stack } = await this.open(user, projectId, stackId);
-    const { next, setUp, takeAway, problems, notes, removesNow } =
+    const { next, setUp, takeAway, problems, noted, removesNow } =
       await this.asked(user, view, stack, dto);
     if (problems.length) throw problems[0];
     if (dto.removes) {
@@ -310,7 +300,7 @@ export class StackPreviewSettingsService {
     return {
       ...(await this.shown(view, { ...stack, previews: next })),
       changed,
-      notes,
+      ...saidIn(noted),
       removesNow,
     };
   }
@@ -395,15 +385,18 @@ export class StackPreviewSettingsService {
     user: AuthenticatedUser,
     { id: stackId, projectId, slug, instanceDefaults }: StackEntity,
     clusterId: string,
+    known: CopyRemap | null = null,
   ): Promise<boolean> {
     if (instanceDefaults?.signIn !== false) return false;
     try {
-      const copy = await this.copies.rehearse(user, {
-        projectId,
-        stackId,
-        slug,
-        clusterId,
-      });
+      const copy =
+        known ??
+        (await this.copies.rehearse(user, {
+          projectId,
+          stackId,
+          slug,
+          clusterId,
+        }));
       return opensUnasked(instanceDefaults, sharedOf(copy));
     } catch (error) {
       if (!(error instanceof ConflictException)) throw error;
@@ -483,16 +476,16 @@ export class StackPreviewSettingsService {
     const followed = await this.pullRequests.repositoriesOf(
       components.filter((c) => !takeAway.includes(c)).map(({ app }) => app.id),
     );
-    const notes = await this.leftBehind(stack, followed, setUp);
+    const noted = await this.leftBehind(stack, followed, setUp);
     const gone = await this.goneAtOnce(user, stack, next, followed, setUp);
-    notes.push(...gone.notes);
+    noted.push(...gone.noted);
     if (!isOn(next)) {
       return {
         next,
         setUp,
         takeAway,
         problems: [],
-        notes,
+        noted,
         removesNow: gone.removesNow,
         copy: null,
       };
@@ -542,11 +535,9 @@ export class StackPreviewSettingsService {
       if (why && dto.lastBackup) {
         note(stackConflict(LAST_BACKUP_NOT_POSSIBLE_CODE, why));
       } else if (why) {
-        notes.push(
-          `No last backup can be made as things are, so an instance Flui should remove by itself waits for somebody. ${why}`,
-        );
+        noted.push(noLastBackupNote(why));
       }
-      notes.push(LAST_BACKUPS_MEAN);
+      noted.push(LAST_BACKUPS_MEAN);
     }
     if (makes) await this.places.assertReady(clusterId).catch(note);
     if (makes || next.update) {
@@ -569,23 +560,14 @@ export class StackPreviewSettingsService {
         });
       } catch (error) {
         if (codeOf(error) !== STACK_CHANGING_CODE) note(error);
-        else {
-          notes.push(
-            `Flui could not check now what an instance would be. ${(error as Error).message}`,
-          );
-        }
+        else noted.push(notCheckedNote((error as Error).message));
       }
     }
     if (makes && stack.instanceDefaults?.signIn === false) {
-      const shares = sharedOf(copy);
-      notes.push(
-        shares.length
-          ? `The instances ask for a sign-in, unlike the others of this stack: whoever signs in and opens one uses ${inWords(shares)} through it.`
-          : 'Anybody who has an address of an instance can open it, without signing in, as this stack has it for its temporary instances.',
-      );
+      noted.push(openedNote(sharedOf(copy)));
     }
     const { removesNow } = gone;
-    return { next, setUp, takeAway, problems, notes, removesNow, copy };
+    return { next, setUp, takeAway, problems, noted, removesNow, copy };
   }
 
   /** Instances of pull requests Flui would no longer hear of. */
@@ -593,7 +575,7 @@ export class StackPreviewSettingsService {
     stack: StackEntity,
     followed: PreviewedRepository[],
     setUp: Component[],
-  ): Promise<string[]> {
+  ): Promise<PreviewNoteDto[]> {
     const live = await this.instances.find({
       where: { stackId: stack.id, cleaningSince: IsNull() },
     });
@@ -619,10 +601,9 @@ export class StackPreviewSettingsService {
         ({ origin }) =>
           !added.includes(origin.pullRequest.repository.toLowerCase()),
       )
-      .map(({ origin: { pullRequest }, expiresAt }) => {
-        const { number, repository } = pullRequest;
-        return `Pull request #${number} of ${repository} has an instance, and previews are not set up there any more: Flui does not update it, nor remove it when the pull request is closed. ${endsBy(expiresAt)}`;
-      });
+      .map(({ origin: { pullRequest }, expiresAt }) =>
+        leftBehindNote(pullRequest, expiresAt),
+      );
   }
 
   /**
@@ -636,19 +617,19 @@ export class StackPreviewSettingsService {
     next: StackPreviewSettings,
     followed: PreviewedRepository[],
     setUp: Component[],
-  ): Promise<Pick<Asked, 'notes' | 'removesNow'>> {
+  ): Promise<Pick<Asked, 'noted' | 'removesNow'>> {
     const letsGo = !!previews?.lastBackup && !next.lastBackup;
     const sooner =
       letsGo ||
       (next.remove &&
         (!previews?.remove || waitOf(next) < waitOf(previews) || setUp.length));
-    if (!sooner) return { notes: [], removesNow: [] };
+    if (!sooner) return { noted: [], removesNow: [] };
     const live = await this.liveOf(stackId);
     const rows = await this.followed.find({ where: { stackId } });
     const going: Array<PreviewRemovedNowDto & { ended?: boolean }> = [];
     const removesNow: PreviewRemovedNowDto[] = [];
     const unknown: string[] = [];
-    for (const [originKey, instance] of live) {
+    for (const [originKey, instance] of [...live].sort(byPullRequest)) {
       const of = pullRequestOf(originKey);
       if (!of) continue;
       const row = rows.find((r) => keyOf(r) === originKey);
@@ -683,8 +664,8 @@ export class StackPreviewSettingsService {
         unknown.push(name);
       }
     }
-    const notes = removalNotes(going, unknown, next.lastBackup);
-    return { notes, removesNow: unknown.length ? null : removesNow };
+    const noted = removalNotes(going, unknown, next.lastBackup);
+    return { noted, removesNow: unknown.length ? null : removesNow };
   }
 
   /** As Flui would remove it, in the name of whoever saves this. */
@@ -962,6 +943,14 @@ export class StackPreviewSettingsService {
 }
 
 /** Pull requests get closed between the plan somebody agreed to and saving it. */
+const byPullRequest = ([, a]: [string, Live], [, b]: [string, Live]) => {
+  const [one, other] = [a.origin?.pullRequest, b.origin?.pullRequest];
+  return (
+    (one?.repository ?? '').localeCompare(other?.repository ?? '') ||
+    (one?.number ?? 0) - (other?.number ?? 0)
+  );
+};
+
 const keyOf = (r: StackPullRequestEntity) =>
   previewKey(r.githubRepositoryId, r.number);
 
@@ -1019,9 +1008,6 @@ const codeOf = (error: unknown): string | undefined =>
   error instanceof HttpException
     ? (error.getResponse() as { code?: string }).code
     : undefined;
-
-const endsBy = (at: Date): string =>
-  `It goes away by itself on ${at.toISOString().slice(0, 16).replace('T', ' ')} UTC, or when somebody removes it.`;
 
 function pullRequestDto(
   row: StackPullRequestEntity,
