@@ -55,7 +55,8 @@ export class DeployOverridesDto {
       'Release name, overriding metadata.name. Part of the app identity ' +
       '(cluster, repository, branch, name), so the same repo and branch can be ' +
       'installed more than once. Not remembered between deploys — pass it every ' +
-      'time you target that install.',
+      'time you target that install. When several applications share the name ' +
+      'in one project, give the slug of the one to update.',
     example: 'my-app-staging',
   })
   @IsOptional()
@@ -86,7 +87,7 @@ export class DeployFromYamlDto {
 
   @ApiPropertyOptional({
     description:
-      "Project a new application is created in, and therefore its namespace. Omitted: the caller's personal project. Ignored when the application already exists: it stays in its project.",
+      "Project a new application is created in, and therefore its namespace. The same repository, branch and name in two projects are two applications. Omitted: the application that already exists is updated in its project, and a new one goes to the caller's personal project; when it exists in several projects, naming one is required.",
   })
   @IsOptional()
   @IsUUID()
@@ -253,7 +254,9 @@ export class DeployFromYamlResponseDto {
     description:
       'Things worth saying that never block the deploy. Set when the target ' +
       'cluster has an arm server, where an app built from a repository will ' +
-      'not run.',
+      'not run, and when the project named does not hold the application but ' +
+      'another project does, so that this deploy creates a separate one. The ' +
+      'other project is named only to someone who may read what it holds.',
   })
   warnings?: string[];
 }

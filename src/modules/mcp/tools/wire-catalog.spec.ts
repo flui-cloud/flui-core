@@ -16,6 +16,8 @@ import { routeMatches } from '../../sandbox/constants/sandbox-fence';
  * route whose gate is the one meant to decide.
  */
 
+const UUID = '3f1c2b4a-5d6e-4f70-8a9b-0c1d2e3f4a5b';
+
 /** Arguments that satisfy each tool's schema. Values are inert on purpose. */
 const ARGS: Record<string, Record<string, unknown>> = {
   catalog_search: {},
@@ -46,6 +48,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   topology_get: {},
   cluster_resources: {},
   cluster_orphaned_volumes: {},
+  cluster_leftovers: {},
   control_restore_plan: {},
   control_restore_apps: { includeStopped: true },
   cluster_replicated_volumes_get: { id: 'c1' },
@@ -59,11 +62,107 @@ const ARGS: Record<string, Record<string, unknown>> = {
   dns_acme_resolvers_pin: { clusterId: 'c1' },
   operation_status: { operationId: 'op1' },
   project_list: {},
+  stack_list: { projectId: UUID },
+  stack_get: { projectId: UUID, stackId: `install:${UUID}` },
+  stack_suggest: { projectId: UUID, applicationId: UUID },
+  stack_create: {
+    projectId: UUID,
+    name: 'Shop',
+    components: [{ applicationId: UUID }],
+  },
+  stack_set_components: {
+    projectId: UUID,
+    stackId: UUID,
+    components: [{ applicationId: UUID }],
+  },
+  stack_rename: { projectId: UUID, stackId: UUID, name: 'Web shop' },
+  stack_dissolve: { projectId: UUID, stackId: UUID },
+  stack_export: { projectId: UUID, stackId: UUID },
+  stack_import: { projectId: UUID, clusterId: UUID, manifest: 'kind: Stack' },
+  stack_instance_plan: { projectId: UUID, stackId: UUID },
+  stack_instance_create: { projectId: UUID, stackId: UUID, originKey: 'pr-42' },
+  stack_instance_list: { projectId: UUID, stackId: UUID },
+  stack_instance_get: { projectId: UUID, instanceId: UUID },
+  stack_instance_update: {
+    projectId: UUID,
+    instanceId: UUID,
+    versions: [{ component: 'api', from: 'branch', ref: 'checkout' }],
+  },
+  stack_instance_extend: {
+    projectId: UUID,
+    instanceId: UUID,
+    expiresAt: '2027-01-02T10:00:00Z',
+  },
+  stack_instance_retry: { projectId: UUID, instanceId: UUID },
+  stack_instance_sleep: { projectId: UUID, instanceId: UUID },
+  stack_instance_wake: { projectId: UUID, instanceId: UUID },
+  stack_instance_open_addresses: { projectId: UUID, instanceId: UUID },
+  stack_instance_recreate_data: { projectId: UUID, instanceId: UUID },
+  stack_instance_plan_with_data: { projectId: UUID, stackId: UUID },
+  stack_instance_create_with_data: {
+    projectId: UUID,
+    stackId: UUID,
+    confirm: 'Shop',
+  },
+  stack_instance_plan_real_data: { projectId: UUID, instanceId: UUID },
+  stack_instance_recreate_with_data: {
+    projectId: UUID,
+    instanceId: UUID,
+    confirm: 'Shop',
+    dataKeys: [{ component: 'api', name: 'SALT_KEY', use: 'reencrypt' }],
+  },
+  stack_instance_restore_data: { projectId: UUID, instanceId: UUID },
+  stack_instance_removal_preview: { projectId: UUID, instanceId: UUID },
+  stack_instance_delete: { projectId: UUID, instanceId: UUID },
+  stack_instance_abandon: { projectId: UUID, instanceId: UUID },
+  stack_instance_limits_get: {},
+  stack_preview_get: { projectId: UUID, stackId: UUID },
+  stack_preview_plan: { projectId: UUID, stackId: UUID, create: true },
+  stack_preview_set: { projectId: UUID, stackId: UUID, create: true },
+  stack_preview_request: { projectId: UUID, stackId: UUID, number: 42 },
+  stack_preview_forks_plan: {
+    projectId: UUID,
+    stackId: UUID,
+    clusterId: UUID,
+  },
+  stack_preview_forks_allow: {
+    projectId: UUID,
+    stackId: UUID,
+    clusterId: UUID,
+  },
+  stack_preview_forks_stop: { projectId: UUID, stackId: UUID },
+  stack_instance_limits_set: { perStack: 3 },
+  stack_instance_defaults_set: { projectId: UUID, stackId: UUID, hours: 8 },
+  stack_clone_plan: { projectId: UUID, stackId: UUID, name: 'shop-two' },
+  stack_clone: { projectId: UUID, stackId: UUID, name: 'shop-two' },
+  stack_clone_plan_with_data: {
+    projectId: UUID,
+    stackId: UUID,
+    name: 'shop-two',
+  },
+  stack_clone_with_data: {
+    projectId: UUID,
+    stackId: UUID,
+    name: 'shop-two',
+    confirm: 'shop',
+  },
+  stack_clone_plan_real_data: { projectId: UUID, stackId: UUID },
+  stack_clone_retry_with_data: {
+    projectId: UUID,
+    stackId: UUID,
+    confirm: 'shop',
+  },
+  stack_clone_status: { projectId: UUID, stackId: UUID },
+  stack_clone_retry: { projectId: UUID, stackId: UUID },
+  stack_clone_abandon: { projectId: UUID, stackId: UUID },
   app_list: {},
   app_get: { id: 'a1' },
   app_status: { id: 'a1' },
   app_availability: { id: 'a1' },
   app_udp_ports: { id: 'a1' },
+  app_build_reporting: { id: 'a1' },
+  app_superseded_builds: {},
+  app_build_reporting_repair: { id: 'a1' },
   db_import_get: { id: 'a1' },
   db_import_switch: { id: 'a1' },
   db_import_cancel: { id: 'a1' },
@@ -243,6 +342,13 @@ const ARGS: Record<string, Record<string, unknown>> = {
   // object rather than a list. Choosing the target from that history is pinned
   // in `self-service.tools.spec.ts`, where the history can be described.
   app_rollback: { id: 'a1', revisionNumber: 2 },
+  app_promotion_preview: { id: 'a1', sourceId: 'a2' },
+  app_promote: {
+    id: 'a1',
+    sourceId: 'a2',
+    revisionNumber: 2,
+    digest: `sha256:${'a'.repeat(64)}`,
+  },
   app_set_resources: { id: 'a1', limits: { memory: '512Mi' } },
   app_crash_apply: { id: 'a1', diagnosisId: 'd1' },
   app_resource_proposal: { id: 'a1' },
@@ -278,6 +384,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   security_overview: {},
   cluster_vulnerabilities: {},
   cluster_security_updates_set: { enabled: false },
+  cluster_server_isolation_set: { enabled: true },
   cluster_ssh_access: {},
   own_server_uninstall_command: {},
   cluster_ssh_key_add: {
@@ -413,6 +520,7 @@ function replyFor(path: string): unknown {
   if (path.startsWith('/infrastructure/scaling')) return [];
   if (/\/scaling-groups$/.test(path)) return [SCALING_GROUP];
   if (ARRAY_PATHS.some((re) => re.test(path))) return [];
+  if (path === '/infrastructure/leftovers') return { clusters: [] };
   if (path.endsWith('/storage/orphaned-claims')) {
     return {
       clusterId: 'c1',
@@ -552,7 +660,7 @@ describe('strada B — the whole tool catalogue goes over the wire', () => {
    */
   it.each([
     ['app_get', 'GET /applications/a1'],
-    ['topology_get', 'GET /topology'],
+    ['topology_get', 'GET /topology?stacks=true'],
     ['app_status', 'GET /applications/a1/runtime'],
     ['app_availability', 'GET /applications/a1/availability'],
     ['app_egress', 'GET /applications/a1/egress'],
@@ -567,10 +675,10 @@ describe('strada B — the whole tool catalogue goes over the wire', () => {
     ['app_deploy_from_yaml', 'POST /applications/deploy-from-yaml'],
     ['app_deploy_image', 'POST /clusters/c1/applications'],
     ['app_manifest_validate', 'POST /applications/manifest/validate'],
-    ['app_delete', 'DELETE /applications/a1/install'],
+    ['app_delete', 'DELETE /applications/a1/install?services='],
     ['app_removal_preview', 'GET /applications/a1/removal-preview'],
     ['credential_scope_request', 'PATCH /auth/api-keys/k1/scopes'],
-    ['app_uninstall', 'DELETE /applications/a1/install'],
+    ['app_uninstall', 'DELETE /applications/a1/install?services='],
     ['app_traffic', 'GET /observability/applications/a1/traffic'],
     ['app_alerts', 'GET /observability/applications/a1/alerts'],
     ['alert_destination_list', 'GET /observability/alert-destinations'],
@@ -655,12 +763,49 @@ describe('strada B — the whole tool catalogue goes over the wire', () => {
     ['app_logs', 'GET /observability/clusters/c1/apps/logs'],
     ['app_list', 'GET /clusters/c1/applications'],
     ['project_list', 'GET /projects'],
+    ['stack_list', `GET /projects/${UUID}/stacks`],
+    ['stack_create', `POST /projects/${UUID}/stacks`],
+    ['stack_dissolve', `DELETE /projects/${UUID}/stacks/${UUID}`],
+    ['stack_export', `GET /projects/${UUID}/stacks/${UUID}/export`],
+    ['stack_import', `POST /projects/${UUID}/stacks/import`],
+    [
+      'stack_instance_create',
+      `POST /projects/${UUID}/stacks/${UUID}/instances`,
+    ],
+    [
+      'stack_instance_update',
+      `PATCH /projects/${UUID}/stack-instances/${UUID}`,
+    ],
+    [
+      'stack_instance_delete',
+      `DELETE /projects/${UUID}/stack-instances/${UUID}`,
+    ],
+    ['stack_preview_set', `PUT /projects/${UUID}/stacks/${UUID}/previews`],
+    [
+      'stack_instance_defaults_set',
+      `PUT /projects/${UUID}/stacks/${UUID}/instance-defaults`,
+    ],
+    [
+      'stack_preview_request',
+      `POST /projects/${UUID}/stacks/${UUID}/previews/pull-requests`,
+    ],
+    [
+      'stack_preview_forks_allow',
+      `PUT /projects/${UUID}/stacks/${UUID}/previews/forks`,
+    ],
+    [
+      'stack_preview_forks_stop',
+      `DELETE /projects/${UUID}/stacks/${UUID}/previews/forks`,
+    ],
+    ['stack_clone', `POST /projects/${UUID}/stacks/${UUID}/clone`],
+    ['stack_clone_abandon', `DELETE /projects/${UUID}/stacks/${UUID}/cloning`],
     ['operation_status', 'GET /infrastructure/operations/op1'],
     ['node_install_log', 'GET /infrastructure/operations/op1/log/chunk'],
     [
       'cluster_orphaned_volumes',
       'GET /infrastructure/clusters/c1/storage/orphaned-claims',
     ],
+    ['cluster_leftovers', 'GET /infrastructure/leftovers'],
     [
       'control_restore_plan',
       'GET /infrastructure/clusters/control-restore/plan',

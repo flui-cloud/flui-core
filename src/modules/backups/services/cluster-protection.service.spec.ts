@@ -1,6 +1,7 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
 
+import { IsNull } from 'typeorm';
 import { ClusterProtectionService } from './cluster-protection.service';
 import { BackupEngineClass } from '../enums/backup-engine-class.enum';
 import { DestinationRole } from '../enums/destination-role.enum';
@@ -123,6 +124,33 @@ function build(opts: {
 }
 
 describe('protecting a cluster gives every application a policy of its own', () => {
+  it('leaves out what was made for a temporary instance', async () => {
+    const { service, apps } = build({ apps: [] });
+    await service.reconcile('c1');
+    expect(apps.find).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ stackInstanceId: IsNull() }),
+      }),
+    );
+  });
+
+  it('waits for a copy that is still being filled with the data of its original', async () => {
+    const filled = { cloning: { realData: { by: 'u1' } } };
+    const { service, policies } = build({
+      apps: [
+        app('copy', { stack: filled }),
+        app('empty', { stack: { cloning: { state: 'making' } } }),
+        app('done', { stack: { cloning: null } }),
+      ],
+    });
+    await service.reconcile('c1');
+    const named = [
+      ...policies.create.mock.calls,
+      ...policies.enableDatabase.mock.calls,
+    ].flatMap(([, dto]) => dto.scopeSelector.applicationIds);
+    expect(named.sort()).toEqual(['done', 'empty']);
+  });
+
   it('uses the database engine for a recognised database and volume copies for the rest', async () => {
     const { service, policies, jobs, protections } = build({
       apps: [

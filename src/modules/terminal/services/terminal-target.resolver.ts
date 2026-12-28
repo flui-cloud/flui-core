@@ -11,7 +11,10 @@ import {
   IamPrincipal,
   principalFromUser,
 } from '../../iam/interfaces/iam.types';
-import { credentialCeiling } from '../../auth/utils/credential-ceiling.util';
+import {
+  credentialCeiling,
+  hasApplicationLimits,
+} from '../../auth/utils/credential-ceiling.util';
 import { ClusterNodeEntity } from '../../infrastructure/clusters/entities/cluster-node.entity';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { ServerEntity } from '../../infrastructure/servers/entities/server.entity';
@@ -132,6 +135,9 @@ export class TerminalTargetResolver {
     const ceiling = credentialCeiling(user);
     const needed = [IAM_PERMISSION.CLUSTER_MANAGE, IAM_PERMISSION.DATA_ACCESS];
     if (ceiling && needed.some((p) => !ceiling.has(p))) return false;
+
+    // A node runs every application, so a key limited to some has no node.
+    if (hasApplicationLimits(user)) return false;
 
     const principal: IamPrincipal = principalFromUser(user);
     for (const permission of needed) {

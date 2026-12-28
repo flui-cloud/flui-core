@@ -5,6 +5,7 @@ import {
   UnprocessableEntityException,
   BadRequestException,
   ConflictException,
+  HttpException,
   Optional,
 } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
@@ -77,6 +78,7 @@ import {
   haResourceBase,
   mergedResources,
 } from '../utils/database-ha-edits.core';
+import { assertMayStart } from '../../stacks/release-hold';
 
 /** Rollout poll interval (ms) */
 const ROLLOUT_POLL_INTERVAL_MS = 3000;
@@ -303,12 +305,17 @@ export class AppManagementService {
   async applyReplicas(
     appId: string,
     replicas: number,
+    /** Asked by what makes or wakes the copy of a stack this is part of. */
+    byCopy = false,
   ): Promise<{ app: ApplicationEntity; kubeconfig: string; previous: number }> {
     const { app, kubeconfig } = await this.resolveAppAndKubeconfig(appId);
     const haRefused = databaseHaReplicasRefusal(app.databaseHa);
     if (haRefused) throw new ConflictException(haRefused);
     const refused = systemReplicasRefusal(app, replicas);
     if (refused) throw new BadRequestException(refused);
+    if (replicas && !byCopy) {
+      await assertMayStart(this.clusterRepository.manager, app);
+    }
     const { kind, name: deploymentName } = await this.getWorkloadOrThrow(
       app,
       kubeconfig,
@@ -370,6 +377,7 @@ export class AppManagementService {
     if (refused) throw new ConflictException(refused);
     const moving = databaseHaResizeRefusal(app.databaseHa);
     if (moving) throw new ConflictException(moving);
+    await assertMayStart(this.clusterRepository.manager, app);
     const restartedAt = new Date().toISOString();
     if (databaseHaServes(app.databaseHa)) {
       await this.kubernetesService.mergePatchObject(kubeconfig, {
@@ -443,13 +451,17 @@ export class AppManagementService {
   }
 
   /** Start a stopped application: restore its replicas (>=1) and mark it RUNNING. */
-  async start(appId: string): Promise<AppRuntimeResponseDto> {
+  async start(appId: string, byCopy = false): Promise<AppRuntimeResponseDto> {
     const current = await this.applicationsRepository.findById(appId);
     if (!current) {
       throw new NotFoundException(`Application ${appId} not found`);
     }
     const replicas = current.replicas > 0 ? current.replicas : 1;
-    const { app, kubeconfig } = await this.applyReplicas(appId, replicas);
+    const { app, kubeconfig } = await this.applyReplicas(
+      appId,
+      replicas,
+      byCopy,
+    );
     await this.applicationsRepository.updateStatus(
       appId,
       ApplicationStatus.RUNNING,
@@ -501,6 +513,7 @@ export class AppManagementService {
     userId?: string,
   ): Promise<AppRuntimeResponseDto & { operationId: string }> {
     const { app, kubeconfig } = await this.resolveAppAndKubeconfig(appId);
+    await assertMayStart(this.clusterRepository.manager, app);
 
     const { result, operationId } = await this.runner.run(
       {
@@ -595,9 +608,8 @@ export class AppManagementService {
 
   /**
    * A database's claim cannot be repointed, so its volumes are exchanged
-   * instead (see StatefulSetVolumeSwapService). A swap that fails before
-   * touching anything removes the restored volume it was given: it would
-   * otherwise stay, unused and paid for, where no list shows it.
+   * instead (see StatefulSetVolumeSwapService). The volume it was given is never
+   * removed when that fails: it may be the only copy of what the database held.
    */
   private async swapStatefulSetVolume(
     app: ApplicationEntity,
@@ -606,40 +618,19 @@ export class AppManagementService {
     volumeName: string,
     restoredClaim: string,
   ): Promise<AppRuntimeResponseDto> {
-    let result: { claim: string; previousClaim: string };
-    try {
-      result = await this.statefulSetVolumeSwap!.swap({
-        kubeconfig,
-        namespace: app.k8sNamespace,
-        statefulSet,
-        volumeName,
-        restoredClaim,
-        appId: app.id,
-      });
-    } catch (err) {
-      const stillThere = await this.kubernetesService
-        .getResource(
-          kubeconfig,
-          'PersistentVolumeClaim',
-          restoredClaim,
-          app.k8sNamespace,
-        )
-        .catch(() => null);
-      if (stillThere) {
-        await this.kubernetesService
-          .deleteResource(
-            kubeconfig,
-            'PersistentVolumeClaim',
-            restoredClaim,
-            app.k8sNamespace,
-          )
-          .catch(() => undefined);
-        throw new BadRequestException(
-          `${(err as Error).message}. The restored volume was removed; restore the copy again to retry.`,
-        );
-      }
-      throw err;
-    }
+    const result = await this.statefulSetVolumeSwap!.swap({
+      kubeconfig,
+      namespace: app.k8sNamespace,
+      statefulSet,
+      volumeName,
+      restoredClaim,
+      appId: app.id,
+    }).catch((err: Error) => {
+      if (err instanceof HttpException) throw err;
+      throw new BadRequestException(
+        `${err.message}. The volume it was to use is not removed: it is among the volumes of the application while it is there.`,
+      );
+    });
     await this.appRevisionsRepository.createAuditEvent({
       applicationId: app.id,
       eventType: AppEventType.RESTART,

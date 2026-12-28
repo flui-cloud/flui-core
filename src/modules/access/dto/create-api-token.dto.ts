@@ -4,10 +4,15 @@ import {
   IsString,
   IsOptional,
   IsDate,
-  IsEnum,
+  IsIn,
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { CredentialPurpose } from '../enums/credential-purpose.enum';
+
+/** A DNS key has a route of its own, which checks the zones it sees. */
+const SAVED_DIRECTLY = Object.values(CredentialPurpose).filter(
+  (purpose) => purpose !== CredentialPurpose.DNS,
+);
 
 export class CreateApiTokenDto {
   @ApiProperty({
@@ -53,10 +58,10 @@ export class CreateApiTokenDto {
 
   @ApiPropertyOptional({
     description: 'What the credential is used for',
-    enum: CredentialPurpose,
+    enum: SAVED_DIRECTLY,
     default: CredentialPurpose.COMPUTE,
   })
   @IsOptional()
-  @IsEnum(CredentialPurpose)
+  @IsIn(SAVED_DIRECTLY)
   purpose?: CredentialPurpose;
 }

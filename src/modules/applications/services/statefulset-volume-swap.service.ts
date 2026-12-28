@@ -1,5 +1,11 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
+import { PAUSED_LABEL } from '../../infrastructure/shared/utils/volume-pause-marks';
 
 const PVC = { apiVersion: 'v1', kind: 'PersistentVolumeClaim' } as const;
 const PV = { apiVersion: 'v1', kind: 'PersistentVolume' } as const;
@@ -47,6 +53,12 @@ export class StatefulSetVolumeSwapService {
     const sts = await this.read(kubeconfig, STS, statefulSet, namespace);
     if (!sts) {
       throw new BadRequestException(`${statefulSet} does not exist`);
+    }
+    // How many run is not what it says now, and starting it would end the pause.
+    if (sts.metadata?.labels?.[PAUSED_LABEL]) {
+      throw new ConflictException(
+        'The database is stopped while a copy of its data is taken. Try again once it is over.',
+      );
     }
     const templates: any[] = sts.spec?.volumeClaimTemplates ?? [];
     const volumeName = templateNameOf(

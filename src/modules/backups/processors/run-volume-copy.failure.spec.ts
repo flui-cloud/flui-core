@@ -1,6 +1,7 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
 import { RunVolumeCopyProcessor } from './run-volume-copy.processor';
+import { originalStopped } from '../../stacks/stack-errors';
 import { BackupJobStatus } from '../enums/backup-job.enum';
 
 /**
@@ -66,5 +67,112 @@ describe('RunVolumeCopyProcessor — a run that cannot finish', () => {
     expect(jobsService.update.mock.calls[1][1].errorMessage).toContain(
       'no kubeconfig',
     );
+  });
+
+  describe('when the application is stopped for another copy', () => {
+    const until = new Date(Date.now() + 10 * 60_000).toISOString();
+
+    function held({ from = 'data', queueFails = false } = {}) {
+      const waiting: Array<{ name: string; data: never; delay: number }> = [];
+      const states: Array<Record<string, any>> = [];
+      const taken: string[] = [];
+      const state = { isStopped: true };
+      const processor = new RunVolumeCopyProcessor(
+        {
+          findById: async (id: string) => ({ id, policyId: 'p1' }),
+          update: async (_id: string, change: never) =>
+            void states.push(change),
+        } as never,
+        {
+          findById: async () => ({
+            id: 'p1',
+            userId: 'u1',
+            scopeSelector: { applicationIds: ['a1'] },
+            destinations: [{ destinationId: 'd1', role: 'primary' }],
+          }),
+        } as never,
+        { findById: async (id: string) => ({ id }) } as never,
+        { findById: async (id: string) => ({ id, slug: 'shop' }) } as never,
+        {
+          createForApp: async ({ volumeName }: { volumeName: string }) => {
+            if (state.isStopped && volumeName === from) {
+              throw originalStopped(until);
+            }
+            if (volumeName === 'broken') throw new Error('no space');
+            taken.push(volumeName);
+            return { interruptionSeconds: 7 };
+          },
+        } as never,
+        {
+          resolveForApplication: async () =>
+            ['data', 'broken', 'more'].map((name) => ({ name })),
+        } as never,
+        { findOne: async () => ({ kubeconfigEncrypted: 'kc' }) } as never,
+        { decrypt: () => 'kubeconfig' } as never,
+        undefined,
+        {
+          add: async (
+            name: string,
+            data: never,
+            { delay }: { delay: number },
+          ) => {
+            if (queueFails) throw new Error('redis is gone');
+            waiting.push({ name, data: structuredClone(data), delay });
+          },
+        } as never,
+      );
+      return { processor, waiting, states, taken, state };
+    }
+
+    it('waits for it, and is taken then', async () => {
+      const { processor, waiting, states, taken, state } = held();
+      await processor.handle(job);
+      expect(waiting).toHaveLength(1);
+      expect(waiting[0].name).toBe('run-volume-copy');
+      expect(waiting[0].delay).toBeGreaterThan(9 * 60_000);
+      expect(states.at(-1)).toMatchObject({
+        status: BackupJobStatus.PENDING,
+        errorMessage: expect.stringContaining('once it runs again'),
+      });
+      state.isStopped = false;
+      await processor.handle({ data: waiting[0].data } as never);
+      expect(taken).toEqual(['data', 'more']);
+      expect(states.map((s) => s.status)).toEqual([
+        BackupJobStatus.RUNNING,
+        BackupJobStatus.PENDING,
+        BackupJobStatus.RUNNING,
+        BackupJobStatus.PARTIALLY_COMPLETED,
+      ]);
+      // Nothing of the wait is said of one that was taken.
+      expect(states[2].errorMessage).toBeNull();
+    });
+
+    it('goes on with the volumes that are left, and tells of all of them', async () => {
+      const { processor, waiting, states, taken, state } = held({
+        from: 'more',
+      });
+      await processor.handle(job);
+      expect(taken).toEqual(['data']);
+      state.isStopped = false;
+      await processor.handle({ data: waiting[0].data } as never);
+      expect(taken).toEqual(['data', 'more']);
+      expect(states.at(-1)).toMatchObject({
+        status: BackupJobStatus.PARTIALLY_COMPLETED,
+        errorMessage: 'broken: no space',
+        metadata: {
+          volumesCopied: ['data', 'more'],
+          stoppedSeconds: { data: 7, more: 7 },
+        },
+      });
+    });
+
+    it('fails when it cannot be put off, and does not wait for ever', async () => {
+      const { processor, states } = held({ queueFails: true });
+      await expect(processor.handle(job)).rejects.toThrow(/stopped/);
+      expect(states.map((s) => s.status)).toEqual([
+        BackupJobStatus.RUNNING,
+        BackupJobStatus.FAILED,
+      ]);
+    });
   });
 });

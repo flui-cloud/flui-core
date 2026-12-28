@@ -10,6 +10,8 @@ export interface ProvisionerReadiness {
   ready: boolean;
   reason?: string; // codice macchina-leggibile, es. 'CONNECT_HETZNER_OBJECT_STORAGE_REQUIRED'
   message?: string; // human-readable
+  /** Ready, but with something the owner should know. */
+  warning?: string;
 }
 
 export interface ProvisionInput {

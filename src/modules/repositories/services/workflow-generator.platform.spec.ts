@@ -5,6 +5,7 @@ describe('the image platform of the generated workflow', () => {
   const common = {
     branchName: 'main',
     repoName: 'their-app',
+    appSlug: 'their-app',
     fluiAppId: '3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31',
     fluiWebhookUrl: 'https://api.example.test/api/v1/webhooks/github-actions',
   };

@@ -250,16 +250,21 @@ spec:
   }
 
   /**
-   * Generate a DNS-safe K8s Job name from the app slug and commit SHA.
-   * Ensures max 63 chars (K8s name limit).
+   * A DNS-safe K8s Job name, at most 63 chars. It carries the build: a job is
+   * replaced by name, and two apps build the same commit of one repository.
+   * What is too long is cut from the slug, never from what tells jobs apart.
    */
-  buildJobName(appSlug: string, commitSha?: string, suffix?: string): string {
+  buildJobName(
+    appSlug: string,
+    buildId: string,
+    commitSha?: string,
+    suffix?: string,
+  ): string {
     const shortSha = commitSha
       ? commitSha.substring(0, 8)
       : Date.now().toString(36);
-    const base = `flui-build-${appSlug}-${shortSha}${suffix ?? ''}`;
-    return base
-      .substring(0, 63)
+    const tail = `-${shortSha}-${buildId.replaceAll('-', '').substring(0, 12)}${suffix ?? ''}`;
+    return `${`flui-build-${appSlug}`.substring(0, 63 - tail.length)}${tail}`
       .toLowerCase()
       .replaceAll(/[^a-z0-9-]/g, '-');
   }

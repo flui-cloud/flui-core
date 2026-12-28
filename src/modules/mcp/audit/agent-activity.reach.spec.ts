@@ -29,6 +29,16 @@ const caller = (over: Partial<AuthenticatedUser> = {}): AuthenticatedUser =>
   }) as AuthenticatedUser;
 
 describe('how far into the register a caller sees', () => {
+  it.each([
+    { temporaryInstancesOnly: true },
+    { projectIds: ['p'] },
+    { applicationIds: ['a'] },
+  ])('stops a key limited by %j at its own rows', async (limit) => {
+    await expect(
+      activityReach(engine(true), caller({ isAdmin: true, ...limit })),
+    ).resolves.toBe('own');
+  });
+
   it('gives the instance to whoever administers access', async () => {
     const policy = engine(true);
     await expect(activityReach(policy, caller())).resolves.toBe('instance');

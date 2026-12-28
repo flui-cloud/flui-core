@@ -34,6 +34,7 @@ function harness(manifest: CatalogManifest) {
       return { id: 'install-1', ...row };
     }),
     update: jest.fn(),
+    findAtPlace: jest.fn(async () => null),
   };
   const operationRepo = {
     create: jest.fn((op: unknown) => op),
@@ -55,6 +56,14 @@ function harness(manifest: CatalogManifest) {
     {} as never,
     catalogService as never,
     clustersService as never,
+    {} as never,
+    {
+      placementFor: async (asked: { stackInstanceId: string }) => ({
+        project: { id: 'p1' },
+        namespace: 'i-shop-k3x9q2',
+        instance: { id: asked.stackInstanceId, code: 'k3x9q2' },
+      }),
+    } as never,
   );
   return { svc, created, clustersService };
 }
@@ -87,6 +96,25 @@ describe('the pooler in the install footprint and the install row', () => {
         { cpu: { request: '1' }, memory: { limit: '4Gi' } },
       ),
     ).toEqual({ cpu: 1000 + 25, memory: 4096 + 128 });
+  });
+
+  it('says the room is held, and not that there is none, when an instance was promised it', async () => {
+    const { svc, clustersService } = harness(postgres);
+    clustersService.checkResourceAvailability.mockResolvedValue({
+      canDeploy: false,
+      reasonMessage: 'The room is held for a temporary instance.',
+      heldForInstances: { cpu: '100m', memory: '3Gi' },
+      placement: null,
+      available: { cpu: '1000m', memory: '1Gi' },
+    } as never);
+    const install = svc.install('postgresql', {
+      clusterId: 'c1',
+      displayName: 'pg',
+    } as never);
+    await expect(install).rejects.toThrow(
+      /needs about .* 1Gi memory are free .*The room is held for a temporary instance\.$/,
+    );
+    await expect(install).rejects.not.toThrow(/Not enough|add capacity/);
   });
 
   it('writes the pooler choice on the install row explicitly', async () => {
@@ -168,5 +196,53 @@ describe('the pooler in the install footprint and the install row', () => {
       cpu: 250,
       memory: 2048,
     });
+  });
+});
+
+describe('where an install lands', () => {
+  const place = { stackInstanceId: 'i1', componentName: 'db' };
+  const inInstance = {
+    ...place,
+    projectId: 'p1',
+    clusterId: 'c1',
+    slug: 'db-k3x9q2',
+  };
+
+  it('is the temporary instance it is made for, under the name of its component', async () => {
+    const { svc, created, clustersService } = harness(
+      manifestOf('postgresql.flui.yaml'),
+    );
+    await svc.install(
+      'postgresql',
+      { clusterId: 'c1', displayName: 'pg' } as never,
+      'u1',
+      undefined,
+      place,
+    );
+    // Its own reservation must not be held against it.
+    expect(
+      clustersService.checkResourceAvailability.mock.calls[0].slice(3),
+    ).toEqual([1, null, 'i1']);
+    await svc.installBuildingBlock('postgresql', 'c1', 'u1', undefined, place);
+    expect(created).toEqual([
+      expect.objectContaining(inInstance),
+      expect.objectContaining(inInstance),
+    ]);
+  });
+
+  it('is the project otherwise, whatever the request says', async () => {
+    const { svc, created } = harness(manifestOf('postgresql.flui.yaml'));
+    await svc.install('postgresql', {
+      clusterId: 'c1',
+      projectId: 'p1',
+      displayName: 'pg',
+      ...place,
+    } as never);
+    await svc.installBuildingBlock('postgresql', 'c1', 'u1', undefined, 'p1');
+    for (const row of created) {
+      expect(row.projectId).toBe('p1');
+      expect(row.slug).toMatch(/^postgresql-/);
+      expect(row).not.toHaveProperty('stackInstanceId');
+    }
   });
 });

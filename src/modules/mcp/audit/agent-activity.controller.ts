@@ -15,6 +15,10 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
+import {
+  CURRENT_API_KEY_ID,
+  RequestWithApiKey,
+} from '../../auth/strategies/api-key.strategy';
 import { AgentActivityService } from './agent-activity.service';
 import {
   AgentActivityEntryDto,
@@ -23,6 +27,8 @@ import {
   AgentIdentityActivityPageDto,
   AgentIdentityActivityQueryDto,
 } from './dto/agent-activity.dto';
+
+const keyOf = (req: Request) => (req as RequestWithApiKey)[CURRENT_API_KEY_ID];
 
 /**
  * "What it did" — the third section of the agent panel, and the one the table
@@ -76,7 +82,7 @@ export class AgentActivityController {
     @Req() req: Request,
     @Query() query: AgentActivityQueryDto,
   ): Promise<AgentActivityPageDto> {
-    return this.activity.page(this.userOf(req), query);
+    return this.activity.page(this.userOf(req), query, keyOf(req));
   }
 
   /**
@@ -98,7 +104,7 @@ export class AgentActivityController {
     @Req() req: Request,
     @Query() query: AgentIdentityActivityQueryDto,
   ): Promise<AgentIdentityActivityPageDto> {
-    return this.activity.identities(this.userOf(req), query);
+    return this.activity.identities(this.userOf(req), query, keyOf(req));
   }
 
   @Get('activity/:id')
@@ -111,7 +117,7 @@ export class AgentActivityController {
     @Req() req: Request,
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<AgentActivityEntryDto> {
-    return this.activity.entry(this.userOf(req), id);
+    return this.activity.entry(this.userOf(req), id, keyOf(req));
   }
 
   private userOf(req: Request): AuthenticatedUser {

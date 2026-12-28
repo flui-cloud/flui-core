@@ -22,6 +22,7 @@ import {
   stripSandboxPlacementFields,
   stripSandboxUpdateFields,
 } from '../utils/sandbox-placement.util';
+import { dropPlatformKeys } from '../utils/platform-keys.util';
 import {
   ApiTags,
   ApiOperation,
@@ -34,6 +35,7 @@ import { ApplicationService } from '../services/application.service';
 import { ApplicationGroupingService } from '../services/application-grouping.service';
 import { ApplicationGroupDto } from '../dto/application-group.dto';
 import { AppManagementService } from '../services/app-management.service';
+import { servicesShown, servicesOutcome } from '../utils/services-taken.util';
 import { ApplicationDeployService } from '../services/application-deploy.service';
 import { SystemAppCatalogService } from '../services/system-app-catalog.service';
 import { ApplicationReconciliationService } from '../services/application-reconciliation.service';
@@ -52,6 +54,7 @@ import { AppEventType, AppEventActorType } from '../enums/app-event-type.enum';
 import { CreateApplicationDto } from '../dto/create-application.dto';
 import { UpdateApplicationDto } from '../dto/update-application.dto';
 import { DeployApplicationDto } from '../dto/deploy-application.dto';
+import { ROLLBACK_KEEPS } from '../services/release-gate.core';
 import { RollbackApplicationDto } from '../dto/rollback-application.dto';
 import {
   ApplicationResponseDto,
@@ -83,6 +86,11 @@ import {
 } from '../dto/deploy-from-yaml.dto';
 import { LostOperationsService } from '../services/lost-operations.service';
 
+const DEPLOY_TARGET_UNDECIDED =
+  'The same application runs in more than one project and none was named, or ' +
+  'it runs outside any project and one was. The message says where, for the ' +
+  'ones the caller may read.';
+
 @ApiTags('Applications')
 @ApiBearerAuth()
 @Controller()
@@ -108,6 +116,7 @@ export class ApplicationsController {
   // ── CRUD ──────────────────────────────────────────────
 
   @Post('clusters/:clusterId/applications')
+  @RequirePermission(IAM_PERMISSION.APP_CREATE)
   // The action the trial exists to show, and therefore the first place the
   // cycle has to hold: an agent's first write raises a request, the person
   // answers "always: create applications in this cluster", and from there it
@@ -143,6 +152,7 @@ export class ApplicationsController {
       slug: dto.slug,
       projectId: dto.projectId,
     });
+    dropPlatformKeys(dto);
     if (access.isSandbox) {
       stripSandboxPlacementFields(dto);
     }
@@ -240,6 +250,13 @@ export class ApplicationsController {
     description:
       'Reconcile application status from K8s before returning (default: false)',
   })
+  @ApiQuery({
+    name: 'instances',
+    required: false,
+    type: Boolean,
+    description:
+      'Also list the applications of temporary instances, each with its `stackInstanceId` (default: false)',
+  })
   @ApiResponse({ status: 200, type: [ApplicationResponseDto] })
   async listByCluster(
     @Req() req: Request,
@@ -248,6 +265,7 @@ export class ApplicationsController {
     @Query('kind') kind?: ApplicationKind,
     @Query('status') status?: ApplicationStatus,
     @Query('refresh') refresh?: string,
+    @Query('instances') instances?: string,
   ): Promise<ApplicationResponseDto[]> {
     if (refresh === 'true' && !isSandboxGuest(req)) {
       await this.reconciliationService.reconcileByClusterId(clusterId);
@@ -256,6 +274,7 @@ export class ApplicationsController {
       category,
       kind,
       status,
+      permanent: instances !== 'true',
     });
     const visible = await this.applicationAccess.filterReadable(
       req.user as AuthenticatedUser,
@@ -280,7 +299,7 @@ export class ApplicationsController {
 
   @Get('clusters/:clusterId/applications/grouped')
   @ApiOperation({
-    summary: 'List applications grouped by composed-app bundle',
+    summary: 'List applications grouped by stack',
     description:
       'Like the flat listing, but composed catalog installs collapse their ' +
       'component apps into a single entry (with aggregated status and the ' +
@@ -295,11 +314,19 @@ export class ApplicationsController {
     description:
       'Reconcile application status from K8s before returning (default: false)',
   })
+  @ApiQuery({
+    name: 'stacks',
+    required: false,
+    type: Boolean,
+    description:
+      'Show each saved stack as one group, with its `stackId` (default: false, which groups by install only)',
+  })
   @ApiResponse({ status: 200, type: [ApplicationGroupDto] })
   async listGroupedByCluster(
     @Req() req: Request,
     @Param('clusterId') clusterId: string,
     @Query('refresh') refresh?: string,
+    @Query('stacks') stacks?: string,
   ): Promise<ApplicationGroupDto[]> {
     if (refresh === 'true' && !isSandboxGuest(req)) {
       await this.reconciliationService.reconcileByClusterId(clusterId);
@@ -307,6 +334,7 @@ export class ApplicationsController {
     return this.applicationGroupingService.listGroupedByCluster(
       clusterId,
       req.user as AuthenticatedUser,
+      { stacks: stacks === 'true' },
     );
   }
 
@@ -445,9 +473,14 @@ export class ApplicationsController {
           userId,
         );
       } catch (err) {
+        const { message } = err as Error;
         this.logger.warn(
-          `Auto-redeploy after PATCH failed for ${app.id}: ${(err as Error).message}`,
+          `Auto-redeploy after PATCH failed for ${app.id}: ${message}`,
         );
+        return {
+          ...this.applicationService.toResponseDto(app),
+          notApplied: `Your changes were saved but are not running yet: ${message} Deploy the application again to apply them.`,
+        };
       }
     }
 
@@ -459,13 +492,18 @@ export class ApplicationsController {
   @ActionCycle({
     action: 'DELETE /applications/:id',
     bind: ['id'],
-    sentence: 'delete application {id} for good, and the data it holds',
+    sentence:
+      'delete application {id} for good, with the databases it created for ' +
+      'itself and the data all of them hold',
   })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Delete an application',
     description:
-      'Queues an async delete job that removes K8s resources and soft-deletes the application. ' +
+      'Queues the removal of the application and of its data. ' +
+      'The databases and other services it created for itself go too when `services` names them, with their data; the others stay, and the answer lists them. ' +
+      'One that another application uses always stays. `GET /applications/:id/removal-preview` gives the ids. ' +
+      'The application reads `deleting` until nothing of it is left on the cluster; asking again returns the removal in progress. ' +
       'Track progress via the returned operation (polling or WebSocket subscribe:application).',
   })
   @ApiParam({ name: 'id', description: 'Application ID' })
@@ -473,6 +511,13 @@ export class ApplicationsController {
     name: 'onlyThis',
     required: false,
     description: "'true' removes this component alone from a composed install",
+  })
+  @ApiQuery({
+    name: 'services',
+    required: false,
+    description:
+      'Install ids of the services to remove with it, as the removal preview ' +
+      'gives them, separated by commas. Without it, none is removed.',
   })
   @ApiResponse({
     status: 202,
@@ -486,6 +531,7 @@ export class ApplicationsController {
   async delete(
     @Param('id') id: string,
     @Query('onlyThis') onlyThis?: string,
+    @Query('services') services?: string,
   ): Promise<DeleteApplicationResponseDto> {
     this.logger.log(`[DELETE] HTTP DELETE /applications/${id} received`);
     await this.applicationDeployService.assertNotSplittingBundle(
@@ -493,8 +539,11 @@ export class ApplicationsController {
       onlyThis === 'true',
     );
     try {
-      const operation =
-        await this.applicationDeployService.deleteApplication(id);
+      const operation = await this.applicationDeployService.deleteApplication(
+        id,
+        undefined,
+        { services: servicesShown(services) ?? [] },
+      );
       this.logger.log(
         `[DELETE] HTTP DELETE /applications/${id} → returning operation ${operation.id} status=${operation.status}`,
       );
@@ -505,6 +554,7 @@ export class ApplicationsController {
           totalSteps: operation.totalSteps,
           operationType: operation.operationType,
         },
+        ...servicesOutcome(operation),
       };
     } catch (err) {
       this.logger.error(
@@ -533,6 +583,7 @@ export class ApplicationsController {
       'answer and never blocks. Writes nothing.',
   })
   @ApiResponse({ status: 200, type: DeployFromYamlResponseDto })
+  @ApiResponse({ status: 409, description: DEPLOY_TARGET_UNDECIDED })
   async validateManifest(
     @Req() req: Request,
     @Body() dto: DeployFromYamlDto,
@@ -546,10 +597,28 @@ export class ApplicationsController {
       user.userId,
       { ...dto, validateOnly: true },
       user.email,
+      {
+        authorize: async (existing) => {
+          if (existing) {
+            await this.applicationAccess.assertCan(
+              user,
+              IAM_PERMISSION.APP_READ,
+              existing,
+            );
+          } else if (dto.projectId) {
+            await this.applicationAccess.assertKeyReachesProject(
+              user,
+              dto.projectId,
+            );
+          }
+        },
+        readable: (apps) => this.applicationAccess.filterReadable(user, apps),
+      },
     );
   }
 
   @Post('applications/deploy-from-yaml')
+  @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @HttpCode(HttpStatus.CREATED)
   // Every call asks. The application may not exist yet, so there is no id an
   // "always" could be pinned to, and a standing yes would cover every future
@@ -573,20 +642,36 @@ export class ApplicationsController {
       'Idempotent: re-deploying the same manifest updates the existing app.',
   })
   @ApiResponse({ status: 201, type: DeployFromYamlResponseDto })
+  @ApiResponse({ status: 409, description: DEPLOY_TARGET_UNDECIDED })
   async deployFromYaml(
     @Req() req: Request,
     @Body() dto: DeployFromYamlDto,
   ): Promise<DeployFromYamlResponseDto> {
     const user = req.user as AuthenticatedUser;
-    const access = await this.applicationAccess.assertCanCreate(user, {
-      clusterId: dto.clusterId,
-      projectId: dto.projectId,
-    });
-    if (access.isSandbox) delete dto.projectId;
+    const isGuest = await this.applicationAccess.isSandboxGuest(user);
+    if (isGuest) {
+      await this.applicationAccess.assertCanCreate(user, {
+        clusterId: dto.clusterId,
+      });
+      delete dto.projectId;
+    }
     return this.applicationSourceDeployService.deployFromYaml(
       user.userId,
       dto,
       user.email,
+      {
+        authorize: async (existing) => {
+          if (existing) {
+            await this.applicationAccess.assertCanRedeploy(user, existing);
+          } else if (!isGuest) {
+            await this.applicationAccess.assertCanCreate(user, {
+              clusterId: dto.clusterId,
+              projectId: dto.projectId,
+            });
+          }
+        },
+        readable: (apps) => this.applicationAccess.filterReadable(user, apps),
+      },
     );
   }
 
@@ -621,11 +706,30 @@ export class ApplicationsController {
 
   @Post('applications/:id/rollback')
   @AppAction(IAM_PERMISSION.APP_DEPLOY)
-  @ApiOperation({ summary: 'Rollback to a previous revision' })
+  @ActionCycle({
+    action: 'POST /applications/:id/rollback',
+    bind: ['id'],
+    sentence:
+      'put application {id} back on an earlier version whenever it asks',
+    consequence:
+      'The running version is replaced by an earlier one, with the variables and resources it had then. ' +
+      ROLLBACK_KEEPS,
+  })
+  @ApiOperation({
+    summary: 'Rollback to a previous revision',
+    description:
+      'Releases an earlier revision again: its image, source, variables, resources and number of copies. ' +
+      ROLLBACK_KEEPS,
+  })
   @ApiParam({ name: 'id', description: 'Application ID' })
   @ApiResponse({ status: 201, description: 'Rollback job queued' })
-  async rollback(@Param('id') id: string, @Body() dto: RollbackApplicationDto) {
-    return this.applicationDeployService.rollback(id, dto);
+  async rollback(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() dto: RollbackApplicationDto,
+  ) {
+    const userId = (req.user as AuthenticatedUser | undefined)?.userId;
+    return this.applicationDeployService.rollback(id, dto, userId);
   }
 
   // ── GitHub Actions Workflow ───────────────────────────

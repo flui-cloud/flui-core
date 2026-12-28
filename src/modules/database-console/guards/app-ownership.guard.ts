@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
@@ -21,8 +22,12 @@ import {
   PolicyEngine,
 } from '../../iam/interfaces/policy-engine.interface';
 import {
+  applicationAccessWithheld,
+  applicationCeilingRefusal,
   ceilingRefusal,
   credentialCeiling,
+  instanceCeilingRefusal,
+  instanceCeilingWithholds,
 } from '../../auth/utils/credential-ceiling.util';
 import { holdsPlatformAuthority } from './platform-authority.util';
 import { holdsEverywhere } from '../../iam/utils/holds-everywhere';
@@ -113,6 +118,18 @@ export class AppOwnershipGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const allowed = await this.mayOpen(context);
+    const { params, user } = context.switchToHttp().getRequest<{
+      params?: Record<string, string>;
+      user?: AuthenticatedUser;
+    }>();
+    if (allowed && isUUID(params?.id)) {
+      await this.appAccess.assertDataOpen(user, params.id);
+    }
+    return allowed;
+  }
+
+  private async mayOpen(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<{
       params?: Record<string, string>;
       user?: AuthenticatedUser;
@@ -144,6 +161,13 @@ export class AppOwnershipGuard implements CanActivate {
     const app = await this.applicationsRepo.findById(appId);
     if (!app) {
       throw new NotFoundException(CONSOLE_TARGET_ABSENT);
+    }
+
+    if (applicationAccessWithheld(user, app.id, app.projectId ?? null)) {
+      throw new ForbiddenException(applicationCeilingRefusal(app.slug));
+    }
+    if (instanceCeilingWithholds(user, IAM_PERMISSION.APP_WRITE, app)) {
+      throw new ForbiddenException(instanceCeilingRefusal(app.slug));
     }
 
     if (user?.isAdmin) return true;

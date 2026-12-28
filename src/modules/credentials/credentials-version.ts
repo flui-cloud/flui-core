@@ -1,3 +1,5 @@
+import { CloudProvider } from '../providers/enums/cloud-provider.enum';
+
 let version = 0;
 
 /**
@@ -11,4 +13,19 @@ export function markCredentialsChanged(): void {
 
 export function credentialsVersion(): number {
   return version;
+}
+
+const keyListeners = new Set<(provider: CloudProvider) => void>();
+
+/** Calls back when the account key of a provider was saved or replaced. */
+export function onProviderKeyChanged(
+  listener: (provider: CloudProvider) => void,
+): () => void {
+  keyListeners.add(listener);
+  return () => keyListeners.delete(listener);
+}
+
+export function markProviderKeyChanged(provider: CloudProvider): void {
+  markCredentialsChanged();
+  for (const listener of keyListeners) listener(provider);
 }

@@ -50,3 +50,37 @@ describe('a release that failed before its rollout', () => {
     expect(release.failureReason).toBeNull();
   });
 });
+
+describe('what a release ran', () => {
+  it('is read from its revision, and stays unknown when that does not say', async () => {
+    const op = (id: string) => ({
+      id,
+      resourceId: 'app-1',
+      status: OperationStatus.COMPLETED,
+      createdAt: new Date(),
+      metadata: { imageRef: 'shop:1' },
+    });
+    const service = new ApplicationReleaseService(
+      { find: async () => [op('op-2'), op('op-1')] } as never,
+      {} as never,
+      {} as never,
+      {
+        findByOperations: async () => [
+          {
+            operationId: 'op-2',
+            imageDigest: 'sha256:abc',
+            commitSha: 'c0ffee',
+            buildId: 'b1',
+          },
+        ],
+      } as never,
+    );
+    const [known, unknown] = await service.listReleases('app-1');
+    expect(known).toMatchObject({
+      digest: 'sha256:abc',
+      commitSha: 'c0ffee',
+      buildId: 'b1',
+    });
+    expect(unknown).toMatchObject({ digest: null, commitSha: null });
+  });
+});

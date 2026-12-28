@@ -61,7 +61,8 @@ export class ForwardAuthVerdictDto {
   @ApiPropertyOptional()
   location?: string;
 
-  @Sensitivity(Sensitivity.CREDENTIAL)
+  // Read by the relay, which hands it to the browser: hidden, nobody signs in.
+  @Sensitivity(Sensitivity.CREDENTIAL, { conditional: true })
   @ApiPropertyOptional({ description: 'Set-Cookie for the protected host.' })
   setCookie?: string;
 

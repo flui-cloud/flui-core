@@ -11,7 +11,7 @@ describe('GatewayService sign-in on a route', () => {
     gatewayConfig: null,
     cluster: { id: 'c2', name: 'workload-1', clusterType: 'workload' },
   };
-  const make = (address: string | undefined) => {
+  const make = (address: string | undefined, app: object = { id: 'a1' }) => {
     const appEndpointService = {
       getEndpoint: jest.fn(async () => endpoint),
       updateGatewayConfig: jest.fn(async (_id: string, config: unknown) => ({
@@ -25,7 +25,7 @@ describe('GatewayService sign-in on a route', () => {
       reconcile: jest.fn(async () => undefined),
     };
     const service = new GatewayService(
-      { findById: jest.fn(async () => ({ id: 'a1' })) } as any,
+      { findById: jest.fn(async () => app) } as any,
       appEndpointService as any,
       reconciliation as any,
       { normalizePath: (p: string | undefined) => p ?? '/' } as any,
@@ -51,5 +51,26 @@ describe('GatewayService sign-in on a route', () => {
     );
     await service.setPolicy('a1', 'e1', { auth: { sso: true } } as any);
     expect(appEndpointService.updateGatewayConfig).toHaveBeenCalled();
+  });
+
+  it('leaves the addresses of a temporary instance to Flui, but for its limits', async () => {
+    const { service, appEndpointService } = make('http://relay', {
+      id: 'a1',
+      name: 'web',
+      stackInstanceId: 'i-1',
+    });
+    for (const change of [
+      () => service.setPolicy('a1', 'e1', { auth: null } as any),
+      () => service.setPolicy('a1', 'e1', { path: '/x' } as any),
+      () => service.addRoute('a1', { host: 'open.example.com' } as any),
+      () => service.removeRoute('a1', 'e1'),
+    ]) {
+      await expect(change()).rejects.toMatchObject({
+        response: { code: 'IN_TEMPORARY_INSTANCE' },
+      });
+    }
+    expect(appEndpointService.updateGatewayConfig).not.toHaveBeenCalled();
+    await service.setPolicy('a1', 'e1', { rateLimit: { average: 5 } } as any);
+    expect(appEndpointService.updateGatewayConfig).toHaveBeenCalledTimes(1);
   });
 });

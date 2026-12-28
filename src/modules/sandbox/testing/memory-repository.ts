@@ -4,6 +4,14 @@ import { FindOperator } from 'typeorm';
 type Row = object;
 type Where = Record<string, unknown>;
 
+/** As jsonb `@>`: everything wanted is there, and there may be more. */
+function holds(value: unknown, wanted: unknown): boolean {
+  if (wanted === null || typeof wanted !== 'object') return value === wanted;
+  return Object.entries(wanted).every(([key, part]) =>
+    holds((value as Where | null)?.[key], part),
+  );
+}
+
 function meets(value: unknown, wanted: unknown): boolean {
   if (!(wanted instanceof FindOperator)) return same(value, wanted);
   const operand = wanted.child ?? wanted.value;
@@ -24,6 +32,8 @@ function meets(value: unknown, wanted: unknown): boolean {
       return value != null && value < operand;
     case 'lessThanOrEqual':
       return value != null && value <= operand;
+    case 'jsonContains':
+      return holds(value, operand);
     default:
       throw new Error(`The memory repository does not know ${wanted.type}`);
   }
@@ -94,6 +104,10 @@ export class MemoryRepository<T extends Row> {
     const found = this.rows.filter((row) => matches(row, this.byId(where)));
     for (const row of found) Object.assign(row, set);
     return { affected: found.length };
+  }
+
+  async insert(row: Partial<T>): Promise<void> {
+    await this.save(this.create(row));
   }
 
   async delete(where: Where | string) {

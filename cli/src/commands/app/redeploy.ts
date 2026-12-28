@@ -7,7 +7,9 @@ import { composeImageRef } from '../../lib/image-ref';
 
 export default class AppRedeploy extends Command {
   static readonly description =
-    'Redeploy an application from an existing image (tag or digest), without rebuilding';
+    'Redeploy an application from an existing image (tag or digest), without rebuilding.\n\n' +
+    'Going back to an earlier version this way brings back its image only: variables, resources, ' +
+    'configuration files and volumes stay as they are now.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> my-api a1cac27',
@@ -52,6 +54,7 @@ export default class AppRedeploy extends Command {
         spinner.succeed(
           `Redeploy triggered for ${app.name} from build ${flags.build}`,
         );
+        this.printWhatStays(args.name);
         return;
       }
 
@@ -69,15 +72,20 @@ export default class AppRedeploy extends Command {
       spinner.succeed(
         `Redeploy triggered for ${app.name} with image "${args.target}"`,
       );
-      console.log(
-        chalk.dim(
-          `\n  Run "flui app releases ${args.name}" to see how the rollout went.\n`,
-        ),
-      );
+      this.printWhatStays(args.name);
     } catch (error: any) {
       spinner.fail('Redeploy failed');
       console.log(chalk.red(`\n  Error: ${error.message}\n`));
       this.exit(1);
     }
+  }
+
+  private printWhatStays(name: string): void {
+    console.log(
+      chalk.dim(
+        '\n  Only the image changes: variables, resources, configuration files and volumes stay as they are now.\n' +
+          `  Run "flui app releases ${name}" to see how the rollout went.\n`,
+      ),
+    );
   }
 }

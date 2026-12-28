@@ -175,3 +175,28 @@ describe('reading a Kubernetes quota refusal as a sentence', () => {
     expect(refusal!.message).toContain('12 of the 12 pods');
   });
 });
+
+describe('the ceiling of a temporary instance', () => {
+  const refused = (pairs: string) =>
+    describeQuotaRefusal(
+      `pods "api" is forbidden: exceeded quota: flui-instance-quota, ${pairs}`,
+    );
+
+  it('is said as the person set it, without the part Flui keeps for itself', () => {
+    const refusal = refused(
+      'requested: limits.cpu=1,limits.memory=1Gi, used: limits.cpu=5500m,limits.memory=9Gi, limited: limits.cpu=6,limits.memory=9728Mi',
+    );
+    expect(refusal?.message).toBe(
+      'This temporary instance has reached its limit: 4000m of CPU and 8192Mi of memory. Remove something you no longer need, or ask for less.',
+    );
+  });
+
+  it('is said in full where nothing is added to it', () => {
+    const refusal = refused(
+      'requested: requests.storage=1Gi, used: requests.storage=20Gi, limited: requests.storage=20480Mi',
+    );
+    expect(refusal?.message).toContain(
+      'has reached its limit: 20480Mi of storage.',
+    );
+  });
+});

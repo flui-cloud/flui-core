@@ -252,6 +252,18 @@ import {
   // DbBackupService is exported for the sandbox, which copies a reference
   // database into every new tenancy through the same logical dump and restore
   // the console offers — rather than growing a second way to move a database.
-  exports: [DbQueryService, DbBackupService],
+  // The tunnel and how each broker is signed in to are for temporary instances,
+  // which are given the topics, queues and streams of their original.
+  exports: [
+    DbQueryService,
+    DbBackupService,
+    KubePortForwardService,
+    KafkaAdapter,
+    KafkaConnectionResolver,
+    MessagingConnectionResolver,
+    OpenBaoAdapter,
+    SecretsConnectionResolver,
+    SecretsBootstrapService,
+  ],
 })
 export class DatabaseConsoleModule {}

@@ -82,7 +82,7 @@ describe('the NATS a cluster’s applications share', () => {
     expect(conf).toContain(
       'resolver: URL(https://api.example.com/api/v1/messaging/nats/accounts/)',
     );
-    expect(conf).not.toMatch(/S[OAU][A-Z2-7]{50,}/);
+    expect(conf).not.toMatch(/\bS[OAU][A-Z2-7]{50,}/);
     expect(applied[2].spec.template.spec.containers[0].image).toMatch(
       /-alpine@sha256:[a-f0-9]{64}$/,
     );

@@ -98,12 +98,29 @@ chown mysql:mysql "$WORK" 2>/dev/null || chmod 0777 "$WORK"
 
 # ── the base ────────────────────────────────────────────────────────────────
 
+UNREADABLE="the backup storage could not be read, so nothing can be said of what it holds"
+# Said beside every "it is not there": without it a storage that did not answer
+# would read as one that lost the backups.
+READ_WHOLE="The storage was read whole."
+
+# A folder that is not there (3) is an answer; anything else is none, and what
+# was printed before it is not the whole list.
+list() {
+  local out code
+  out="$(rclone lsf "$@" 2>/dev/null)"
+  code=$?
+  [ "$code" -eq 3 ] && return 0
+  [ "$code" -eq 0 ] || return 1
+  printf '%s\n' "$out"
+}
+
 # When a base finished, from the repository. `mariadb-backup` records its
 # position at the END of the backup, so the moment the object landed is the
 # earliest instant that base can be restored to.
-base_times() {
-  rclone lsf --format "tp" -R "$BASE_REMOTE/" 2>/dev/null | grep '/binlog_info$'
-}
+if [ -n "$TARGET_TIME" ]; then
+  BASE_TIMES="$(list --format "tp" -R "$BASE_REMOTE/")" || die "$UNREADABLE"
+  BASE_TIMES="$(printf '%s\n' "$BASE_TIMES" | grep '/binlog_info$')"
+fi
 
 if [ -z "$BASE_LABEL" ]; then
   if [ -n "$TARGET_TIME" ]; then
@@ -116,27 +133,29 @@ if [ -z "$BASE_LABEL" ]; then
     # database holding rows written after the moment that was asked for. It
     # printed `restore complete`. A restore that answers a question nobody
     # asked is worse than one that fails.
-    BASE_LABEL="$(base_times \
+    BASE_LABEL="$(printf '%s\n' "$BASE_TIMES" \
       | awk -F';' -v t="$TARGET_TIME" '($1 "") <= (t "") {print}' \
       | sort | tail -1 | sed 's|.*;||; s|/binlog_info$||')"
-    [ -n "$BASE_LABEL" ] || die "no base backup had finished by $TARGET_TIME. The oldest one in the repository is newer than the moment asked for, so there is nothing to replay onto — recovery cannot reach back before the first base."
+    [ -n "$BASE_LABEL" ] || die "no base backup had finished by $TARGET_TIME. The oldest one in the repository is newer than the moment asked for, so there is nothing to replay onto — recovery cannot reach back before the first base. $READ_WHOLE"
   else
-    BASE_LABEL="$(rclone lsf "$BASE_REMOTE/" 2>/dev/null | tr -d / | sort | tail -1)"
+    BASE_LABEL="$(list "$BASE_REMOTE/")" || die "$UNREADABLE"
+    BASE_LABEL="$(printf '%s\n' "$BASE_LABEL" | tr -d / | sort | tail -1)"
   fi
 elif [ -n "$TARGET_TIME" ]; then
   # An explicitly named base has to satisfy the same rule.
-  chosen_at="$(base_times | awk -F';' -v b="$BASE_LABEL/binlog_info" '$2 == b {print $1}')"
+  chosen_at="$(printf '%s\n' "$BASE_TIMES" | awk -F';' -v b="$BASE_LABEL/binlog_info" '$2 == b {print $1}')"
   if [ -n "$chosen_at" ] && [ "$chosen_at" \> "$TARGET_TIME" ]; then
     die "base backup $BASE_LABEL finished at $chosen_at, after the $TARGET_TIME asked for. Restoring it would hand back state from after that moment while reporting the moment."
   fi
 fi
-[ -n "$BASE_LABEL" ] || die "no base backup exists in $BASE_REMOTE. Binary logs alone cannot be restored — they are changes to something, and that something is the base."
+[ -n "$BASE_LABEL" ] || die "no base backup exists in $BASE_REMOTE. Binary logs alone cannot be restored — they are changes to something, and that something is the base. $READ_WHOLE"
 log "base backup: $BASE_LABEL"
 
 mkdir -p "$DATADIR"
 # A base is `base.mbstream.zst` when the shipper that took it compressed it,
 # and `base.mbstream` when it did not; each is read the way it was written.
-if rclone lsf "$BASE_REMOTE/$BASE_LABEL/" 2>/dev/null | grep -x 'base\.mbstream\.zst' >/dev/null; then
+BASE_FILES="$(list "$BASE_REMOTE/$BASE_LABEL/")" || die "$UNREADABLE"
+if printf '%s\n' "$BASE_FILES" | grep -x 'base\.mbstream\.zst' >/dev/null; then
   command -v zstd >/dev/null 2>&1 \
     || die "the base backup is compressed with zstd, and this image has no zstd to read it"
   log "the base backup is compressed; decompressing it as it is extracted"
@@ -182,9 +201,10 @@ if [ -n "$TARGET_TIME" ]; then
   # A log is in the repository as `binlog.N`, as `binlog.N.zst`, or briefly as
   # both while the shipper replaces a plain prefix with its compressed whole.
   # Each is one log; the compressed copy is the whole one.
-  LISTED="$(rclone lsf "$LOG_REMOTE/" 2>/dev/null | grep -E '^binlog\.[0-9]+(\.zst)?$')"
+  LISTED="$(list "$LOG_REMOTE/")" || die "$UNREADABLE"
+  LISTED="$(printf '%s\n' "$LISTED" | grep -E '^binlog\.[0-9]+(\.zst)?$')"
   AVAILABLE="$(printf '%s\n' "$LISTED" | sed 's/\.zst$//' | grep -v '^$' | sort -u)"
-  [ -n "$AVAILABLE" ] || die "no binary logs are in the repository, so nothing can be replayed onto the base"
+  [ -n "$AVAILABLE" ] || die "no binary logs are in the repository, so nothing can be replayed onto the base. $READ_WHOLE"
   if printf '%s\n' "$LISTED" | grep '\.zst$' >/dev/null; then
     command -v zstd >/dev/null 2>&1 \
       || die "the binary logs are compressed with zstd, and this image has no zstd to read them"
@@ -206,14 +226,14 @@ if [ -n "$TARGET_TIME" ]; then
   # missing file — would be applied to a different one. That replays garbage
   # or nothing, and exits zero either way.
   echo "$AVAILABLE" | grep -x "$START_FILE" >/dev/null \
-    || die "the base backup ends inside $START_FILE, which is not in the repository. Replaying from the logs that are there would apply a position from one file to another; the base can only be restored on its own, without a target."
+    || die "the base backup ends inside $START_FILE, which is not in the repository. Replaying from the logs that are there would apply a position from one file to another; the base can only be restored on its own, without a target. $READ_WHOLE"
 
   PREV=""
   for f in $AVAILABLE; do
     num="$(echo "$f" | sed 's/.*\.//' | sed 's/^0*//')"
     [ "$num" -lt "$FIRST_NUM" ] && continue
     if [ -n "$PREV" ] && [ "$num" -ne "$((PREV + 1))" ]; then
-      die "the binary logs jump from $PREV to $num. Restoring across that gap would produce a database missing every change in between, without any error to show for it."
+      die "the binary logs jump from $PREV to $num. Restoring across that gap would produce a database missing every change in between, without any error to show for it. $READ_WHOLE"
     fi
     PREV="$num"
     if printf '%s\n' "$LISTED" | grep -x "$f\.zst" >/dev/null; then
@@ -222,7 +242,7 @@ if [ -n "$TARGET_TIME" ]; then
       rclone copyto "$LOG_REMOTE/$f" "$WORK/logs/$f" || die "could not fetch $f"
     fi
   done
-  [ -n "$PREV" ] || die "the repository has no binary log at or after $START_FILE, so the base cannot be brought forward"
+  [ -n "$PREV" ] || die "the repository has no binary log at or after $START_FILE, so the base cannot be brought forward. $READ_WHOLE"
   REPLAY_FILES="$WORK/logs"
 else
   log "no target given: restoring the base alone, without replaying any change"
@@ -235,7 +255,21 @@ fi
 # the server refuses to run as root, and this container starts as root to be
 # able to write the volume at all. `--skip-log-bin` because the init container
 # does not mount the server's own config and must not begin a log here.
-mariadbd --user=mysql --datadir="$DATADIR" \
+#
+# What is replayed was written by whatever used that database, and from here on
+# it is run. Neither the server nor the client gets the keys of the storage, and
+# the client runs none of the commands of its own it may find in a log. It is
+# not root, which could read those keys off this script. What it cannot be told
+# is to send no file: a log of statements holds the files that were loaded.
+without_keys() (
+  for name in $(compgen -e); do
+    case "$name" in RCLONE_*|FLUI_MARIADB_*) unset "$name" ;; esac
+  done
+  exec "$@"
+)
+AS_SERVER=""
+[ "$(id -u)" = 0 ] && AS_SERVER="gosu mysql"
+without_keys mariadbd --user=mysql --datadir="$DATADIR" \
   --skip-networking --skip-grant-tables --skip-log-bin \
   --socket="$WORK/restore.sock" >"$WORK/server.log" 2>&1 &
 SERVER_PID=$!
@@ -251,9 +285,9 @@ if [ -n "$REPLAY_FILES" ]; then
   # zone, so the container is pinned to UTC and the caller passes UTC.
   export TZ=UTC
   log "replaying up to $TARGET_TIME UTC"
-  if ! mariadb-binlog --start-position="$START_POS" --stop-datetime="$TARGET_TIME" \
+  if ! without_keys $AS_SERVER mariadb-binlog --start-position="$START_POS" --stop-datetime="$TARGET_TIME" \
        "$REPLAY_FILES"/binlog.* \
-       | mariadb --socket="$WORK/restore.sock"; then
+       | without_keys $AS_SERVER mariadb --user=root --binary-mode --socket="$WORK/restore.sock"; then
     kill "$SERVER_PID" 2>/dev/null
     die "replaying the binary logs failed; the data directory is left incomplete on purpose rather than started as if it were whole"
   fi

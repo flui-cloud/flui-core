@@ -156,6 +156,22 @@ export const INFRASTRUCTURE_TOOLS: ToolDef[] = [
     },
   }),
   defineTool({
+    name: 'cluster_leftovers',
+    summary:
+      'What deleted applications, projects, copies and installs left behind on the clusters. Read-only.',
+    routes: ['GET /infrastructure/leftovers'],
+    description:
+      "What deletions left behind: parts of deleted applications still on a cluster, spaces of deleted projects or of finished copies, databases created for a deleted application, installs recorded as removed whose applications are still active, and removals an earlier version left open. Each has `reason`, `suggestion` and `holdsData` (null when not known: never tell the person it is empty). READ ONLY: what happens to a leftover is a person's decision, because it can be somebody's data. A cluster with `verified: false` could not be read, so an empty list there does not mean clean. Without clusterId all clusters are looked at. Volumes no application owns are in cluster_orphaned_volumes.",
+    // The same bar as its neighbour above, for the same reason: it answers for the whole instance.
+    scope: MCP_SCOPE.BACKUP_READ,
+    inputSchema: { clusterId: z.string().optional() },
+    run: (args, ctx) =>
+      ctx.api.get(
+        '/infrastructure/leftovers',
+        args.clusterId ? { clusterId: args.clusterId } : undefined,
+      ),
+  }),
+  defineTool({
     name: 'control_restore_plan',
     routes: ['GET /infrastructure/clusters/control-restore/plan'],
     description:

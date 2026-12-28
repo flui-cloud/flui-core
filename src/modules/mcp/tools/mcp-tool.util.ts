@@ -318,19 +318,43 @@ export function startedOutcome(
   };
 }
 
+interface RemovedService {
+  serviceName?: string;
+  block?: string;
+}
+
+export function serviceNames(services: RemovedService[] = []): string[] {
+  return services.map((s) => `${s.serviceName} (${s.block})`);
+}
+
+/** What both removal tools take. */
+export const REMOVAL_INPUT = {
+  id: z.string(),
+  services: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'The `services` ids app_removal_preview returned, once the person agreed to lose those databases. Left out, the databases stay.',
+    ),
+};
+
 /**
  * Remove an installed application by id, routing server-side so the model never has
  * to know how it was created: an app that belongs to a catalog install is removed as
  * the WHOLE install (all components); a custom/source app is deleted on its own.
  * Either removal tool funnels here, so whichever the model picks does the right thing.
+ * Databases go only when named: one the person was not told about is left.
  */
 export async function removeApplication(
   ctx: McpToolContext,
   applicationId: string,
+  services: string[] = [],
 ): Promise<
   OperationOutcome & {
     removed: 'catalog-install' | 'application';
     dataWarning?: string;
+    servicesRemoved?: string[];
+    keptNote?: string;
   }
 > {
   // One call, because the decision has to be atomic. Composed of the routes
@@ -346,7 +370,11 @@ export async function removeApplication(
     alreadyUnderway?: boolean;
     label?: string;
     dataWarning?: string;
-  }>(`/applications/${encodeURIComponent(applicationId)}/install`);
+    attachedServicesRemoved?: RemovedService[];
+    keptNote?: string | null;
+  }>(
+    `/applications/${encodeURIComponent(applicationId)}/install?services=${services.map(encodeURIComponent).join(',')}`,
+  );
 
   if (outcome.alreadyUnderway) {
     return {
@@ -363,6 +391,10 @@ export async function removeApplication(
     removed: outcome.removed,
     ...startedOutcome(ctx, outcome.operationId, outcome.status, outcome.label),
     ...(outcome.dataWarning ? { dataWarning: outcome.dataWarning } : {}),
+    ...(outcome.attachedServicesRemoved?.length
+      ? { servicesRemoved: serviceNames(outcome.attachedServicesRemoved) }
+      : {}),
+    ...(outcome.keptNote ? { keptNote: outcome.keptNote } : {}),
   };
 }
 

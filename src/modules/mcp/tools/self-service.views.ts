@@ -18,6 +18,8 @@ export interface Revision {
   revisionNumber?: number;
   imageRef?: string;
   commitSha?: string;
+  /** Null when nobody knows which content ran. */
+  imageDigest?: string | null;
   status?: string;
   eventType?: string;
   createdAt?: string;
@@ -28,6 +30,8 @@ export function revisionLine(r: Revision): string {
   const bits = [
     `#${r.revisionNumber}`,
     r.imageRef ?? r.commitSha ?? 'no image recorded',
+    r.imageRef && r.commitSha ? `commit ${r.commitSha.slice(0, 7)}` : undefined,
+    r.imageDigest && !r.imageRef?.includes('@') ? r.imageDigest : undefined,
     r.status,
     r.createdAt,
   ].filter(Boolean);
@@ -379,6 +383,7 @@ export const variablesPath = (appId: string): string =>
 export interface SelfView {
   permissions?: string[];
   isAdmin?: boolean;
+  temporaryInstancesOnly?: boolean;
 }
 
 export interface SectionsView {

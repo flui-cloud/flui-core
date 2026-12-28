@@ -40,6 +40,12 @@ export default class BackupRestoreShow extends Command {
       this.log(`   ${chalk.bold('Completed:')}  ${r.completedAt}`);
     if (r.errorMessage)
       this.log(chalk.red(`   ${chalk.bold('Error:')}      ${r.errorMessage}`));
+    if (r.previewResult?.warning)
+      this.log(
+        chalk.yellow(
+          `   ${chalk.bold('Warning:')}    ${r.previewResult.warning}`,
+        ),
+      );
     this.log('');
   }
 }

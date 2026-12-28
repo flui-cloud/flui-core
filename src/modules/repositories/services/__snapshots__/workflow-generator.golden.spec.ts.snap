@@ -1,0 +1,736 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`the build workflow of an application is unchanged for a single application 1`] = `
+"name: Flui Deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/acme/shop
+  FLUI_APP_ID: 3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.FLUI_GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: \${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=,format=short
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/\${{ github.repository }}
+            org.opencontainers.image.revision=\${{ github.sha }}
+          annotations: |
+            org.opencontainers.image.source=https://github.com/\${{ github.repository }}
+            org.opencontainers.image.revision=\${{ github.sha }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: \${{ steps.meta.outputs.tags }}
+          labels: \${{ steps.meta.outputs.labels }}
+          annotations: \${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Notify Flui — success
+        if: success()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          SHORT_SHA=$(echo "\${{ github.sha }}" | cut -c1-7)
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          if [[ "\${{ github.ref_type }}" == "tag" ]]; then
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:\${JSON_REF#v}"
+          else
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:$SHORT_SHA"
+          fi
+          PAYLOAD=$(printf '{"appId":"%s","imageRef":"%s","imageDigest":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"success"}' \\
+            "\${{ env.FLUI_APP_ID }}" "$IMAGE_REF" "\${{ steps.build.outputs.digest }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+
+      - name: Notify Flui — failure
+        if: failure()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          PAYLOAD=$(printf '{"appId":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"failed"}' \\
+            "\${{ env.FLUI_APP_ID }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+"
+`;
+
+exports[`the build workflow of an application is unchanged for one of a monorepo, with build arguments 1`] = `
+"name: Flui Deploy (shop-web)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'apps/web/**'
+      - 'docker/web.Dockerfile'
+      - '.github/workflows/flui-shop-web.yml'
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/acme/shop/apps/web
+  FLUI_APP_ID: 3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.FLUI_GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: \${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=,format=short
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/\${{ github.repository }}
+            org.opencontainers.image.revision=\${{ github.sha }}
+          annotations: |
+            org.opencontainers.image.source=https://github.com/\${{ github.repository }}
+            org.opencontainers.image.revision=\${{ github.sha }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: apps/web
+          file: docker/web.Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: \${{ steps.meta.outputs.tags }}
+          labels: \${{ steps.meta.outputs.labels }}
+          annotations: \${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          build-args: |
+            NODE_ENV=production
+
+      - name: Notify Flui — success
+        if: success()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          SHORT_SHA=$(echo "\${{ github.sha }}" | cut -c1-7)
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          if [[ "\${{ github.ref_type }}" == "tag" ]]; then
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:\${JSON_REF#v}"
+          else
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:$SHORT_SHA"
+          fi
+          PAYLOAD=$(printf '{"appId":"%s","imageRef":"%s","imageDigest":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"success"}' \\
+            "\${{ env.FLUI_APP_ID }}" "$IMAGE_REF" "\${{ steps.build.outputs.digest }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+
+      - name: Notify Flui — failure
+        if: failure()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          PAYLOAD=$(printf '{"appId":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"failed"}' \\
+            "\${{ env.FLUI_APP_ID }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+"
+`;
+
+exports[`the build workflow of an application is unchanged for one on the registry of the instance 1`] = `
+"name: Flui Deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  REGISTRY: registry.example.test
+  IMAGE_NAME: registry.example.test/apps/3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31
+  FLUI_APP_ID: 3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to the Flui registry
+        uses: docker/login-action@v3
+        with:
+          registry: registry.example.test
+          username: \${{ secrets.FLUI_REGISTRY_USER_SHOP_WEB }}
+          password: \${{ secrets.FLUI_REGISTRY_TOKEN_SHOP_WEB }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: \${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=,format=short
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/\${{ github.repository }}
+            org.opencontainers.image.revision=\${{ github.sha }}
+          annotations: |
+            org.opencontainers.image.source=https://github.com/\${{ github.repository }}
+            org.opencontainers.image.revision=\${{ github.sha }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: \${{ steps.meta.outputs.tags }}
+          labels: \${{ steps.meta.outputs.labels }}
+          annotations: \${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Notify Flui — success
+        if: success()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          SHORT_SHA=$(echo "\${{ github.sha }}" | cut -c1-7)
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          if [[ "\${{ github.ref_type }}" == "tag" ]]; then
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:\${JSON_REF#v}"
+          else
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:$SHORT_SHA"
+          fi
+          PAYLOAD=$(printf '{"appId":"%s","imageRef":"%s","imageDigest":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"success"}' \\
+            "\${{ env.FLUI_APP_ID }}" "$IMAGE_REF" "\${{ steps.build.outputs.digest }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+
+      - name: Notify Flui — failure
+        if: failure()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          PAYLOAD=$(printf '{"appId":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"failed"}' \\
+            "\${{ env.FLUI_APP_ID }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+"
+`;
+
+exports[`the build workflow of an application is unchanged for one set up by framework, django 1`] = `
+"name: Flui Deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/Acme/Shop
+  FLUI_APP_ID: 3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.FLUI_GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: \${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=,format=short
+            type=raw,value=latest,enable=\${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Build and push Docker image
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: \${{ steps.meta.outputs.tags }}
+          labels: \${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Notify Flui on success
+        if: success()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          SHORT_SHA=$(echo "\${{ github.sha }}" | cut -c1-7)
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          if [[ "\${{ github.ref_type }}" == "tag" ]]; then
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:\${JSON_REF#v}"
+          else
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:$SHORT_SHA"
+          fi
+          PAYLOAD=$(printf '{"appId":"%s","imageRef":"%s","imageDigest":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"success"}' \\
+            "\${{ env.FLUI_APP_ID }}" "$IMAGE_REF" "\${{ steps.build.outputs.digest }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+
+      - name: Notify Flui on failure
+        if: failure()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          PAYLOAD=$(printf '{"appId":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"failed"}' \\
+            "\${{ env.FLUI_APP_ID }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+"
+`;
+
+exports[`the build workflow of an application is unchanged for one set up by framework, nextjs 1`] = `
+"name: Flui Deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/Acme/Shop
+  FLUI_APP_ID: 3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.FLUI_GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: \${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=,format=short
+            type=raw,value=latest,enable=\${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Build and push Docker image
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: \${{ steps.meta.outputs.tags }}
+          labels: \${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Notify Flui on success
+        if: success()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          SHORT_SHA=$(echo "\${{ github.sha }}" | cut -c1-7)
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          if [[ "\${{ github.ref_type }}" == "tag" ]]; then
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:\${JSON_REF#v}"
+          else
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:$SHORT_SHA"
+          fi
+          PAYLOAD=$(printf '{"appId":"%s","imageRef":"%s","imageDigest":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"success"}' \\
+            "\${{ env.FLUI_APP_ID }}" "$IMAGE_REF" "\${{ steps.build.outputs.digest }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+
+      - name: Notify Flui on failure
+        if: failure()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          PAYLOAD=$(printf '{"appId":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"failed"}' \\
+            "\${{ env.FLUI_APP_ID }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+"
+`;
+
+exports[`the build workflow of an application is unchanged for one set up by framework, spring-boot 1`] = `
+"name: Flui Deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/Acme/Shop
+  FLUI_APP_ID: 3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.FLUI_GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: \${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=,format=short
+            type=raw,value=latest,enable=\${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Build and push Docker image
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: \${{ steps.meta.outputs.tags }}
+          labels: \${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Notify Flui on success
+        if: success()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          SHORT_SHA=$(echo "\${{ github.sha }}" | cut -c1-7)
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          if [[ "\${{ github.ref_type }}" == "tag" ]]; then
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:\${JSON_REF#v}"
+          else
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:$SHORT_SHA"
+          fi
+          PAYLOAD=$(printf '{"appId":"%s","imageRef":"%s","imageDigest":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"success"}' \\
+            "\${{ env.FLUI_APP_ID }}" "$IMAGE_REF" "\${{ steps.build.outputs.digest }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+
+      - name: Notify Flui on failure
+        if: failure()
+        continue-on-error: true
+        env:
+          FLUI_WEBHOOK_TOKEN: \${{ secrets.FLUI_WEBHOOK_TOKEN_SHOP_WEB }}
+          REF_NAME: \${{ github.ref_name }}
+        run: |
+          if [ -z "$FLUI_WEBHOOK_TOKEN" ]; then
+            echo "::error::FLUI_WEBHOOK_TOKEN_SHOP_WEB is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            exit 1
+          fi
+          JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\\\"/g')
+          PAYLOAD=$(printf '{"appId":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"failed"}' \\
+            "\${{ env.FLUI_APP_ID }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
+          curl --fail -X POST https://api.example.test/api/v1/webhooks/github-actions \\
+            -H "Content-Type: application/json" \\
+            -H "X-Flui-Token: $FLUI_WEBHOOK_TOKEN" \\
+            -d "$PAYLOAD"
+"
+`;
+
+exports[`the build workflow of an application is unchanged for one that is only polled 1`] = `
+"name: Flui Deploy
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ghcr.io/acme/shop
+  FLUI_APP_ID: 3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: \${{ github.actor }}
+          password: \${{ secrets.FLUI_GHCR_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: \${{ env.IMAGE_NAME }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,prefix=,format=short
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/\${{ github.repository }}
+            org.opencontainers.image.revision=\${{ github.sha }}
+          annotations: |
+            org.opencontainers.image.source=https://github.com/\${{ github.repository }}
+            org.opencontainers.image.revision=\${{ github.sha }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: \${{ steps.meta.outputs.tags }}
+          labels: \${{ steps.meta.outputs.labels }}
+          annotations: \${{ steps.meta.outputs.annotations }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+"
+`;

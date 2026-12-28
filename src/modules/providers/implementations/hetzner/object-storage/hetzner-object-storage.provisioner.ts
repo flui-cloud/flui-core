@@ -43,7 +43,7 @@ export class HetznerObjectStorageProvisioner
         ready: false,
         reason: 'CONNECT_HETZNER_OBJECT_STORAGE_REQUIRED',
         message:
-          'Per attivare i backup su Hetzner, collega le credenziali Hetzner Object Storage. Le trovi nella Hetzner Console → Project → Security → Object Storage Credentials.',
+          'To keep backups at Hetzner, connect a Hetzner Object Storage key. Create one in the Hetzner Console, under Project → Security → Object Storage Credentials.',
       };
     }
     return { ready: true };

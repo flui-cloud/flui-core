@@ -24,7 +24,9 @@ import {
   seedOf,
   userJwt,
 } from '../nats/nats-jwt';
+import { deleteEverything } from '../nats/queue-ops';
 import { ClusterNatsService } from './cluster-nats.service';
+import { NatsConnectionService } from './nats-connection.service';
 
 export const NATS_URL_VAR = 'NATS_URL';
 export const NATS_CREDS_VAR = 'NATS_CREDS';
@@ -55,6 +57,7 @@ export class AppMessagingService {
     private readonly encryption: EncryptionService,
     private readonly clusterNats: ClusterNatsService,
     private readonly autoscaling: AppAutoscalingService,
+    private readonly nats: NatsConnectionService,
   ) {}
 
   async get(
@@ -182,6 +185,26 @@ export class AppMessagingService {
     const account = await this.accounts.findOne({ where: { applicationId } });
     if (!account) return;
     await this.writeEnv(app, [], user.userId);
+    await this.accounts.delete({ publicKey: account.publicKey });
+  }
+
+  /**
+   * Takes back the account of an application that is gone, with every message
+   * it kept there: once the account is off record nobody can reach them. The
+   * account stays until they are gone. With its cluster gone there is only the
+   * record. Safe to repeat.
+   */
+  async forget(applicationId: string, clusterGone: boolean): Promise<void> {
+    const account = await this.accounts.findOne({ where: { applicationId } });
+    if (!account) return;
+    if (!clusterGone) {
+      await this.nats.withConnection(
+        account.clusterId,
+        account.seed,
+        `flui-${account.name}`,
+        async (nc) => deleteEverything(await nc.jetstreamManager()),
+      );
+    }
     await this.accounts.delete({ publicKey: account.publicKey });
   }
 

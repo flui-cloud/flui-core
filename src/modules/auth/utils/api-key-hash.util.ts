@@ -26,3 +26,24 @@ export const API_KEY_PREFIX = 'flui_';
 export function hashApiKey(presented: string): string {
   return createHash('sha256').update(presented.trim(), 'utf8').digest('hex');
 }
+
+const INSTANCES_FORM = 'instances:';
+
+/**
+ * The stored digest of a key limited to temporary instances, or of any other.
+ *
+ * An API older than the limit looks a key up by the bare digest and would take
+ * a limited one as unlimited; in this form it does not find it.
+ */
+export function storedForm(digest: string, instancesOnly: boolean): string {
+  const bare = digest.startsWith(INSTANCES_FORM)
+    ? digest.slice(INSTANCES_FORM.length)
+    : digest;
+  return instancesOnly ? `${INSTANCES_FORM}${bare}` : bare;
+}
+
+/** Both values a presented key may be stored under. */
+export function storedForms(presented: string): [string, string] {
+  const digest = hashApiKey(presented);
+  return [digest, storedForm(digest, true)];
+}

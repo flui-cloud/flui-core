@@ -1,5 +1,6 @@
 import { FrameworkType } from '../../frameworks/framework-core/enums/framework-type.enum';
 import { BuildMode } from '../../frameworks/framework-core/enums/build-stage.enum';
+import type { InstanceRuntime } from '../utils/runtime-rules';
 
 export interface DockerImageSourceConfig {
   type: 'docker_image';
@@ -98,6 +99,12 @@ export interface ApplicationEnvVar {
    * checks this flag to reuse the stored value instead of drawing a new one.
    */
   generated?: boolean;
+  /**
+   * Inside a temporary instance only: the `valueFrom.service` this value came
+   * from. It is worked out again at each release, because the component it
+   * names may have been made, or have changed port, in the meantime.
+   */
+  serviceRef?: { service: string; key: 'url' | 'host' | 'port' };
 }
 
 export interface ApplicationResources {
@@ -124,6 +131,8 @@ export interface ApplicationSecurityContext {
    * image start as root.
    */
   guestBaseline?: boolean;
+  /** Set by the platform, never stored, for a workload of a temporary instance. */
+  instance?: InstanceRuntime;
 }
 
 export interface ApplicationScaling {

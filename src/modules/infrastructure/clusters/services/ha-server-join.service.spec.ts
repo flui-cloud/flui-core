@@ -42,7 +42,10 @@ describe('HaServerJoinService', () => {
         ...orchestration,
       } as never,
       nodeRepository as never,
-      { decrypt: () => 'K10token::server:x' } as never,
+      {
+        decrypt: (sealed: string) =>
+          sealed === 'enc-agent' ? 'agent-x' : 'K10token::server:x',
+      } as never,
     );
     Object.assign(service, {
       logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
@@ -198,6 +201,30 @@ describe('HaServerJoinService', () => {
       expect(script).toContain("K3S_URL='https://10.0.1.2:6443'");
       expect(script).toContain('FLUI_SECRETS_ENCRYPTION=true');
       expect(script).toContain("FLUI_SHARED_STORAGE_MASTER_IP='10.0.1.2'");
+    });
+
+    it('hands over the token workers join with too, only when the cluster has one', async () => {
+      const handed = async (cluster: Record<string, unknown>) => {
+        const execCommand = jest
+          .fn()
+          .mockResolvedValue('join-details-handed-over');
+        await build({
+          orchestration: {
+            awaitServerJoin: async (_c: unknown, n: unknown) => n,
+          },
+          nodeRepository: { find: jest.fn().mockResolvedValue(waiting) },
+          execCommand,
+        }).joinWaitingServers(cluster as never, 'op-1');
+        return execCommand.mock.calls[0][3] as string;
+      };
+
+      expect(await handed(CLUSTER)).not.toMatch(/agent.token/i);
+      const script = await handed({
+        ...CLUSTER,
+        k3sAgentTokenEncrypted: 'enc-agent',
+      });
+      expect(script).toContain("K3S_TOKEN='K10token::server:x'");
+      expect(script).toContain("export K3S_AGENT_TOKEN='agent-x'");
     });
 
     it('goes on to the next server when one does not join', async () => {

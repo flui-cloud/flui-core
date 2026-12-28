@@ -217,6 +217,8 @@ describe('observability resource authorization (direct HTTP routes)', () => {
         {
           provide: getRepositoryToken(ProjectEntity),
           useValue: {
+            // None of these applications is part of a temporary instance.
+            manager: { findOne: jest.fn(async () => null) },
             findBy: async () => [
               { id: 'project-a', slug: 'tenant-a' },
               { id: 'project-b', slug: 'tenant-b' },

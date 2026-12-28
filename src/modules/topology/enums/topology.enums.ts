@@ -45,6 +45,7 @@ export enum TopologyEventType {
   APP_SCALED = 'app.scaled',
   APP_DEPLOYED = 'app.deployed',
   APP_REMOVED = 'app.removed',
+  APP_STACK_CHANGED = 'app.stack_changed',
   SERVER_ADDED = 'server.added',
   SERVER_REMOVED = 'server.removed',
   SERVER_CAPACITY = 'server.capacity',

@@ -330,12 +330,18 @@ export class CreateApplicationDto {
   @IsObject()
   companions?: CompanionsSpec;
 
-  @ApiPropertyOptional({ description: 'K8s-style labels' })
+  @ApiPropertyOptional({
+    description:
+      'Labels of your own. The ones Flui writes are ignored here and kept as they are.',
+  })
   @IsOptional()
   @IsObject()
   labels?: Record<string, string>;
 
-  @ApiPropertyOptional({ description: 'Flexible metadata' })
+  @ApiPropertyOptional({
+    description:
+      'Metadata of your own. What links the application to its install is ignored here and kept as it is.',
+  })
   @IsOptional()
   @IsObject()
   metadata?: Record<string, string>;

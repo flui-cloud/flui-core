@@ -64,6 +64,15 @@ export default class AppSnapshotRestore extends Command {
           await service.swapAppVolume(app.id, volumeName, result.newPvcName);
         } catch (swapError: any) {
           swapSpinner.fail('Swap failed');
+          // Refused before anything was touched: asked again, it is still wanted.
+          if (swapError.response?.status === 409) {
+            console.log(
+              chalk.yellow(
+                `  The restored volume is kept. Later: flui app snapshot swap ${app.name} ${result.newPvcName}`,
+              ),
+            );
+            throw swapError;
+          }
           // Created by this command a moment ago and never used: leaving it
           // would be a full volume paid for that nobody asked to keep.
           await service

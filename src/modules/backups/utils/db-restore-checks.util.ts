@@ -1,3 +1,4 @@
+import { PG_RECOVERY_SETTINGS } from '../../catalog/utils/restored-manifest.util';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
 import { BackupDestinationEntity } from '../entities/backup-destination.entity';
@@ -12,7 +13,7 @@ export interface DbRestoreContext {
   sourceAppId: string;
   sourceApp: ApplicationEntity | null;
   dest: BackupDestinationEntity;
-  newInstall: { name: string; clusterId: string };
+  newInstall: { name: string; clusterId: string; projectId?: string };
   summary: Record<string, any>;
   requestedTarget: Date | null;
 }
@@ -93,12 +94,16 @@ export function parseNewestArchived(value?: string | null): Date | null {
   return Number.isNaN(at.getTime()) ? null : at;
 }
 
+/** Whether a variable is one a restore boots a database with, under the prefix of its engine. */
+export const isRestoreKey = (name: string, prefix: string): boolean =>
+  name.startsWith(prefix) || name === PG_RECOVERY_SETTINGS;
+
 export function withoutPrefixedKeys(
   env: Record<string, string>,
   prefix: string,
 ): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(env).filter(([k]) => !k.startsWith(prefix)),
+    Object.entries(env).filter(([k]) => !isRestoreKey(k, prefix)),
   );
 }
 

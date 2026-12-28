@@ -34,6 +34,10 @@ export const VOLUME_RCLONE_IMAGE =
 export const SQLITE_SNAPSHOT_IMAGE =
   'python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7';
 
+/** Runs what reads a broker or a secrets store for a copy, whose own images have nothing to do it with. */
+export const DATA_COPY_IMAGE =
+  'python:3.12-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7';
+
 export const ETCDCTL_IMAGE =
   'quay.io/coreos/etcd:v3.6.17@sha256:316f5d367455f75a327f9dc72f669cbf645651859fa2e272f692a1f2dee6f5c9';
 

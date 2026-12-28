@@ -22,6 +22,13 @@ globalDefault: false
 description: "Application components that keep their data on a volume: evicted after the rest of the applications under node pressure."
 `;
 
-export function keepsData(app: Pick<ApplicationEntity, 'volumes'>): boolean {
-  return (app.volumes?.length ?? 0) > 0;
+/**
+ * A database of a temporary instance never ranks with those that stay. It is
+ * left at the priority of any application, not below it: a permanent one with
+ * no room would then take its place, where today a server is added for it.
+ */
+export function ranksAsData(
+  app: Pick<ApplicationEntity, 'volumes' | 'stackInstanceId'>,
+): boolean {
+  return !app.stackInstanceId && (app.volumes?.length ?? 0) > 0;
 }

@@ -219,6 +219,21 @@
       "repo": {
         "description": "GitHub repositories connected to Flui, and what they say about themselves"
       },
+      "stack": {
+        "description": "Stacks: applications of a project that belong together"
+      },
+      "stack:clone": {
+        "description": "Permanent copies of a stack: make one, follow it, go on with one that stopped or give it up"
+      },
+      "stack:instance": {
+        "description": "Temporary instances of a stack: isolated copies without data that go away by themselves"
+      },
+      "stack:preview": {
+        "description": "Temporary instances of the pull requests of a stack: what Flui does by itself, and one on request"
+      },
+      "stack:preview:forks": {
+        "description": "Pull requests from forks of a stack: refused until an administrator allows them on a cluster of their own"
+      },
       "topology": {
         "description": "The fleet as the dashboard Topology shows it: clusters, apps, servers and what needs attention"
       },

@@ -65,15 +65,15 @@ spec:
       persistence:
         scope: dedicated
       env:
-        - name: MYSQL_ROOT_PASSWORD
+        - name: MARIADB_ROOT_PASSWORD
           valueFrom:
             generate: secret
             length: 32
-        - name: MYSQL_DATABASE
+        - name: MARIADB_DATABASE
           value: nextcloud
-        - name: MYSQL_USER
+        - name: MARIADB_USER
           value: nextcloud
-        - name: MYSQL_PASSWORD
+        - name: MARIADB_PASSWORD
           valueFrom:
             generate: secret
             length: 32
@@ -81,6 +81,19 @@ spec:
           value: '1'
         - name: MARIADB_DISABLE_UPGRADE_BACKUP
           value: '1'
+      # Binary logs let the database be backed up continuously, like the
+      # standalone MariaDB. Every file synced or previewed writes to them, so
+      # what they take of the volume has a limit; a backup policy lifts it.
+      configFiles:
+        - path: /etc/mysql/conf.d/flui.cnf
+          content: |
+            [mariadb]
+            log_bin = /var/lib/mysql/binlog
+            server_id = 1
+            binlog_format = ROW
+            max_binlog_size = 64M
+            max_binlog_total_size = 1G
+            binlog_expire_logs_seconds = 864000
       resources:
         requests:
           cpu: 100m
@@ -191,11 +204,11 @@ spec:
         - name: MYSQL_HOST
           value: '{{components.db.host}}'
         - name: MYSQL_DATABASE
-          value: '{{components.db.env.MYSQL_DATABASE}}'
+          value: '{{components.db.env.MARIADB_DATABASE}}'
         - name: MYSQL_USER
-          value: '{{components.db.env.MYSQL_USER}}'
+          value: '{{components.db.env.MARIADB_USER}}'
         - name: MYSQL_PASSWORD
-          value: '{{components.db.env.MYSQL_PASSWORD}}'
+          value: '{{components.db.env.MARIADB_PASSWORD}}'
           secret: true
         - name: REDIS_HOST
           value: '{{components.redis.host}}'

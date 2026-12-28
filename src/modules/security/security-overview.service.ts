@@ -1,9 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { MoreThan, Not, Repository } from 'typeorm';
+import { IsNull, MoreThan, Not, Repository } from 'typeorm';
 import { RELEASE } from '../../config/release.config';
 import { CAKeypairEntity } from '../access/entities/ca-keypair.entity';
 import { ActionCycleService } from '../action-cycle/action-cycle.service';
+import { ApplicationEntity } from '../applications/entities/application.entity';
+import {
+  BoundaryReview,
+  reviewBoundaries,
+} from '../applications/utils/boundary-review.util';
 import { AccessRequestEntity } from '../iam/entities/access-request.entity';
 import { IamRoleBindingEntity } from '../iam/entities/iam-role-binding.entity';
 import {
@@ -64,6 +69,8 @@ export class SecurityOverviewService {
     private readonly kube: KubernetesService,
     private readonly encryption: EncryptionService,
     private readonly nodeAccess: NodeAccessService,
+    @InjectRepository(ApplicationEntity)
+    private readonly applications: Repository<ApplicationEntity>,
   ) {}
 
   /**
@@ -92,6 +99,28 @@ export class SecurityOverviewService {
       ...infrastructure,
       ...(access ? { access } : {}),
     };
+  }
+
+  /** What was stored before Flui checked it. Reads only, and changes nothing. */
+  async boundaries(): Promise<BoundaryReview> {
+    return reviewBoundaries(
+      await this.applications.find({
+        where: { deletedAt: IsNull() },
+        select: {
+          id: true,
+          slug: true,
+          category: true,
+          userId: true,
+          projectId: true,
+          clusterId: true,
+          k8sNamespace: true,
+          env: true,
+          companions: true,
+          labels: true,
+          metadata: true,
+        },
+      }),
+    );
   }
 
   private async infrastructure(recheck: boolean, now: Date) {

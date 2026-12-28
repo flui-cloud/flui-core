@@ -4,6 +4,7 @@ import {
   StatefulSetVolumeSwapService,
   templateNameOf,
 } from './statefulset-volume-swap.service';
+import { PAUSED_LABEL } from '../../infrastructure/shared/utils/volume-pause-marks';
 
 /**
  * A cluster that behaves like one for claims and volumes: a deleted claim
@@ -193,6 +194,18 @@ describe('StatefulSetVolumeSwapService', () => {
       cluster.get('PersistentVolume', 'pv-copy').spec
         .persistentVolumeReclaimPolicy,
     ).toBe('Delete');
+  });
+
+  it('is refused while a copy of the database has it stopped', async () => {
+    const cluster = new FakeCluster();
+    const set = cluster.get('StatefulSet', 'pg', 'db');
+    set.metadata.labels = { [PAUSED_LABEL]: 'true' };
+    set.spec.replicas = 0;
+    await expect(
+      new StatefulSetVolumeSwapService(cluster as never).swap(input),
+    ).rejects.toThrow(/stopped while a copy/);
+    expect(cluster.scaleWorkload).not.toHaveBeenCalled();
+    expect(set.metadata.labels).toEqual({ [PAUSED_LABEL]: 'true' });
   });
 
   it('names the volumes it has when asked for one it does not', async () => {

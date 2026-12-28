@@ -1,3 +1,4 @@
+import { serverIsolationChoice } from 'src/modules/node-maintenance/server-isolation.core';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   ClusterEntity,
@@ -8,6 +9,10 @@ import {
   NodeType,
   NodeStatus,
 } from 'src/modules/infrastructure/clusters/entities/cluster-node.entity';
+import {
+  JoinTokens,
+  joinTokensOf,
+} from 'src/modules/infrastructure/clusters/utils/join-tokens.util';
 import {
   InfrastructureOperationEntity,
   OperationStatus,
@@ -47,6 +52,7 @@ import { checkTcpPort } from '../lib/utils/tcp-port';
 import { resolveSshMode, revokeAuthorizedKeyCommand } from '../lib/ssh-mode';
 import { emitEvent } from '../lib/progress-events';
 import { domainInstallOf, systemHostsOf } from '../lib/domain-install';
+import { releaseKeepsAgentToken } from '../lib/agent-token-support';
 import { CliDomainInstallService } from './cli-domain-install.service';
 
 interface BootstrapKey {
@@ -188,10 +194,7 @@ export class CliClusterCreatorService {
 
       // For CLI mode, we'll use provider-generated SSH keys or user-specified ones
       // This avoids the AccessService database dependency
-      // Decrypt K3s token
-      const k3sToken = this.encryptionService.decrypt(
-        cluster.k3sTokenEncrypted,
-      );
+      const serverTokens = this.joinTokens(cluster, 'server');
 
       // Get firewall ID from metadata if pre-created. OVH has no pre-create
       // managed firewall (see the cloud-init host-nftables preamble in
@@ -300,7 +303,8 @@ export class CliClusterCreatorService {
         serverId: masterNode.id, // Use database node ID
         clusterId: cluster.id,
         clusterName: cluster.name,
-        k3sToken,
+        ...serverTokens,
+        serverIsolation: serverIsolationChoice(cluster.metadata),
         instanceId: `${cluster.name}-master`,
         instanceName: masterServerName,
         provider: cluster.provider,
@@ -573,7 +577,8 @@ export class CliClusterCreatorService {
               serverId: workerNode.id, // Use database node ID
               clusterId: cluster.id,
               clusterName: cluster.name,
-              k3sToken,
+              ...this.joinTokens(cluster, 'agent'),
+              serverIsolation: serverIsolationChoice(cluster.metadata),
               masterIp: cluster.masterIpAddress,
               instanceId: `${cluster.name}-worker-${i + 1}`,
               instanceName: workerServerName,
@@ -793,9 +798,7 @@ export class CliClusterCreatorService {
       const user = byos.user ?? 'root';
       const publicIp = byos.masterPublicIp || byos.host;
 
-      const k3sToken = this.encryptionService.decrypt(
-        cluster.k3sTokenEncrypted,
-      );
+      const serverTokens = this.joinTokens(cluster, 'server');
       const caPublicKey = await this.caService.getCaPublicKey();
       const caPrivateKey = await this.caService.getCaPrivateKey();
       const decrypted = this.decryptClusterSecrets(cluster);
@@ -828,7 +831,8 @@ export class CliClusterCreatorService {
         serverId: masterNode.id,
         clusterId: cluster.id,
         clusterName: cluster.name,
-        k3sToken,
+        ...serverTokens,
+        serverIsolation: serverIsolationChoice(cluster.metadata),
         instanceId: `${cluster.name}-master`,
         instanceName: masterServerName,
         provider: cluster.provider,
@@ -1120,9 +1124,14 @@ export class CliClusterCreatorService {
       });
       this.log(opId, '✅ Existing install purged');
 
-      const k3sToken = this.encryptionService.decrypt(
-        cluster.k3sTokenEncrypted,
-      );
+      if (
+        cluster.k3sAgentTokenEncrypted &&
+        !(await releaseKeepsAgentToken(!!cluster.metadata?.useLatest))
+      ) {
+        cluster.k3sAgentTokenEncrypted = null;
+        await this.clusterRepository.save(cluster);
+      }
+      const serverTokens = this.joinTokens(cluster, 'server');
       const caPublicKey = await this.caService.getCaPublicKey();
       const caPrivateKey = await this.caService.getCaPrivateKey();
       const decrypted = this.decryptClusterSecrets(cluster);
@@ -1143,7 +1152,8 @@ export class CliClusterCreatorService {
         serverId: masterNode.id,
         clusterId: cluster.id,
         clusterName: cluster.name,
-        k3sToken,
+        ...serverTokens,
+        serverIsolation: serverIsolationChoice(cluster.metadata),
         instanceId: `${cluster.name}-master`,
         instanceName: masterNode.serverName,
         provider: cluster.provider,
@@ -1320,7 +1330,6 @@ export class CliClusterCreatorService {
     const log = (m: string): void =>
       opts.onLog ? opts.onLog(m) : this.logger.log(m);
 
-    const k3sToken = this.encryptionService.decrypt(cluster.k3sTokenEncrypted);
     const caPublicKey = await this.caService.getCaPublicKey();
     const decrypted = this.decryptClusterSecrets(cluster);
     const clusterMeta = cluster.metadata as any;
@@ -1410,7 +1419,8 @@ export class CliClusterCreatorService {
       serverId: workerNode.id,
       clusterId: cluster.id,
       clusterName: cluster.name,
-      k3sToken,
+      ...this.joinTokens(cluster, 'agent'),
+      serverIsolation: serverIsolationChoice(cluster.metadata),
       masterIp: opts.masterIp,
       instanceId: serverName,
       instanceName: serverName,
@@ -1851,6 +1861,15 @@ export class CliClusterCreatorService {
         fromVault.providerOvhSecretKey ||
         legacy('providerOvhSecretKeyEncrypted'),
     };
+  }
+
+  private joinTokens(
+    cluster: ClusterEntity,
+    role: 'agent' | 'server',
+  ): JoinTokens {
+    return joinTokensOf(cluster, role, (sealed) =>
+      this.encryptionService.decrypt(sealed),
+    );
   }
 
   private decryptClusterSecrets(cluster: ClusterEntity): {

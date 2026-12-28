@@ -9,7 +9,6 @@ import {
   Query,
   Req,
   BadRequestException,
-  ConflictException,
   NotFoundException,
   ForbiddenException,
   HttpCode,
@@ -28,6 +27,10 @@ import { RequirePermission } from '../../iam/decorators/require-permission.decor
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
+import {
+  instanceCeilingRefusal,
+  instanceCeilingWithholds,
+} from '../../auth/utils/credential-ceiling.util';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { AppEndpointService } from '../services/app-endpoint.service';
 import { AppEndpointReconciliationService } from '../services/app-endpoint-reconciliation.service';
@@ -38,6 +41,7 @@ import { UpdateAppEndpointDto } from '../dto/update-app-endpoint.dto';
 import { AppEndpointResponseDto } from '../dto/app-endpoint-response.dto';
 import { EndpointSyncResponseDto } from '../dto/endpoint-sync.dto';
 import { CertificateStatus } from '../../providers/interfaces/certificate-provider.interface';
+import { assertMayChangeAddresses } from '../../stacks/stack-errors';
 
 @ApiTags('App Endpoints')
 @ApiBearerAuth()
@@ -179,17 +183,14 @@ export class AppEndpointController {
     @Req() req: Request,
   ): Promise<AppEndpointResponseDto> {
     await this.assertMayChangeEndpoint(id, req.user as AuthenticatedUser);
+    await this.assertNotOfInstance(id);
     const before = await this.appEndpointService.getEndpoint(id);
     const renamed =
       dto.fqdn !== undefined &&
       this.appEndpointService.normalizeFqdn(dto.fqdn) !== before.fqdn;
     if (renamed) {
       const fqdn = this.appEndpointService.normalizeFqdn(dto.fqdn as string);
-      if (!(await this.appEndpointService.isFqdnAvailable(fqdn))) {
-        throw new ConflictException(
-          `${fqdn} is already used by another endpoint.`,
-        );
-      }
+      await this.appEndpointService.assertMayRename(id, fqdn);
       // The old name's record, certificate and route are this endpoint's to
       // remove before it takes the new one; left behind they keep answering.
       await this.reconciliationService.deleteEndpointResources(id);
@@ -231,8 +232,15 @@ export class AppEndpointController {
     @Req() req: Request,
   ): Promise<void> {
     await this.assertMayChangeEndpoint(id, req.user as AuthenticatedUser);
+    await this.assertNotOfInstance(id);
     await this.reconciliationService.deleteEndpointResources(id);
     await this.appEndpointService.deleteEndpoint(id);
+  }
+
+  private async assertNotOfInstance(endpointId: string): Promise<void> {
+    const endpoint = await this.appEndpointService.getEndpoint(endpointId);
+    const app = await this.applications.findById(endpoint.applicationId);
+    if (app) assertMayChangeAddresses(app);
   }
 
   private assertMayChangeEndpoint(
@@ -252,7 +260,12 @@ export class AppEndpointController {
     const app = await this.applications.findById(endpoint.applicationId);
     // An endpoint whose application is gone is nobody's to keep: the row is
     // orphaned, and refusing it would leave it unremovable.
-    if (!app) return;
+    if (!app) {
+      if (instanceCeilingWithholds(user, action)) {
+        throw new ForbiddenException(instanceCeilingRefusal(endpoint.fqdn));
+      }
+      return;
+    }
     await this.appAccess.assertCan(user, action, app);
   }
 

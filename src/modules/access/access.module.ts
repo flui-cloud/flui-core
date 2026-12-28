@@ -20,6 +20,7 @@ import { SSHProviderFactory } from './providers/ssh-provider.factory';
 import { ContaboSSHProviderService } from './providers/contabo-ssh-provider.service';
 import { HetznerSSHProviderService } from './providers/hetzner-ssh-provider.service';
 import { ProvidersModule } from '../providers';
+import { IamModule } from '../iam/iam.module';
 import { CommonModule } from '../common/common.module';
 import { CAKeypairEntity } from './entities/ca-keypair.entity';
 import { CAManagerService } from './services/ca-manager.service';
@@ -48,6 +49,7 @@ const apiTokenRepositoryProvider = {
     AuditModule,
     forwardRef(() => ProvidersModule),
     CommonModule,
+    IamModule,
     TypeOrmModule.forFeature([
       SSHKeyEntity,
       ProviderCredentialsEntity,

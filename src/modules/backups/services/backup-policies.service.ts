@@ -4,7 +4,11 @@ import {
   BadRequestException,
   HttpException,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, Repository } from 'typeorm';
+import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { BackupPolicyRepository } from '../repositories/backup-policy.repository';
 import {
   BackupPolicyOptionsDto,
@@ -27,10 +31,12 @@ import { DestinationRole } from '../enums/destination-role.enum';
 import { DestinationPlacementValidator } from './destination-placement.validator';
 import { PgBackrestService } from './pgbackrest.service';
 import { ContinuousBackupEngineRegistry } from './continuous-backup-engine.registry';
+import { BackupAlertService } from './backup-alert.service';
 import {
   DEFAULT_FULL_EVERY_DAYS,
   defaultBackupSchedule,
 } from '../utils/default-schedule.util';
+import { assertNotInInstance } from '../../stacks/stack-errors';
 
 function enableRefusal(err: unknown, destinationId: string): Error {
   if (err instanceof HttpException) return err;
@@ -50,7 +56,19 @@ export class BackupPoliciesService {
     private readonly placement: DestinationPlacementValidator,
     private readonly pgbackrest: PgBackrestService,
     private readonly engines: ContinuousBackupEngineRegistry,
+    @Optional() private readonly alerts?: BackupAlertService,
+    @InjectRepository(ApplicationEntity)
+    private readonly apps?: Repository<ApplicationEntity>,
   ) {}
+
+  private async assertBackable(applicationIds: string[] = []): Promise<void> {
+    if (!this.apps || !applicationIds.length) return;
+    const apps = await this.apps.find({
+      where: { id: In(applicationIds) },
+      relations: { stack: true },
+    });
+    apps.forEach((app) => assertNotInInstance(app, 'backed up'));
+  }
 
   /**
    * Turns continuous backup on for one Postgres database, engine first.
@@ -84,6 +102,7 @@ export class BackupPoliciesService {
         'A database policy targets exactly one application',
       );
     }
+    await this.assertBackable([appId]);
 
     // One config file, one `repo1`: a second policy on the same database would
     // overwrite the first's configuration on every run, and the two would take
@@ -213,6 +232,7 @@ export class BackupPoliciesService {
     /** Flui's own facts about the policy, never taken from the request. */
     internal?: Record<string, unknown>,
   ): Promise<BackupPolicyEntity> {
+    await this.assertBackable(dto.scopeSelector?.applicationIds);
     const engineClass = dto.engineClass ?? this.defaultEngineClass(dto);
     await this.assertPlacement(
       dto,
@@ -310,12 +330,13 @@ export class BackupPoliciesService {
    * pausing that would tear a hole in the recovery window.
    */
   async pause(id: string): Promise<BackupPolicyEntity> {
-    await this.findById(id);
+    const policy = await this.findById(id);
     await this.repo.update(id, {
       enabled: false,
       status: BackupPolicyStatus.PAUSED,
     });
     this.logger.log(`[backup-policies] paused ${id}`);
+    await this.alerts?.policyStopped(policy, 'was paused');
     return this.findById(id);
   }
 
@@ -432,6 +453,7 @@ export class BackupPoliciesService {
       }
     }
     await this.repo.delete(id);
+    if (policy) await this.alerts?.policyDeleted(policy);
   }
 
   primaryDestinationOf(

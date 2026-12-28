@@ -44,6 +44,20 @@ describe('backups of a deleted application', () => {
     );
   });
 
+  it('tells who follows them, once each was stopped', async () => {
+    const policy = { id: 'p1', enabled: true, status: 'active', metadata: {} };
+    const stopped = jest.fn(async (p: any) => {
+      expect(p.enabled).toBe(false);
+    });
+    await closePoliciesOfDeletedApplication(
+      policiesRepo([policy]) as never,
+      { id: 'app-1', name: 'pg-bgs' },
+      new Date(),
+      stopped,
+    );
+    expect(stopped).toHaveBeenCalledTimes(1);
+  });
+
   it('tells the person deleting that saved backups stay and the policy stops', async () => {
     const artifacts = {
       createQueryBuilder: jest.fn().mockReturnValue({

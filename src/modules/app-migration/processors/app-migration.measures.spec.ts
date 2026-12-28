@@ -47,7 +47,7 @@ function setup(opts: { volumes: boolean; dnsStuck?: boolean }) {
     { update: jest.fn(), findOne: jest.fn(), save: jest.fn() } as any,
     {
       findOne: jest.fn(async () => app),
-      save: jest.fn(async (a: any) => a),
+      update: jest.fn(),
     } as any,
     {
       find: jest.fn(async () => [{ id: 'ep-1', fqdn: 'wiki.example.com' }]),

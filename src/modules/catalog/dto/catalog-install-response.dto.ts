@@ -1,6 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CatalogInstallStatus } from '../enums/catalog-install-status.enum';
 import { ResourceOverrides } from '../entities/catalog-install.entity';
+import {
+  KeptServiceDto,
+  RemovedServiceDto,
+} from '../../applications/dto/application-response.dto';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
 export class CatalogInstallResponseDto {
   @ApiProperty() id: string;
@@ -53,4 +58,22 @@ export class CatalogInstallResponseDto {
   @ApiPropertyOptional() errorMessage?: string;
   @ApiProperty() createdAt: Date;
   @ApiProperty() updatedAt: Date;
+}
+
+export class CatalogUninstallResponseDto extends CatalogInstallResponseDto {
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiProperty({
+    type: [RemovedServiceDto],
+    description:
+      'Databases and other services created only for this install, removed ' +
+      'with it together with their data.',
+  })
+  servicesRemoved: RemovedServiceDto[];
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiProperty({
+    type: [KeptServiceDto],
+    description: 'Services left running, with their data, and why.',
+  })
+  servicesKept: KeptServiceDto[];
 }

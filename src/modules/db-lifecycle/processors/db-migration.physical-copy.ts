@@ -68,6 +68,7 @@ export class DbPhysicalCopy {
       {
         clusterId: mig.targetClusterId,
         displayName: mig.displayName,
+        projectId: srcApp?.projectId ?? undefined,
         envOverrides: {
           POSTGRES_USER: src.pgUser,
           POSTGRES_DB: src.pgDb,

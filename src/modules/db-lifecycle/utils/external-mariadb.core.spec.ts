@@ -46,7 +46,10 @@ describe('an external MariaDB source', () => {
     expect(cmd).toContain('/^-- CHANGE MASTER TO/');
     expect(cmd).toContain('coords=$(mktemp)');
     expect(cmd).toMatch(/&& cat "\$coords"$/);
-    expect(cmd).toContain(`mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" 'app'`);
+    // What another server sends is SQL, and nothing its client would run.
+    expect(cmd).toContain(
+      `mariadb --binary-mode --local-infile=0 -uroot -p"$MARIADB_ROOT_PASSWORD" 'app'`,
+    );
     expect(cmd).not.toContain('--connect-timeout');
   });
 

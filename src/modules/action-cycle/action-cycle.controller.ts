@@ -17,6 +17,7 @@ import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interfa
 import { actorFromRequest } from '../auth/utils/actor.util';
 import { RequestWithApiKey } from '../auth/strategies/api-key.strategy';
 import { asksEveryTime } from './action-cycle.core';
+import { ActionProposalEntity } from './entities/action-proposal.entity';
 
 export const AGENT_MAY_NOT_DECIDE_CODE = 'AGENT_MAY_NOT_DECIDE';
 export const KEY_MAY_NOT_DECIDE_CODE = 'KEY_MAY_NOT_DECIDE';
@@ -189,8 +190,14 @@ export class ActionCycleController {
  * Whether "always" is withheld because the action asks every time, which a
  * person should read as the reason rather than a request that named no edge.
  */
-function withAsking<T extends { action: string }>(
-  proposal: T,
-): T & { asksEveryTime: boolean } {
-  return { ...proposal, asksEveryTime: asksEveryTime(proposal.action) };
+function withAsking<
+  T extends Pick<
+    ActionProposalEntity,
+    'action' | 'offersAlways' | 'binding' | 'keyId'
+  >,
+>(proposal: T): T & { asksEveryTime: boolean } {
+  const { action, offersAlways, binding, keyId } = proposal;
+  // With an edge and a credential to give it to, only this withholds it.
+  const withheld = !offersAlways && !!binding && !!keyId;
+  return { ...proposal, asksEveryTime: withheld || asksEveryTime(action) };
 }

@@ -99,3 +99,41 @@ describe('what a backup policy remembers', () => {
     ).rejects.toThrow('Only a volume-copy policy');
   });
 });
+
+describe('deleting a backup policy', () => {
+  it('closes the alert that was open for it, once it is gone', async () => {
+    const order: string[] = [];
+    const policy = { id: 'p1', engineClass: BackupEngineClass.VOLUME_COPY };
+    const service = new BackupPoliciesService(
+      {
+        findById: async () => policy,
+        delete: async () => order.push('deleted'),
+      } as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      {
+        policyDeleted: async (p: unknown) => {
+          expect(p).toBe(policy);
+          order.push('alert closed');
+        },
+      } as any,
+    );
+    await service.delete('p1');
+    expect(order).toEqual(['deleted', 'alert closed']);
+  });
+});
+
+it('closes the alerts of a policy that is paused', async () => {
+  const policy = { id: 'p1', name: 'nightly' };
+  const policyStopped = jest.fn(async () => undefined);
+  const service = new BackupPoliciesService(
+    { findById: async () => policy, update: jest.fn() } as any,
+    {} as any,
+    {} as any,
+    {} as any,
+    { policyStopped } as any,
+  );
+  await service.pause('p1');
+  expect(policyStopped).toHaveBeenCalledWith(policy, 'was paused');
+});

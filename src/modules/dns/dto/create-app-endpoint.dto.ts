@@ -5,6 +5,7 @@ import {
   IsOptional,
   IsString,
   IsUUID,
+  Matches,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CertificateProvider } from '../../providers/enums/certificate-provider.enum';
@@ -45,6 +46,9 @@ export class CreateAppEndpointDto {
   })
   @IsOptional()
   @IsString()
+  @Matches(/^\/?[A-Za-z0-9\-._~%/]*$/, {
+    message: 'routePath may contain URL path characters only',
+  })
   routePath?: string;
 
   @ApiPropertyOptional({

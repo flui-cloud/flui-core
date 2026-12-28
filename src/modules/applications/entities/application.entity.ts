@@ -1,4 +1,5 @@
 import {
+  Check,
   Entity,
   PrimaryColumn,
   Column,
@@ -14,6 +15,8 @@ import { CompanionsSpec } from '../services/application-manifest-generator.servi
 import { v4 as uuidv4 } from 'uuid';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { ProjectEntity } from '../../projects/entities/project.entity';
+import { StackEntity } from '../../stacks/entities/stack.entity';
+import { StackInstanceEntity } from '../../stacks/entities/stack-instance.entity';
 import { UserEntity } from '../../auth/entities/user.entity';
 import { AppRevisionEntity } from './app-revision.entity';
 import { AppResourceEntity } from './app-resource.entity';
@@ -42,6 +45,22 @@ import type {
 } from '../../../common/net/public-udp';
 
 @Entity('applications')
+@Index('UQ_applications_stack_component', ['stackId', 'componentName'], {
+  unique: true,
+  where: '"stackId" IS NOT NULL AND "deletedAt" IS NULL',
+})
+@Index(
+  'UQ_applications_instance_component',
+  ['stackInstanceId', 'componentName'],
+  {
+    unique: true,
+    where: '"stackInstanceId" IS NOT NULL AND "deletedAt" IS NULL',
+  },
+)
+@Check(
+  'CHK_applications_instance',
+  '"stackInstanceId" IS NULL OR ("stackId" IS NULL AND "componentName" IS NOT NULL)',
+)
 export class ApplicationEntity {
   @PrimaryColumn('uuid')
   id: string;
@@ -325,6 +344,39 @@ export class ApplicationEntity {
   @ManyToOne(() => ProjectEntity, { onDelete: 'SET NULL', nullable: true })
   @JoinColumn({ name: 'projectId' })
   project?: ProjectEntity;
+
+  /** The stack this application is a component of. Null: it is in none. */
+  @Column({ type: 'uuid', nullable: true })
+  stackId?: string | null;
+
+  @ManyToOne(() => StackEntity, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({
+    name: 'stackId',
+    foreignKeyConstraintName: 'FK_applications_stack',
+  })
+  stack?: StackEntity;
+
+  /** The temporary instance it was made for. Null: it runs in its project's own space. */
+  @Column({ type: 'uuid', nullable: true })
+  stackInstanceId?: string | null;
+
+  /** What it wrote down before this may quote data as it is in the original it was copied from: nobody is shown it. */
+  @Column({ type: 'timestamptz', nullable: true })
+  linesFrom?: Date | null;
+
+  @ManyToOne(() => StackInstanceEntity, {
+    onDelete: 'RESTRICT',
+    nullable: true,
+  })
+  @JoinColumn({
+    name: 'stackInstanceId',
+    foreignKeyConstraintName: 'FK_applications_instance',
+  })
+  stackInstance?: StackInstanceEntity;
+
+  /** Its name inside the stack or the instance, unique there. */
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  componentName?: string | null;
 
   /**
    * Free-form labels for IAM selector targeting — tags match ALL-of (k8s

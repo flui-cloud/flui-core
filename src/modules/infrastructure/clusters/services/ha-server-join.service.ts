@@ -16,6 +16,7 @@ import {
   JoinDetails,
   joinDetailsScript,
 } from '../utils/join-details.util';
+import { joinTokensOf } from '../utils/join-tokens.util';
 import {
   BYOS_INSTALL_LOG,
   BYOS_INSTALL_STOPPED,
@@ -274,7 +275,9 @@ export class HaServerJoinService {
     if (!masterIp) throw new Error('Master IP address not set');
     const details: JoinDetails = {
       masterIp,
-      k3sToken: this.encryptionService.decrypt(cluster.k3sTokenEncrypted),
+      ...joinTokensOf(cluster, 'server', (sealed) =>
+        this.encryptionService.decrypt(sealed),
+      ),
       sharedStorageMasterIp:
         cluster.sharedStorageEnabled === false ? null : cluster.masterPrivateIp,
     };

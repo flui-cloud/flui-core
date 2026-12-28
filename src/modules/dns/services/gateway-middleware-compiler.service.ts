@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { AppEndpointEntity } from '../entities/app-endpoint.entity';
 import { EndpointGatewayConfig } from '../interfaces/endpoint-gateway-config.interface';
 import { ENDPOINT_ID_LABEL } from '../constants/endpoint-labels';
+import { FORWARD_AUTH_RESPONSE_HEADERS } from '../utils/gateway-forward-auth-address.util';
 
 export interface CompiledGatewayMiddleware {
   name: string;
@@ -86,7 +87,7 @@ export class GatewayMiddlewareCompilerService {
           forwardAuth: {
             address: forwardAuthAddress,
             trustForwardHeader: true,
-            authResponseHeaders: ['X-Auth-User', 'X-Auth-Email', 'X-Auth-App'],
+            authResponseHeaders: FORWARD_AUTH_RESPONSE_HEADERS,
           },
         }),
       );

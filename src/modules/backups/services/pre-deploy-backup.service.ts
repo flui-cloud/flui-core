@@ -15,6 +15,7 @@ import {
 import { BackupJobsService } from './backup-jobs.service';
 import { ContinuousBackupEngineRegistry } from './continuous-backup-engine.registry';
 import { RESTORE_POINT_KIND } from '../utils/restore-point.util';
+import { assertNotInInstance } from '../../stacks/stack-errors';
 
 export interface PreDeployBackupRequest {
   applicationId: string;
@@ -80,10 +81,14 @@ export class PreDeployBackupService {
   ) {}
 
   async run(req: PreDeployBackupRequest): Promise<PreDeployBackupResult> {
-    const app = await this.apps.findOne({ where: { id: req.applicationId } });
+    const app = await this.apps.findOne({
+      where: { id: req.applicationId },
+      relations: { stack: true },
+    });
     if (!app) {
       throw new NotFoundException(`Application ${req.applicationId} not found`);
     }
+    assertNotInInstance(app, 'backed up');
     const { database, volumes } = await this.covering(app);
     if (!database && !volumes) throw new NothingToBackUpBeforeDeploy();
 
@@ -134,10 +139,14 @@ export class PreDeployBackupService {
     applicationId: string,
     option: { enabled: boolean; required?: boolean },
   ): Promise<BeforeDeployOption> {
-    const app = await this.apps.findOne({ where: { id: applicationId } });
+    const app = await this.apps.findOne({
+      where: { id: applicationId },
+      relations: { stack: true },
+    });
     if (!app) {
       throw new NotFoundException(`Application ${applicationId} not found`);
     }
+    if (option.enabled) assertNotInInstance(app, 'backed up');
     const required = option.enabled && option.required === true;
     await this.apps.update(app.id, {
       preDeploySnapshotEnabled: option.enabled,

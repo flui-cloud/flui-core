@@ -31,7 +31,13 @@ import { ArtifactLocationState } from '../enums/artifact-location-state.enum';
 import { BackupArtifactLocationEntity } from '../entities/backup-artifact-location.entity';
 import { BACKUP_QUEUE, BACKUP_JOB_TYPES } from '../backups.constants';
 import { EncryptionMode } from '../enums/destination-health.enum';
+import { ApplicationEntity } from '../../applications/entities/application.entity';
+import { BackupSource, backupSourceOf } from '../utils/restore-entry.util';
 import { DatabaseHaBackupHandoverService } from '../services/database-ha-backup-handover.service';
+import {
+  BackupOrigin,
+  BackupOriginService,
+} from '../services/backup-origin.service';
 
 @Processor(BACKUP_QUEUE)
 export class RunDbBackupProcessor {
@@ -46,6 +52,10 @@ export class RunDbBackupProcessor {
     private readonly artifactRepo: BackupArtifactRepository,
     private readonly engines: ContinuousBackupEngineRegistry,
     @Optional() private readonly handover?: DatabaseHaBackupHandoverService,
+    @Optional()
+    @InjectRepository(ApplicationEntity)
+    private readonly apps?: Repository<ApplicationEntity>,
+    @Optional() private readonly origins?: BackupOriginService,
   ) {}
 
   @Process(BACKUP_JOB_TYPES.RUN_DB_BACKUP)
@@ -61,6 +71,10 @@ export class RunDbBackupProcessor {
         startedAt: progress <= 10 ? new Date() : undefined,
       });
     };
+
+    /** Undefined when nobody could look, null when there is nothing to say. */
+    let noticeOf: () => Promise<string | null | undefined> = async () =>
+      undefined;
 
     try {
       const backupJob = await this.jobsService.findById(backupJobId);
@@ -97,6 +111,7 @@ export class RunDbBackupProcessor {
         Object.assign(policy, await this.policiesService.findById(policy.id));
       }
       const engine = this.engines.forEngine(policy.engine);
+      noticeOf = () => engine.storageNotice?.(appId).catch(() => undefined);
 
       // Idempotent + self-healing: (re)write conf, ensure the stanza exists, flip
       // archive_command. No restart (see D1/D2). Cheap next to the base backup.
@@ -116,9 +131,21 @@ export class RunDbBackupProcessor {
       // answer for them is `full` — a fact about the engine, not a fallback.
       const fullEveryDays = Number(policy.metadata?.fullEveryDays) || 7;
 
+      const problem = (await engine.logShippingProblem?.(appId)) ?? null;
+      if (problem) {
+        this.logger.warn(`[run-db-backup] app=${appId}: ${problem}`);
+      }
+
+      const notice = await noticeOf();
+      if (notice) {
+        this.logger.warn(`[run-db-backup] app=${appId}: ${notice}`);
+      }
+      const said = [problem, notice].filter(Boolean).join(' ');
+
       // A base on demand is always taken: whoever asked wants a restore point
       // now, not the one from last week.
       const notDue =
+        !problem &&
         engine.baseNotDue &&
         backupJob.triggerType === BackupJobTriggerType.SCHEDULED
           ? await engine.baseNotDue(appId, fullEveryDays)
@@ -131,6 +158,7 @@ export class RunDbBackupProcessor {
             baseSkipped: true,
             lastBaseAt: notDue.lastBaseAt,
             nextBaseDueAt: notDue.dueAt,
+            ...(notice === undefined ? {} : { notice }),
           },
         });
         await this.opRepo.update(operationId, {
@@ -149,13 +177,27 @@ export class RunDbBackupProcessor {
 
       await setStep(OperationStep.BACKUP_RUN_RECORD_ARTIFACT, 40);
       const label = await engine.baseBackup(appId, type);
-      const info = await engine.info(appId);
+      // The base is taken: a window that cannot be read now must not lose it.
+      const info = await engine.info(appId).catch((err: any) => {
+        this.logger.warn(
+          `[run-db-backup] window of app=${appId} not read: ${err?.message}`,
+        );
+        return {
+          latestLabel: label,
+          oldestRecoverable: null,
+          newestRecoverable: null,
+          backupCount: 0,
+        };
+      });
 
       // Read from the running server, not assumed from the seed: the restore
       // installs whatever tag the catalog carries at restore time, and a data
       // directory does not open under a different major. Recorded here so the
       // mismatch is visible before a recovery rather than during one.
-      const facts = await engine.describeForArtifact(appId);
+      const [facts, origin] = await Promise.all([
+        engine.describeForArtifact(appId),
+        this.origins?.read(appId),
+      ]);
       const artifact = this.artifactRepo.createArtifact(
         databaseArtifactFields({
           backupJobId,
@@ -165,8 +207,11 @@ export class RunDbBackupProcessor {
           type,
           generation,
           facts,
+          source: await this.sourceOf(appId),
+          origin,
           info,
           encryptionMode: destEntity.encryptionMode,
+          changesNotSaved: !!problem,
         }),
       );
       const saved = await this.artifactRepo.saveArtifact(artifact);
@@ -186,9 +231,17 @@ export class RunDbBackupProcessor {
       await this.artifactRepo.saveLocation(loc as BackupArtifactLocationEntity);
 
       await this.jobsService.update(backupJobId, {
-        status: BackupJobStatus.COMPLETED,
+        status: problem
+          ? BackupJobStatus.PARTIALLY_COMPLETED
+          : BackupJobStatus.COMPLETED,
         finishedAt: new Date(),
-        metadata: { engineRef: label, backupType: type },
+        ...(problem ? { errorMessage: said } : {}),
+        metadata: {
+          engineRef: label,
+          backupType: type,
+          ...(problem ? { changesNotSaved: true } : {}),
+          ...(notice === undefined ? {} : { notice }),
+        },
       });
 
       await setStep(OperationStep.BACKUP_RUN_FINALIZE, 100);
@@ -211,10 +264,13 @@ export class RunDbBackupProcessor {
         );
     } catch (err: any) {
       this.logger.error(`[run-db-backup] Failed: ${err?.message}`);
+      // Storage that does not answer is what fills the disk.
+      const notice = await noticeOf();
       await this.jobsService.update(backupJobId, {
         status: BackupJobStatus.FAILED,
         errorMessage: err?.message ?? String(err),
         finishedAt: new Date(),
+        ...(notice ? { metadata: { notice } } : {}),
       });
       await this.opRepo.update(operationId, {
         status: OperationStatus.FAILED,
@@ -223,6 +279,11 @@ export class RunDbBackupProcessor {
       });
       throw err;
     }
+  }
+
+  private async sourceOf(appId: string): Promise<BackupSource | undefined> {
+    const app = await this.apps?.findOne({ where: { id: appId } });
+    return app ? backupSourceOf(app) : undefined;
   }
 }
 
@@ -234,8 +295,11 @@ interface DatabaseArtifactInput {
   type: string;
   generation?: string;
   facts: ArtifactEngineFacts;
+  source?: BackupSource;
+  origin?: BackupOrigin;
   info: Awaited<ReturnType<ContinuousBackupEngine['info']>>;
   encryptionMode: EncryptionMode;
+  changesNotSaved: boolean;
 }
 
 function databaseArtifactFields(
@@ -276,6 +340,8 @@ function databaseArtifactFields(
       tool: input.facts.tool,
       toolVersion: input.facts.toolVersion,
       catalogSlug: input.facts.catalogSlug,
+      ...(input.source ? { source: input.source } : {}),
+      ...(input.origin ? { origin: input.origin } : {}),
       // The role and database a restored instance has to boot as. They
       // ride the artifact because the moment they are needed is the one
       // where the source application, and possibly its cluster, is gone.
@@ -287,6 +353,8 @@ function databaseArtifactFields(
       // Which repository and whether it is encrypted, as read back from
       // it: a restore configures its cipher from this and nothing else.
       ...(input.facts.repository ? { repository: input.facts.repository } : {}),
+      ...(input.changesNotSaved ? { changesNotSaved: true } : {}),
+      ...(input.facts.contents ? { contents: input.facts.contents } : {}),
       ...(input.facts.compression
         ? { compression: input.facts.compression }
         : {}),

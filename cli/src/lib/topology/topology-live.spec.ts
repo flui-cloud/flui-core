@@ -84,6 +84,33 @@ describe('topology stream', () => {
     });
   });
 
+  it('moves an app to the stack it joined, and names or renames that stack', () => {
+    const t = exampleTopology(QUIET);
+    const change = (stackId: string, stackName: string, stackSaved = true) => ({
+      event: 'app.stack_changed',
+      data: { appId: 'example-app-1-docs', stackId, stackName, stackSaved },
+    });
+    const own = 'app:example-app-1-docs';
+    const joined = applyTopologyEvent(t, change('s1', 'Shop'));
+    const groups = (x: typeof t) =>
+      x.stacks
+        .filter((s) => s.appIds.includes('example-app-1-docs'))
+        .map((s) => [s.id, s.name, s.appIds]);
+    expect(groups(joined)).toEqual([['s1', 'Shop', ['example-app-1-docs']]]);
+    expect(joined.stacks.some((s) => s.id === own)).toBe(false);
+    expect(describeEvent(t, change('s1', 'Shop'))).toMatch(/ is now in Shop$/);
+
+    const renamed = applyTopologyEvent(joined, change('s1', 'Store'));
+    expect(groups(renamed)).toEqual([['s1', 'Store', ['example-app-1-docs']]]);
+    expect(describeEvent(joined, change('s1', 'Store'))).toBeNull();
+
+    const left = change(own, 'Docs', false);
+    expect(groups(applyTopologyEvent(renamed, left))).toEqual([
+      [own, 'Docs', ['example-app-1-docs']],
+    ]);
+    expect(describeEvent(renamed, left)).toMatch(/ left Store$/);
+  });
+
   it('patches the snapshot from the stream and stops cleanly', async () => {
     const body = new PassThrough();
     const api = {
@@ -97,7 +124,9 @@ describe('topology stream', () => {
       onConnection: (up) => connection.push(up),
     });
     await new Promise((r) => setImmediate(r));
-    expect(api.getStream).toHaveBeenCalledWith('/topology/stream?system=1');
+    expect(api.getStream).toHaveBeenCalledWith(
+      '/topology/stream?stacks=true&system=1',
+    );
     const scaled = exampleTopologyChanges(QUIET, BUSY).find(
       (c) => c.event === 'app.scaled',
     )!;

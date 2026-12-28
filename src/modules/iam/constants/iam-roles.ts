@@ -128,10 +128,11 @@ export const BUILTIN_ROLES: Record<IamRole, IamRoleDef> = {
     key: 'maintainer',
     name: 'Maintainer',
     description:
-      'Operator + the installation itself: clusters, access, integrations, the showcase and the demo.',
+      'Operator + the installation itself: clusters, access, integrations, the showcase and the demo. Can copy the real data of an app into another one.',
     permissions: [
       IAM_PERMISSION.APP_READ,
       IAM_PERMISSION.DATA_ACCESS,
+      IAM_PERMISSION.DATA_COPY,
       IAM_PERMISSION.APP_WRITE,
       IAM_PERMISSION.APP_DEPLOY,
       IAM_PERMISSION.APP_CREATE,
@@ -176,6 +177,7 @@ export const BUILTIN_ROLES: Record<IamRole, IamRoleDef> = {
     permissions: [
       IAM_PERMISSION.APP_READ,
       IAM_PERMISSION.DATA_ACCESS,
+      IAM_PERMISSION.DATA_COPY,
       IAM_PERMISSION.APP_WRITE,
       IAM_PERMISSION.APP_DEPLOY,
       IAM_PERMISSION.APP_CREATE,

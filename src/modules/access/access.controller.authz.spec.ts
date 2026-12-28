@@ -50,9 +50,10 @@ describe('AccessController authorization', () => {
       token_expires_at: new Date('2026-10-01T00:00:00Z'),
       createdAt: new Date('2026-09-01T00:00:00Z'),
     };
-    const controller = new AccessController({
-      listBearerTokens: async () => [row],
-    } as never);
+    const controller = new AccessController(
+      { listBearerTokens: async () => [row] } as never,
+      {} as never,
+    );
     const listed = await controller.listBearerTokens();
     const text = JSON.stringify(listed);
     for (const secret of ['SECRET', 'PASSWORD', 'ACCESS', 'REFRESH']) {

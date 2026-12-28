@@ -27,6 +27,7 @@ interface DbPitrStatus {
   backupCount?: number;
   cronSchedule: string | null;
   window: { oldest: string | null; newest: string | null } | null;
+  warning?: string | null;
   lastBackup: { engineRef: string | null; at: string } | null;
 }
 
@@ -350,6 +351,9 @@ export default class BackupStatus extends Command {
         on ? chalk.green('on') : chalk.dim('off')
       }`,
     );
+    if (on && pitr?.warning) {
+      this.log(chalk.yellow(`    ${pitr.warning}`));
+    }
     if (!on || !pitr?.window?.oldest) return;
     this.log(
       `    recoverable from    ${pitr.window.oldest.replace('T', ' ').slice(0, 19)}`,
@@ -370,10 +374,10 @@ export default class BackupStatus extends Command {
         copy.manifestSummary?.sink === 's3-archive'
           ? 'object store'
           : 'in-cluster';
-      const taken =
-        copy.manifestSummary?.quiesce === 'writers-stopped'
-          ? chalk.green('at rest')
-          : chalk.yellow('live');
+      const quiesce = copy.manifestSummary?.quiesce;
+      let taken = chalk.yellow('live');
+      if (quiesce === 'writers-stopped') taken = chalk.green('at rest');
+      if (quiesce === 'unknown') taken = chalk.dim('—');
       const size = copy.sizeBytes ? formatBytes(Number(copy.sizeBytes)) : '—';
       this.log(`    ${when}  ${where.padEnd(13)} ${taken.padEnd(18)} ${size}`);
     }

@@ -1,4 +1,5 @@
 import { IdentityPoolResolver } from '../app-identity/services/identity-pool.resolver';
+import { StackMembershipModule } from '../stacks/stack-membership.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -22,6 +23,8 @@ import { CatalogDependencyResolverService } from './services/catalog-dependency-
 import { CatalogTrialFitService } from './services/catalog-trial-fit.service';
 import { CatalogLinkingService } from './services/catalog-linking.service';
 import { BlockConnectionUrlService } from './services/block-connection-url.service';
+import { BlockUsageService } from './services/block-usage.service';
+import { CatalogUninstallService } from './services/catalog-uninstall.service';
 import { RemovalPreviewService } from './services/removal-preview.service';
 import { CatalogInstallProcessor } from './processors/catalog-install.processor';
 import { CatalogController } from './controllers/catalog.controller';
@@ -58,6 +61,7 @@ import { BackupArtifactEntity } from '../backups/entities/backup-artifact.entity
     OidcModule,
     SharedInfrastructureModule,
     EncryptionModule,
+    StackMembershipModule,
     forwardRef(() => ClustersModule),
   ],
   controllers: [CatalogController, AppRemovalController, DbPoolerController],
@@ -77,6 +81,8 @@ import { BackupArtifactEntity } from '../backups/entities/backup-artifact.entity
     CatalogLinkingService,
     BlockConnectionUrlService,
     DbPoolerService,
+    BlockUsageService,
+    CatalogUninstallService,
     RemovalPreviewService,
     CatalogInstallProcessor,
     // Instantiated in this module's injector because AppRemovalController mounts
@@ -88,10 +94,13 @@ import { BackupArtifactEntity } from '../backups/entities/backup-artifact.entity
     CatalogAppDefinitionRepository,
     CatalogService,
     CatalogInstallerService,
+    CatalogInstallProcessor,
     CatalogDependencyResolverService,
     CatalogLinkingService,
     BlockConnectionUrlService,
     DbPoolerService,
+    BlockUsageService,
+    RemovalPreviewService,
   ],
 })
 export class CatalogModule {}

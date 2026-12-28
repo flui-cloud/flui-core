@@ -371,8 +371,7 @@ export class AppMigrationProcessor {
     warnings.push(...flip.problems);
     if (moved.length && !flip.problems.length) mig.dnsFlippedAt = new Date();
 
-    bindToTarget(mig, app);
-    await this.appRepo.save(app);
+    await this.appRepo.update(app.id, bindToTarget(mig, app));
 
     mig.status = AppMigrationStatus.COMPLETED;
     mig.errorMessage = warnings.length

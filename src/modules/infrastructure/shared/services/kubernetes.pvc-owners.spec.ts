@@ -172,4 +172,20 @@ describe('KubernetesService PVC resolvers', () => {
       service.findWorkloadsMountingPvc('kc', 'ns', 'uploads'),
     ).resolves.toEqual([]);
   });
+
+  it.each([
+    'findPodsMountingPvc',
+    'findPodsMountingPvcDetailed',
+    'findWorkloadsMountingPvc',
+  ] as const)(
+    'never says that nobody does when %s got no answer',
+    async (ask) => {
+      const service = withPods([]);
+      (service as any).listResources.mockRejectedValue(new Error('no answer'));
+
+      await expect(service[ask]('kc', 'ns', 'uploads')).rejects.toThrow(
+        'no answer',
+      );
+    },
+  );
 });

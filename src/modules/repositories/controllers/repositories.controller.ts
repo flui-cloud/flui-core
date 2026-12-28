@@ -47,6 +47,7 @@ import {
 } from '../dto/repository-apply.dto';
 import { RepoApplyService } from '../services/repo-apply.service';
 import { mapApplyClause } from '../map-apply-clause';
+import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { SANDBOX_GUEST_REQUEST } from '../../sandbox/guards/sandbox-fence.guard';
 
 @ApiTags('Repositories')
@@ -58,6 +59,7 @@ export class RepositoriesController {
     private readonly webhookService: WebhookService,
     private readonly repoMapService: RepoMapService,
     private readonly repoApplyService: RepoApplyService,
+    private readonly applicationAccess: ApplicationAccessService,
   ) {}
 
   @Get('available')
@@ -517,7 +519,11 @@ export class RepositoriesController {
     @Param('id', new ParseUUIDPipe({ errorHttpStatusCode: 404 })) id: string,
     @Body() dto: RepositoryApplyDto,
   ): Promise<RepositoryApplyResponseDto> {
-    const { userId, email } = req.user as AuthenticatedUser;
+    const user = req.user as AuthenticatedUser;
+    const { userId, email } = user;
+    await this.applicationAccess.assertCanCreate(user, {
+      clusterId: dto.clusterId,
+    });
     const repository = await this.repositoriesService.getRepository(userId, id);
     const marked = req as Request & { [SANDBOX_GUEST_REQUEST]?: unknown };
     return this.repoApplyService.apply(userId, email, {

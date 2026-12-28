@@ -63,7 +63,10 @@ export class EndpointDiagnosisService {
       },
       podSnapshot: null,
     });
-    this.eventsGateway.emitCrashDiagnosis(app.id, toCrashDiagnosisDto(entity));
+    await this.eventsGateway.emitCrashDiagnosis(
+      app.id,
+      toCrashDiagnosisDto(entity),
+    );
   }
 
   /**

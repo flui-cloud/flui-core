@@ -27,8 +27,9 @@ describe("updating one of the platform's own apps", () => {
       logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },
       applicationsRepository: { update },
       appRevisionsRepository: {
-        getNextRevisionNumber: jest.fn().mockResolvedValue(30),
-        createAuditEvent: jest.fn().mockResolvedValue({ id: 'rev-30' }),
+        createRelease: jest
+          .fn()
+          .mockResolvedValue({ id: 'rev-30', revisionNumber: 30 }),
       },
       kubernetesService: {
         patchDeploymentContainerImage: jest.fn().mockResolvedValue(undefined),

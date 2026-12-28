@@ -11,6 +11,16 @@ import {
   savedCredentials,
 } from '../../lib/installation-providers';
 import {
+  DnsKeyStatus,
+  KEY_USES,
+  KeyUse,
+  ProviderKeys,
+  StorageKeyStatus,
+  dnsLines,
+  keyFields,
+  storageLines,
+} from '../../lib/provider-keys';
+import {
   confirmPrompt,
   promptInput,
   promptMaskedInput,
@@ -27,6 +37,8 @@ export default class ProviderConnect extends Command {
     'printf %s "$HCLOUD_TOKEN" | <%= config.bin %> <%= command.id %> hetzner --stdin',
     'printf %s "$SCW_SECRET_KEY" | <%= config.bin %> <%= command.id %> scaleway --field accessKey=SCW... --stdin',
     '<%= config.bin %> <%= command.id %> hetzner --replace',
+    '<%= config.bin %> <%= command.id %> scaleway --for storage',
+    '<%= config.bin %> <%= command.id %> hetzner --for dns',
   ];
 
   static readonly args = {
@@ -55,6 +67,12 @@ export default class ProviderConnect extends Command {
       description:
         'Comma-separated regions to enable (default: every region the provider offers)',
     }),
+    for: Flags.string({
+      options: [...KEY_USES],
+      description:
+        'Connect a second key made for one use only, so the key of the whole account is not copied beside your databases (storage) or onto your clusters (dns). Replaces the one connected for that use, if any',
+      exclusive: ['from-profile', 'regions', 'replace'],
+    }),
     replace: Flags.boolean({
       description: 'Replace the key of a provider that is already connected',
     }),
@@ -72,6 +90,10 @@ export default class ProviderConnect extends Command {
     const provider = args.provider.toLowerCase();
 
     try {
+      if (flags.for) {
+        await this.connectFor(provider, flags.for as KeyUse, config, flags);
+        return;
+      }
       const definition = await providers.definition(provider);
       const existing = await providers.configuration(provider);
       if (existing && !flags.replace) {
@@ -118,6 +140,44 @@ export default class ProviderConnect extends Command {
       }
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  /** The key saved in the profile is the account one, so it is not offered. */
+  private async connectFor(
+    provider: string,
+    use: KeyUse,
+    config: ConfigStorage,
+    flags: { field?: string[]; stdin: boolean },
+  ): Promise<void> {
+    const fields = keyFields(provider, use);
+    const values = await this.fillMissing(
+      fields,
+      parseFields(flags.field ?? [], fields),
+      flags.stdin || stdinRequested(),
+    );
+    const keys = new ProviderKeys(
+      new ApiClient({
+        baseUrl: config.getApiUrlOrThrow(),
+        apiKey: config.getApiKeyOrThrow(),
+      }),
+    );
+    const spinner = ora(`Trying the key at ${provider}…`).start();
+    try {
+      const status = await keys.connect(provider, use, values);
+      spinner.succeed(`${provider}: key for ${use} connected`);
+      const lines =
+        use === 'dns'
+          ? dnsLines(status as DnsKeyStatus)
+          : storageLines({
+              ...(status as StorageKeyStatus),
+              connected: true,
+            });
+      this.log(lines.map((l) => `  ${l}`).join('\n'));
+      this.log('');
+    } catch (error) {
+      spinner.fail('The key was not connected');
+      throw error;
     }
   }
 

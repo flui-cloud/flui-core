@@ -23,7 +23,12 @@ const running = {
   status: { phase: 'Running', containerStatuses: [{ ready: true }] },
 };
 
-async function reconcile(pods: unknown[], readyReplicas: number) {
+async function reconcile(
+  pods: unknown[],
+  readyReplicas: number,
+  more: object = {},
+) {
+  const read = jest.fn();
   const release = { markCurrentReleaseFailed: jest.fn(async () => null) };
   const app = {
     id: 'app-1',
@@ -34,28 +39,32 @@ async function reconcile(pods: unknown[], readyReplicas: number) {
     status: ApplicationStatus.PROVISIONING,
     category: 'user',
     metadata: {},
+    ...more,
   };
   const service = new (ApplicationReconciliationService as unknown as new (
     ...args: unknown[]
   ) => ApplicationReconciliationService)(
     { findOne: async () => ({ id: 'c1', kubeconfigEncrypted: 'enc' }) },
     {
-      getResource: async () => ({
-        metadata: { resourceVersion: '1', annotations: {} },
-        spec: { replicas: 2 },
-        status: {
-          readyReplicas,
-          replicas: 2,
-          unavailableReplicas: 2 - readyReplicas,
-          conditions: [
-            {
-              type: 'Progressing',
-              status: 'False',
-              reason: 'ProgressDeadlineExceeded',
-            },
-          ],
-        },
-      }),
+      getResource: async () => (
+        read(),
+        {
+          metadata: { resourceVersion: '1', annotations: {} },
+          spec: { replicas: 2 },
+          status: {
+            readyReplicas,
+            replicas: 2,
+            unavailableReplicas: 2 - readyReplicas,
+            conditions: [
+              {
+                type: 'Progressing',
+                status: 'False',
+                reason: 'ProgressDeadlineExceeded',
+              },
+            ],
+          },
+        }
+      ),
       listPodsByLabel: async () => pods,
     },
     { decrypt: () => 'kubeconfig' },
@@ -84,7 +93,7 @@ async function reconcile(pods: unknown[], readyReplicas: number) {
     release,
   );
   const summary = await service.reconcileOne('app-1');
-  return { summary, release };
+  return { summary, release, read };
 }
 
 describe('an application whose replicas wait for a node with room', () => {
@@ -102,5 +111,29 @@ describe('an application whose replicas wait for a node with room', () => {
   it('stays degraded when nothing waits for room', async () => {
     const { summary } = await reconcile([running], 1);
     expect(summary.newStatus).not.toBe(ApplicationStatus.WAITING_FOR_ROOM);
+  });
+});
+
+describe('an application that is stopped', () => {
+  const stopped = { status: ApplicationStatus.STOPPED, replicas: 0 };
+
+  it('is left as it is when it sleeps with its temporary instance', async () => {
+    const { summary, release, read } = await reconcile([], 0, {
+      ...stopped,
+      stackInstanceId: 'i1',
+    });
+    expect(read).not.toHaveBeenCalled();
+    expect(summary.newStatus ?? stopped.status).toBe(stopped.status);
+    expect(release.markCurrentReleaseFailed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['is permanent', stopped],
+    [
+      'runs in a temporary instance',
+      { status: ApplicationStatus.RUNNING, replicas: 1, stackInstanceId: 'i1' },
+    ],
+  ])('is looked at as always when it %s', async (_when, app) => {
+    expect((await reconcile([], 0, app)).read).toHaveBeenCalled();
   });
 });

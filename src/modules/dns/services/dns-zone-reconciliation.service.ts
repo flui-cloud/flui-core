@@ -196,6 +196,7 @@ export class DnsZoneReconciliationService {
     zone: DnsZoneEntity,
     name: string,
     type: DnsRecordType,
+    only?: (record: DnsRecordInfo) => boolean,
   ): Promise<void> {
     for (const replica of await this.eligibleReplicasSafe(zone)) {
       try {
@@ -207,6 +208,7 @@ export class DnsZoneReconciliationService {
           replica.providerZoneId,
           name,
           type,
+          only,
         );
       } catch (err) {
         await this.markReplicaDegraded(replica, err);
@@ -478,10 +480,11 @@ export class DnsZoneReconciliationService {
     providerZoneId: string,
     name: string,
     type: DnsRecordType,
+    only: (record: DnsRecordInfo) => boolean = () => true,
   ): Promise<void> {
     const records = await provider.listRecords(providerZoneId);
     for (const match of records.filter(
-      (r) => r.name === name && r.type === type,
+      (r) => r.name === name && r.type === type && only(r),
     )) {
       await provider.deleteRecord(providerZoneId, match.recordId);
     }

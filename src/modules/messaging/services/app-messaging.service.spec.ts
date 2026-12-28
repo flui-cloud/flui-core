@@ -7,6 +7,8 @@ const USER = { userId: 'u1', email: 'u1@example.com' } as never;
 const claims = (jwt: string) =>
   JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString());
 
+type Work = (nc: object) => Promise<void>;
+
 function build(denied = false) {
   const operator = newOperatorKey();
   const rows: Record<string, any>[] = [];
@@ -50,6 +52,23 @@ function build(denied = false) {
   };
   const autoscaling = { reconcile: jest.fn(async () => undefined) };
   const deploy = { deploy: jest.fn(async () => undefined) };
+  const streams = new Set(['orders', 'orders_DLQ']);
+  const page = () => [...streams].map((name) => ({ config: { name } }));
+  const jsm = {
+    streams: {
+      list: () => ({
+        next: async () => page(),
+        [Symbol.asyncIterator]: () => page().values(),
+      }),
+      delete: jest.fn(async (name: string) => streams.delete(name)),
+    },
+  };
+  const nats = {
+    withConnection: jest.fn(
+      async (_c: string, _s: string, _n: string, work: Work) =>
+        work({ jetstreamManager: async () => jsm }),
+    ),
+  };
   const service = new AppMessagingService(
     accounts as never,
     applications as never,
@@ -65,8 +84,12 @@ function build(denied = false) {
     } as never,
     clusterNats as never,
     autoscaling as never,
+    nats as never,
   );
   return {
+    nats,
+    jsm,
+    streams,
     service,
     rows,
     applications,
@@ -174,5 +197,33 @@ describe('an application’s own account on its cluster’s NATS', () => {
         max: 1,
       }),
     ).rejects.toThrow('NATS account first');
+  });
+});
+
+describe('the account of an application that is gone', () => {
+  it('goes with every message it kept, and once more changes nothing', async () => {
+    const { service, rows, streams, nats } = build();
+    await service.connect(USER, 'app1');
+    await service.forget('app1', false);
+    expect(streams.size).toBe(0);
+    expect(rows).toHaveLength(0);
+    await service.forget('app1', false);
+    expect(nats.withConnection).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays on record while a queue of it is still there', async () => {
+    const { service, rows, jsm } = build();
+    await service.connect(USER, 'app1');
+    jsm.streams.delete.mockResolvedValue(false);
+    await expect(service.forget('app1', false)).rejects.toThrow('still there');
+    expect(rows).toHaveLength(1);
+  });
+
+  it('is only a record once its cluster is gone', async () => {
+    const { service, rows, nats } = build();
+    await service.connect(USER, 'app1');
+    await service.forget('app1', true);
+    expect(rows).toHaveLength(0);
+    expect(nats.withConnection).not.toHaveBeenCalled();
   });
 });

@@ -8,6 +8,7 @@ import { ApplicationEnvVar } from '../../applications/interfaces/source-config.i
 import { ApplicationStatus } from '../../applications/enums/application-status.enum';
 import {
   AttachedServiceRecord,
+  AttachedServiceRemoval,
   AttachedServiceSpec,
   AttachedServicesPort,
   AttachedServicesReconcileContext,
@@ -20,6 +21,15 @@ import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status
 import { CatalogAppType } from '../../catalog/enums/catalog-app-type.enum';
 import { CatalogSpecBuildingBlock } from '../../catalog/interfaces/catalog-manifest.interface';
 import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.entity';
+import {
+  BlockUsageService,
+  notOnRecord,
+} from '../../catalog/services/block-usage.service';
+import {
+  limitedTo,
+  stays,
+  whyItStays,
+} from '../../applications/utils/services-taken.util';
 import { BlockConnectionUrlService } from '../../catalog/services/block-connection-url.service';
 import {
   LinkedEnvError,
@@ -27,6 +37,7 @@ import {
   resolveLinkedEnvEntries,
 } from '../attached-service-env.core';
 import { engineHasConnectionUrl } from '../connection-url.core';
+import { partOf, placeOf } from '../../stacks/core/stack-instance-names.core';
 import {
   ApplicationServiceEntity,
   AttachedServiceStatus,
@@ -42,6 +53,9 @@ const RESERVED_SERVICE_NAME = 'app';
 const LOCK_TTL_MS = 15 * 60 * 1000;
 const DEFAULT_WAIT_MS = 10 * 60 * 1000;
 const DEFAULT_POLL_MS = 3000;
+
+const BEING_DELETED =
+  'This application is being deleted, so nothing is set up for it any more.';
 
 /**
  * One application, one instance, one lifecycle.
@@ -74,6 +88,7 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
     private readonly blockConnectionUrl: BlockConnectionUrlService,
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
+    private readonly blockUsage: BlockUsageService,
   ) {}
 
   // ─── Pre-flight ────────────────────────────────────────────────────────────
@@ -185,6 +200,7 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
     ctx: AttachedServicesReconcileContext,
   ): Promise<AttachedServicesReconcileResult> {
     const services = ctx.services ?? [];
+    if (services.length) await this.assertStillThere(ctx.applicationId);
 
     // The row is written BEFORE the manifest is judged, and the order is the whole point.
     //
@@ -323,12 +339,18 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
     svc: AttachedServiceSpec,
     ctx: AttachedServicesReconcileContext,
   ): Promise<CatalogInstallEntity> {
+    const app = await this.applicationsRepo.findById(ctx.applicationId);
+    const place = placeOf(app);
     if (row.catalogInstallId) {
       const existing = await this.installRepo.findById(row.catalogInstallId);
       if (
         existing &&
         existing.status !== CatalogInstallStatus.UNINSTALLED &&
-        existing.status !== CatalogInstallStatus.UNINSTALLING
+        existing.status !== CatalogInstallStatus.UNINSTALLING &&
+        // One that never came up is replaced, not waited for. In a temporary
+        // instance the installer decides, since the new one takes its place.
+        (existing.status !== CatalogInstallStatus.FAILED ||
+          (row.bbApplicationId && !place))
       ) {
         if (existing.status === CatalogInstallStatus.RUNNING) return existing;
         // Still coming up from an earlier attempt — wait for the one that
@@ -345,22 +367,40 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
     // cross-application `secretKeyRef` only resolves inside one namespace. It
     // is read from the application, never from whoever triggered this: a
     // background re-apply (a push, not a person) has nobody behind it, and a
-    // teammate redeploying must not pull the block into their own project.
+    // teammate redeploying must not pull the block into their own project. The
+    // same goes for the temporary instance the application is part of.
     const userEmail =
       ctx.userEmail ?? (await this.ownerEmailOf(ctx.applicationId));
-    const app = await this.applicationsRepo.findById(ctx.applicationId);
-
-    const { install } = await this.installer.installBuildingBlock(
+    const { install, reused } = await this.installer.installBuildingBlock(
       svc.block,
       ctx.clusterId,
       ctx.userId,
       userEmail,
-      app?.projectId,
+      place ? partOf(place, svc.name) : app?.projectId,
     );
     this.logger.log(
-      `application ${ctx.applicationId}: installing ${svc.block} as service "${svc.name}" (install ${install.id})`,
+      `application ${ctx.applicationId}: ${reused ? 'reusing' : 'installing'} ${svc.block} as service "${svc.name}" (install ${install.id})`,
     );
+    // Recorded before the wait, so a deletion asked for meanwhile finds it;
+    // when the deletion came first there is no row left to find it by.
+    const recorded = reused
+      ? await this.rows.takeOverInstall(row.id, install.id)
+      : await this.rows.recordInstall(row.id, install.id);
+    if (
+      !recorded ||
+      (await this.applicationsRepo.isBeingDeleted(ctx.applicationId))
+    ) {
+      // One found here was not made by this run, and may hold data.
+      if (!reused) await this.installer.uninstall(install.id, ctx.userId);
+      throw new BadRequestException(BEING_DELETED);
+    }
     return this.waitForRunning(install.id, ctx);
+  }
+
+  private async assertStillThere(applicationId: string): Promise<void> {
+    if (await this.applicationsRepo.isBeingDeleted(applicationId)) {
+      throw new BadRequestException(BEING_DELETED);
+    }
   }
 
   private async waitForRunning(
@@ -504,38 +544,94 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
     }));
   }
 
+  async servicesRemovedWith(
+    applicationId: string,
+  ): Promise<AttachedServiceRemoval[]> {
+    const removals: AttachedServiceRemoval[] = [];
+    const leaving = { applicationIds: [applicationId] };
+    for (const record of await this.attachmentsOf(applicationId)) {
+      const { id, name, block, catalogInstallId, bbApplicationId } = record;
+      const install = catalogInstallId
+        ? await this.installRepo.findById(catalogInstallId)
+        : null;
+      if (install) {
+        const { users, unsure } = await this.blockUsage.usageOf(
+          install,
+          leaving,
+        );
+        removals.push({
+          id,
+          name,
+          block,
+          catalogInstallId,
+          bbApplicationId,
+          keptFor: users,
+          unsure,
+        });
+        continue;
+      }
+      const [running] = bbApplicationId
+        ? await this.applicationsRepo.findByIdsLite([bbApplicationId])
+        : [];
+      if (running) {
+        removals.push(
+          notOnRecord(catalogInstallId, running, { id, name, block }),
+        );
+      }
+    }
+
+    const install = await this.installLeftEmptyBy(applicationId);
+    if (!install) return removals;
+    return [
+      ...removals,
+      ...(await this.blockUsage.dependenciesOf(install, leaving)),
+    ];
+  }
+
   async detachAll(
     applicationId: string,
+    confirmed: string[],
     userId?: string,
-  ): Promise<AttachedServiceRecord[]> {
-    const rows = await this.rows.listByApplication(applicationId);
-    const detached: AttachedServiceRecord[] = [];
-
-    for (const row of rows) {
-      if (row.catalogInstallId) {
-        try {
-          await this.installer.uninstall(row.catalogInstallId, userId);
-        } catch (err) {
-          // Already gone, or already on its way out: the row must still be
-          // released, otherwise the application cannot be deleted at all.
-          this.logger.warn(
-            `detaching "${row.name}" of ${applicationId}: uninstall of ${row.catalogInstallId} ` +
-              `did not start (${err instanceof Error ? err.message : String(err)})`,
-          );
-        }
+  ): Promise<AttachedServiceRemoval[]> {
+    const left: AttachedServiceRemoval[] = [];
+    const attached = new Set(
+      (await this.rows.listByApplication(applicationId)).map((row) => row.id),
+    );
+    for (const service of limitedTo(
+      await this.servicesRemovedWith(applicationId),
+      confirmed,
+    )) {
+      if (stays(service)) {
+        this.logger.warn(`${applicationId}: ${whyItStays(service)}`);
+        left.push(service);
+      } else {
+        await this.installer.uninstall(service.catalogInstallId, userId);
       }
-      await this.rows.markDetached(row.id);
-      detached.push({
-        id: row.id,
-        name: row.name,
-        block: row.block,
-        status: AttachedServiceStatus.DETACHED,
-        statusReason: null,
-        catalogInstallId: row.catalogInstallId,
-        bbApplicationId: row.bbApplicationId,
-      });
+      if (attached.delete(service.id)) await this.rows.markDetached(service.id);
     }
-    return detached;
+    for (const id of attached) await this.rows.markDetached(id);
+    return left;
+  }
+
+  /**
+   * The catalog install that ends with this application, whose own databases
+   * then belong to nobody. An uninstall in progress takes them itself.
+   */
+  private async installLeftEmptyBy(
+    applicationId: string,
+  ): Promise<CatalogInstallEntity | null> {
+    const app = await this.applicationsRepo.findById(applicationId);
+    const installId = app?.metadata?.catalogInstallId as string | undefined;
+    if (!installId) return null;
+    const install = await this.installRepo.findById(installId);
+    if (!install || install.status === CatalogInstallStatus.UNINSTALLING) {
+      return null;
+    }
+    const others = (install.applicationIds ?? []).filter(
+      (id) => id !== applicationId,
+    );
+    const alive = await this.applicationsRepo.findByIdsLite(others);
+    return alive.length ? null : install;
   }
 
   private async ownerEmailOf(

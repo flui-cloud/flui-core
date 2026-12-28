@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { WsAuthService } from '../services/ws-auth.service';
+import { trackKeySockets } from './key-sockets.util';
 
 /**
  * Installs a socket.io middleware that authenticates every incoming connection
@@ -13,6 +14,7 @@ export function installWsAuth(
   wsAuth: WsAuthService,
   logger: Logger,
 ): void {
+  trackKeySockets(server);
   server.use(async (socket: Socket, next: (err?: Error) => void) => {
     try {
       const user = await wsAuth.authenticate(socket);

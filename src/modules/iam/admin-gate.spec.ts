@@ -46,6 +46,11 @@ const STILL_ON_THE_BOOLEAN: Record<string, number> = {
   // backup agent's key, so these stay where only `owner` reaches them until a
   // permission exists that means this and nothing else.
   'modules/access/controllers/ca.controller.ts': 5,
+  // Letting strangers run code on a cluster, and the plan of it. Whoever gets
+  // out of a container reaches the servers and keys of that cluster, which is
+  // more than `cluster:manage` stands for: `maintainer` holds that one, and the
+  // decision is kept to an administrator of the installation.
+  'modules/stacks/controllers/stack-fork-previews.controller.ts': 2,
 };
 
 function tsFiles(dir: string): string[] {

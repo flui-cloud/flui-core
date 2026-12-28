@@ -21,6 +21,7 @@ import {
 import { KopiaJobQueue } from '../../backups/utils/kopia-queue.util';
 import { DataSource } from 'typeorm';
 import { withAdvisoryLockWaiting } from '../../common/leadership/advisory-lock';
+import { assertArchiveMayEnter } from '../../stacks/stack-errors';
 
 const POLL_MS = 5000;
 /** Waiting for another Job on the same repository, before giving up. */
@@ -221,6 +222,7 @@ export class KopiaVolumeEngineService {
     manifest: Record<string, unknown>;
     deadlineSeconds: number;
   }): Promise<string> {
+    assertArchiveMayEnter(args.namespace);
     const secretName = kopiaSecretName(args.jobName);
     await this.k8s.applyManifest(
       args.kubeconfig,

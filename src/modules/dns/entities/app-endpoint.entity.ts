@@ -186,6 +186,10 @@ export class AppEndpointEntity {
   @Column({ type: 'jsonb', nullable: true })
   gatewayConfig: EndpointGatewayConfig | null;
 
+  /** Set when it answered strangers and was taken down: it is not put back until whoever publishes it does. */
+  @Column({ type: 'timestamptz', nullable: true })
+  closedAt?: Date | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

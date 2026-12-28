@@ -87,7 +87,7 @@ describe('the ceiling a workload namespace carries', () => {
     );
     await expect(
       service.ensure('kc', 'user-bob', {}, 'c1'),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
     expect(applied).toEqual([]);
     expect(applyTo).not.toHaveBeenCalled();
   });
@@ -262,6 +262,57 @@ describe('the ceiling a workload namespace carries', () => {
         ),
       ).rejects.toMatchObject({ response: { code: 'PROJECT_SPACE_TAKEN' } });
       expect(deleted).toEqual([]);
+    });
+  });
+
+  describe('the space of a temporary instance', () => {
+    const mount = (labels: Record<string, string>, confirm: jest.Mock) => {
+      const k8s = {
+        ensureNamespaceExists: jest.fn().mockResolvedValue(undefined),
+        getResource: jest.fn().mockResolvedValue({ metadata: { labels } }),
+        applyManifest: jest.fn(),
+        mergePatchObject: jest.fn(),
+      };
+      const service = new WorkloadNamespaceService(
+        k8s as never,
+        { applyTo: jest.fn() } as never,
+        {} as never,
+        { confirm } as never,
+      );
+      return { service, k8s };
+    };
+
+    it('is confirmed, never made here nor given a second set of limits', async () => {
+      const runtime = { untrusted: false };
+      const confirm = jest.fn().mockResolvedValue({ runtime, spaceLabels: {} });
+      const { service, k8s } = mount({}, confirm);
+      await expect(
+        service.ensure('kc', 'i-shop-1', {}, 'c1', 'inst-a'),
+      ).resolves.toBe(runtime);
+      expect(confirm).toHaveBeenCalledWith('kc', 'i-shop-1', 'inst-a');
+      expect(k8s.ensureNamespaceExists).not.toHaveBeenCalled();
+      expect(k8s.applyManifest).not.toHaveBeenCalled();
+    });
+
+    it('stops the deploy when it cannot be confirmed', async () => {
+      const { service } = mount(
+        {},
+        jest.fn().mockRejectedValue(new Error('not ready')),
+      );
+      await expect(
+        service.ensure('kc', 'i-shop-1', {}, 'c1', 'inst-a'),
+      ).rejects.toThrow('not ready');
+    });
+
+    it('takes in no application from outside', async () => {
+      const { service, k8s } = mount(
+        { 'flui.cloud/instance': 'inst-a' },
+        jest.fn(),
+      );
+      await expect(
+        service.ensure('kc', 'i-shop-1', {}, 'c1'),
+      ).rejects.toMatchObject({ response: { code: 'PROJECT_SPACE_TAKEN' } });
+      expect(k8s.applyManifest).not.toHaveBeenCalled();
     });
   });
 });

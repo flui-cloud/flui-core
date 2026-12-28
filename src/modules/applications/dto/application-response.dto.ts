@@ -1,5 +1,6 @@
 import { AppUdpPortDto } from './create-application.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { PromotedFromDto } from './application-promotion.dto';
 import {
   AVAILABILITY_KEYS,
   AvailabilityKey,
@@ -125,6 +126,27 @@ export class AppActorDto {
   name?: string;
 }
 
+export class RevisionContainerImageDto {
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  container: string;
+
+  @ApiProperty({ description: 'It ran before the application started.' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  init: boolean;
+
+  @ApiProperty()
+  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  imageRef: string;
+
+  @ApiProperty({ nullable: true })
+  @Sensitivity(Sensitivity.PUBLIC)
+  digest: string | null;
+}
+
+export const UNKNOWN_IMAGE_NOTE =
+  'The exact image this version ran is not known, so it cannot be copied or promoted. The next deploy records it.';
+
 export class AppRevisionResponseDto {
   @ApiProperty()
   id: string;
@@ -145,6 +167,27 @@ export class AppRevisionResponseDto {
 
   @ApiPropertyOptional()
   imageRef?: string;
+
+  @ApiProperty({
+    nullable: true,
+    description:
+      'Digest (sha256:...) of the image that ran. Null when it is not known: see imageDigestNote.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  imageDigest: string | null;
+
+  @ApiPropertyOptional({
+    description: 'What an unknown digest means for this version.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  imageDigestNote?: string;
+
+  @ApiPropertyOptional({
+    type: [RevisionContainerImageDto],
+    description: 'Every container of the release with the image it ran.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  containerImages?: RevisionContainerImageDto[];
 
   @ApiPropertyOptional()
   commitSha?: string;
@@ -186,6 +229,14 @@ export class AppRevisionResponseDto {
   @ApiPropertyOptional()
   rollbackReason?: string;
 
+  @ApiPropertyOptional({
+    type: PromotedFromDto,
+    description:
+      'Set when this image was promoted from another application, and on a rollback to such a version.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  promotedFrom?: PromotedFromDto;
+
   @ApiProperty()
   createdAt: Date;
 }
@@ -210,6 +261,21 @@ export class AppAuditEventSummaryDto {
 
   @ApiPropertyOptional()
   imageRef?: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'Digest (sha256:...) of the image a deploy or a rollback ran. Null when it is not known.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  imageDigest?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Commit that image was built from, when it is on record.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  commitSha?: string | null;
 
   @ApiProperty()
   createdAt: Date;
@@ -310,6 +376,13 @@ export class AvailabilityEntryDto {
 export class ApplicationResponseDto {
   @ApiProperty()
   id: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Only after a change to the settings: they were saved, but the release that would apply them was not started, and this says why.',
+  })
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  notApplied?: string;
 
   @ApiProperty()
   name: string;
@@ -595,15 +668,30 @@ export class ApplicationResponseDto {
 
   @ApiPropertyOptional({
     description:
-      'Set only within a composed-app group response: true for the component that is the face of the bundle (owns the public endpoint). Undefined in flat listings.',
+      'Set only within a composed-app group response: true for the component that is the face of the stack (owns the public endpoint). Undefined in flat listings.',
   })
   isPrimary?: boolean;
 
   @ApiPropertyOptional({
     description:
-      'Set only within a composed-app group response: the bundle display name (e.g. "Nextcloud") this component belongs to. Undefined in flat listings.',
+      'Set only within a composed-app group response: the stack display name (e.g. "Nextcloud") this component belongs to. Undefined in flat listings.',
   })
   composedAppName?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Set only within a saved stack in the grouped response: the name this component has in the stack. Undefined in flat listings.',
+  })
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  componentName?: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'The temporary instance of a stack this application was made for. Undefined for a permanent one.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  stackInstanceId?: string;
 
   @ApiPropertyOptional({
     type: ApplicationAccessDto,
@@ -653,7 +741,41 @@ export class CreateApplicationResponseDto {
   firstRevisionId?: string | null;
 }
 
+export class RemovedServiceDto {
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiProperty({ example: 'db' })
+  name: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ example: 'postgresql' })
+  block: string;
+}
+
+export class KeptServiceDto extends RemovedServiceDto {
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiProperty({ description: 'Why it was left.' })
+  reason: string;
+}
+
 export class DeleteApplicationResponseDto {
   @ApiProperty({ type: DeployOperationDto })
   operation: DeployOperationDto;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiProperty({
+    type: [RemovedServiceDto],
+    description:
+      'Databases and other services the application created for itself, ' +
+      'removed with it together with their data.',
+  })
+  servicesRemoved: RemovedServiceDto[];
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiProperty({
+    type: [KeptServiceDto],
+    description:
+      'Services the application created for itself that are left running, ' +
+      'with their data.',
+  })
+  servicesKept: KeptServiceDto[];
 }

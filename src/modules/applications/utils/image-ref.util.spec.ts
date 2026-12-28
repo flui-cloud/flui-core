@@ -1,5 +1,6 @@
 import {
   composeGhcrImageRef,
+  imageOfBuild,
   normalizeMonorepoImageRef,
 } from './image-ref.util';
 
@@ -77,5 +78,52 @@ describe('normalizeMonorepoImageRef', () => {
     expect(
       normalizeMonorepoImageRef('ghcr.io/Dawit-IO/Vops-Landing:c87c2a4', 'API'),
     ).toBe('ghcr.io/dawit-io/vops-landing/api:c87c2a4');
+  });
+});
+
+describe('the image recorded for a finished build', () => {
+  const composed = 'ghcr.io/acme/shop:abc1234';
+
+  it('is the reported one when it is the application’s own', () => {
+    expect(
+      imageOfBuild({
+        reported: 'ghcr.io/Acme/Shop:abc1234',
+        composed,
+        fromTag: false,
+      }),
+    ).toBe(composed);
+  });
+
+  it.each([
+    ['nothing was reported', null],
+    ['it is of another package', 'ghcr.io/acme/other:abc1234'],
+    ['it is of another registry', 'docker.io/acme/shop:abc1234'],
+    ['its tag is not the commit', 'ghcr.io/acme/shop:latest'],
+    ['it cannot be read', 'ghcr.io/acme/shop'],
+  ])('is the composed one when %s', (_why, reported) => {
+    expect(imageOfBuild({ reported, composed, fromTag: false })).toBe(composed);
+  });
+
+  it('keeps the version a tag was built as', () => {
+    expect(
+      imageOfBuild({
+        reported: 'ghcr.io/acme/shop:1.4.0',
+        composed,
+        fromTag: true,
+      }),
+    ).toBe('ghcr.io/acme/shop:1.4.0');
+  });
+
+  it('accepts a longer name only when the application has no path recorded', () => {
+    const reported = 'ghcr.io/acme/shop/api:abc1234';
+    expect(imageOfBuild({ reported, composed, fromTag: false })).toBe(reported);
+    expect(
+      imageOfBuild({
+        reported,
+        composed: 'ghcr.io/acme/shop/web:abc1234',
+        subPath: 'web',
+        fromTag: false,
+      }),
+    ).toBe('ghcr.io/acme/shop/web:abc1234');
   });
 });

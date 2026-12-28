@@ -9,6 +9,9 @@ import {
   Query,
   Request,
   Res,
+  Inject,
+  BadRequestException,
+  ForbiddenException,
   HttpCode,
   HttpStatus,
 } from '@nestjs/common';
@@ -36,13 +39,29 @@ import { ApiTokenDto } from './dto/api-token.dto';
 import { SSHKeyDto } from './dto/ssh-key.dto';
 import { UpdateSSHKeyDto } from './dto/update-ssh-key.dto';
 import { CloudProvider } from '../providers/enums/cloud-provider.enum';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import {
+  POLICY_ENGINE,
+  PolicyEngine,
+} from '../iam/interfaces/policy-engine.interface';
+import { maySeeEverything } from '../iam/utils/may-see-everything';
+import { CredentialPurpose } from './enums/credential-purpose.enum';
+
+function afterRemoving(provider: string): string {
+  return provider === CloudProvider.SCALEWAY
+    ? 'New backup destinations will use the account key. Destinations that exist keep the key they hold.'
+    : `New backup destinations need a key again: connect one with \`flui provider connect ${provider} --for storage\`. Destinations that exist keep the key they hold.`;
+}
 
 @ApiTags('Access Management')
 @ApiBearerAuth()
 @Controller('access')
 @RequireSection(SECTION.INFRASTRUCTURE)
 export class AccessController {
-  constructor(private readonly accessService: AccessService) {}
+  constructor(
+    private readonly accessService: AccessService,
+    @Inject(POLICY_ENGINE) private readonly policy: PolicyEngine,
+  ) {}
 
   @Get('ssh-keys')
   @ApiOperation({
@@ -329,7 +348,33 @@ export class AccessController {
     status: 200,
     description: 'API token removed successfully',
   })
-  async removeApiToken(@Param('id') id: string) {
-    return await this.accessService.removeApiToken(id);
+  async removeApiToken(
+    @Param('id') id: string,
+    @Request() req: { user: AuthenticatedUser },
+  ) {
+    const { purpose, provider } = await this.accessService.getApiToken(id);
+    if (purpose === CredentialPurpose.DNS) {
+      throw new BadRequestException(
+        `This is the key connected for DNS at ${provider}. Remove it with DELETE /management/providers/${provider}/dns-key, which first checks that your zones do not need it.`,
+      );
+    }
+    if (purpose !== CredentialPurpose.OBJECT_STORAGE) {
+      return await this.accessService.removeApiToken(id);
+    }
+    const mayChangeKeys = await maySeeEverything(
+      this.policy,
+      req.user,
+      IAM_PERMISSION.INSTALLATION_KEYS,
+    );
+    if (!mayChangeKeys) {
+      throw new ForbiddenException(
+        `Removing the key backups use needs ${IAM_PERMISSION.INSTALLATION_KEYS} over the whole installation`,
+      );
+    }
+    const removed = await this.accessService.removeApiToken(id);
+    return {
+      ...removed,
+      message: `${removed.message}. ${afterRemoving(provider)}`,
+    };
   }
 }

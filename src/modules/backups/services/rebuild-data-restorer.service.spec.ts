@@ -95,6 +95,44 @@ describe('RebuildDataRestorer', () => {
     ...over,
   });
 
+  describe('a base backup from another major version', () => {
+    const service = () =>
+      make({
+        dbPolicy: { id: 'pol-1', engine: 'postgres' },
+        dbArtifact: {
+          id: 'art-db',
+          engineRef: 'base-1',
+          engineVersion: '16.4',
+          manifestSummary: {},
+          locations: [{ role: 'primary', destinationId: 'dest-1' }],
+        },
+      });
+    const database = (imageRef: string) =>
+      app({ kind: 'DATABASE', volumes: [], imageRef });
+
+    it('is refused before the database boots on it, and shown by the plan', async () => {
+      const newer = database('ghcr.io/flui-cloud/flui-postgres:17-dev');
+      await expect(service().restoreInto(newer, {} as never)).rejects.toThrow(
+        /version 16/,
+      );
+      const [planned] = await service().preview(newer);
+      expect(planned).toMatchObject({
+        kind: 'empty',
+        why: expect.stringContaining('version 16'),
+      });
+    });
+
+    it('is restored when the versions match or cannot be compared', async () => {
+      for (const image of ['postgres:16-alpine', 'acme/our-database:2024']) {
+        const [outcome] = await service().restoreInto(
+          database(image),
+          {} as never,
+        );
+        expect(outcome.kind).toBe('database');
+      }
+    });
+  });
+
   describe('the claim it fills', () => {
     it('is the one a Deployment will ask for', async () => {
       // The ledger records the live PVC's name, and the workload asks for
@@ -297,6 +335,7 @@ describe('RebuildDataRestorer', () => {
       id: 'art-dump',
       engine: 'postgres-dump',
       engineRef: '20260930T030000Z',
+      engineVersion: '17.2',
       locations: [{ role: 'primary', destinationId: 'dest-1' }],
     };
     const dumpEngine = (load = jest.fn(async () => undefined)) => ({
@@ -305,6 +344,15 @@ describe('RebuildDataRestorer', () => {
       restoreEnvPrefix: 'FLUI_DUMP_',
       buildRestoreEnv: () => ({}),
       loadIntoRestored: load,
+    });
+
+    it('says so when the loaded dump held no tables', async () => {
+      const service = make({
+        dbPolicy: { id: 'pol-1', engine: 'postgres-dump' },
+        dbArtifact: dumpArtifact,
+        engine: { ...dumpEngine(), loadIntoRestored: async () => 0 } as never,
+      });
+      expect(await service.loadDump('app-1')).toContain('no tables');
     });
 
     it('says the dump is loaded after the deploy, and writes nothing for boot', async () => {
@@ -340,6 +388,7 @@ describe('RebuildDataRestorer', () => {
       expect(load).toHaveBeenCalledWith('app-1', {
         sourceAppId: 'app-1',
         engineRef: '20260930T030000Z',
+        engineVersion: '17.2',
         destination,
       });
       expect(note).toMatch(/loaded the dump 20260930T030000Z/);

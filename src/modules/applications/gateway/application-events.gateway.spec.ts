@@ -2,6 +2,7 @@ jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 
 import { ApplicationEventsGateway } from './application-events.gateway';
+import { ApplicationAccessService } from '../services/application-access.service';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { IdentityRole } from '../../auth/entities/user.entity';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
@@ -55,6 +56,7 @@ describe('subscribing to an application room', () => {
       findOne: jest.fn().mockResolvedValue(opts.app ?? null),
     };
     const access = {
+      originalIn: async () => ({}),
       can: jest.fn((_u: unknown, action: string) =>
         Promise.resolve(
           (opts.mayRead ?? false) && !(opts.withheld ?? []).includes(action),
@@ -297,7 +299,10 @@ describe('an administrator’s agent key does not inherit the bypass', () => {
     new ApplicationEventsGateway(
       {} as never,
       { findOne: jest.fn().mockResolvedValue({ id: 'a1' }) } as never,
-      { can: jest.fn().mockResolvedValue(mayRead) } as never,
+      {
+        can: jest.fn().mockResolvedValue(mayRead),
+        originalIn: async () => ({}),
+      } as never,
       { findOne: jest.fn() } as never,
       { findOne: jest.fn() } as never,
       {
@@ -337,7 +342,10 @@ describe('an administrator’s agent key does not inherit the bypass', () => {
     const gateway = new ApplicationEventsGateway(
       {} as never,
       applications as never,
-      { can: jest.fn().mockResolvedValue(true) } as never,
+      {
+        can: jest.fn().mockResolvedValue(true),
+        originalIn: async () => ({}),
+      } as never,
       { findOne: jest.fn() } as never,
       { findOne: jest.fn() } as never,
       {
@@ -434,7 +442,10 @@ describe('subscribing to a build room is audited', () => {
     const gateway = new ApplicationEventsGateway(
       {} as never,
       { findOne: jest.fn().mockResolvedValue({ id: 'a1' }) } as never,
-      { can: jest.fn().mockResolvedValue(true) } as never,
+      {
+        can: jest.fn().mockResolvedValue(true),
+        originalIn: async () => ({}),
+      } as never,
       {
         findOne: jest.fn().mockResolvedValue({ id: 'b1', applicationId: 'a1' }),
       } as never,
@@ -455,7 +466,7 @@ describe('what reaches the data room of an application', () => {
     const gateway = new ApplicationEventsGateway(
       {} as never,
       {} as never,
-      {} as never,
+      { originalIn: async () => ({}) } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -475,10 +486,10 @@ describe('what reaches the data room of an application', () => {
     return { gateway, sent };
   };
 
-  it('sends crash diagnoses and build logs only there, and build progress to every reader', () => {
+  it('sends crash diagnoses and build logs only there, and build progress to every reader', async () => {
     const { gateway, sent } = emitted();
 
-    gateway.emitCrashDiagnosis('a1', { id: 'd1' } as never);
+    await gateway.emitCrashDiagnosis('a1', { id: 'd1' } as never);
     gateway.emitBuildLog('a1', { buildId: 'b1', line: 'npm ci' } as never);
     gateway.emitBuildLog(null, { buildId: 'b2', line: 'npm ci' } as never);
     gateway.emitBuildStarted('a1', { buildId: 'b1', branch: 'main' } as never);
@@ -515,5 +526,122 @@ describe('what reaches the data room of an application', () => {
     ).toEqual({
       pods: [{ name: 'web-1', phase: 'Running' }],
     });
+  });
+});
+
+/** An application of a temporary instance, by what is known of the data in it. */
+describe('data of the original in a temporary instance', () => {
+  const REAL = { databases: ['db'], copied: ['db'], checked: {} };
+  const of = (real: object | undefined, realData?: object) => ({
+    state: 'ready',
+    data: { runs: [{ kind: 'copy' }], renewed: 1, real },
+    realData,
+  });
+  const RAW = of({ ...REAL, state: 'preparing' }, { generation: 1 });
+  const PEOPLE = of({ ...REAL, state: 'ready' }, { generation: 1 });
+  const AWAITED = { ...of(undefined, { generation: 2 }) };
+  const EMPTY = of(undefined);
+  const KEY = { ...person('ci', true), temporaryInstancesOnly: true };
+
+  const world = (instance: object | 'broken') => {
+    const app = { id: 'a1', stackInstanceId: 'i1', projectId: 'p' };
+    const access = new ApplicationAccessService(
+      {
+        resolveAccess: async () => ({ isAdmin: true, isSandbox: false }),
+      } as never,
+      {
+        manager: {
+          findOne: async (entity: { name: string }) => {
+            if (instance === 'broken') throw new Error('no database');
+            return entity.name === 'StackInstanceEntity' ? instance : app;
+          },
+        },
+      } as never,
+      {} as never,
+      {} as never,
+    );
+    const gateway = new ApplicationEventsGateway(
+      {} as never,
+      { findOne: async () => app } as never,
+      access,
+      {} as never,
+      {} as never,
+      { resolveAccess: async () => ({ isSandbox: false }) } as never,
+    );
+    const sockets: ReturnType<typeof socket>[] = [];
+    const reach = (to: string, except?: string) => ({
+      except: (room: string) => reach(to, room),
+      emit: (event: string, payload: unknown) =>
+        sockets
+          .filter((s) => s.joined.includes(to) && !s.joined.includes(except))
+          .forEach((s) => s.emit(event, payload)),
+    });
+    (gateway as unknown as { server: unknown }).server = {
+      to: (room: string) => reach(room),
+    };
+    return {
+      subscribe: async (user: AuthenticatedUser) => {
+        const s = socket(user);
+        await gateway.handleSubscribe({ appId: 'a1' }, s as never);
+        sockets.push(s);
+        return s;
+      },
+      crash: async () => {
+        await gateway.emitCrashDiagnosis('a1', { id: 'd1' } as never);
+        return (s: ReturnType<typeof socket>) =>
+          s.emitted.some((e) => e.event === 'application:crash-diagnosis');
+      },
+      becomes: (next: object | 'broken') => (instance = next),
+    };
+  };
+
+  it('lets nobody into the room of its data while only Flui may touch it', async () => {
+    const w = world(RAW);
+    expect((await w.subscribe(person('boss', true))).joined).toEqual([
+      'application:a1',
+    ]);
+  });
+
+  it('lets no limited key in where people or a key of the original may be', async () => {
+    for (const held of [
+      RAW,
+      PEOPLE,
+      AWAITED,
+      of(undefined, { generation: 1, carriesKeys: true }),
+    ]) {
+      const w = world(held);
+      expect((await w.subscribe(KEY)).joined).not.toContain(
+        'application-data:a1',
+      );
+    }
+    expect((await world(EMPTY).subscribe(KEY)).joined).toContain(
+      'application-data:a1',
+    );
+  });
+
+  it('asks again when a crash is sent, for whoever came in before', async () => {
+    const w = world(EMPTY);
+    const boss = await w.subscribe(person('boss', true));
+    const key = await w.subscribe(KEY);
+
+    w.becomes(RAW);
+    let got = await w.crash();
+    expect([got(boss), got(key)]).toEqual([false, false]);
+
+    w.becomes('broken');
+    got = await w.crash();
+    expect([got(boss), got(key)]).toEqual([false, false]);
+
+    w.becomes(PEOPLE);
+    got = await w.crash();
+    expect([got(boss), got(key)]).toEqual([true, false]);
+  });
+
+  it('sends it to all of them where nothing of the original is', async () => {
+    const w = world(EMPTY);
+    const boss = await w.subscribe(person('boss', true));
+    const key = await w.subscribe(KEY);
+    const got = await w.crash();
+    expect([got(boss), got(key)]).toEqual([true, true]);
   });
 });

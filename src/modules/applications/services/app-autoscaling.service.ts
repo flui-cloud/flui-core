@@ -28,6 +28,7 @@ import {
 } from './application-manifest-generator.service';
 import { systemReplicasRefusal } from '../schedulers/platform-api-sizing';
 import { applyAppManifest } from '../utils/app-manifest-scope';
+import { assertMayStart } from '../../stacks/release-hold';
 
 const HPA_KIND = ApplicationResourceKind.HORIZONTAL_POD_AUTOSCALER as string;
 
@@ -147,6 +148,7 @@ export class AppAutoscalingService {
     actor?: { id?: string; name?: string },
   ): Promise<AppAutoscalingDto> {
     const app = await this.appOrFail(appId);
+    await assertMayStart(this.clusters.manager, app);
     const before = rangeOf(app.scaling);
     const scaling = nextScaling(app, dto);
     await this.applications.update(app.id, { scaling });

@@ -6,7 +6,9 @@ import {
   OperationStatus,
   OperationType,
 } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
+import { ApplicationEntity } from '../entities/application.entity';
 import { ApplicationEventsGateway } from '../gateway/application-events.gateway';
+import { assertNotStoppedForCopy } from '../../stacks/release-hold';
 import { describeError } from '../../shared/utils/error.util';
 
 export interface AppOperationContext {
@@ -34,7 +36,7 @@ export class AppOperationRunner {
    * with its id at once and the work reports into it through `run`.
    */
   async open(ctx: AppOperationContext): Promise<InfrastructureOperationEntity> {
-    return this.operationRepository.save(
+    const operation = await this.operationRepository.save(
       this.operationRepository.create({
         operationType: ctx.operationType,
         status: OperationStatus.PENDING,
@@ -48,6 +50,18 @@ export class AppOperationRunner {
         metadata: { appId: ctx.appId, ...ctx.metadata },
       }),
     );
+    try {
+      const { manager } = this.operationRepository;
+      const app = await manager.findOne(ApplicationEntity, {
+        where: { id: ctx.appId },
+        select: { id: true, stackId: true },
+      });
+      if (app) await assertNotStoppedForCopy(manager, app);
+    } catch (error) {
+      await this.failIfPending(operation.id, error);
+      throw error;
+    }
+    return operation;
   }
 
   async run<T>(

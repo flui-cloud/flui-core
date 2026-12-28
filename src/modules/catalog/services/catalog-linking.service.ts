@@ -10,6 +10,8 @@ import {
   LinkedEnvError,
   resolveLinkedEnvEntries,
 } from '../../attached-services/attached-service-env.core';
+import { assertSameSpace } from '../../stacks/stack-errors';
+import { CatalogInstallEntity } from '../entities/catalog-install.entity';
 import { BlockConnectionUrlService } from './block-connection-url.service';
 import { ApplicationEnvVar } from '../../applications/interfaces/source-config.interface';
 
@@ -38,7 +40,7 @@ export class CatalogLinkingService {
   ) {}
 
   async resolveLinkedEnv(
-    clientClusterId: string,
+    client: Pick<CatalogInstallEntity, 'clusterId' | 'stackInstanceId'>,
     linkedInstallId: string,
     linkedBlocks: CatalogLinkedBuildingBlock[],
   ): Promise<ResolvedLinkedEnv[]> {
@@ -48,11 +50,18 @@ export class CatalogLinkingService {
         `Linked building-block install ${linkedInstallId} not found`,
       );
     }
-    if (bbInstall.clusterId !== clientClusterId) {
+    if (bbInstall.clusterId !== client.clusterId) {
       throw new BadRequestException(
-        `Cross-cluster linking not supported: client on ${clientClusterId}, BB on ${bbInstall.clusterId}`,
+        `Cross-cluster linking not supported: client on ${client.clusterId}, BB on ${bbInstall.clusterId}`,
       );
     }
+    assertSameSpace(
+      {
+        name: bbInstall.displayName,
+        stackInstanceId: bbInstall.stackInstanceId,
+      },
+      client,
+    );
     if (!bbInstall.applicationIds?.length) {
       throw new BadRequestException(
         `Linked building-block ${bbInstall.id} has no application yet (still installing?)`,

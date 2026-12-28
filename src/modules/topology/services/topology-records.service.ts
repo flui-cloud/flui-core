@@ -11,12 +11,14 @@ import {
   WireGuardPeerStatus,
 } from '../../infrastructure/networking/entities/wireguard-peer.entity';
 import { ProjectEntity } from '../../projects/entities/project.entity';
+import { StackEntity } from '../../stacks/entities/stack.entity';
 import { TopologyAppDto, TopologyProjectDto } from '../dto/topology.dto';
 import {
   AppRecord,
   InstallRecord,
   installIdOf,
 } from '../utils/topology-enrich.util';
+import { SavedStackRecord } from '../utils/topology-saved-stacks.util';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,6 +38,8 @@ export class TopologyRecordsService {
     private readonly firewallRepo: Repository<ClusterFirewallEntity>,
     @InjectRepository(WireGuardPeerEntity)
     private readonly peerRepo: Repository<WireGuardPeerEntity>,
+    @InjectRepository(StackEntity)
+    private readonly stackRepo: Repository<StackEntity>,
   ) {}
 
   async appRecords(apps: TopologyAppDto[]): Promise<Map<string, AppRecord>> {
@@ -49,6 +53,8 @@ export class TopologyRecordsService {
         'name',
         'deletedAt',
         'projectId',
+        'stackId',
+        'stackInstanceId',
         'slug',
         'exposure',
         'metadata',
@@ -69,6 +75,20 @@ export class TopologyRecordsService {
     const rows = await this.installRepo.find({
       where: { id: In(ids), deletedAt: IsNull() },
       select: ['id', 'displayName', 'resolvedFqdn'],
+    });
+    return new Map(rows.map((r) => [r.id, r]));
+  }
+
+  async stackRecords(
+    records: Map<string, AppRecord>,
+  ): Promise<Map<string, SavedStackRecord>> {
+    const ids = [
+      ...new Set([...records.values()].map((r) => r.stackId)),
+    ].filter((id): id is string => !!id);
+    if (!ids.length) return new Map();
+    const rows = await this.stackRepo.find({
+      where: { id: In(ids), deletedAt: IsNull() },
+      select: ['id', 'name', 'clusterId'],
     });
     return new Map(rows.map((r) => [r.id, r]));
   }

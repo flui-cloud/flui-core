@@ -2,6 +2,11 @@ import {
   REPLICATED_POOL_FILE,
   REPLICATED_VOLUME_GROUP,
 } from '../../../replicated-volumes/replicated-volumes.constants';
+import {
+  ISOLATION_RULE_REMOVAL,
+  ISOLATION_UNITS,
+} from '../../../node-maintenance/server-isolation.core';
+import { FLUI_K3S_SETTINGS_REMOVAL } from './join-tokens.util';
 
 export const GIVE_BACK_MARK = {
   notRoot: 'FLUI_GIVE_BACK_NOT_ROOT',
@@ -15,6 +20,7 @@ const FLUI_UNITS = [
   'flui-node-status.service',
   'flui-metadata-guard.timer',
   'flui-metadata-guard.service',
+  ...ISOLATION_UNITS,
   'flui-local-direct-io.service',
   'flui-replicated-pool.service',
   'flui-firewall.service',
@@ -49,6 +55,7 @@ else
   rm -rf /etc/rancher/node
   rmdir /var/lib/rancher >/dev/null 2>&1
 fi
+${FLUI_K3S_SETTINGS_REMOVAL.join('\n')}
 
 say "Stopping Flui's services and the Flui network"
 for u in ${FLUI_UNITS.join(' ')}; do
@@ -60,6 +67,7 @@ ip link delete flui0 >/dev/null 2>&1
 rm -f /etc/wireguard/flui0.conf /etc/wireguard/flui0.conf.new /etc/wireguard/flui0.key /etc/wireguard/flui0.pub
 rm -f /etc/cron.d/flui-wg-reresolve /usr/local/sbin/flui-wg-reresolve /usr/local/sbin/flui-local-direct-io /usr/local/sbin/flui-replicated-pool
 rm -rf /usr/local/lib/flui
+${ISOLATION_RULE_REMOVAL}
 systemctl daemon-reload >/dev/null 2>&1
 
 say "Removing Flui's firewall"

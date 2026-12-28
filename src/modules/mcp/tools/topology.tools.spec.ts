@@ -50,7 +50,7 @@ describe('topology_get', () => {
 
   it('reads the whole fleet with what needs attention', async () => {
     const { paths, body } = await call({});
-    expect(paths).toEqual(['/topology']);
+    expect(paths).toEqual(['/topology?stacks=true']);
     expect(body.focus).toBe('fleet');
     expect(body.clusters.map((c: { name: string }) => c.name)).toEqual([
       'production',
@@ -68,7 +68,7 @@ describe('topology_get', () => {
 
   it('asks for the platform apps only when told to', async () => {
     const { paths } = await call({ system: 'true' });
-    expect(paths).toEqual(['/topology?system=1']);
+    expect(paths).toEqual(['/topology?stacks=true&system=1']);
   });
 
   it('focuses one app, with who calls it, what it talks to and where it runs', async () => {

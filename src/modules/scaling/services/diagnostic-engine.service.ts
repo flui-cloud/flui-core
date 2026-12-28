@@ -19,6 +19,8 @@ export interface DiagnosticInput {
   pod: k8s.V1Pod;
   app: ApplicationEntity;
   kubeconfig: string;
+  /** What was written before this is not quoted. */
+  linesFrom?: Date | null;
 }
 
 type PartialDiagnosis = Omit<
@@ -348,6 +350,8 @@ export class DiagnosticEngineService {
         input.pod.metadata?.namespace ?? 'default',
         cs.name,
         200,
+        undefined,
+        input.linesFrom,
       );
     } catch (err) {
       this.logger.debug(

@@ -13,6 +13,11 @@ import { ContinuousBackupEngineRegistry } from './continuous-backup-engine.regis
 import { DestinationRole } from '../enums/destination-role.enum';
 import { BackupDestinationsService } from './backup-destinations.service';
 import {
+  imageServerVersion,
+  restoreVersionProblem,
+  uncheckedVersionNote,
+} from '../utils/engine-version.util';
+import {
   cryptEnv,
   isCryptSummary,
   restorePasswords,
@@ -183,10 +188,12 @@ export class RebuildDataRestorer {
     }
 
     await engine.awaitWritable?.(applicationId);
+    let tables: number | null;
     try {
-      await engine.loadIntoRestored(applicationId, {
+      tables = await engine.loadIntoRestored(applicationId, {
         sourceAppId: applicationId,
         engineRef: artifact.engineRef,
+        engineVersion: artifact.engineVersion,
         destination,
       });
     } catch (err) {
@@ -198,6 +205,9 @@ export class RebuildDataRestorer {
     this.logger.log(
       `[rebuild] ${applicationId}: loaded the dump ${artifact.engineRef}`,
     );
+    if (tables === 0) {
+      return `database: the dump ${artifact.engineRef} holds no tables, so the database came back empty`;
+    }
     return (
       `database: loaded the dump ${artifact.engineRef}; anything written ` +
       'after it was taken is not in it'
@@ -254,6 +264,21 @@ export class RebuildDataRestorer {
     const engine = this.engines.forEngine(artifact.engine ?? policy.engine);
     if (engine.loadIntoRestored) {
       return databaseDumpOutcome(artifact.engineRef);
+    }
+    const versions = {
+      engine: engine.engine,
+      backup: artifact.engineVersion,
+      server: imageServerVersion(app.imageRef),
+      loadedAsDump: false,
+    };
+    const problem = restoreVersionProblem(versions);
+    if (problem) {
+      if (dryRun) return emptyDatabase(problem);
+      throw new Error(problem);
+    }
+    const unchecked = uncheckedVersionNote(versions);
+    if (unchecked && !dryRun) {
+      this.logger.warn(`[rebuild] ${app.slug}: ${unchecked}`);
     }
     // Neither instant nor label: both engines read the absence as "newest
     // base, then every log after it". Naming the label pinned recovery to when

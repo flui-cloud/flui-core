@@ -1,4 +1,7 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import {
@@ -8,6 +11,7 @@ import {
   SHIPPER_CONTAINER,
 } from './mariadb-pitr.util';
 import {
+  LISTING_FAILED,
   NO_SHIPPER_FOR_BASE,
   RepositoryListing,
   SHIPPER_CONFIG_LATE,
@@ -222,12 +226,18 @@ export async function shippedEdgeCurrent(
   return shippedEdgeWithinTolerance(out);
 }
 
+/** Throws when the storage could not be read, which is not the same as empty. */
 export async function listRepository(
   k8s: MariadbPods,
   target: MariadbTarget,
 ): Promise<RepositoryListing> {
   const out = await execInShipper(k8s, target, listRepositoryScript()).catch(
-    () => '',
+    () => LISTING_FAILED,
   );
+  if (out.includes(LISTING_FAILED)) {
+    throw new ServiceUnavailableException(
+      'What this database has in its backup storage could not be read.',
+    );
+  }
   return parseRepositoryListing(out);
 }

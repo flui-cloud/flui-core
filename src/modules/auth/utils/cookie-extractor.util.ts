@@ -2,6 +2,9 @@ import { Request } from 'express';
 
 export const FLUI_SESSION_COOKIE = 'flui_session';
 
+/** Set on a request whose Flui session cookie must not identify the caller. */
+export const IGNORE_SESSION_COOKIE = Symbol('ignoreSessionCookie');
+
 /**
  * Reads the Flui session JWT from the `Cookie` header of a request to the
  * API's own host. Used by passport-jwt strategies so the cookie session (the
@@ -12,6 +15,7 @@ export const FLUI_SESSION_COOKIE = 'flui_session';
  * globally just for one cookie.
  */
 export function extractJwtFromFluiSessionCookie(req: Request): string | null {
+  if (req && IGNORE_SESSION_COOKIE in req) return null;
   const header = req?.headers?.cookie;
   if (!header || typeof header !== 'string') return null;
   for (const part of header.split(';')) {

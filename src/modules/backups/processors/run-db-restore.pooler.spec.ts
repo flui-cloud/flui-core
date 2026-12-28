@@ -6,7 +6,12 @@ import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status
 
 const SOURCE = 'eef3d3f8-0000-4000-8000-000000000001';
 
-function run(sourceApp: unknown, engineOver: Record<string, string> = {}) {
+function run(
+  sourceApp: unknown,
+  engineOver: Record<string, unknown> = {},
+  target: Record<string, string> = {},
+  again: { status?: string; standing?: unknown; loadFails?: boolean } = {},
+) {
   const calls: string[] = [];
   const artifact = {
     id: 'art-1',
@@ -35,12 +40,41 @@ function run(sourceApp: unknown, engineOver: Record<string, string> = {}) {
     }),
     ...engineOver,
   };
+  const access = {
+    forget: jest.fn(async (prefix: string) => {
+      if (prefix === 'FLUI_PG_') calls.push('forget');
+    }),
+    restart: jest.fn(async () => {
+      calls.push('restart');
+      return null;
+    }),
+  };
   const install = {
     id: 'inst-1',
     status: CatalogInstallStatus.RUNNING,
     applicationIds: ['new-app'],
   };
-  const installer = { install: jest.fn().mockResolvedValue({ install }) };
+  const installer = {
+    install: jest.fn().mockResolvedValue({ install }),
+    uninstall: jest.fn(async () => {
+      calls.push('uninstall');
+    }),
+  };
+  const installs = {
+    findOne: jest.fn().mockResolvedValue(install),
+    find: jest.fn(async () =>
+      again.standing
+        ? [again.standing]
+        : installer.install.mock.calls.length
+          ? [install]
+          : [],
+    ),
+    update: jest.fn(),
+  };
+  const apps = {
+    findOne: jest.fn().mockResolvedValue(sourceApp),
+    save: jest.fn(),
+  };
   const poolers = {
     bringUp: jest.fn(async () => {
       calls.push('pooler');
@@ -49,21 +83,19 @@ function run(sourceApp: unknown, engineOver: Record<string, string> = {}) {
   };
   const processor = new RunDbRestoreProcessor(
     { update: jest.fn() } as never,
-    {
-      findOne: jest.fn().mockResolvedValue(sourceApp),
-      save: jest.fn(),
-    } as never,
-    { findOne: jest.fn().mockResolvedValue(install), save: jest.fn() } as never,
+    apps as never,
+    installs as never,
     { findOne: jest.fn().mockResolvedValue(null) } as never,
     {
       findById: jest.fn().mockResolvedValue({
         id: 'rj-1',
+        status: again.status,
         artifactId: 'art-1',
         userId: 'u1',
         sourceDestinationId: 'dest-1',
         recoveryTargetTime: null,
         targetSelector: {
-          newInstall: { name: 'pg-restored', clusterId: 'c1' },
+          newInstall: { name: 'pg-restored', clusterId: 'c1', ...target },
         },
       }),
       update: jest.fn(),
@@ -76,11 +108,20 @@ function run(sourceApp: unknown, engineOver: Record<string, string> = {}) {
     { forEngine: jest.fn().mockReturnValue(engine) } as never,
     {
       findPublishedBySlug: jest.fn().mockResolvedValue({
-        manifest: { spec: { env: [{ name: 'FLUI_PG_RESTORE' }] } },
+        manifest: {
+          spec: {
+            image: {
+              repository: 'ghcr.io/flui-cloud/flui-postgres',
+              tag: '17',
+            },
+            env: [{ name: 'FLUI_PG_RESTORE' }],
+          },
+        },
       }),
     } as never,
     installer as never,
     poolers as never,
+    access as never,
   );
   const done = processor.handle({
     data: { restoreJobId: 'rj-1', operationId: 'op-1' },
@@ -92,7 +133,7 @@ function run(sourceApp: unknown, engineOver: Record<string, string> = {}) {
         { options?: unknown },
       ]
     )[1].options;
-  return { done, options, poolers, calls };
+  return { processor, done, options, poolers, calls, installer, access, apps };
 }
 
 describe('a restored PostgreSQL and the pooler', () => {
@@ -135,6 +176,78 @@ describe('a restored PostgreSQL and the pooler', () => {
     });
     await r.done;
     expect(r.poolers.bringUp).toHaveBeenCalledWith('new-app');
-    expect(r.calls).toEqual(['primary', 'pooler']);
+    expect(r.calls[0]).toBe('primary');
+    expect(r.calls.at(-1)).toBe('pooler');
+  });
+});
+
+it('installs a restored database in the project the restore names', async () => {
+  const r = run({ id: SOURCE, env: [] }, {}, { projectId: 'p-shop' });
+  await r.done;
+  expect(r.installer.install.mock.calls[0]).toContainEqual(
+    expect.objectContaining({ projectId: 'p-shop' }),
+  );
+});
+
+describe('the keys a restored database read its backup with', () => {
+  it('are taken back before anything else uses it, and its row is never written whole', async () => {
+    const r = run(null);
+    await r.done;
+    expect(r.calls).toEqual(['primary', 'forget', 'restart', 'pooler']);
+    expect(r.access.forget).toHaveBeenCalledWith('FLUI_PG_', 'inst-1', [
+      'new-app',
+    ]);
+    expect(r.apps.save).not.toHaveBeenCalled();
+  });
+
+  it('are taken back also when the restore fails', async () => {
+    const r = run(null, {
+      reconcileAfterRestore: undefined,
+      loadIntoRestored: jest.fn().mockRejectedValue(new Error('It is damaged')),
+    });
+    await expect(r.done).rejects.toThrow(/damaged.*is being removed/s);
+    expect(r.calls).toEqual(['forget', 'uninstall']);
+  });
+});
+
+describe('a restore handed over after Flui was stopped', () => {
+  it('goes on with the database it had already made', async () => {
+    const standing = { id: 'inst-1', status: 'installing' };
+    const r = run(null, {}, {}, { status: 'restoring', standing });
+    await r.done;
+    expect(r.installer.install).not.toHaveBeenCalled();
+    expect(r.calls).toContain('pooler');
+  });
+
+  it('makes one when it had not got that far', async () => {
+    const r = run(null, {}, {}, { status: 'restoring' });
+    await r.done;
+    expect(r.installer.install).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['completed', 'failed'])(
+    'does nothing when it was %s',
+    async (status) => {
+      const r = run(null, {}, {}, { status });
+      await r.done;
+      expect(r.installer.install).not.toHaveBeenCalled();
+      expect(r.calls).toEqual([]);
+    },
+  );
+
+  it.each<[string, string, number, number]>([
+    ['is picked up again when the queue dropped it', 'restoring', 0, 1],
+    ['is left alone once it is over', 'completed', 0, 0],
+    ['is picked up to be closed when it was dropped often', 'restoring', 5, 1],
+  ])('%s', async (_what, status, timesDropped, retries) => {
+    const r = run(null, {}, {}, { status });
+    await r.done;
+    const job = {
+      data: { restoreJobId: 'rj-1', operationId: 'op-1', timesDropped },
+      update: jest.fn(),
+      retry: jest.fn(),
+    };
+    await r.processor.takenUpAgain(job as never);
+    expect(job.retry).toHaveBeenCalledTimes(retries);
   });
 });

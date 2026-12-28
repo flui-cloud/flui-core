@@ -30,6 +30,7 @@ import { FluiRegistryClientService } from './services/flui-registry-client.servi
 import { FluiRegistryDeploymentService } from './services/flui-registry-deployment.service';
 import { FluiRegistryPublisherService } from './services/flui-registry-publisher.service';
 import { RegistryCredentialsService } from './services/registry-credentials.service';
+import { RegistryImageCopyService } from './services/registry-image-copy.service';
 import { RegistrySigningKeyService } from './services/registry-signing-key.service';
 import { RegistryTokenService } from './services/registry-token.service';
 import { RegistryUsageService } from './services/registry-usage.service';
@@ -74,6 +75,7 @@ import { PrometheusQueryService } from '../observability/services/prometheus-que
     RegistryTokenService,
     FluiRegistryPublisherService,
     FluiRegistryClientService,
+    RegistryImageCopyService,
     FluiRegistryDeploymentService,
     RegistryStorageService,
     RegistrySettingService,
@@ -89,6 +91,7 @@ import { PrometheusQueryService } from '../observability/services/prometheus-que
     FLUI_REGISTRY_CONFIG,
     FluiRegistryPublisherService,
     FluiRegistryClientService,
+    RegistryImageCopyService,
     RegistryCredentialsService,
     RegistrySigningKeyService,
   ],

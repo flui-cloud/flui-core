@@ -56,4 +56,20 @@ describe('TerminalTargetResolver', () => {
     const agent = { ...user, scopes: ['mcp:infra:read'] };
     await expect(resolver.resolve(agent as never, 'srv-1')).resolves.toBeNull();
   });
+
+  it.each([{ projectIds: ['p-shop'] }, { applicationIds: ['app-1'] }])(
+    'refuses a key limited to %p: a node runs every application',
+    async (limits) => {
+      const resolver = resolverHolding([
+        IAM_PERMISSION.CLUSTER_MANAGE,
+        IAM_PERMISSION.DATA_ACCESS,
+      ]);
+      await expect(
+        resolver.resolve(
+          { ...user, isAdmin: true, ...limits } as never,
+          'srv-1',
+        ),
+      ).resolves.toBeNull();
+    },
+  );
 });

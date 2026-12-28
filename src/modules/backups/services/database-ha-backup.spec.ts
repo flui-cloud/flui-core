@@ -2,6 +2,7 @@ jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
 
 import { BadRequestException } from '@nestjs/common';
+import { dumpTargetOf } from './dump-target.util';
 import { PostgresDumpService } from './logical-dump.service';
 import { PgBackrestService } from './pgbackrest.service';
 
@@ -82,6 +83,40 @@ describe('backing up a highly available Postgres', () => {
       env: credentials,
     });
   });
+
+  it.each(['copying', 'failed'])(
+    'reads the single instance, not a copy of it, while that is what serves: %s',
+    async (state) => {
+      const single = {
+        status: { phase: 'Running' },
+        spec: { containers: [{ name: 'orders-db', image: 'single' }] },
+      };
+      const listResourcesByLabel = async (
+        _k: string,
+        kind: string,
+        _ns: string,
+        selector: string,
+      ) =>
+        kind === 'Pod'
+          ? selector.includes('!cnpg.io/cluster')
+            ? [single]
+            : [{ ...single, spec: { containers: [{ name: 'postgres' }] } }]
+          : ['orders-db-ha-r', 'orders-db-svc'].map((name) => ({
+              metadata: { name },
+            }));
+      const target = await dumpTargetOf(
+        { listResourcesByLabel } as never,
+        'kc',
+        { ...app, databaseHa: { ...app.databaseHa, state } } as never,
+        { defaultPort: 5432 },
+      );
+      expect(target).toMatchObject({
+        container: 'orders-db',
+        host: 'orders-db-svc.ns.svc.cluster.local',
+        labelSelector: 'flui-app-id=a1,!cnpg.io/cluster',
+      });
+    },
+  );
 
   it('leaves log shipping to pgBackRest only on a single instance', async () => {
     const service = new PgBackrestService(

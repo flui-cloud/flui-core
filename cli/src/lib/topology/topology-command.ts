@@ -80,7 +80,9 @@ function client(flags: TopologyFlags): ApiClient {
 }
 
 const fetchSnapshot = (api: ApiClient, system: boolean) =>
-  api.get<Snapshot>(`/topology${system ? '?system=1' : ''}`);
+  api.get<Snapshot>(
+    `/topology${system ? '?stacks=true&system=1' : '?stacks=true'}`,
+  );
 
 function sliceOf(t: Snapshot, screen: TopologyScreen): unknown {
   switch (screen.type) {

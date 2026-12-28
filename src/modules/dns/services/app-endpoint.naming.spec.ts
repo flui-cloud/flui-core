@@ -103,6 +103,21 @@ describe('AppEndpointService.createEndpoint — names and zones a guest cannot b
   });
 });
 
+describe('AppEndpointService.createEndpoint — with access rules', () => {
+  it('is written once, with its rules and their path already on it', async () => {
+    const { service, save } = build({ shared: null });
+    const rules = { path: '/hooks', allowIps: ['203.0.113.0/24'] };
+
+    await service.createEndpoint('c-sandbox', dto, rules);
+
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][0]).toMatchObject({
+      gatewayConfig: rules,
+      routePath: '/hooks',
+    });
+  });
+});
+
 describe('AppEndpointService.createEndpoint — where an application is published', () => {
   it('names a guest application under the installation-wide subdomain', async () => {
     const { service } = build({ shared: 'demo.dawit.blog' });

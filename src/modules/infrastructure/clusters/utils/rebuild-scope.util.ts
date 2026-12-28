@@ -28,8 +28,13 @@ export function isDeletedApp(app: ApplicationEntity): boolean {
   return !!app.deletedAt || app.status === ApplicationStatus.DELETED;
 }
 
+/** Made for a temporary instance, which stays recorded on the cluster it was opened on. */
+export function isTemporary(app: ApplicationEntity): boolean {
+  return !!app.stackInstanceId && !isDeletedApp(app);
+}
+
 export function isRebuildable(app: ApplicationEntity): boolean {
-  return !isPlatformComponent(app) && !isDeletedApp(app);
+  return !isPlatformComponent(app) && !isDeletedApp(app) && !isTemporary(app);
 }
 
 export function parseCpuMillis(value?: string): number {

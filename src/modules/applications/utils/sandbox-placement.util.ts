@@ -1,17 +1,7 @@
 import { CreateApplicationDto } from '../dto/create-application.dto';
 import { UpdateApplicationDto } from '../dto/update-application.dto';
 import { ApplicationCategory } from '../enums/application-category.enum';
-
-/** Label keys the platform reads to find and own an application's objects. */
-const RESERVED_LABEL =
-  /^(app$|app\.kubernetes\.io\/|flui-|flui\.cloud\/|pod-security\.kubernetes\.io\/)/;
-
-const ownLabels = (labels?: Record<string, string>) =>
-  labels
-    ? Object.fromEntries(
-        Object.entries(labels).filter(([key]) => !RESERVED_LABEL.test(key)),
-      )
-    : labels;
+import { dropPlatformKeys } from './platform-keys.util';
 
 /**
  * What a sandbox guest may decide about its own application. Placement (which
@@ -28,7 +18,7 @@ export function stripSandboxPlacementFields(dto: CreateApplicationDto): void {
   delete dto.projectId;
   delete dto.companions;
   delete dto.metadata;
-  dto.labels = ownLabels(dto.labels);
+  dropPlatformKeys(dto);
   if (dto.workloadKind === 'DaemonSet') delete dto.workloadKind;
   if (dto.category === ApplicationCategory.SYSTEM)
     dto.category = ApplicationCategory.USER;
@@ -45,7 +35,7 @@ export function stripSandboxUpdateFields(dto: UpdateApplicationDto): void {
   delete (dto as { category?: unknown }).category;
   delete (dto as { dedicatedNodeName?: unknown }).dedicatedNodeName;
   delete (dto as { allowMasterPlacement?: unknown }).allowMasterPlacement;
-  if (dto.labels) dto.labels = ownLabels(dto.labels);
+  dropPlatformKeys(dto);
   const volumes = (dto as { volumes?: Array<Record<string, unknown>> }).volumes;
   if (volumes) {
     (dto as { volumes?: unknown }).volumes = volumes.map(

@@ -7,6 +7,7 @@ import { BullModule } from '@nestjs/bull';
 import { ConfigModule } from '@nestjs/config';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
 import { InfrastructureOperationEntity } from '../infrastructure/servers/entities/infrastructure-operations.entity';
+import { AppRevisionEntity } from '../applications/entities/app-revision.entity';
 import { ApplicationEntity } from '../applications/entities/application.entity';
 import { ApplicationsModule } from '../applications/applications.module';
 import { UserEntity } from '../auth/entities/user.entity';
@@ -35,6 +36,7 @@ import { RestoreJobRepository } from './repositories/restore-job.repository';
 import { BackupDestinationsService } from './services/backup-destinations.service';
 import { DestinationReleaseService } from './services/destination-release.service';
 import { BackupPoliciesService } from './services/backup-policies.service';
+import { ArtifactAccessService } from './services/artifact-access.service';
 import { BackupJobsService } from './services/backup-jobs.service';
 import { BackupActivityService } from './services/backup-activity.service';
 import { RestoreJobsService } from './services/restore-jobs.service';
@@ -45,6 +47,9 @@ import { AlertEventEntity } from '../observability/entities/alert-event.entity';
 
 import { ReplicateBackupProcessor } from './processors/replicate-backup.processor';
 import { RunDbBackupProcessor } from './processors/run-db-backup.processor';
+import { RestoreAccessService } from './services/restore-access.service';
+import { RestoreProgressService } from './services/restore-progress.service';
+import { RestoreEntryService } from './services/restore-entry.service';
 import { RunDbRestoreProcessor } from './processors/run-db-restore.processor';
 import { HealthCheckProcessor } from './processors/health-check.processor';
 
@@ -73,6 +78,7 @@ import { QuickSetupService } from './services/quick-setup.service';
 import { QuickSetupProcessor } from './processors/quick-setup.processor';
 import { BillingEstimatorService } from './services/billing-estimator.service';
 import { BackupPolicyScheduler } from './schedulers/backup-policy.scheduler';
+import { LastBackupsService } from './services/last-backups.service';
 import { BackupRetentionSweeper } from './schedulers/backup-retention.sweeper';
 import { RunVolumeCopyProcessor } from './processors/run-volume-copy.processor';
 import { MariadbPitrService } from './services/mariadb-pitr.service';
@@ -108,6 +114,7 @@ import { UninstallVeleroProcessor } from './processors/uninstall-velero.processo
 import { VeleroUninstallController } from './controllers/velero-uninstall.controller';
 import { PgBackrestHaService } from './services/pgbackrest-ha.service';
 import { DatabaseHaBackupHandoverService } from './services/database-ha-backup-handover.service';
+import { BackupOriginService } from './services/backup-origin.service';
 import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgbackrest-plugin-installer.service';
 
 @Module({
@@ -127,6 +134,7 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
       ClusterNodeEntity,
       InfrastructureOperationEntity,
       ApplicationEntity,
+      AppRevisionEntity,
       CatalogInstallEntity,
       ClusterDnsZoneEntity,
       UserEntity,
@@ -165,6 +173,7 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     BackupPolicyRepository,
     BackupJobRepository,
     BackupArtifactRepository,
+    ArtifactAccessService,
     RestoreJobRepository,
     BackupDestinationsService,
     DestinationReleaseService,
@@ -178,12 +187,16 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     ReplicateBackupProcessor,
     RunDbBackupProcessor,
     RunDbRestoreProcessor,
+    RestoreAccessService,
+    RestoreProgressService,
+    RestoreEntryService,
     HealthCheckProcessor,
     QuickSetupService,
     QuickSetupProcessor,
     BillingEstimatorService,
     BackupPolicyScheduler,
     BackupRetentionSweeper,
+    LastBackupsService,
     RunVolumeCopyProcessor,
     MariadbPitrService,
     PostgresDumpService,
@@ -196,6 +209,7 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     PgBackrestHaService,
     PgbackrestPluginInstallerService,
     DatabaseHaBackupHandoverService,
+    BackupOriginService,
     PgLegacyRepoRetirer,
     PlaintextRetirementService,
     DestinationPlacementValidator,
@@ -223,6 +237,10 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     UninstallVeleroProcessor,
   ],
   exports: [
+    LastBackupsService,
+    BackupArtifactRepository,
+    BackupDestinationRepository,
+    ContinuousBackupEngineRegistry,
     BackupDestinationsService,
     DestinationReleaseService,
     BackupPoliciesService,

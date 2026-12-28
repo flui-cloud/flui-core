@@ -20,6 +20,7 @@ describe('SecurityOverviewService', () => {
     findOne: jest.fn().mockResolvedValue(null),
     count: jest.fn().mockResolvedValue(0),
   });
+  const apps = { find: jest.fn() };
   const service = new SecurityOverviewService(
     repo([{ id: 'c1', name: 'control', nodes: [] }]) as never,
     repo(null) as never,
@@ -32,6 +33,7 @@ describe('SecurityOverviewService', () => {
     { listNodes: jest.fn() } as never,
     { decrypt: jest.fn() } as never,
     { signIns: jest.fn().mockResolvedValue(NO_SIGN_INS) } as never,
+    apps as never,
   );
 
   beforeEach(() => {
@@ -58,6 +60,38 @@ describe('SecurityOverviewService', () => {
     expect(o.nodeHygiene).toBeUndefined();
     expect(o.clusters).toBeUndefined();
     expect(o.access?.state).toBe('ok');
+  });
+});
+
+describe('SecurityOverviewService.boundaries', () => {
+  it('names the applications and what is wrong, never a value', async () => {
+    const find = jest.fn().mockResolvedValue([
+      {
+        id: 'app-1',
+        slug: 'web',
+        category: 'user',
+        clusterId: 'c1',
+        env: [
+          { name: 'TOKEN', value: 'plain-value' },
+          {
+            name: 'CERT',
+            externalSecretRef: { secretName: 'wildcard-tls', key: 'tls.key' },
+          },
+        ],
+        labels: { app: 'other-value' },
+        metadata: {},
+      },
+    ]);
+    const service = new (SecurityOverviewService as unknown as new (
+      ...args: unknown[]
+    ) => SecurityOverviewService)(...new Array<undefined>(11).fill(undefined), {
+      find,
+    });
+    const review = await service.boundaries();
+    expect(review.foreignSecrets).toMatchObject([{ id: 'app-1', slug: 'web' }]);
+    expect(review.reservedLabels).toMatchObject([{ id: 'app-1' }]);
+    expect(JSON.stringify(review)).not.toMatch(/plain-value|other-value/);
+    expect(find.mock.calls[0][0].where).toHaveProperty('deletedAt');
   });
 });
 
@@ -128,6 +162,7 @@ describe('SecurityOverviewService.releasedExposure', () => {
           },
         }),
       } as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,

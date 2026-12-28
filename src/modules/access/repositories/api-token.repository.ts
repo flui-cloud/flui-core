@@ -110,6 +110,10 @@ export class ApiTokenRepository {
   ): Promise<ApiTokenEntity[]> {
     return this.apiTokenRepo.find({
       where: { provider, is_active: true, purpose },
+      // Replacing one of these keys saves the new one before the old is gone.
+      ...(purpose === CredentialPurpose.COMPUTE
+        ? {}
+        : { order: { created_at: 'DESC' as const } }),
     });
   }
 }

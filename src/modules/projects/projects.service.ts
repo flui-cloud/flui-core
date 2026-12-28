@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import { ProjectEntity } from './entities/project.entity';
 import { ApplicationEntity } from '../applications/entities/application.entity';
 import { CreateProjectDto } from './dto/create-project.dto';
@@ -17,6 +19,31 @@ import {
 } from '../applications/utils/k8s-namespace.util';
 import { ownerUserIdFor } from '../applications/utils/application-owner.util';
 import { ProjectSpacesService } from './project-spaces.service';
+import {
+  StackInstanceState,
+  isWanted,
+} from '../stacks/core/stack-instance-state.core';
+import {
+  InstanceLimits,
+  aboveInstallation,
+  givenLimits,
+  installationLimits,
+} from '../stacks/core/instance-limits.core';
+import {
+  STACK_INSTANCE_SETTINGS_ROW,
+  StackInstanceSettingsEntity,
+} from '../stacks/entities/stack-instance-settings.entity';
+import { StackInstanceEntity } from '../stacks/entities/stack-instance.entity';
+import { hasInstances, leftBehindBy } from '../stacks/removal/removal-errors';
+import {
+  askThoseConfirmed,
+  standingIn,
+} from '../stacks/repositories/standing-instances';
+import {
+  instanceElsewhere,
+  instanceLeaving,
+  instanceNotFound,
+} from '../stacks/stack-errors';
 
 export const PROJECT_MOVE_REFUSED_CODE = 'PROJECT_MOVE_REFUSED';
 export const PROJECT_NOT_EMPTY_CODE = 'PROJECT_NOT_EMPTY';
@@ -25,6 +52,8 @@ export const PROJECT_SPACE_NOT_REMOVED_CODE = 'PROJECT_SPACE_NOT_REMOVED';
 export interface ProjectPlacement {
   project: ProjectEntity;
   namespace: string;
+  /** Set when the space is the one of a temporary instance. */
+  instance?: StackInstanceEntity;
 }
 
 @Injectable()
@@ -35,6 +64,11 @@ export class ProjectsService {
     @InjectRepository(ApplicationEntity)
     private readonly apps: Repository<ApplicationEntity>,
     private readonly spaces: ProjectSpacesService,
+    @InjectRepository(StackInstanceEntity)
+    private readonly instances?: Repository<StackInstanceEntity>,
+    @Optional()
+    @InjectRepository(StackInstanceSettingsEntity)
+    private readonly instanceSettings?: Repository<StackInstanceSettingsEntity>,
   ) {}
 
   list(): Promise<ProjectEntity[]> {
@@ -63,7 +97,43 @@ export class ProjectsService {
     if (dto.description !== undefined)
       project.description = dto.description ?? null;
     if (dto.color !== undefined) project.color = dto.color ?? null;
+    if (dto.instanceLimits !== undefined) {
+      project.instanceLimits = dto.instanceLimits
+        ? await this.withinInstallation(
+            dto.instanceLimits,
+            project.instanceLimits,
+          )
+        : null;
+    }
     return this.projects.save(project);
+  }
+
+  /** The person has to know which limit is too high; it is never lowered in silence. */
+  private async withinInstallation(
+    given: Partial<InstanceLimits>,
+    before: Partial<InstanceLimits> | null,
+  ): Promise<Partial<InstanceLimits>> {
+    const asked = givenLimits(given, 'project');
+    const row = await this.instanceSettings?.findOne({
+      where: { id: STACK_INSTANCE_SETTINGS_ROW },
+    });
+    const installation = installationLimits(row?.limits);
+    const above = aboveInstallation(installation, asked, before);
+    if (above) {
+      throw new BadRequestException(
+        `${above} cannot be above ${installation[above]}, the limit of this installation.`,
+      );
+    }
+    if (
+      asked.openAddresses &&
+      !before?.openAddresses &&
+      !installation.openAddresses
+    ) {
+      throw new BadRequestException(
+        'openAddresses cannot be on in a project while it is off for this installation. A project can only turn it off.',
+      );
+    }
+    return asked;
   }
 
   /**
@@ -72,11 +142,22 @@ export class ProjectsService {
    * nothing describes. Its spaces go with it, and until they have the name
    * stays taken: a new project with the same name would otherwise inherit
    * whatever was left in them.
+   *
+   * `instances` are the temporary instances the person confirmed go too. They
+   * are asked to, and the project is not deleted until they have: they are the
+   * answer, which is empty once it is.
    */
-  async remove(id: string): Promise<void> {
+  async remove(
+    id: string,
+    instances: string[] = [],
+  ): Promise<StackInstanceEntity[]> {
     const project = await this.get(id);
     const held = await this.apps.count({
-      where: { projectId: project.id, deletedAt: IsNull() },
+      where: {
+        projectId: project.id,
+        stackInstanceId: IsNull(),
+        deletedAt: IsNull(),
+      },
     });
     if (held > 0) {
       throw new ConflictException({
@@ -84,6 +165,23 @@ export class ProjectsService {
         message: `Project ${project.slug} still holds ${held} application(s). Delete them first.`,
       });
     }
+    const refusal = {
+      code: PROJECT_NOT_EMPTY_CODE,
+      what: `Project ${project.slug}`,
+    };
+    const abandoned = await this.abandonedIn(project.id);
+    if (abandoned.length) {
+      throw leftBehindBy(refusal.code, refusal.what, abandoned);
+    }
+    const leaving = this.instances
+      ? await askThoseConfirmed(
+          this.instances,
+          { projectId: project.id },
+          instances,
+          refusal,
+        )
+      : [];
+    if (leaving.length) return leaving;
     const { failed } = await this.spaces.removeAll(project);
     if (failed.length > 0) {
       throw new ServiceUnavailableException({
@@ -93,7 +191,17 @@ export class ProjectsService {
           .join(', ')}. Try again once the cluster answers.`,
       });
     }
-    await this.projects.delete(project.id);
+    try {
+      await this.projects.delete(project.id);
+    } catch (error) {
+      if (!heldByInstance(error)) throw error;
+      throw hasInstances(
+        refusal.code,
+        refusal.what,
+        await standingIn(this.instances, { projectId: project.id }),
+      );
+    }
+    return [];
   }
 
   /**
@@ -122,23 +230,66 @@ export class ProjectsService {
     const held = await this.apps.count({
       where: { projectId: project.id, deletedAt: IsNull() },
     });
-    if (held > 0) return;
+    if (held > 0 || (await this.temporaryInstancesOf(project.id)) > 0) return;
     const { failed } = await this.spaces.removeAll(project);
     if (failed.length === 0) await this.projects.delete(project.id);
   }
 
+  private async abandonedIn(projectId: string): Promise<StackInstanceEntity[]> {
+    if (!this.instances) return [];
+    return (await standingIn(this.instances, { projectId })).filter(
+      (i) => i.state === StackInstanceState.ABANDONED,
+    );
+  }
+
+  /** Those not confirmed gone, whatever is still in them. */
+  private async temporaryInstancesOf(projectId: string): Promise<number> {
+    return (
+      (await this.instances?.count({
+        where: { projectId, state: Not(StackInstanceState.REMOVED) },
+      })) ?? 0
+    );
+  }
+
   /**
    * Where an application lands: the project asked for, or the creator's
-   * personal one. The namespace follows from the project and nothing else.
+   * personal one. The namespace follows from the project and nothing else,
+   * unless it is made for a temporary instance: then it is that one's own.
    */
   async placementFor(input: {
     projectId?: string | null;
     userId?: string | null;
+    stackInstanceId?: string | null;
+    /** Checked against the instance; a project has a space on every cluster. */
+    clusterId?: string;
   }): Promise<ProjectPlacement> {
+    if (input.stackInstanceId) {
+      return this.placementInInstance(input.stackInstanceId, input);
+    }
     const project = input.projectId
       ? await this.get(input.projectId)
       : await this.defaultFor(input.userId);
     return { project, namespace: projectNamespace(project.slug) };
+  }
+
+  private async placementInInstance(
+    id: string,
+    asked: { projectId?: string | null; clusterId?: string },
+  ): Promise<ProjectPlacement> {
+    const instance = await this.instances?.findOne({ where: { id } });
+    if (!instance?.projectId) throw instanceNotFound();
+    if (!isWanted(instance.state)) throw instanceLeaving();
+    if (
+      (asked.projectId && asked.projectId !== instance.projectId) ||
+      (asked.clusterId && asked.clusterId !== instance.clusterId)
+    ) {
+      throw instanceElsewhere();
+    }
+    return {
+      project: await this.get(instance.projectId),
+      namespace: instance.namespace,
+      instance,
+    };
   }
 
   /**
@@ -262,4 +413,10 @@ export class ProjectsService {
     }
     return slug;
   }
+}
+
+/** One was made since they were looked at: the database keeps its project. */
+function heldByInstance(error: unknown): boolean {
+  const { driverError } = error as { driverError?: { constraint?: string } };
+  return driverError?.constraint === 'CHK_stack_instances_project';
 }

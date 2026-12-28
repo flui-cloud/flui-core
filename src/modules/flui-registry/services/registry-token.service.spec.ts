@@ -13,6 +13,7 @@ import {
   FluiRegistryConfig,
   registryRepositoryFor,
 } from '../flui-registry.config';
+import { previewImagesOf } from '../registry-image';
 import { RegistryCredentialsService } from './registry-credentials.service';
 import { RegistrySigningKeyService } from './registry-signing-key.service';
 import { RegistryTokenService } from './registry-token.service';
@@ -67,6 +68,7 @@ function harness(overrides: Partial<FluiRegistryConfig> = {}) {
     cacheImage: 'redis',
     keepTags: 3,
     appQuotaMb: 0,
+    forkQuotaMb: 5120,
     maxRequestMb: 0,
     rateAverage: 0,
     rateBurst: 0,
@@ -161,6 +163,29 @@ describe('registry tokens', () => {
         name: registryRepositoryFor(APP_A),
         actions: ['push'],
       },
+    ]);
+  });
+
+  it('opens the previews of an application and none of its releases to a preview credential', async () => {
+    const { tokens, credentials } = harness();
+    const [preview, push] = [
+      await credentials.issue(APP_A, 'preview'),
+      await credentials.issue(APP_A, 'push'),
+    ];
+    const previews = registryRepositoryFor(previewImagesOf(APP_A));
+    const scope = [
+      `repository:${previews}:pull,push`,
+      `repository:${registryRepositoryFor(APP_A)}:pull,push`,
+      `repository:${registryRepositoryFor(previewImagesOf(APP_B))}:pull,push`,
+    ];
+
+    const opened = async (credential: { username: string; password: string }) =>
+      claimsOf((await tokens.issue({ ...credential, scope })).token).access.map(
+        ({ name, actions }) => [name, actions],
+      );
+    expect(await opened(preview)).toEqual([[previews, ['pull', 'push']]]);
+    expect(await opened(push)).toEqual([
+      [registryRepositoryFor(APP_A), ['pull', 'push']],
     ]);
   });
 
@@ -275,5 +300,30 @@ describe('the space an application may take on the registry', () => {
     open.sizes.bytes = 10_000 * MB;
     const b = await open.credentials.issue(APP_A, 'push');
     await expect(open.tokens.issue({ ...b, scope })).resolves.toBeDefined();
+  });
+
+  it('lets a preview build push the images of forks, in a share that is never without a limit', async () => {
+    const { tokens, credentials, sizes } = harness({
+      appQuotaMb: 0,
+      forkQuotaMb: 100,
+    });
+    const asked = async (kind: 'preview' | 'push', images: string) => {
+      const { token } = await tokens.issue({
+        ...(await credentials.issue(APP_A, kind)),
+        scope: `repository:${registryRepositoryFor(images)}:pull,push`,
+      });
+      return claimsOf(token).access.map((a: { name: string }) => a.name);
+    };
+    const forks = `${APP_A}-forks`;
+    expect(await asked('preview', forks)).toEqual([
+      registryRepositoryFor(forks),
+    ]);
+    expect(await asked('push', forks)).toEqual([]);
+    expect(await asked('preview', `${APP_B}-forks`)).toEqual([]);
+
+    sizes.bytes = 100 * 1024 * 1024;
+    await expect(asked('preview', forks)).rejects.toThrow('100 MB');
+    expect(await asked('preview', `${APP_A}-previews`)).toHaveLength(1);
+    expect(await asked('push', APP_A)).toHaveLength(1);
   });
 });

@@ -4,6 +4,7 @@ import {
   SANDBOX_QUOTA_NAME,
 } from '../../shared/utils/quota-refusal.util';
 import { parseStorageQuantityToBytes } from '../../../common/utils/storage-quantity.util';
+import { buildSpaceLimits } from '../../infrastructure/shared/utils/space-limits.manifest';
 import { parseCpuMillis } from '../../infrastructure/clusters/utils/rebuild-scope.util';
 
 /**
@@ -163,66 +164,54 @@ function atMost(
   return parse(request) > parse(limit) ? limit : request;
 }
 
-/**
- * A ResourceQuota caps the tenancy; a LimitRange gives every container a ceiling
- * and a floor. Both are needed: without the LimitRange a single pod with no
- * limits of its own would swallow the whole quota, and a pod with no requests at
- * all would be admitted against a quota that counts requests.
- */
 export function buildSandboxQuotaManifests(
   namespace: string,
   quota: SandboxQuota = DEFAULT_SANDBOX_QUOTA,
 ): string {
-  return `apiVersion: v1
-kind: ResourceQuota
-metadata:
-  name: ${SANDBOX_QUOTA_NAME}
-  namespace: ${namespace}
-  labels:
-    app.kubernetes.io/managed-by: flui
-    flui.cloud/sandbox: "true"
-  annotations:
-    ${SANDBOX_QUOTA_FINGERPRINT}: "${sandboxQuotaFingerprint(quota)}"
-spec:
-  hard:
-    requests.cpu: "${quota.cpuRequest}"
-    limits.cpu: "${quota.cpuLimit}"
-    requests.memory: "${quota.memoryRequest}"
-    limits.memory: "${quota.memoryLimit}"
-    requests.storage: "${quota.storage}"
-    requests.ephemeral-storage: "${quota.ephemeralStorageRequest}"
-    limits.ephemeral-storage: "${quota.ephemeralStorageLimit}"
-    pods: "${quota.pods}"
-    services: "${quota.services}"
-    persistentvolumeclaims: "${quota.persistentVolumeClaims}"
-    services.nodeports: "0"
-    services.loadbalancers: "0"
----
-apiVersion: v1
-kind: LimitRange
-metadata:
-  name: ${SANDBOX_LIMIT_RANGE_NAME}
-  namespace: ${namespace}
-  labels:
-    app.kubernetes.io/managed-by: flui
-    flui.cloud/sandbox: "true"
-spec:
-  limits:
-    - type: Container
-      default:
-        cpu: "${quota.defaultContainerCpu}"
-        memory: "${quota.defaultContainerMemory}"
-        ephemeral-storage: "${quota.defaultContainerEphemeralStorage}"
-      defaultRequest:
-        cpu: "${atMost(quota.defaultContainerCpuRequest, quota.defaultContainerCpu, parseCpuMillis)}"
-        memory: "${atMost(quota.defaultContainerMemoryRequest, quota.defaultContainerMemory, parseStorageQuantityToBytes)}"
-        ephemeral-storage: "${quota.defaultContainerEphemeralRequest}"
-      max:
-        cpu: "${quota.maxContainerCpu}"
-        memory: "${quota.maxContainerMemory}"
-        ephemeral-storage: "${quota.maxContainerEphemeralStorage}"
-    - type: PersistentVolumeClaim
-      max:
-        storage: "${quota.storage}"
-`;
+  return buildSpaceLimits(namespace, {
+    quotaName: SANDBOX_QUOTA_NAME,
+    limitRangeName: SANDBOX_LIMIT_RANGE_NAME,
+    labels: { 'flui.cloud/sandbox': 'true' },
+    annotations: {
+      [SANDBOX_QUOTA_FINGERPRINT]: sandboxQuotaFingerprint(quota),
+    },
+    hard: {
+      'requests.cpu': quota.cpuRequest,
+      'limits.cpu': quota.cpuLimit,
+      'requests.memory': quota.memoryRequest,
+      'limits.memory': quota.memoryLimit,
+      'requests.storage': quota.storage,
+      'requests.ephemeral-storage': quota.ephemeralStorageRequest,
+      'limits.ephemeral-storage': quota.ephemeralStorageLimit,
+      pods: `${quota.pods}`,
+      services: `${quota.services}`,
+      persistentvolumeclaims: `${quota.persistentVolumeClaims}`,
+    },
+    container: {
+      default: {
+        cpu: quota.defaultContainerCpu,
+        memory: quota.defaultContainerMemory,
+        'ephemeral-storage': quota.defaultContainerEphemeralStorage,
+      },
+      defaultRequest: {
+        cpu: atMost(
+          quota.defaultContainerCpuRequest,
+          quota.defaultContainerCpu,
+          parseCpuMillis,
+        ),
+        memory: atMost(
+          quota.defaultContainerMemoryRequest,
+          quota.defaultContainerMemory,
+          parseStorageQuantityToBytes,
+        ),
+        'ephemeral-storage': quota.defaultContainerEphemeralRequest,
+      },
+      max: {
+        cpu: quota.maxContainerCpu,
+        memory: quota.maxContainerMemory,
+        'ephemeral-storage': quota.maxContainerEphemeralStorage,
+      },
+    },
+    volumeMax: quota.storage,
+  });
 }

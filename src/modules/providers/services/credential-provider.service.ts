@@ -10,6 +10,7 @@ import { ProviderCredentialsRepository } from '../../access/repositories/provide
 import { ApiTokenRepository } from '../../access/repositories/api-token.repository';
 import { KeyStorageService } from '../../access/services/key-storage.service';
 import { CredentialPurpose } from '../../access/enums/credential-purpose.enum';
+import { NoSavedKeyException } from '../utils/no-saved-key.exception';
 
 @Injectable()
 export class CredentialProviderService implements ICredentialProvider {
@@ -28,7 +29,7 @@ export class CredentialProviderService implements ICredentialProvider {
       purpose,
     );
     if (!tokens || tokens.length === 0) {
-      throw new NotFoundException('No active API token found');
+      throw new NoSavedKeyException('No active API token found');
     }
     const token = tokens[0];
     return await this.getDecryptApiToken(token.id);
@@ -46,7 +47,7 @@ export class CredentialProviderService implements ICredentialProvider {
       (t) => t.credential_type === CredentialType.ACCESS_KEY_SECRET,
     );
     if (!token) {
-      throw new NotFoundException(
+      throw new NoSavedKeyException(
         `No active access key pair found for provider ${provider}`,
       );
     }

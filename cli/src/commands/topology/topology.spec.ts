@@ -78,7 +78,7 @@ describe('flui topology', () => {
 
   it('prints the fleet when not interactive, asking for the platform apps to fold them', async () => {
     const { out } = await run(Topology, ['--no-interactive']);
-    expect(get).toHaveBeenCalledWith('/topology?system=1');
+    expect(get).toHaveBeenCalledWith('/topology?stacks=true&system=1');
     expect(out).toContain('Fleet\n3 clusters · 5 servers');
     expect(out).toContain('Needs attention');
     expect(navigateTopology).not.toHaveBeenCalled();
@@ -120,7 +120,7 @@ describe('flui topology', () => {
 
   it('prints the slice of the API response as JSON, platform apps only on request', async () => {
     const { out } = await run(TopologyApp, ['worker', '--json']);
-    expect(get).toHaveBeenCalledWith('/topology');
+    expect(get).toHaveBeenCalledWith('/topology?stacks=true');
     const body = JSON.parse(out);
     expect(body.app).toMatchObject({
       displayName: 'Worker',
@@ -130,7 +130,7 @@ describe('flui topology', () => {
       'production-3',
     ]);
     await run(TopologyCluster, ['flui-control', '--json', '--system']);
-    expect(get).toHaveBeenLastCalledWith('/topology?system=1');
+    expect(get).toHaveBeenLastCalledWith('/topology?stacks=true&system=1');
   });
 
   it('says why the topology could not be read', async () => {

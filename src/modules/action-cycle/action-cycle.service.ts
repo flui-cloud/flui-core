@@ -22,6 +22,7 @@ import {
   argsDigest,
   asksEveryTime,
   bindingOf,
+  bodyAsksEveryTime,
   composeSentence,
   concessionCovers,
   dashboardBaseUrl,
@@ -31,10 +32,12 @@ import {
 } from './action-cycle.core';
 import { ActionCycleDecl } from './action-cycle.decorator';
 import { ActionSubjectNames } from './action-subject-names';
+import { placeSentence } from './copy-target.core';
 import {
   InfrastructureOperationEntity,
   OperationStatus,
 } from '../infrastructure/servers/entities/infrastructure-operations.entity';
+import { byCodeUnit } from '../../common/utils/by-code-unit.util';
 
 /** What the guard hands over: everything about one attempt, and nothing about Nest. */
 export interface ActionAttempt {
@@ -95,7 +98,17 @@ export class ActionCycleService {
   async authorize(attempt: ActionAttempt): Promise<ActionVerdict> {
     const binding = bindingOf(attempt.decl.bind, attempt.params);
 
-    const standing = await this.matchingConcession(attempt, binding);
+    const everyTime =
+      isAnsweredEveryTime(attempt) ||
+      !!(await this.subjectNames?.holdsRealData(
+        attempt.decl.action,
+        binding,
+        attempt.body,
+      ));
+
+    const standing = everyTime
+      ? null
+      : await this.matchingConcession(attempt, binding);
     if (standing) {
       // Fire-and-forget: "when was this last used" is register material, and a
       // failed bookkeeping write must not refuse a call that was allowed.
@@ -109,7 +122,26 @@ export class ActionCycleService {
       return { grantId: standing.id };
     }
 
-    const digest = argsDigest(attempt.decl.action, binding, attempt.body);
+    await this.subjectNames?.assertDataSaid(
+      attempt.decl.action,
+      binding,
+      attempt.body,
+    );
+
+    // What else goes with the call is part of what a person says yes to: an
+    // approval given for one database is not spent on two.
+    const taken = await this.subjectNames?.alsoTaken(
+      attempt.decl.action,
+      binding,
+      attempt.body,
+    );
+    const digest = argsDigest(
+      attempt.decl.action,
+      binding,
+      taken?.length
+        ? { body: attempt.body, taken: taken.map((t) => t.id).sort(byCodeUnit) }
+        : attempt.body,
+    );
     const existing = await this.proposals.findOne({
       where: {
         ownerUserId: attempt.ownerUserId,
@@ -142,7 +174,13 @@ export class ActionCycleService {
       });
     }
 
-    const proposal = await this.raise(attempt, binding, digest, existing);
+    const proposal = await this.raise(
+      attempt,
+      binding,
+      digest,
+      existing,
+      everyTime,
+    );
     throw new ForbiddenException({
       statusCode: 403,
       code: ACTION_PROPOSAL_CODE,
@@ -177,7 +215,7 @@ export class ActionCycleService {
     attempt: ActionAttempt,
     binding: ActionBinding | undefined,
   ): Promise<AgentConcessionEntity | null> {
-    if (!attempt.keyId || asksEveryTime(attempt.decl.action)) return null;
+    if (!attempt.keyId) return null;
     const candidates = await this.concessions.find({
       where: {
         ownerUserId: attempt.ownerUserId,
@@ -210,6 +248,7 @@ export class ActionCycleService {
     binding: ActionBinding | undefined,
     digest: string,
     existing: ActionProposalEntity | null,
+    everyTime: boolean,
   ): Promise<ActionProposalEntity> {
     const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MS);
     if (
@@ -223,20 +262,36 @@ export class ActionCycleService {
     // down: the clause is the only part of the sentence that depends on the
     // body, and the body is hashed and dropped a line above.
     const shown =
-      (await this.subjectNames?.label(attempt.decl.action, binding)) ?? binding;
+      (await this.subjectNames?.label(
+        attempt.decl.action,
+        binding,
+        attempt.body,
+      )) ?? binding;
+    const told = this.subjectNames
+      ? await this.subjectNames.told(attempt.decl.action, binding, attempt.body)
+      : attempt.body;
     const sentence = composeSentence(
       attempt.decl.sentence,
       shown,
       attempt.decl.clause,
-      attempt.body,
+      told,
     );
-    const offersAlways =
-      !!binding && !!attempt.keyId && !asksEveryTime(attempt.decl.action);
+    const consequence =
+      [
+        (bodyAsksEveryTime(attempt.decl, attempt.body) &&
+          attempt.decl.everyTime?.consequence) ||
+          attempt.decl.consequence,
+        placeSentence(told),
+      ]
+        .filter(Boolean)
+        .join(' ') || null;
+    const offersAlways = !!binding && !!attempt.keyId && !everyTime;
 
     // An expired question is asked again under the same id, in today's words.
     if (existing?.status === PROPOSAL_STATUS.PENDING) {
       existing.expiresAt = expiresAt;
       existing.sentence = sentence;
+      existing.consequence = consequence;
       existing.offersAlways = offersAlways;
       return this.proposals.save(existing);
     }
@@ -256,7 +311,7 @@ export class ActionCycleService {
         estimateRef: attempt.decl.estimate
           ? (renderRoute(attempt.decl.estimate, attempt.params) ?? null)
           : null,
-        consequence: attempt.decl.consequence ?? null,
+        consequence,
         status: PROPOSAL_STATUS.PENDING,
         expiresAt,
       }),
@@ -456,4 +511,8 @@ export class ActionCycleService {
       take: 200,
     });
   }
+}
+
+function isAnsweredEveryTime({ decl, body }: ActionAttempt): boolean {
+  return asksEveryTime(decl.action) || bodyAsksEveryTime(decl, body);
 }

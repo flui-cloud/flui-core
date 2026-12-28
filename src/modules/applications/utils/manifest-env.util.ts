@@ -1,4 +1,5 @@
 import {
+  ApplicationEnvironmentProfile,
   ApplicationManifest,
   ApplicationManifestEnvVar,
 } from '@flui-cloud/spec';
@@ -68,8 +69,30 @@ export function applyEnvironmentProfile(
   const environments = manifest.environments;
   if (!environments || !branch) return manifest;
   const profile = Object.values(environments).find((p) => p.branch === branch);
-  if (!profile) return manifest;
+  return profile ? overlay(manifest, profile) : manifest;
+}
 
+/**
+ * Overlay `environments.preview` for a temporary instance. One with a `branch`
+ * is the profile of that branch, as it has always been, and says nothing about
+ * previews. No domain comes out of it, of the profile or of the application, nor
+ * the profiles that could bring one back: an instance has an address of its own.
+ */
+export function applyPreviewProfile(
+  manifest: ApplicationManifest,
+): ApplicationManifest {
+  const { environments, ...rest } = manifest;
+  const profile = environments?.preview;
+  const { deploy, ...chosen } =
+    profile && !profile.branch ? overlay(rest, profile) : rest;
+  const { domain: _, ...own } = deploy;
+  return { ...chosen, deploy: own as ApplicationManifest['deploy'] };
+}
+
+function overlay(
+  manifest: ApplicationManifest,
+  profile: ApplicationEnvironmentProfile,
+): ApplicationManifest {
   const overlaid = new Map(
     normalizeManifestEnv(manifest.deploy.env).map((e) => [e.name, e]),
   );

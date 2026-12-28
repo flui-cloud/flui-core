@@ -99,24 +99,34 @@ export class VolumePauseSweeperService
       return;
     }
 
-    for (const cluster of clusters) {
-      try {
-        const kubeconfig = this.encryptionService.decrypt(
-          cluster.kubeconfigEncrypted as string,
-        );
-        const released = await this.pauseLease.sweep(kubeconfig, which);
-        if (released > 0) {
-          this.logger.warn(
-            `[pause-sweep] ${reason}: restored ${released} workload(s) on cluster ${cluster.id}`,
-          );
-        }
-      } catch (err: any) {
-        // One unreachable cluster must not stop the others: the whole point is
-        // that something always gets the application back.
+    // At once: one that is off holds back its own answer for minutes, and an
+    // application stopped on another would wait as long to start again.
+    await Promise.all(
+      clusters.map((cluster) => this.sweepOne(cluster, which, reason)),
+    );
+  }
+
+  private async sweepOne(
+    cluster: ClusterEntity,
+    which: PauseSweep,
+    reason: string,
+  ): Promise<void> {
+    try {
+      const kubeconfig = this.encryptionService.decrypt(
+        cluster.kubeconfigEncrypted as string,
+      );
+      const released = await this.pauseLease.sweep(kubeconfig, which);
+      if (released > 0) {
         this.logger.warn(
-          `[pause-sweep] ${reason}: cluster ${cluster.id} failed: ${err?.message}`,
+          `[pause-sweep] ${reason}: restored ${released} workload(s) on cluster ${cluster.id}`,
         );
       }
+    } catch (err: any) {
+      // One unreachable cluster must not stop the others: the whole point is
+      // that something always gets the application back.
+      this.logger.warn(
+        `[pause-sweep] ${reason}: cluster ${cluster.id} failed: ${err?.message}`,
+      );
     }
   }
 

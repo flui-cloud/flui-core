@@ -1,5 +1,5 @@
 jest.mock('@kubernetes/client-node', () => ({}));
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { AppManagementService } from './app-management.service';
 
 type Internals = {
@@ -202,6 +202,36 @@ describe('replicas waiting for a node', () => {
 });
 
 describe('AppManagementService after a volume swap', () => {
+  it.each([
+    ['refused', new ConflictException('Try again once it is over.'), 409],
+    ['cut short', new Error('no answer'), 400],
+  ])('removes nothing when it is %s', async (_what, error, status) => {
+    const deleteResource = jest.fn();
+    const service = new AppManagementService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { deleteResource, getResource: async () => ({}) } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    Object.assign(service, {
+      statefulSetVolumeSwap: { swap: jest.fn().mockRejectedValue(error) },
+    });
+    const swap = (service as any).swapStatefulSetVolume(
+      { id: 'a1', k8sNamespace: 'ns' },
+      'kc',
+      'pg',
+      'data',
+      'data-pg-0-previous-20261227',
+    );
+    await expect(swap).rejects.toMatchObject({ status });
+    await expect(swap).rejects.toThrow(error.message);
+    expect(deleteResource).not.toHaveBeenCalled();
+  });
+
   it('marks the volume leaving use as the previous one and clears it on the one put in use', async () => {
     const mergePatchObject = jest.fn().mockResolvedValue(undefined);
     const service = new AppManagementService(

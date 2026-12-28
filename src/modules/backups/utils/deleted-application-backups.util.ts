@@ -39,14 +39,18 @@ export async function closePoliciesOfDeletedApplication(
   policies: Repository<BackupPolicyEntity>,
   app: { id: string; name: string },
   now = new Date(),
+  onStopped?: (policy: BackupPolicyEntity) => Promise<void>,
 ): Promise<number> {
   const covering = await coveringPolicies(policies, app.id).getMany();
   for (const policy of covering) {
     markSourceDeleted(policy, app, now);
     await policies.save(policy);
+    await onStopped?.(policy);
   }
   return covering.length;
 }
+
+export const SOURCE_DELETED = 'stopped: its application was deleted';
 
 export function markSourceDeleted(
   policy: Pick<BackupPolicyEntity, 'enabled' | 'status' | 'metadata'>,

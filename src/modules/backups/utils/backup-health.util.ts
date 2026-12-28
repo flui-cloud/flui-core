@@ -1,3 +1,4 @@
+import { contentsNote, contentsOf } from './backup-contents.util';
 import { retiredForGoneCluster } from './policy-cluster.util';
 import {
   formatUtcMoment,
@@ -71,11 +72,28 @@ function failedVerdict({
     const why = reason ? `: ${reason}` : '.';
     return ['failed', `The run that ended at ${ended} failed${why}`];
   }
-  const captured = (artifactsByJob.get(last.id) ?? []).length > 0;
+  const artifacts = artifactsByJob.get(last.id) ?? [];
+  const captured = artifacts.length > 0;
   if (last.status === 'partially_completed' && !captured) {
     return [
       'failed',
       `The run that ended at ${ended} finished without capturing anything.`,
+    ];
+  }
+  if (last.metadata?.changesNotSaved) {
+    return [
+      'failed',
+      `The run that ended at ${ended} saved a full copy, but not what changes after it. ${last.errorMessage ?? ''}`.trim(),
+    ];
+  }
+  const partial = artifacts.find(
+    (a) => contentsOf(a.manifestSummary)?.leftOut?.length,
+  );
+  if (partial) {
+    return [
+      'failed',
+      `The run that ended at ${ended} did not save everything. ${contentsNote(partial.manifestSummary)} ` +
+        'A backup of its volume holds all of it.',
     ];
   }
   return null;
@@ -118,20 +136,33 @@ function neverRunVerdict({ ordered, cron, now, at }: HealthFacts): Verdict {
   ];
 }
 
-function settledVerdict({ cron, lastSuccessAt, at }: HealthFacts): Finding {
+/** A run that succeeded over nothing, or over part of the data, must not read as plain success. */
+function lastSuccessNote({ ordered, artifactsByJob }: HealthFacts): string {
+  const last = ordered.find((j) => j.status === 'completed');
+  const note = (last ? (artifactsByJob.get(last.id) ?? []) : [])
+    .map((a) => contentsNote(a.manifestSummary))
+    .find((n) => n !== null);
+  return [note, last?.metadata?.notice]
+    .filter(Boolean)
+    .map((said) => ` ${said}`)
+    .join('');
+}
+
+function settledVerdict(facts: HealthFacts): Finding {
+  const { cron, lastSuccessAt, at } = facts;
   const success = toDate(lastSuccessAt);
   if (!cron) {
     return [
       'on_demand',
       success
-        ? `Runs only when started; the last success was at ${at(success)}.`
+        ? `Runs only when started; the last success was at ${at(success)}.${lastSuccessNote(facts)}`
         : 'Runs only when started; no run has succeeded yet.',
     ];
   }
   return [
     'ok',
     success
-      ? `The last run succeeded at ${at(success)}.`
+      ? `The last run succeeded at ${at(success)}.${lastSuccessNote(facts)}`
       : 'No run has completed yet.',
   ];
 }

@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import {
@@ -6,7 +11,9 @@ import {
   OperationStatus,
   OperationType,
 } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
+import { AppRevisionEntity } from '../entities/app-revision.entity';
 import { ApplicationsRepository } from '../repositories/applications.repository';
+import { AppRevisionsRepository } from '../repositories/app-revisions.repository';
 import { ApplicationReleaseDto } from '../dto/application-release.dto';
 import { ReleaseStatus } from '../enums/release-status.enum';
 import { ApplicationEventsGateway } from '../gateway/application-events.gateway';
@@ -34,6 +41,8 @@ export class ApplicationReleaseService {
     private readonly operationRepository: Repository<InfrastructureOperationEntity>,
     private readonly applicationsRepository: ApplicationsRepository,
     private readonly eventsGateway: ApplicationEventsGateway,
+    @Optional()
+    private readonly revisions?: AppRevisionsRepository,
   ) {}
 
   async getCurrentRelease(
@@ -46,7 +55,9 @@ export class ApplicationReleaseService {
       },
       order: { createdAt: 'DESC' },
     });
-    return op ? this.toDto(op) : null;
+    if (!op) return null;
+    const [release] = await this.withRevisions([op]);
+    return release;
   }
 
   async listReleases(
@@ -61,7 +72,17 @@ export class ApplicationReleaseService {
       order: { createdAt: 'DESC' },
       take: limit,
     });
-    return ops.map((o) => this.toDto(o));
+    return this.withRevisions(ops);
+  }
+
+  /** What each release really ran and was built from is on its revision. */
+  private async withRevisions(
+    ops: InfrastructureOperationEntity[],
+  ): Promise<ApplicationReleaseDto[]> {
+    const revisions =
+      (await this.revisions?.findByOperations(ops.map((o) => o.id))) ?? [];
+    const byOperation = new Map(revisions.map((r) => [r.operationId, r]));
+    return ops.map((o) => this.toDto(o, byOperation.get(o.id)));
   }
 
   /**
@@ -147,7 +168,10 @@ export class ApplicationReleaseService {
     }
   }
 
-  private toDto(op: InfrastructureOperationEntity): ApplicationReleaseDto {
+  private toDto(
+    op: InfrastructureOperationEntity,
+    revision?: AppRevisionEntity,
+  ): ApplicationReleaseDto {
     const metadata = (op.metadata as ReleaseMetadata) ?? {};
     const imageRef = metadata.imageRef ?? null;
     return {
@@ -155,9 +179,13 @@ export class ApplicationReleaseService {
       operationId: op.id,
       status: this.deriveStatus(op, metadata),
       imageRef,
-      digest: metadata.digest ?? this.extractDigestFromImageRef(imageRef),
+      digest:
+        revision?.imageDigest ??
+        metadata.digest ??
+        this.extractDigestFromImageRef(imageRef),
+      commitSha: revision?.commitSha ?? null,
       previousImageRef: metadata.previousImageRef ?? null,
-      buildId: metadata.buildId ?? null,
+      buildId: metadata.buildId ?? revision?.buildId ?? null,
       failureReason: metadata.failureReason ?? this.failedWith(op),
       startedAt: op.createdAt,
       completedAt: op.completedAt ?? null,

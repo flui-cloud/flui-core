@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Not, Repository } from 'typeorm';
+import { IsNull, MoreThan, Not, Repository } from 'typeorm';
 import { CrashDiagnosisEntity } from '../entities/crash-diagnosis.entity';
 import { CrashCategory } from '../enums/crash-category.enum';
 import { CrashDiagnosisStatusFilter } from '../enums/crash-diagnosis-status-filter.enum';
@@ -9,6 +9,8 @@ export interface FindByApplicationOptions {
   status?: CrashDiagnosisStatusFilter;
   limit?: number;
   offset?: number;
+  /** Only those made after this. */
+  from?: Date | null;
 }
 
 @Injectable()
@@ -35,8 +37,10 @@ export class CrashDiagnosesRepository {
       status = CrashDiagnosisStatusFilter.ALL,
       limit = 50,
       offset = 0,
+      from,
     } = opts;
     const where: Record<string, unknown> = { applicationId };
+    if (from) where.createdAt = MoreThan(from);
     if (status === CrashDiagnosisStatusFilter.UNRESOLVED) {
       where.resolvedAt = IsNull();
     } else if (status === CrashDiagnosisStatusFilter.RESOLVED) {

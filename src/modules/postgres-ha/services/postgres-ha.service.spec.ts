@@ -67,6 +67,15 @@ describe('which databases can be made highly available', () => {
     ).toEqual({ eligible: true });
   });
 
+  it('refuses one that goes away with its temporary instance', () => {
+    expect(
+      postgresHaEligibility(flui({ stackInstanceId: 'i1' })),
+    ).toMatchObject({
+      eligible: false,
+      reason: expect.stringContaining('temporary instance'),
+    });
+  });
+
   it('lets a stopped attempt start again when nothing is running for it', () => {
     expect(
       postgresHaEligibility(flui({ databaseHa: { state: 'copying' } }), false),

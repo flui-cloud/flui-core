@@ -7,6 +7,7 @@ export class ApiTokenMapper {
       id: entity.id,
       provider: entity.provider,
       credential_type: entity.credential_type,
+      purpose: entity.purpose,
       label: entity.label,
       notes: entity.notes,
       expires_at: entity.expires_at ?? null,

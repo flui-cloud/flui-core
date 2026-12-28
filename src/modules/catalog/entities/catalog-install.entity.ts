@@ -1,4 +1,5 @@
 import {
+  Check,
   Entity,
   PrimaryColumn,
   Column,
@@ -12,6 +13,9 @@ import {
 import { v4 as uuidv4 } from 'uuid';
 import { CatalogInstallStatus } from '../enums/catalog-install-status.enum';
 import { CatalogAppDefinitionEntity } from './catalog-app-definition.entity';
+import { StackEntity } from '../../stacks/entities/stack.entity';
+import { StackInstanceEntity } from '../../stacks/entities/stack-instance.entity';
+import type { RestoredInstall } from '../utils/restored-manifest.util';
 import { DependencyChoice } from '../interfaces/resolved-dependency.interface';
 
 export interface ResourceOverrides {
@@ -21,6 +25,22 @@ export interface ResourceOverrides {
 }
 
 @Entity('catalog_installs')
+@Index('UQ_catalog_installs_stack_component', ['stackId', 'componentName'], {
+  unique: true,
+  where: '"stackId" IS NOT NULL AND "deletedAt" IS NULL',
+})
+@Index(
+  'UQ_catalog_installs_instance_component',
+  ['stackInstanceId', 'componentName'],
+  {
+    unique: true,
+    where: '"stackInstanceId" IS NOT NULL AND "deletedAt" IS NULL',
+  },
+)
+@Check(
+  'CHK_catalog_installs_instance',
+  '"stackInstanceId" IS NULL OR ("stackId" IS NULL AND "componentName" IS NOT NULL)',
+)
 export class CatalogInstallEntity {
   @PrimaryColumn('uuid')
   id: string;
@@ -52,6 +72,34 @@ export class CatalogInstallEntity {
   /** The project the install was asked for; null means the installer's personal one. */
   @Column({ type: 'uuid', nullable: true })
   projectId?: string | null;
+
+  /** The stack this install is a component of; its applications carry the same id. */
+  @Column({ type: 'uuid', nullable: true })
+  stackId?: string | null;
+
+  @ManyToOne(() => StackEntity, { onDelete: 'SET NULL', nullable: true })
+  @JoinColumn({
+    name: 'stackId',
+    foreignKeyConstraintName: 'FK_catalog_installs_stack',
+  })
+  stack?: StackEntity;
+
+  /** The temporary instance it was made for. Null: it runs in its project's own space. */
+  @Column({ type: 'uuid', nullable: true })
+  stackInstanceId?: string | null;
+
+  @ManyToOne(() => StackInstanceEntity, {
+    onDelete: 'RESTRICT',
+    nullable: true,
+  })
+  @JoinColumn({
+    name: 'stackInstanceId',
+    foreignKeyConstraintName: 'FK_catalog_installs_instance',
+  })
+  stackInstance?: StackInstanceEntity;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  componentName?: string | null;
 
   @Column({
     type: 'enum',
@@ -93,6 +141,10 @@ export class CatalogInstallEntity {
 
   @Column({ type: 'json', nullable: true })
   resourceOverrides?: ResourceOverrides;
+
+  /** Only on an install made to receive a backup. */
+  @Column({ type: 'jsonb', nullable: true })
+  restored?: RestoredInstall | null;
 
   @Column({ length: 255 })
   displayName: string;

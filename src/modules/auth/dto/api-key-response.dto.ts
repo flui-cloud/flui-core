@@ -139,6 +139,14 @@ export class ApiKeyResponseDto {
       'than instead of it. Null means no project grant.',
   })
   projectIds: string[] | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    description:
+      'True for a key that may change only temporary instances and what they ' +
+      'run, and only reads everything else.',
+  })
+  temporaryInstancesOnly: boolean;
 }
 
 export class CreateApiKeyResultDto extends ApiKeyResponseDto {

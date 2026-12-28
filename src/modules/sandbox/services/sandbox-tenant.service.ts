@@ -19,10 +19,8 @@ import { SandboxBuildTimeline } from './sandbox-build-timeline';
 import { SandboxCapacityService } from './sandbox-capacity.service';
 import { SandboxReserveService } from './sandbox-reserve.service';
 import { SandboxQuotaService } from './sandbox-quota.service';
-import {
-  SANDBOX_INGRESS_SOURCE_CIDRS,
-  buildSandboxNetworkPolicy,
-} from '../constants/sandbox-network-policy.manifest';
+import { buildSandboxNetworkPolicy } from '../constants/sandbox-network-policy.manifest';
+import { proxySourceCidrs } from '../../infrastructure/egress/proxy-sources';
 import { buildNoindexMiddleware } from '../constants/sandbox-noindex';
 import {
   IDENTITY_DIRECTORY,
@@ -126,16 +124,8 @@ export class SandboxTenantService {
       // another tenancy.
       await this.k8s.applyManifest(
         kubeconfig,
-        // The VNet range rides along as a hedge: the pod CIDR is what a live
-        // cluster was measured to use, and this costs nothing if that holds and
-        // saves the demo if some provider or the overlay routes differently.
         buildSandboxNetworkPolicy(tenant.namespace, {
-          ingressSourceCidrs: [
-            ...SANDBOX_INGRESS_SOURCE_CIDRS,
-            ...(process.env.FLUI_SUBNET_IP_RANGE
-              ? [process.env.FLUI_SUBNET_IP_RANGE]
-              : []),
-          ],
+          ingressSourceCidrs: proxySourceCidrs(),
         }),
       );
       await this.egress.applyTo(kubeconfig, clusterId, tenant.namespace, true);

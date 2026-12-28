@@ -48,8 +48,9 @@ describe('the registry put on the control cluster', () => {
       expect.objectContaining({
         repositories: ['apps/**'],
         keepTags: [
-          { mostRecentlyPushedCount: 3 },
-          { mostRecentlyPulledCount: 3 },
+          expect.objectContaining({ mostRecentlyPushedCount: 3 }),
+          expect.objectContaining({ mostRecentlyPulledCount: 3 }),
+          { patterns: ['^__flui-keep-'] },
         ],
       }),
     ]);

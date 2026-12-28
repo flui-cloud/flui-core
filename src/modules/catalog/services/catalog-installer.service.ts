@@ -5,6 +5,7 @@ import {
   BadRequestException,
   NotFoundException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bull';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -28,11 +29,29 @@ import { InstallCatalogAppDto } from '../dto/install-catalog-app.dto';
 import { ResourceOverridesDto } from '../dto/resource-overrides.dto';
 import { CatalogCapacityPreviewDto } from '../dto/catalog-capacity-preview.dto';
 import { ResourceAvailabilityResponseDto } from '../../infrastructure/clusters/dto/resource-availability.dto';
+import {
+  RESUMED_FROM_PASS,
+  RESUMES,
+  STOPPED_REMOVAL_MESSAGE,
+  resumesByItself,
+  removalCarried,
+} from '../../applications/utils/removal-pass';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { ApplicationDeployService } from '../../applications/services/application-deploy.service';
+import { limitedTo } from '../../applications/utils/services-taken.util';
+import { ProjectsService } from '../../projects/projects.service';
+import {
+  InstancePlace,
+  StackPlace,
+  instanceSlug,
+} from '../../stacks/core/stack-instance-names.core';
+import { InstanceReferencesService } from '../../stacks/services/instance-references.service';
+import { RemovalWait, standingBlock } from './standing-block';
+import { BlockUsageService } from './block-usage.service';
 import { CatalogLinkingService } from './catalog-linking.service';
 import { CatalogService } from './catalog.service';
 import { udpPortsOfSpec } from '../utils/catalog-ports.util';
+import { instanceUdpPorts } from '../../stacks/stack-errors';
 import {
   UDP_PORT_IN_USE,
   udpPortClash,
@@ -54,11 +73,18 @@ import {
   declaredOptions,
 } from '../utils/catalog-options.util';
 import { installComponents } from '../utils/catalog-install-components';
+import {
+  RestoredInstall,
+  restoredManifest,
+} from '../utils/restored-manifest.util';
 import { ClusterCapacityError } from '../utils/cluster-capacity.error';
 
 export const CATALOG_INSTALL_QUEUE = 'catalog-install';
 export const CATALOG_INSTALL_JOB = 'install-catalog-app';
-export const CATALOG_UNINSTALL_JOB = 'uninstall-catalog-app';
+/** Not the name 0.16.0 knows: running beside this version during an update, it must not take one. */
+export const CATALOG_UNINSTALL_JOB = 'uninstall-catalog-install';
+/** What 0.16.0 queued before the update. */
+export const EARLIER_UNINSTALL_JOB = 'uninstall-catalog-app';
 
 export interface CatalogInstallJobData {
   installId: string;
@@ -68,11 +94,32 @@ export interface CatalogInstallJobData {
 export interface CatalogUninstallJobData {
   installId: string;
   operationId: string;
+  /** How many passes came before this one. */
+  pass?: number;
+}
+
+export const UNINSTALL_JOB_OPTIONS = {
+  attempts: 1,
+  timeout: 10 * 60 * 1000,
+  removeOnComplete: true,
+  removeOnFail: true,
+};
+
+function isOpen(operation: InfrastructureOperationEntity): boolean {
+  return (
+    operation.status === OperationStatus.PENDING ||
+    operation.status === OperationStatus.IN_PROGRESS
+  );
 }
 
 @Injectable()
 export class CatalogInstallerService {
   private readonly logger = new Logger(CatalogInstallerService.name);
+
+  private readonly removalWait: RemovalWait = {
+    timeoutMs: 2 * 60 * 1000,
+    pollMs: 2000,
+  };
 
   constructor(
     @InjectQueue(CATALOG_INSTALL_QUEUE)
@@ -86,6 +133,10 @@ export class CatalogInstallerService {
     private readonly linkingService: CatalogLinkingService,
     private readonly catalogService: CatalogService,
     private readonly clustersService: ClustersService,
+    private readonly blockUsage: BlockUsageService,
+    private readonly projects?: ProjectsService,
+    @Optional()
+    private readonly instanceReferences?: InstanceReferencesService,
   ) {}
 
   /**
@@ -123,19 +174,30 @@ export class CatalogInstallerService {
     dto: InstallCatalogAppDto,
     userId?: string,
     userEmail?: string,
+    place?: InstancePlace | StackPlace,
+    restored?: RestoredInstall,
   ): Promise<{
     install: CatalogInstallEntity;
     operation: InfrastructureOperationEntity;
   }> {
-    const definition = await this.definitionRepo.findPublishedBySlug(
+    const published = await this.definitionRepo.findPublishedBySlug(
       slug,
       userId,
     );
-    if (!definition) {
+    if (!published) {
       throw new BadRequestException(
         `Catalog app "${slug}" not found or not published`,
       );
     }
+    const definition = restored
+      ? Object.assign(new CatalogAppDefinitionEntity(), published, {
+          manifest: restoredManifest(
+            published.manifest,
+            restored,
+            dto.envOverrides,
+          ),
+        })
+      : published;
 
     this.validateUserInputs(definition, dto);
     this.validateDependencyChoices(definition, dto);
@@ -156,10 +218,19 @@ export class CatalogInstallerService {
     // Capacity gate (parity with the dashboard deploy wizard): sum the resource
     // requests of every component this install will create and refuse if the cluster
     // cannot fit them within its 10% safety margin (unless autoscaling absorbs it).
-    await this.assertClusterHasCapacity(definition, dto);
+    await this.assertClusterHasCapacity(
+      definition,
+      dto,
+      place && 'stackInstanceId' in place ? place.stackInstanceId : undefined,
+    );
+    this.assertInstanceTakes(definition, place);
     await this.assertUdpPortsFree(definition, dto.clusterId);
-
-    const installSlug = `${definition.slug}-${this.randomSuffix()}`;
+    if (dto.identityInstallId) {
+      await this.instanceReferences?.assertMayUseInstall(
+        place && 'stackInstanceId' in place ? place : undefined,
+        dto.identityInstallId,
+      );
+    }
 
     const install = await this.installRepo.create({
       catalogAppDefinitionId: definition.id,
@@ -169,7 +240,11 @@ export class CatalogInstallerService {
       userEmail,
       status: CatalogInstallStatus.PENDING,
       displayName: dto.displayName,
-      slug: installSlug,
+      ...(await this.placedAs(
+        definition.slug,
+        dto,
+        place && 'stackInstanceId' in place ? place : undefined,
+      )),
       requestedDomain: dto.domain,
       requestedCertChallenge: dto.certChallenge,
       requestedCertificateProvider: dto.certificateProvider,
@@ -186,6 +261,8 @@ export class CatalogInstallerService {
       dependencyChoices: dto.dependencyChoices ?? [],
       resourceOverrides: dto.resourceOverrides,
       applicationIds: [],
+      ...(restored ? { restored } : {}),
+      ...place,
     });
 
     const operationSteps = this.getInstallOperationSteps();
@@ -231,6 +308,19 @@ export class CatalogInstallerService {
     return { install, operation: savedOperation };
   }
 
+  private assertInstanceTakes(
+    definition: CatalogAppDefinitionEntity,
+    place: object | undefined,
+  ): void {
+    if (
+      place &&
+      'stackInstanceId' in place &&
+      udpPortsOfSpec(definition.manifest.spec).length
+    ) {
+      throw instanceUdpPorts(definition.name);
+    }
+  }
+
   private async assertUdpPortsFree(
     definition: CatalogAppDefinitionEntity,
     clusterId: string,
@@ -252,20 +342,25 @@ export class CatalogInstallerService {
   /**
    * Internal path to install a building block. Bypasses the public BUILDING_BLOCK
    * reject in {@link install}. Used by the dependency resolver (Iter 3) and by
-   * integration tests. Not exposed on the public controller.
+   * integration tests. Not exposed on the public controller. `into` is the
+   * project it lands in, or its place in a temporary instance; a place holds
+   * one block, so the one already there is given back as `reused`.
    */
   async installBuildingBlock(
     slug: string,
     clusterId: string,
     userId?: string,
     userEmail?: string,
-    projectId?: string | null,
+    into?: string | null | InstancePlace,
     options?: Record<string, boolean>,
     allowMasterPlacement = false,
   ): Promise<{
     install: CatalogInstallEntity;
-    operation: InfrastructureOperationEntity;
+    operation: InfrastructureOperationEntity | null;
+    reused: boolean;
   }> {
+    const place = typeof into === 'object' ? (into ?? undefined) : undefined;
+    const projectId = typeof into === 'string' ? into : null;
     const definition = await this.definitionRepo.findActiveBySlug(slug);
     if (!definition) {
       throw new BadRequestException(
@@ -277,20 +372,45 @@ export class CatalogInstallerService {
         `Catalog app "${slug}" is not a building block (appType=${definition.appType})`,
       );
     }
-
-    const installSlug = `${definition.slug}-${this.randomSuffix()}`;
+    this.assertInstanceTakes(definition, place);
+    const standing =
+      place &&
+      (await standingBlock(
+        {
+          installs: this.installRepo,
+          definitions: this.definitionRepo,
+          applications: this.applicationsRepo,
+        },
+        place,
+        slug,
+        // What it depends on may have worked: it stays for the next one.
+        (id) => this.uninstall(id, userId, { services: [] }),
+        this.removalWait,
+      ));
+    if (standing) {
+      const operation = standing.operationId
+        ? await this.operationRepo.findOne({
+            where: { id: standing.operationId },
+          })
+        : null;
+      return { install: standing, operation, reused: true };
+    }
 
     const install = await this.installRepo.create({
       catalogAppDefinitionId: definition.id,
       clusterId,
       // A block is read through Secrets, which only resolve inside one
       // namespace: it lands in the project of the application that needs it.
-      projectId: projectId ?? null,
+      projectId,
       userId,
       userEmail,
       status: CatalogInstallStatus.PENDING,
       displayName: definition.name,
-      slug: installSlug,
+      ...(await this.placedAs(
+        definition.slug,
+        { clusterId, projectId },
+        place,
+      )),
       skipEndpoint: true,
       allowMasterPlacement,
       options: resolveInstallOptions(definition.manifest.spec, options),
@@ -341,7 +461,27 @@ export class CatalogInstallerService {
       `Queued building-block install: ${definition.slug}@${definition.version} → install ${install.id}`,
     );
 
-    return { install, operation: savedOperation };
+    return { install, operation: savedOperation, reused: false };
+  }
+
+  /** The slug of a new install and, inside a temporary instance, what puts it there. */
+  private async placedAs(
+    definitionSlug: string,
+    { clusterId, projectId }: { clusterId: string; projectId?: string | null },
+    place?: InstancePlace,
+  ): Promise<Partial<CatalogInstallEntity>> {
+    if (!place) return { slug: `${definitionSlug}-${this.randomSuffix()}` };
+    if (!this.projects) throw new Error('Installs have no projects to land in');
+    const { project, instance } = await this.projects.placementFor({
+      stackInstanceId: place.stackInstanceId,
+      projectId,
+      clusterId,
+    });
+    return {
+      ...place,
+      projectId: project.id,
+      slug: instanceSlug(place.componentName, instance.code),
+    };
   }
 
   /**
@@ -440,6 +580,7 @@ export class CatalogInstallerService {
   private async assertClusterHasCapacity(
     definition: CatalogAppDefinitionEntity,
     dto: InstallCatalogAppDto,
+    stackInstanceId?: string,
   ): Promise<void> {
     // The user explicitly accepted the risk (peak memory may OOM-kill or
     // throttle the pods) — skip the gate entirely.
@@ -457,16 +598,26 @@ export class CatalogInstallerService {
       totalCpu,
       totalMemory,
       1,
+      ...(stackInstanceId ? ([null, stackInstanceId] as const) : []),
     );
     if (!check.canDeploy) {
+      const needs = `it needs about ${totalCpu}m CPU and up to ${totalMemory}Mi memory at peak`;
+      const free = `only ${check.available.cpu} CPU and ${check.available.memory} memory are free (a 10% safety margin is kept)`;
       const placement = check.placement;
+      // Nothing to say where it would run: what is missing is there, and held.
+      if (check.heldForInstances && !placement) {
+        throw new ClusterCapacityError(
+          `${definition.name} cannot be installed now: ${needs}, and ${free}. ${check.reasonMessage}`,
+          definition.name,
+        );
+      }
       const why = placement?.why ? ` ${placement.why}` : '';
       const because =
         placement && placement.verdict !== 'unknown'
           ? ` ${placement.sentence}${why}`
           : '';
       throw new ClusterCapacityError(
-        `Not enough capacity on the cluster to install ${definition.name}: it needs about ${totalCpu}m CPU and up to ${totalMemory}Mi memory at peak, but only ${check.available.cpu} CPU and ${check.available.memory} memory are free (a 10% safety margin is kept).${because} Free up resources (remove unused apps) or add capacity to the cluster, then try again.`,
+        `Not enough capacity on the cluster to install ${definition.name}: ${needs}, but ${free}.${because} Free up resources (remove unused apps) or add capacity to the cluster, then try again.`,
         definition.name,
       );
     }
@@ -492,9 +643,14 @@ export class CatalogInstallerService {
     return this.uninstall(match.id, userId);
   }
 
+  /**
+   * `services` are the installs the caller was shown as going with this one:
+   * anything else that would go now is left.
+   */
   async uninstall(
     installId: string,
     userId?: string,
+    shown: { services?: string[] } = {},
   ): Promise<{
     install: CatalogInstallEntity;
     operation: InfrastructureOperationEntity;
@@ -504,39 +660,179 @@ export class CatalogInstallerService {
       throw new BadRequestException(`Install ${installId} not found`);
     }
 
+    if (install.status === CatalogInstallStatus.UNINSTALLING) {
+      return this.resumeUninstall(install, userId, shown);
+    }
+
+    const operation = await this.createUninstall(install, userId, shown);
+    if (!(await this.installRepo.beginUninstall(install.id, operation.id))) {
+      await this.operationRepo.delete(operation.id);
+      const current = await this.installRepo.findById(installId);
+      if (!current) {
+        throw new BadRequestException(`Install ${installId} not found`);
+      }
+      return this.resumeUninstall(current, userId, shown);
+    }
+    install.status = CatalogInstallStatus.UNINSTALLING;
+    install.operationId = operation.id;
+    await this.queueUninstall(install.id, operation);
+    return { install, operation };
+  }
+
+  /** Whether an uninstall is going on by itself, so asking again changes nothing. */
+  async isUnderway(install: CatalogInstallEntity): Promise<boolean> {
+    const last = await this.lastUninstall(install);
+    return !!last && (resumesByItself(last) || removalCarried(last));
+  }
+
+  /**
+   * The uninstall already open for an install, put back to work if nothing
+   * carries it any more. Asked by a second request and by the periodic check.
+   * One an earlier version started goes on only when a person asks again, as a
+   * new uninstall.
+   */
+  async resumeUninstall(
+    install: CatalogInstallEntity,
+    userId?: string,
+    options: { periodic?: boolean; services?: string[] } = {},
+  ): Promise<{
+    install: CatalogInstallEntity;
+    operation: InfrastructureOperationEntity | null;
+  }> {
+    const last = await this.lastUninstall(install);
+    const open = !!last && isOpen(last);
+    if (open && removalCarried(last)) return { install, operation: last };
+    if (options.periodic && !resumesByItself(last)) {
+      return { install, operation: null };
+    }
+
+    let operation = last;
+    if (!resumesByItself(last) || !open) {
+      operation = await this.createUninstall(
+        install,
+        userId ?? install.userId,
+        options,
+        resumesByItself(last) ? last : null,
+      );
+      const swapped = await this.installRepo.reopenUninstall(
+        install.id,
+        install.operationId ?? null,
+        operation.id,
+      );
+      if (!swapped) {
+        await this.operationRepo.delete(operation.id);
+        const current = await this.installRepo.findById(install.id);
+        return {
+          install: current ?? install,
+          operation: await this.operationRepo.findOne({
+            where: { id: current?.operationId ?? install.operationId },
+          }),
+        };
+      }
+      install.operationId = operation.id;
+      if (open) await this.closeStopped(last);
+    }
+    await this.queueUninstall(install.id, operation, options.periodic);
+    this.logger.log(
+      `Uninstall of ${install.id} put back to work, op=${operation.id}`,
+    );
+    return { install, operation };
+  }
+
+  /** Says what became of an uninstall no version of Flui is carrying on. */
+  async settleStoppedUninstall(install: CatalogInstallEntity): Promise<void> {
+    const last = await this.lastUninstall(install);
+    if (resumesByItself(last) || (last && removalCarried(last))) return;
+    if (last && isOpen(last)) {
+      const jobs = await this.installQueue.getJobs([
+        'waiting',
+        'active',
+        'delayed',
+        'paused',
+      ]);
+      if (jobs.some((job) => job?.data?.operationId === last.id)) return;
+      await this.closeStopped(last);
+    }
+    if (install.errorMessage !== STOPPED_REMOVAL_MESSAGE) {
+      await this.installRepo.update(install.id, {
+        errorMessage: STOPPED_REMOVAL_MESSAGE,
+      });
+    }
+  }
+
+  private async closeStopped(
+    operation: InfrastructureOperationEntity,
+  ): Promise<void> {
+    await this.operationRepo.update(operation.id, {
+      status: OperationStatus.FAILED,
+      errorMessage: STOPPED_REMOVAL_MESSAGE,
+      completedAt: new Date(),
+    });
+  }
+
+  private async lastUninstall(
+    install: CatalogInstallEntity,
+  ): Promise<InfrastructureOperationEntity | null> {
+    if (!install.operationId) return null;
+    const last = await this.operationRepo.findOne({
+      where: { id: install.operationId },
+    });
+    return last?.operationType === OperationType.UNINSTALL_CATALOG_APP
+      ? last
+      : null;
+  }
+
+  /** `sameAs` is an uninstall already confirmed: this one takes what that one took. */
+  private async createUninstall(
+    install: CatalogInstallEntity,
+    userId: string | undefined,
+    shown: { services?: string[] } = {},
+    sameAs: InfrastructureOperationEntity | null = null,
+  ): Promise<InfrastructureOperationEntity> {
     const operationSteps = this.getUninstallOperationSteps();
-    const operation = this.operationRepo.create({
-      operationType: OperationType.UNINSTALL_CATALOG_APP,
-      status: OperationStatus.PENDING,
-      resourceType: 'catalog-install',
-      resourceName: install.displayName,
-      resourceId: install.id,
-      userId,
-      totalSteps: operationSteps.length,
-      currentStepIndex: 0,
-      currentStepProgress: 0,
-      metadata: {
-        installId: install.id,
-        operationSteps,
-      },
-    });
-    const savedOperation = await this.operationRepo.save(operation);
+    const attachedServices = sameAs
+      ? (sameAs.metadata?.attachedServices ?? [])
+      : limitedTo(
+          await this.blockUsage.dependenciesOf(install),
+          shown.services,
+        );
+    return this.operationRepo.save(
+      this.operationRepo.create({
+        operationType: OperationType.UNINSTALL_CATALOG_APP,
+        status: OperationStatus.PENDING,
+        resourceType: 'catalog-install',
+        resourceName: install.displayName,
+        resourceId: install.id,
+        userId,
+        totalSteps: operationSteps.length,
+        currentStepIndex: 0,
+        currentStepProgress: 0,
+        metadata: {
+          installId: install.id,
+          operationSteps,
+          ...RESUMES,
+          attachedServices,
+        },
+      }),
+    );
+  }
 
-    await this.installRepo.update(install.id, {
-      status: CatalogInstallStatus.UNINSTALLING,
-      operationId: savedOperation.id,
-    });
-
+  private async queueUninstall(
+    installId: string,
+    operation: InfrastructureOperationEntity,
+    periodic = false,
+  ): Promise<void> {
     const jobData: CatalogUninstallJobData = {
-      installId: install.id,
-      operationId: savedOperation.id,
+      installId,
+      operationId: operation.id,
+      ...(periodic ? { pass: RESUMED_FROM_PASS } : {}),
     };
+    // The write marks the operation as carried from now on.
+    await this.operationRepo.update(operation.id, { updatedAt: new Date() });
     await this.installQueue.add(CATALOG_UNINSTALL_JOB, jobData, {
-      attempts: 1,
-      timeout: 10 * 60 * 1000,
+      ...UNINSTALL_JOB_OPTIONS,
+      ...(periodic ? { jobId: `resume-${operation.id}` } : {}),
     });
-
-    return { install, operation: savedOperation };
   }
 
   /**
@@ -595,7 +891,7 @@ export class CatalogInstallerService {
     }
 
     const linkedEnv = await this.linkingService.resolveLinkedEnv(
-      install.clusterId,
+      install,
       targetInstallId,
       spec.linkedBuildingBlocks,
     );

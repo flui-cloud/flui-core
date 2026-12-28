@@ -64,6 +64,12 @@ import { CreateApiKeyDto } from '../dto/create-api-key.dto';
 import { UpdateApiKeyApplicationsDto } from '../dto/update-api-key-applications.dto';
 import { UpdateApiKeyProjectsDto } from '../dto/update-api-key-projects.dto';
 import { UpdateApiKeyScopesDto } from '../dto/update-api-key-scopes.dto';
+import { UpdateApiKeyTemporaryInstancesDto } from '../dto/update-api-key-temporary-instances.dto';
+import {
+  AppScopedCredential,
+  mcpScopesOf,
+  outreachesLimits,
+} from '../utils/credential-ceiling.util';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
 import {
   ApiKeyResponseDto,
@@ -90,7 +96,7 @@ export class ApiKeysController {
   @ApiResponse({ status: 201, type: CreateApiKeyResultDto })
   @ApiResponse({ status: 501, description: 'Not supported in this auth mode' })
   async createApiKey(
-    @Request() req: { user: AuthenticatedUser },
+    @Request() req: { user: AuthenticatedUser } & RequestWithApiKey,
     @Body() dto: CreateApiKeyDto,
   ): Promise<CreateApiKeyResultDto> {
     if (process.env.AUTH_MODE !== 'oidc') {
@@ -111,10 +117,16 @@ export class ApiKeysController {
       dto.groups,
       dto.unscoped,
     );
+    this.withinLimitsOrThrow(req.user, dto);
     let expiresAt = dto.expiresAt ? new Date(dto.expiresAt) : undefined;
     if (access.isVisitor) {
       const until = await this.visitorUntil(req.user.userId);
       if (!expiresAt || expiresAt > until) expiresAt = until;
+    }
+    const issuedBy = req[CURRENT_API_KEY_ID];
+    if (issuedBy) {
+      const until = (await this.apiKeyService.findById(issuedBy))?.expiresAt;
+      if (until && (!expiresAt || expiresAt > until)) expiresAt = until;
     }
     const { entity, plaintext } = await this.apiKeyService.generateApiKey(
       dto.name,
@@ -123,6 +135,7 @@ export class ApiKeysController {
       scopes,
       dto.applicationIds,
       dto.projectIds,
+      dto.temporaryInstancesOnly,
     );
     return { ...this.describeKey(entity), key: plaintext };
   }
@@ -224,6 +237,7 @@ export class ApiKeysController {
       skillVersion?: string | null;
       applicationIds?: string[] | null;
       projectIds?: string[] | null;
+      temporaryInstancesOnly?: boolean | null;
     },
     currentKeyId?: string,
   ): ApiKeyResponseDto {
@@ -241,6 +255,7 @@ export class ApiKeysController {
       ungroupedScopes: scopes ? ungroupedScopes(scopes) : null,
       applicationIds: entity.applicationIds ?? null,
       projectIds: entity.projectIds ?? null,
+      temporaryInstancesOnly: !!entity.temporaryInstancesOnly,
       // A freshly minted key is never the one that minted it.
       current: !!currentKeyId && entity.id === currentKeyId,
     };
@@ -285,6 +300,12 @@ export class ApiKeysController {
           'Say what this key may do: name `groups` (or `scopes`) for a limited ' +
             'key, or pass `unscoped: true` for one that carries your full ' +
             'weight. An empty request used to mean the second, silently.',
+        );
+      }
+      if (mcpScopesOf(issuer).length) {
+        throw new ForbiddenException(
+          'The credential making this request is limited to some permissions, so ' +
+            'it cannot issue an `unscoped` key: name the groups it may use instead.',
         );
       }
       return undefined;
@@ -344,6 +365,34 @@ export class ApiKeysController {
     }
 
     return requested;
+  }
+
+  private withinLimitsOrThrow(
+    issuer: AuthenticatedUser,
+    key: AppScopedCredential,
+  ): void {
+    if (!outreachesLimits(issuer, key)) return;
+    if (issuer.temporaryInstancesOnly && !key.temporaryInstancesOnly) {
+      throw new ForbiddenException(
+        'The credential making this request works only on temporary instances. ' +
+          'The key has to say the same: `temporaryInstancesOnly: true`.',
+      );
+    }
+    throw new ForbiddenException(
+      'The credential making this request is limited to some projects or ' +
+        'applications. The key has to name some of those, and no others.',
+    );
+  }
+
+  /**
+   * Refuses a change that takes a key past the one asking. An agent's request
+   * is not measured here: a person has already answered it.
+   */
+  private limitsOf(
+    issuer: AuthenticatedUser,
+  ): (key: AppScopedCredential) => void {
+    if (mcpScopesOf(issuer).length) return () => undefined;
+    return (key) => this.withinLimitsOrThrow(issuer, key);
   }
 
   @Get('api-keys')
@@ -413,10 +462,11 @@ export class ApiKeysController {
     @Body() dto: UpdateApiKeyApplicationsDto,
     @Request() req: { user: AuthenticatedUser },
   ): Promise<ApiKeyResponseDto> {
-    const entity = await this.apiKeyService.updateApplicationIds(
+    const entity = await this.apiKeyService.updateLimits(
       id,
       req.user.userId,
-      dto.applicationIds ?? null,
+      { applicationIds: dto.applicationIds ?? null },
+      this.limitsOf(req.user),
     );
     if (!entity) {
       throw new NotFoundException(`API key ${id} not found`);
@@ -454,10 +504,53 @@ export class ApiKeysController {
     @Body() dto: UpdateApiKeyProjectsDto,
     @Request() req: { user: AuthenticatedUser },
   ): Promise<ApiKeyResponseDto> {
-    const entity = await this.apiKeyService.updateProjectIds(
+    const entity = await this.apiKeyService.updateLimits(
       id,
       req.user.userId,
-      dto.projectIds ?? null,
+      { projectIds: dto.projectIds ?? null },
+      this.limitsOf(req.user),
+    );
+    if (!entity) {
+      throw new NotFoundException(`API key ${id} not found`);
+    }
+    return this.describeKey(entity);
+  }
+
+  @Patch('api-keys/:id/temporary-instances')
+  @UseGuards(JwtAuthGuard)
+  @ActionCycle({
+    action: 'PATCH /auth/api-keys/:id/temporary-instances',
+    bind: ['id'],
+    sentence: 'change whether API key {id} works only on temporary instances',
+    consequence:
+      'Whatever holds the key keeps working, now within the new limit, until you change it again in Settings.',
+    clause: (body) =>
+      (body as UpdateApiKeyTemporaryInstancesDto)?.temporaryInstancesOnly
+        ? 'limit it to temporary instances'
+        : 'lift the limit, so it can change permanent applications too',
+  })
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Limit a key to temporary instances, or lift that limit',
+    description:
+      'A limited key creates, updates and removes temporary instances and what ' +
+      'they run, in the projects it reaches, and only reads everything else. ' +
+      'The key itself and its lists of projects and applications do not ' +
+      'change. A key with this limit cannot lift it, from itself or another.',
+  })
+  @ApiParam({ name: 'id' })
+  @ApiBody({ type: UpdateApiKeyTemporaryInstancesDto })
+  @ApiResponse({ status: 200, type: ApiKeyResponseDto })
+  async updateApiKeyTemporaryInstances(
+    @Param('id') id: string,
+    @Body() dto: UpdateApiKeyTemporaryInstancesDto,
+    @Request() req: { user: AuthenticatedUser },
+  ): Promise<ApiKeyResponseDto> {
+    const entity = await this.apiKeyService.updateLimits(
+      id,
+      req.user.userId,
+      { temporaryInstancesOnly: dto.temporaryInstancesOnly },
+      this.limitsOf(req.user),
     );
     if (!entity) {
       throw new NotFoundException(`API key ${id} not found`);
@@ -513,6 +606,7 @@ export class ApiKeysController {
     if (!key) {
       throw new NotFoundException(`API key ${id} not found`);
     }
+    this.limitsOf(req.user)(key);
     if (add && !key.scopes?.length) {
       throw new BadRequestException(
         'This key is unscoped: it already carries everything you can do.',
@@ -547,8 +641,8 @@ export class ApiKeysController {
   }
 }
 
-/** "3 applications", or the restriction being lifted. */
+/** "2 projects (id, id)", or the restriction being lifted. */
 function listClause(ids: string[] | undefined, noun: string): string {
   if (!ids?.length) return `lift the ${noun} restriction`;
-  return `${ids.length} ${noun}${ids.length === 1 ? '' : 's'}`;
+  return `${ids.length} ${noun}${ids.length === 1 ? '' : 's'} (${ids.join(', ')})`;
 }

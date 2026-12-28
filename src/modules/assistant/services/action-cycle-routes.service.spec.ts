@@ -194,6 +194,7 @@ describe('the tools whose request the chat can show', () => {
     'app_delete',
     'app_deploy',
     'app_deploy_from_yaml',
+    'app_rollback',
     'app_stop',
     'app_uninstall',
     'backup_policy_pause',
@@ -267,7 +268,6 @@ describe('the tools whose request the chat can show', () => {
     'app_resource_proposal_apply',
     'app_resource_proposal_defer',
     'app_restart',
-    'app_rollback',
     'app_scale',
     'app_set_resources',
     'app_start',
@@ -294,6 +294,8 @@ describe('the tools whose request the chat can show', () => {
     'schedule_suspend',
     'schedule_trigger',
     'schedule_update',
+    // Changes nothing: whoever asks can already open those addresses.
+    'stack_instance_open_addresses',
   ];
 
   it('counts every write the registry publishes, on both sides of the line', () => {
@@ -314,6 +316,8 @@ describe('the tools whose request the chat can show', () => {
    */
   it('excludes only the hand-offs that declare nothing but reads', () => {
     expect(handsOverOnly.map((t) => t.name).sort()).toEqual([
+      // A read, at the scope of the only people whose route answers it.
+      'stack_instance_limits_get',
       'user_invite_request',
     ]);
   });

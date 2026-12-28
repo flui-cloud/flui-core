@@ -4,7 +4,10 @@ import { isUUID } from 'class-validator';
 import { In, Repository } from 'typeorm';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { ApiKeyEntity } from '../../auth/entities/api-key.entity';
-import { ceilingWithholds } from '../../auth/utils/credential-ceiling.util';
+import {
+  ceilingWithholds,
+  hasApplicationLimits,
+} from '../../auth/utils/credential-ceiling.util';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import {
   POLICY_ENGINE,
@@ -124,11 +127,12 @@ export class AgentActivityService {
   async page(
     user: AuthenticatedUser,
     query: AgentActivityQueryDto,
+    keyId?: string,
   ): Promise<AgentActivityPageDto> {
     const reach = await activityReach(this.policy, user);
     const limit = query.limit ?? DEFAULT_PAGE;
     const offset = query.offset ?? 0;
-    const filter = this.filterFor(reach, user, query);
+    const filter = this.filterFor(reach, user, query, keyId);
     const narrowed = filter && (await this.narrowToRequest(filter, query));
     if (!narrowed) {
       return { scope: reach, total: 0, limit, offset, entries: [] };
@@ -202,10 +206,14 @@ export class AgentActivityService {
   async entry(
     user: AuthenticatedUser,
     id: string,
+    keyId?: string,
   ): Promise<AgentActivityEntryDto> {
     const reach = await activityReach(this.policy, user);
     const row = await this.audit.findById(id);
-    if (!row || (reach === 'own' && row.user_id !== user.userId)) {
+    const another =
+      (reach === 'own' && row?.user_id !== user.userId) ||
+      (hasApplicationLimits(user) && row?.actor_key_id !== keyId);
+    if (!row || another) {
       throw new NotFoundException(`Activity ${id} not found`);
     }
     const [entry] = await this.describe(user, reach, [row]);
@@ -215,9 +223,10 @@ export class AgentActivityService {
   async identities(
     user: AuthenticatedUser,
     query: AgentIdentityActivityQueryDto,
+    keyId?: string,
   ): Promise<AgentIdentityActivityPageDto> {
     const reach = await activityReach(this.policy, user);
-    const filter = this.filterFor(reach, user, query);
+    const filter = this.filterFor(reach, user, query, keyId);
     if (!filter) return { scope: reach, identities: [] };
     const summaries = await this.audit.identities(
       filter,
@@ -266,14 +275,20 @@ export class AgentActivityService {
     reach: ActivityReach,
     user: AuthenticatedUser,
     query: ActivityQuery,
+    keyId: string | undefined,
   ): ActivityFilter | null {
     const asked = query.userId;
     if (reach !== 'instance' && asked && asked !== user.userId) return null;
+    // A limited key is not the person: their other calls name what it cannot reach.
+    const limited = hasApplicationLimits(user);
+    if (limited && (!keyId || (query.keyId && query.keyId !== keyId))) {
+      return null;
+    }
     return {
       userId: reach === 'instance' ? asked : user.userId,
       actorKind: query.actorKind,
       surface: query.surface,
-      actorKeyId: query.keyId,
+      actorKeyId: limited ? keyId : query.keyId,
       tool: query.tool,
       outcome: query.outcome,
       allowed:

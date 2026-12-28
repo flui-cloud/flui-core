@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import type { ApplicationEntity } from '../entities/application.entity';
+import { SHIPPER_SECRET_SUFFIX } from '../../backups/services/mariadb-pitr.util';
 import { fillAppSlug } from './app-slug-placeholder';
 
 type Owned = Pick<
@@ -17,6 +18,9 @@ export function reservedSlugRefusal(slug: string | undefined): string | null {
     : null;
 }
 
+/** The Secrets Flui creates for one application and hands to its companions. */
+const COMPANION_SECRET_SUFFIXES = ['-secret', SHIPPER_SECRET_SUFFIX] as const;
+
 const sameOwner = (a: Owned, b: Owned) =>
   (!!a.userId && a.userId === b.userId) ||
   (!!a.projectId && a.projectId === b.projectId);
@@ -27,7 +31,9 @@ const sameOwner = (a: Owned, b: Owned) =>
  * credentials, pull secrets — so a reference is honoured only when it names the
  * Secret of an application in the same namespace with the same owner or
  * project (`<slug>-secret`, how every application's own Secret is named), and
- * a companion may name only Secrets of its own application.
+ * a companion may name only the Secrets Flui creates for its own application.
+ * Names are compared whole: a certificate or another application's Secret can
+ * start with this application's slug.
  */
 export function secretReferenceProblems(
   app: Owned & Pick<ApplicationEntity, 'env' | 'companions'>,
@@ -50,8 +56,11 @@ export function secretReferenceProblems(
       );
     }
   }
+  const companionReadable = new Set(
+    COMPANION_SECRET_SUFFIXES.map((suffix) => `${app.slug}${suffix}`),
+  );
   const own = (name: string) =>
-    fillAppSlug(name, app.slug).startsWith(`${app.slug}-`);
+    companionReadable.has(fillAppSlug(name, app.slug));
   const companions = app.companions;
   for (const s of [
     ...(companions?.initContainers ?? []),

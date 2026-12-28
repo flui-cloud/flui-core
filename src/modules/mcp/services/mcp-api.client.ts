@@ -200,7 +200,7 @@ export interface McpApiCaller {
   post<T = unknown>(path: string, body?: unknown): Promise<T>;
   put<T = unknown>(path: string, body?: unknown): Promise<T>;
   patch<T = unknown>(path: string, body?: unknown): Promise<T>;
-  delete<T = unknown>(path: string): Promise<T>;
+  delete<T = unknown>(path: string, body?: unknown): Promise<T>;
 }
 
 function messageFrom(body: unknown, fallback: string): string {
@@ -346,7 +346,7 @@ export class McpApiClient {
       post: (path, body) => send('post', path, { body }),
       put: (path, body) => send('put', path, { body }),
       patch: (path, body) => send('patch', path, { body }),
-      delete: (path) => send('delete', path),
+      delete: (path, body) => send('delete', path, { body }),
     };
   }
 }

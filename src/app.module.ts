@@ -15,6 +15,7 @@ import { MailModule } from './modules/mail/mail.module';
 import { AppIdentityModule } from './modules/app-identity/app-identity.module';
 import { MessagingModule } from './modules/messaging/messaging.module';
 import { DbImportModule } from './modules/db-import/db-import.module';
+import { DataCapabilitiesModule } from './modules/data-capabilities/data-capabilities.module';
 import { AssistantModule } from './modules/assistant/assistant.module';
 import { McpModule } from './modules/mcp/mcp.module';
 import { InfrastructureModule } from './modules/infrastructure/infrastructure.module';
@@ -47,6 +48,7 @@ import { SectionAccessGuard } from './modules/iam/guards/section-access.guard';
 import { ActionCycleGuard } from './modules/action-cycle/action-cycle.guard';
 import { ActionCycleModule } from './modules/action-cycle/action-cycle.module';
 import { OperatingContextModule } from './modules/operating-context/operating-context.module';
+import { PreviewBuildsModule } from './modules/preview-builds/preview-builds.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { ImageRegistryModule } from './modules/image-registry/image-registry.module';
 import { FluiRegistryModule } from './modules/flui-registry/flui-registry.module';
@@ -68,6 +70,8 @@ import { VisualizationsModule } from './modules/visualizations/visualizations.mo
 import { TopologyModule } from './modules/topology/topology.module';
 import { DatabaseConsoleModule } from './modules/database-console/database-console.module';
 import { ProjectsModule } from './modules/projects/projects.module';
+import { InstanceRemovalModule } from './modules/stacks/instance-removal.module';
+import { StacksModule } from './modules/stacks/stacks.module';
 import { DemoModule } from './modules/demo/demo.module';
 import { MaskModule } from './modules/mask/mask.module';
 import { PlatformUpdatesModule } from './modules/platform-updates/platform-updates.module';
@@ -76,6 +80,7 @@ import { SshAccessModule } from './modules/ssh-access/ssh-access.module';
 import { CaRotationModule } from './modules/access/ca-rotation/ca-rotation.module';
 import { StatusReportModule } from './modules/status-report/status-report.module';
 import { SecurityModule } from './modules/security/security.module';
+import { LeftoversModule } from './modules/leftovers/leftovers.module';
 import { AttachedServicesModule } from './modules/attached-services/attached-services.module';
 import { QueueIntakeModule } from './common/queues/queue-intake.module';
 
@@ -152,6 +157,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     AppIdentityModule,
     MessagingModule,
     DbImportModule,
+    DataCapabilitiesModule,
     IdentityConsoleModule,
     AssistantModule,
     McpModule,
@@ -165,6 +171,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     ApplicationsModule,
     AppBuildsModule,
     WebhooksModule,
+    PreviewBuildsModule,
     ImageRegistryModule,
     FluiRegistryModule,
     TemplatesModule,
@@ -190,6 +197,8 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     IamModule,
     AccountModule,
     ProjectsModule,
+    StacksModule,
+    InstanceRemovalModule,
     SandboxModule,
     // The global fence records guest activity through it.
     SandboxGateModule,
@@ -206,6 +215,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     // Above applications and catalog both, so `deploy.services[]` can provision
     // a building block without either importing the other.
     AttachedServicesModule,
+    LeftoversModule,
     ScheduleModule.forRoot(),
     LeadershipModule,
   ],

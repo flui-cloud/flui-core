@@ -7,6 +7,7 @@ import {
 function build(existing?: Record<string, any>) {
   const saved: any[] = [];
   const repo = {
+    manager: { findOne: async () => null },
     create: jest.fn((x) => ({ ...x })),
     save: jest.fn(async (x) => {
       saved.push({ ...x });
@@ -31,6 +32,28 @@ const ctx = {
   operationType: OperationType.APP_BACKUP_CREATE,
   resourceName: 'web',
 };
+
+describe('an operation on an application stopped for a copy of its data', () => {
+  it('is refused, and says why where it was recorded', async () => {
+    const { runner, repo, saved } = build(null);
+    const until = new Date(Date.now() + 60_000).toISOString();
+    const stop = { state: 'stopped', apps: ['a1'], until };
+    repo.manager = {
+      findOne: async () => ({ id: 'a1', stackId: 's1' }),
+      find: async (entity: { name: string }) =>
+        entity.name === 'StackInstanceEntity'
+          ? [{ data: { real: { stop } } }]
+          : [],
+    } as never;
+    repo.findOne.mockImplementation(async () => ({ ...saved.at(-1) }));
+    const work = jest.fn();
+    await expect(runner.run(ctx, work)).rejects.toMatchObject({
+      response: { code: 'STACK_INSTANCE_BUSY' },
+    });
+    expect(work).not.toHaveBeenCalled();
+    expect(saved.at(-1)).toMatchObject({ status: OperationStatus.FAILED });
+  });
+});
 
 describe('an operation opened before its work runs', () => {
   it('is the one the work reports into, not a second one', async () => {

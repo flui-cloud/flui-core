@@ -6,6 +6,7 @@ import { ConfigStorage } from '../../lib/config-storage';
 import { listClusters } from '../../lib/cluster-listing';
 import { confirmByTypingPrompt } from '../../lib/prompts';
 import { GIVE_BACK_PASSWORD_NOTE } from '../../lib/own-server-give-back';
+import { instancesLost } from '../../lib/instances-lost';
 import { operationStepLine } from '../../lib/operation-step-line';
 
 const POLL_INTERVAL_MS = 5000;
@@ -88,6 +89,10 @@ export default class ClusterDestroy extends Command {
     console.log(`  ${chalk.bold('Status:')}  ${match.status}`);
     console.log(`  ${chalk.bold('Region:')}  ${match.region}`);
     console.log(`  ${chalk.bold('Nodes:')}   ${match.nodeCount}`);
+    const apiClient = new ApiClient({ baseUrl: apiUrl, apiKey: apiKey });
+    for (const line of await instancesLost(apiClient, clusterId)) {
+      console.log(line);
+    }
     console.log(chalk.red('\n  ⚠️  ALL DATA WILL BE PERMANENTLY LOST!\n'));
     if (match.provider === 'byos') {
       console.log(
@@ -117,7 +122,6 @@ export default class ClusterDestroy extends Command {
     }
 
     const spinner = ora('Queuing cluster deletion...').start();
-    const apiClient = new ApiClient({ baseUrl: apiUrl, apiKey: apiKey });
 
     let operationId: string;
     try {

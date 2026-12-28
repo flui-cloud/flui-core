@@ -24,6 +24,7 @@ function installerFor(seed: string) {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
 }
 

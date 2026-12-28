@@ -125,7 +125,7 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     // nothing calls. It filters by ownership exactly as the flat one does.
     verbs: ['GET'],
     pattern: '/clusters/:clusterId/applications/grouped',
-    why: 'List the applications you own, bundles collapsed.',
+    why: 'List the applications you own, stacks collapsed.',
   },
   {
     verbs: ['POST'],

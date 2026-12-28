@@ -140,10 +140,10 @@ function serviceUnder(
     markAwaitingExternalBuild?: jest.Mock;
     findById?: jest.Mock;
     attachmentsOf?: jest.Mock;
-    findWebhookTokenForRepository?: jest.Mock;
     /** The cluster's applications, as the stranded-application lookup sees them. */
     findByClusterId?: jest.Mock;
     updateApplication?: jest.Mock;
+    registerCreatedTogether?: jest.Mock;
   } = {},
 ) {
   const github = {
@@ -181,11 +181,12 @@ function serviceUnder(
     jest.fn().mockResolvedValue(preparedApp('app-1', 'shop-ab12cd', 'shop'));
 
   const applications = {
-    findWebhookTokenForRepository:
-      o.findWebhookTokenForRepository ?? jest.fn().mockResolvedValue(null),
     findByClusterId: o.findByClusterId ?? jest.fn().mockResolvedValue([]),
     findById: o.findById ?? jest.fn().mockResolvedValue(null),
     update: o.updateApplication ?? jest.fn().mockResolvedValue(undefined),
+    withRepositorySecrets: jest.fn((_repo: string, work: () => unknown) =>
+      work(),
+    ),
   } as unknown as ApplicationsRepository;
 
   const attached = {
@@ -207,10 +208,27 @@ function serviceUnder(
     workflow,
     applications,
     attached,
+    o.registerCreatedTogether &&
+      ({ registerCreatedTogether: o.registerCreatedTogether } as never),
   );
 
   return { service, github, workflow, prepare, applications, attached };
 }
+
+describe('RepoApplyService — the secrets of the repository', () => {
+  it('writes and stores nothing while somebody else is changing them', async () => {
+    const { service, github, workflow, applications } = serviceUnder();
+    (applications.withRepositorySecrets as jest.Mock).mockRejectedValue(
+      new Error('still changing'),
+    );
+    await expect(service.apply('u', 'u@x.test', REQUEST)).rejects.toThrow(
+      'still changing',
+    );
+    expect(workflow.saveWebhookSecret).not.toHaveBeenCalled();
+    expect(github.commitFilesOnBranch).not.toHaveBeenCalled();
+    expect(workflow.markAwaitingExternalBuild).not.toHaveBeenCalled();
+  });
+});
 
 describe('RepoApplyService — the refusals, before anything is written', () => {
   it('refuses a sandbox guest without reading or writing anything', async () => {
@@ -475,6 +493,7 @@ describe('RepoApplyService — applications a failed apply leaves behind', () =>
       'holds a webhook token — something is already reporting into it',
       { webhookToken: 'live-token' },
     ],
+    ['is part of a temporary instance', { stackInstanceId: 'i1' }],
     [
       'carries no mark — it may be a concurrent apply mid-flight',
       { metadata: {} },
@@ -699,34 +718,6 @@ describe('RepoApplyService — what a partial map is allowed to deploy', () => {
   });
 });
 
-describe('RepoApplyService — the repository webhook token', () => {
-  it('reuses the token the repository already has instead of rotating it', async () => {
-    // FLUI_WEBHOOK_TOKEN is a repository secret and every application of that repository is
-    // checked against it. Minting a fresh one here rotated it out from under the application
-    // already deploying from `main`: its next push answered 401 and its auto-deploy stopped
-    // without a word, because the build watcher only reconciles AWAITING_BUILD.
-    const { service, workflow } = serviceUnder({
-      findWebhookTokenForRepository: jest
-        .fn()
-        .mockResolvedValue('token-in-use'),
-    });
-
-    await service.apply('u', 'u@x.test', REQUEST);
-
-    expect(workflow.saveWebhookSecret).not.toHaveBeenCalled();
-  });
-
-  it('mints one only when nothing holds one yet', async () => {
-    const { service, workflow } = serviceUnder({
-      findWebhookTokenForRepository: jest.fn().mockResolvedValue(null),
-    });
-
-    await service.apply('u', 'u@x.test', REQUEST);
-
-    expect(workflow.saveWebhookSecret).toHaveBeenCalled();
-  });
-});
-
 describe('RepoApplyService — the residue nobody could name', () => {
   it('names the unit whose own preparation threw, with the database it already owns', async () => {
     // `prepareApplicationFromYaml` writes the Application row BEFORE it provisions the services,
@@ -746,7 +737,11 @@ describe('RepoApplyService — the residue nobody could name', () => {
       findByClusterId: jest.fn().mockResolvedValue([
         {
           ...orphan,
-          sourceConfig: { repositoryId: REQUEST.repositoryId, branch: HEAD },
+          sourceConfig: {
+            type: 'git_build',
+            repositoryId: REQUEST.repositoryId,
+            branch: HEAD,
+          },
         },
       ]),
       attachmentsOf: jest
@@ -806,7 +801,11 @@ describe('RepoApplyService — the residue nobody could name', () => {
           id: 'app-orphan',
           slug: 's',
           name: 'shop',
-          sourceConfig: { repositoryId: REQUEST.repositoryId, branch: HEAD },
+          sourceConfig: {
+            type: 'git_build',
+            repositoryId: REQUEST.repositoryId,
+            branch: HEAD,
+          },
         },
       ]),
     });
@@ -940,17 +939,21 @@ describe('RepoApplyService — the shape of the commit', () => {
     expect(workflows[1]).toContain('IMAGE_NAME: api.flui.example/apps/app-web');
   });
 
-  it('writes one shared webhook token, and marks the apps only after the commit', async () => {
+  it('gives each application its own webhook token, and marks the apps only after the commit', async () => {
     const { service, github, workflow } = monorepoService();
     await service.apply('u', 'u@x.test', REQUEST);
 
-    // One repository secret for the whole apply: N applications each writing
-    // their own would overwrite each other on the repository.
-    expect(workflow.saveWebhookSecret).toHaveBeenCalledTimes(1);
-    const token = (workflow.saveWebhookSecret as jest.Mock).mock.calls[0][3];
+    const written = (workflow.saveWebhookSecret as jest.Mock).mock.calls;
+    expect(written.map((c) => c[3])).toEqual([
+      'shop-api-aa11',
+      'shop-web-bb22',
+    ]);
+    expect(written[0][4]).not.toBe(written[1][4]);
     const marks = (workflow.markAwaitingExternalBuild as jest.Mock).mock.calls;
     expect(marks).toHaveLength(2);
-    expect(marks.map((c) => c[2].webhookToken)).toEqual([token, token]);
+    expect(marks.map((c) => c[2].webhookToken)).toEqual(
+      written.map((c) => c[4]),
+    );
     // Each app is marked against its own workflow file, so a monorepo's
     // applications cannot be handed the same run id.
     expect(marks.map((c) => c[2].workflowFileName)).toEqual([
@@ -1036,5 +1039,71 @@ describe('RepoApplyService — the variables still owed', () => {
     const { service } = serviceUnder();
     const result = await service.apply('u', 'u@x.test', REQUEST);
     expect(result.units[0].pendingInputs).toEqual([]);
+  });
+});
+
+describe('RepoApplyService — what is created together is one stack', () => {
+  const two = () => ({
+    map: mapOf({
+      units: [
+        {
+          unitId: 'api',
+          name: 'api',
+          yaml: 'kind: Application\nmetadata:\n  name: api\n',
+        },
+        {
+          unitId: 'web',
+          name: 'web',
+          yaml: 'kind: Application\nmetadata:\n  name: web\n',
+        },
+      ],
+    }),
+    prepare: jest
+      .fn()
+      .mockResolvedValueOnce(preparedApp('app-1', 'api-x', 'api', 'api'))
+      .mockResolvedValueOnce(preparedApp('app-2', 'web-x', 'web', 'web')),
+  });
+
+  it('records the applications of the apply, after the commit, and answers with their stack', async () => {
+    const register = jest.fn().mockResolvedValue('stack-1');
+    const { service, github } = serviceUnder({
+      ...two(),
+      registerCreatedTogether: register,
+    });
+    const result = await service.apply('u', 'u@x.test', REQUEST);
+
+    expect(result.stackId).toBe('stack-1');
+    expect(register).toHaveBeenCalledWith({
+      clusterId: REQUEST.clusterId,
+      name: 'shop',
+      otherwise: `shop ${BASE_SHA.slice(0, 7)}`,
+      createdBy: null,
+      applicationIds: ['app-1', 'app-2'],
+    });
+    expect(register.mock.invocationCallOrder[0]).toBeGreaterThan(
+      (github.commitFilesOnBranch as jest.Mock).mock.invocationCallOrder[0],
+    );
+  });
+
+  it('succeeds without a stack when they cannot be grouped', async () => {
+    const { service, github } = serviceUnder({
+      ...two(),
+      registerCreatedTogether: jest.fn().mockRejectedValue(new Error('no')),
+    });
+    const result = await service.apply('u', 'u@x.test', REQUEST);
+    expect(result.units.map((u) => u.armed)).toEqual([true, true]);
+    expect(result).not.toHaveProperty('stackId');
+    expect(github.deleteBranch).not.toHaveBeenCalled();
+  });
+
+  it('groups nothing when the apply failed before the commit', async () => {
+    const register = jest.fn();
+    const { service } = serviceUnder({
+      ...two(),
+      registerCreatedTogether: register,
+      commitFilesOnBranch: jest.fn().mockRejectedValue(new Error('refused')),
+    });
+    await expect(service.apply('u', 'u@x.test', REQUEST)).rejects.toThrow();
+    expect(register).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,8 @@
 name: Publish MariaDB shipper image
 
-# Rebuilt per MariaDB major, because `mariadb-backup` has to match the server
-# it reads: a base backup taken with one major does not open under another.
-# The matrix is the list of majors the catalog offers, and adding one here is
-# the same edit as adding one to the catalog.
+# Built for every MariaDB the catalog offers: a shipper older than its server
+# takes base backups and ships none of the changes after them. The base is the
+# catalog's own image, digest included; moving the catalog moves it here too.
 on:
   push:
     branches: [main]
@@ -27,6 +26,8 @@ jobs:
         include:
           - major: '11'
             base: docker.io/library/mariadb:11-jammy@sha256:e101f9db31916a5d4d7d594dd0dd092fb23ab4f499f1d7a7425d1afd4162c4bc
+          - major: '12.3'
+            base: docker.io/library/mariadb:12.3-noble@sha256:7a6c5d2070f93bb2b233ca818e46dc5ae2f25dd655f794e5216e36dba2d114a3
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 

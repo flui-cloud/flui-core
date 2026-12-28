@@ -8,24 +8,16 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApplicationEntity } from '../applications/entities/application.entity';
-import { ApplicationDeployService } from '../applications/services/application-deploy.service';
-import { ApplicationSourceDeployService } from '../applications/services/application-source-deploy.service';
-import { ApplicationEventsGateway } from '../applications/gateway/application-events.gateway';
-import { ImageRegistryService } from '../image-registry/services/image-registry.service';
-import { ApplicationStatus } from '../applications/enums/application-status.enum';
+import { ApplicationBuildWatcherService } from '../applications/services/application-build-watcher.service';
 import { GitHubActionsWebhookDto } from './dto/github-actions-webhook.dto';
-import { shouldAutoDeployOnBuild } from './webhooks.util';
 import { FluiRegistryPublisherService } from '../flui-registry/services/flui-registry-publisher.service';
 import {
   isFluiImageRef,
   isOwnFluiImageRef,
 } from '../flui-registry/registry-image';
 
-/**
- * Handles incoming GitHub Actions build completion webhooks.
- * Validates the per-application HMAC token, then triggers K3s deploy on success
- * or marks the application as failed on build failure.
- */
+const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/;
+
 /**
  * Constant-time, and length-guarded first: `timingSafeEqual` throws when the
  * buffers differ in length, which would turn a wrong-length token into a 500
@@ -37,6 +29,11 @@ function sameToken(expected: string, presented: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * Receives what a generated workflow says about the build it just finished.
+ * Only who is calling is settled here: what the build is worth is decided with
+ * GitHub, in the same place that decides it for builds nobody reported.
+ */
 @Injectable()
 export class WebhooksService {
   private readonly logger = new Logger(WebhooksService.name);
@@ -44,10 +41,7 @@ export class WebhooksService {
   constructor(
     @InjectRepository(ApplicationEntity)
     private readonly applicationRepository: Repository<ApplicationEntity>,
-    private readonly applicationDeployService: ApplicationDeployService,
-    private readonly applicationSourceDeployService: ApplicationSourceDeployService,
-    private readonly applicationEventsGateway: ApplicationEventsGateway,
-    private readonly imageRegistryService: ImageRegistryService,
+    private readonly buildWatcher: ApplicationBuildWatcherService,
     private readonly registry: FluiRegistryPublisherService,
   ) {}
 
@@ -91,84 +85,20 @@ export class WebhooksService {
       `GitHub Actions webhook: appId=${dto.appId} status=${dto.status} branch=${dto.branch}`,
     );
 
-    if (dto.status === 'failed') {
-      await this.applicationRepository.update(dto.appId, {
-        status: ApplicationStatus.FAILED,
-      });
+    if (dto.status === 'success') this.assertOwnImage(app, dto.imageRef);
 
-      this.applicationEventsGateway.emitBuildFailed(dto.appId, {
-        appId: dto.appId,
-        buildId: 'github-actions',
-        operationId: 'github-actions',
-        error: `GitHub Actions build failed on branch ${dto.branch} (commit ${dto.commitSha})`,
-        timestamp: new Date(),
-      });
-
-      this.logger.warn(`Build failed for app ${dto.appId}`);
-      return { received: true };
-    }
-
-    this.assertOwnImage(app, dto.imageRef);
-
-    // status === 'success' — the desired image is set exclusively through
-    // setDesiredImage (via triggerDeployWithImage below); never written raw here,
-    // so it always goes through subPath validation + generation fencing.
-    this.applicationEventsGateway.emitBuildCompleted(dto.appId, {
-      appId: dto.appId,
-      buildId: 'github-actions',
-      imageRef: dto.imageRef ?? '',
-      duration: 0,
-      timestamp: new Date(),
+    await this.buildWatcher.handleReportedBuild(app, {
+      outcome: dto.status,
+      commitSha: dto.commitSha,
+      branch: dto.branch,
+      imageRef: dto.status === 'success' ? dto.imageRef : null,
+      imageDigest: IMAGE_DIGEST.test(dto.imageDigest ?? '')
+        ? dto.imageDigest
+        : null,
+      runId: /^\d+$/.test(dto.runId ?? '') ? dto.runId : null,
+      refType:
+        dto.refType === 'branch' || dto.refType === 'tag' ? dto.refType : null,
     });
-
-    // Record image in the registry for tracking and future rollbacks
-    if (dto.imageRef) {
-      try {
-        await this.imageRegistryService.recordImage({
-          appId: dto.appId,
-          imageRef: dto.imageRef,
-          commitSha: dto.commitSha,
-          branch: dto.branch,
-        });
-      } catch (error) {
-        this.logger.warn(
-          `Failed to record image in registry: ${error.message}`,
-        );
-      }
-    }
-
-    // Auto-deploy on push is opt-in. For an app that is already live, only roll
-    // out the new image when the owner enabled deployOnPush; otherwise the image
-    // stays recorded as an available version for a manual deploy. The very first
-    // deploy is never gated: the app is still in AWAITING_BUILD (not live) at
-    // that point, so it always flows through below.
-    if (!shouldAutoDeployOnBuild(app.status, app.deployOnPush)) {
-      this.logger.log(
-        `Auto-deploy on push disabled for app ${dto.appId}; recorded image ${dto.imageRef ?? '(none)'} without deploying`,
-      );
-      return { received: true };
-    }
-
-    // Re-read flui.yaml at the pushed commit BEFORE deploying, so a `git push`
-    // applies the committed manifest (env, port, resources, …) like `flui deploy`
-    // — not an image swap over stale DB env. Best-effort: never blocks the deploy.
-    await this.applicationSourceDeployService.reapplyManifestAtCommit(
-      dto.appId,
-      dto.commitSha,
-      dto.branch,
-    );
-
-    // Trigger K3s deployment with the new image (carries the refreshed env)
-    if (dto.imageRef) {
-      await this.applicationDeployService.triggerDeployWithImage(
-        dto.appId,
-        dto.imageRef,
-      );
-      this.logger.log(
-        `Deploy triggered for app ${dto.appId} with image ${dto.imageRef}`,
-      );
-    }
-
     return { received: true };
   }
 }

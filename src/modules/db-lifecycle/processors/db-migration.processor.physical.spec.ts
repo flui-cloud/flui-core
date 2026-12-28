@@ -347,6 +347,21 @@ describe('DbMigrationProcessor, physical path', () => {
     );
   });
 
+  it.each([[DbReplicationKind.PHYSICAL], [DbReplicationKind.LOGICAL]])(
+    'keeps the database in the project it belongs to (%s)',
+    async (kind) => {
+      const { proc, installer } = setup({
+        mig: { kind, cutoverMode: DbCutoverMode.MANUAL },
+        install: { status: CatalogInstallStatus.FAILED },
+        srcApp: { projectId: 'p-shop' },
+      });
+      await proc.run(job).catch(() => undefined);
+      expect(installer.install.mock.calls[0]).toContainEqual(
+        expect.objectContaining({ projectId: 'p-shop' }),
+      );
+    },
+  );
+
   it('installs the standby without a pooler when the source has none', async () => {
     const { proc, installer, calls } = setup({
       mig: { cutoverMode: DbCutoverMode.MANUAL },

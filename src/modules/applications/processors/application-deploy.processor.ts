@@ -12,6 +12,7 @@ import { DbPoolerService } from '../../catalog/services/db-pooler.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import * as k8s from '@kubernetes/client-node';
 import {
   InfrastructureOperationEntity,
@@ -37,20 +38,29 @@ import { WorkloadNamespaceService } from '../services/workload-namespace.service
 import {
   DeployApplicationJobData,
   DeleteApplicationJobData,
+  NEVER_QUEUED_MESSAGE,
 } from '../services/application-deploy.service';
+import {
+  authorshipOf,
+  isOvertaken,
+  isLeaving,
+} from '../services/release-gate.core';
 import { ApplicationEntity } from '../entities/application.entity';
+import { pinnedTo } from '../utils/image-digest.util';
+import { RevisionRecordService } from '../services/revision-record.service';
 import { WaitingForRoomError } from '../../infrastructure/shared/utils/waits-for-room.util';
 import { ApplicationStatus } from '../enums/application-status.enum';
 import { ApplicationSourceType } from '../enums/application-source-type.enum';
 import { ApplicationResourceStatus } from '../enums/application-resource-status.enum';
 import { ReconciliationStatus } from '../../infrastructure/shared/enums/reconciliation-status.enum';
-import { AppEventType, AppEventActorType } from '../enums/app-event-type.enum';
+import { AppEventType } from '../enums/app-event-type.enum';
 import { ApplicationEventsGateway } from '../gateway/application-events.gateway';
 import { GhcrSecretRefreshService } from '../services/ghcr-secret-refresh.service';
 import { DeploymentGuardService } from '../../scaling/services/deployment-guard.service';
 import { DeployConfigService } from '../services/deploy-config.service';
 import { ApplicationExposure } from '../enums/application-exposure.enum';
 import { AppEndpointService } from '../../dns/services/app-endpoint.service';
+import { InstanceReferencesService } from '../../stacks/services/instance-references.service';
 import { DockerImageSourceConfig } from '../interfaces/source-config.interface';
 import { AppEndpointReconciliationService } from '../../dns/services/app-endpoint-reconciliation.service';
 import { ApplicationSourceDeployService } from '../services/application-source-deploy.service';
@@ -70,8 +80,10 @@ import {
   POOLER_OF_LABEL,
   poolerManifestsToApply,
 } from '../utils/db-pooler.core';
+import { stillRestoring } from '../utils/still-restoring.util';
 import { assertSecretReferences } from '../utils/secret-reference.policy';
 import { withGuestRuntime } from '../utils/guest-runtime';
+import { withInstanceRuntime } from '../utils/runtime-rules';
 import { SandboxTenantEntity } from '../../sandbox/entities/sandbox-tenant.entity';
 import { areaRefusal, claimedAreaOf } from '../utils/guest-area';
 import { areaInUse, fitStackToArea, Footprint } from '../utils/guest-area-fit';
@@ -80,6 +92,7 @@ import {
   CONNECTION_URL_KEY,
   DIRECT_URL_KEY,
 } from '../../attached-services/connection-url.core';
+import { assertMayStart, isHeldBack } from '../../stacks/release-hold';
 
 /** The restore point is seconds; the copies it starts are not waited for. */
 const PRE_DEPLOY_BACKUP_TIMEOUT_MS = 2 * 60 * 1000;
@@ -97,6 +110,9 @@ export function withQueuedImage<T extends { imageRef?: string | null }>(
   if (deployType === 'rollback' || !queuedImageRef) return app;
   return { ...app, imageRef: queuedImageRef };
 }
+
+const DELETED_MEANWHILE =
+  'This application was deleted, so the deploy stopped. Nothing of it is kept running.';
 
 @Processor('application-deploy')
 export class ApplicationDeployProcessor {
@@ -146,6 +162,10 @@ export class ApplicationDeployProcessor {
     private readonly scheduledJobs?: ScheduledJobsService,
     @Optional()
     private readonly moduleRef?: ModuleRef,
+    @Optional()
+    private readonly revisionRecord?: RevisionRecordService,
+    @Optional()
+    private readonly instanceReferences?: InstanceReferencesService,
   ) {}
 
   /**
@@ -295,6 +315,7 @@ export class ApplicationDeployProcessor {
   private async ensureInternalEndpoint(
     application: ApplicationEntity,
   ): Promise<void> {
+    if (application.stackInstanceId) return;
     if (application.exposure !== ApplicationExposure.INTERNAL) return;
     if (!this.appEndpointService || !this.appEndpointReconciliationService) {
       this.logger.warn(
@@ -343,6 +364,8 @@ export class ApplicationDeployProcessor {
       deployType === 'rollback'
         ? OperationType.ROLLBACK_APPLICATION
         : OperationType.DEPLOY_APPLICATION;
+    let applied: { cluster: ClusterEntity; app: ApplicationEntity } | null =
+      null;
 
     try {
       await this.updateOperation(
@@ -366,29 +389,19 @@ export class ApplicationDeployProcessor {
       if (!app) {
         throw new Error(`Application ${applicationId} not found`);
       }
+      if (isLeaving(app.status)) throw new Error(DELETED_MEANWHILE);
 
       // Generation fencing: a deploy enqueued for an older desired image has been
       // superseded by a newer setDesiredImage. Skip it rather than roll the app
       // back to a stale image — this is what makes concurrent deploys converge
       // instead of oscillating. (Jobs enqueued before generations existed carry
       // no generation and are never fenced.)
-      const jobGeneration = job.data.generation;
-      if (
-        jobGeneration != null &&
-        app.desiredImageGeneration != null &&
-        jobGeneration < app.desiredImageGeneration
-      ) {
-        this.logger.log(
-          `Deploy job for ${app.name} (${applicationId}) superseded: job generation ` +
-            `${jobGeneration} < desired ${app.desiredImageGeneration}; skipping.`,
-        );
-        await this.updateOperation(
-          operationId,
-          OperationStatus.COMPLETED,
-          100,
-          OperationStep.APP_DEPLOY_FINALIZE,
-        );
+      if (isOvertaken(job.data.generation, app.desiredImageGeneration)) {
+        await this.finishOvertaken(operationId, app, job.data.generation);
         return;
+      }
+      if (!job.data.byCopy) {
+        await assertMayStart(this.clusterRepository.manager, app);
       }
 
       const cluster = await this.clusterRepository.findOne({
@@ -411,18 +424,27 @@ export class ApplicationDeployProcessor {
       // If rollback, restore config from target revision
       let appForManifests = placedApp;
       if (deployType === 'rollback' && rollbackRevisionNumber) {
+        // Read again: preparing takes a while, and restoring writes the older
+        // configuration over whatever a newer release has just stored.
+        const latest = await this.applicationsRepository.findById(app.id);
+        if (isOvertaken(job.data.generation, latest?.desiredImageGeneration)) {
+          await this.finishOvertaken(operationId, latest, job.data.generation);
+          return;
+        }
         appForManifests = await this.restoreFromRevision(
           app,
           rollbackRevisionNumber,
         );
       }
 
+      appForManifests = await this.withSettledAddresses(appForManifests);
+
       const area = await claimedAreaOf(app, this.tenants);
       const outsideArea = areaRefusal(app, area);
       if (outsideArea) throw new Error(outsideArea);
 
       // Ensure target namespace exists (creates it on first deploy, no-op afterwards)
-      await this.workloadNamespace.ensure(
+      const instance = await this.workloadNamespace.ensure(
         kubeconfig,
         app.k8sNamespace,
         {
@@ -430,6 +452,7 @@ export class ApplicationDeployProcessor {
           ...(app.projectId ? { 'flui.cloud/project': app.projectId } : {}),
         },
         app.systemProtected ? undefined : app.clusterId,
+        app.stackInstanceId,
       );
 
       // RAW_MANIFEST system apps own only their image tag — manifests live in
@@ -448,12 +471,13 @@ export class ApplicationDeployProcessor {
           rollbackRevisionNumber,
           rollbackReason,
           startedAt,
+          job.data,
         );
         return;
       }
 
       // Pre-deploy snapshot hook (opt-in per app)
-      if (deployType !== 'initial') {
+      if (deployType !== 'initial' && !job.data.byCopy) {
         await this.runPreDeploySnapshotHook(app, operationId);
       }
 
@@ -510,7 +534,7 @@ export class ApplicationDeployProcessor {
                 loadSandboxQuota(),
                 await this.othersInArea(kubeconfig, appForManifests),
               )
-            : appForManifests,
+            : withInstanceRuntime(appForManifests, instance),
         ),
         imagePullSecretName,
         deployType === 'rollback' ? undefined : pinnedImageRef,
@@ -544,6 +568,8 @@ export class ApplicationDeployProcessor {
         timestamp: new Date(),
       });
 
+      await this.assertStillThere(applicationId);
+      applied = { cluster, app };
       if (deployType !== 'initial') {
         await this.appResourcesRepository.deleteByApplicationId(applicationId);
       }
@@ -555,6 +581,7 @@ export class ApplicationDeployProcessor {
       );
       await this.applyPooler(appForManifests, kubeconfig);
       await this.removeDroppedAutoscalers(app, manifests, kubeconfig);
+      await this.assertStillThere(applicationId);
 
       // Open the deployment guard BEFORE waiting for readiness, so pod-level
       // crashes that happen during the wait (OOMKilled, CrashLoop, missing
@@ -588,11 +615,9 @@ export class ApplicationDeployProcessor {
         message: 'Waiting for pods to be ready...',
         timestamp: new Date(),
       });
-      const waitingForRoom = await this.waitForAllReady(
-        kubeconfig,
-        app,
-        manifests,
-        (images) =>
+      const notYet = await this.waitForAllReady(kubeconfig, app, manifests, {
+        restored: job.data.restored,
+        onDownloading: (images) =>
           this.eventsGateway.emitOperationProgress(applicationId, {
             appId: applicationId,
             operationId,
@@ -603,11 +628,10 @@ export class ApplicationDeployProcessor {
             message: `Still downloading ${images.join(', ')}: it is taking longer than usual`,
             timestamp: new Date(),
           }),
-      );
-      const settledStatus = waitingForRoom
-        ? ApplicationStatus.WAITING_FOR_ROOM
-        : ApplicationStatus.RUNNING;
-      if (!waitingForRoom) await this.refreshPooler(app);
+      });
+      const settledStatus = notYet || ApplicationStatus.RUNNING;
+      await this.assertStillThere(applicationId);
+      if (!notYet) await this.refreshPooler(app);
 
       // An `exposure: public` application owes a public endpoint, and a deploy
       // that cannot mint one has not succeeded — so this runs before the
@@ -643,39 +667,54 @@ export class ApplicationDeployProcessor {
         timestamp: new Date(),
       });
 
-      const revisionNumber =
-        await this.appRevisionsRepository.getNextRevisionNumber(applicationId);
+      const { promotedFrom, ...recorded } =
+        (await this.revisionRecord?.of(appForManifests, {
+          imageRef: deployedImageRef,
+          buildId: job.data.buildId,
+          promotedFrom: job.data.promotedFrom,
+          rolledBackTo:
+            deployType === 'rollback' ? rollbackRevisionNumber : undefined,
+          kubeconfig,
+        })) ?? {};
       const eventType =
         deployType === 'rollback' ? AppEventType.ROLLBACK : AppEventType.DEPLOY;
-      const revision = await this.appRevisionsRepository.createAuditEvent({
+      const authorship = authorshipOf(job.data);
+      const revision = await this.appRevisionsRepository.createRelease({
         applicationId,
         eventType,
-        actor: { type: AppEventActorType.SYSTEM, id: 'system' },
+        actor: authorship.actor,
         changeMetadata: {
+          origin: authorship.origin,
           imageRef: deployedImageRef,
           isInitial: deployType === 'initial',
           rollbackFromRevision: rollbackRevisionNumber ?? null,
+          ...(promotedFrom && { promotedFrom }),
         },
-        revisionNumber,
         imageRef: deployedImageRef,
+        ...recorded,
         sourceConfigSnapshot: appForManifests.sourceConfig,
         envSnapshot: appForManifests.env,
         resourcesSnapshot: appForManifests.resources,
         replicas: appForManifests.replicas,
         status: settledStatus,
-        deployedBy: 'system',
+        deployedBy: authorship.deployedBy,
         operationId,
         k8sResourceHashes: this.buildResourceHashes(manifests),
         rollbackReason: rollbackReason || undefined,
       });
+      const { revisionNumber } = revision;
 
-      await this.applicationsRepository.update(applicationId, {
-        status: settledStatus,
-        currentRevisionId: revision.id,
-        lastDeployedAt: new Date(),
-        imageRef: deployedImageRef,
-        observedImageRef: deployedImageRef,
-      });
+      const settled = await this.applicationsRepository.updateUnlessDeleting(
+        applicationId,
+        {
+          status: settledStatus,
+          currentRevisionId: revision.id,
+          lastDeployedAt: new Date(),
+          imageRef: deployedImageRef,
+          observedImageRef: deployedImageRef,
+        },
+      );
+      if (!settled) throw new Error(DELETED_MEANWHILE);
 
       if (deployedImageRef) {
         await this.scheduledJobs
@@ -694,6 +733,8 @@ export class ApplicationDeployProcessor {
         OperationStep.APP_DEPLOY_FINALIZE,
       );
 
+      void this.revisionRecord?.holdImages(app);
+
       const finalImageRef = deployedImageRef;
       this.eventsGateway.emitOperationCompleted(applicationId, {
         appId: applicationId,
@@ -703,7 +744,7 @@ export class ApplicationDeployProcessor {
         applicationStatus: settledStatus,
         revisionNumber,
         imageRef: finalImageRef,
-        digest: this.extractDigest(finalImageRef),
+        digest: recorded.imageDigest ?? this.extractDigest(finalImageRef),
         timestamp: new Date(),
       });
 
@@ -714,6 +755,10 @@ export class ApplicationDeployProcessor {
       // For exposure=internal apps, auto-attach the InternalAppEndpoint and
       // trigger its reconciliation (Ingress with ForwardAuth + cert).
       await this.ensureInternalEndpoint(appForManifests);
+      if (await this.applicationsRepository.isBeingDeleted(applicationId)) {
+        await this.teardown.clearLate(cluster, app);
+        return;
+      }
       await this.queueClusterProtection(applicationId);
 
       // Trigger immediate reconciliation to confirm actual K8s state after deploy
@@ -731,6 +776,16 @@ export class ApplicationDeployProcessor {
         error.stack,
       );
 
+      // A deletion takes the ground from under a deploy, so whatever the deploy
+      // tripped on, that is the reason; and what it had applied goes back.
+      const deleted = await this.applicationsRepository
+        .isBeingDeleted(applicationId)
+        .catch(() => false);
+      let reason: string = deleted ? DELETED_MEANWHILE : error.message;
+      if (!deleted && isHeldBack(error)) reason = NEVER_QUEUED_MESSAGE;
+      if (deleted && applied) {
+        await this.teardown.clearLate(applied.cluster, applied.app);
+      }
       await this.applicationsRepository.updateStatus(
         applicationId,
         ApplicationStatus.FAILED,
@@ -740,17 +795,40 @@ export class ApplicationDeployProcessor {
         OperationStatus.FAILED,
         undefined,
         undefined,
-        error.message,
+        reason,
       );
 
       this.eventsGateway.emitOperationFailed(applicationId, {
         appId: applicationId,
         operationId,
         operationType: opType,
-        error: error.message,
+        error: reason,
         attempt: job.attemptsMade,
         timestamp: new Date(),
       });
+    }
+  }
+
+  private async finishOvertaken(
+    operationId: string,
+    app: ApplicationEntity,
+    generation: number,
+  ): Promise<void> {
+    this.logger.log(
+      `Deploy job for ${app.name} (${app.id}) superseded: job generation ` +
+        `${generation} < desired ${app.desiredImageGeneration}; skipping.`,
+    );
+    await this.updateOperation(
+      operationId,
+      OperationStatus.COMPLETED,
+      100,
+      OperationStep.APP_DEPLOY_FINALIZE,
+    );
+  }
+
+  private async assertStillThere(applicationId: string): Promise<void> {
+    if (await this.applicationsRepository.isBeingDeleted(applicationId)) {
+      throw new Error(DELETED_MEANWHILE);
     }
   }
 
@@ -782,7 +860,9 @@ export class ApplicationDeployProcessor {
     rollbackRevisionNumber: number | undefined,
     rollbackReason: string | undefined,
     startedAt: number,
+    asked: Pick<DeployApplicationJobData, 'origin' | 'requestedBy'> = {},
   ): Promise<void> {
+    const authorship = authorshipOf(asked);
     const label = app.labels?.['app'] ?? app.slug;
     const def = findSystemAppByLabel(label);
     if (!def?.imageSource) {
@@ -853,32 +933,38 @@ export class ApplicationDeployProcessor {
       OperationStep.APP_DEPLOY_FINALIZE,
     );
 
-    const revisionNumber =
-      await this.appRevisionsRepository.getNextRevisionNumber(app.id);
+    const recorded = await this.revisionRecord?.of(app, {
+      imageRef: app.imageRef,
+      rolledBackTo:
+        deployType === 'rollback' ? rollbackRevisionNumber : undefined,
+      kubeconfig,
+    });
     const eventType =
       deployType === 'rollback' ? AppEventType.ROLLBACK : AppEventType.DEPLOY;
-    const revision = await this.appRevisionsRepository.createAuditEvent({
+    const revision = await this.appRevisionsRepository.createRelease({
       applicationId: app.id,
       eventType,
-      actor: { type: AppEventActorType.SYSTEM, id: 'system' },
+      actor: authorship.actor,
       changeMetadata: {
+        origin: authorship.origin,
         imageRef: app.imageRef,
         isInitial: deployType === 'initial',
         rollbackFromRevision: rollbackRevisionNumber ?? null,
         strategy: 'system-app-image-patch',
       },
-      revisionNumber,
       imageRef: app.imageRef,
+      ...recorded,
       sourceConfigSnapshot: app.sourceConfig,
       envSnapshot: app.env,
       resourcesSnapshot: app.resources,
       replicas: app.replicas,
       status: ApplicationStatus.RUNNING,
-      deployedBy: 'system',
+      deployedBy: authorship.deployedBy,
       operationId,
       k8sResourceHashes: {},
       rollbackReason: rollbackReason || undefined,
     });
+    const { revisionNumber } = revision;
 
     await this.applicationsRepository.update(app.id, {
       status: ApplicationStatus.RUNNING,
@@ -904,13 +990,36 @@ export class ApplicationDeployProcessor {
       applicationStatus: ApplicationStatus.RUNNING,
       revisionNumber,
       imageRef: app.imageRef,
-      digest: this.extractDigest(app.imageRef),
+      digest: recorded?.imageDigest ?? this.extractDigest(app.imageRef),
       timestamp: new Date(),
     });
 
     this.logger.log(
       `System app ${app.name} image patched to ${app.imageRef}, revision ${revisionNumber}`,
     );
+  }
+
+  /** In a temporary instance, the addresses of the components it uses are read again at each release. */
+  private async withSettledAddresses(
+    app: ApplicationEntity,
+  ): Promise<ApplicationEntity> {
+    if (!app?.stackInstanceId || !this.instanceReferences) return app;
+    const { env, changed } = await this.instanceReferences.settle(app);
+    if (!changed) return app;
+    const settled = new Map(
+      env.filter((e, i) => e !== app.env[i]).map((e) => [e.name, e]),
+    );
+    // The row may have been saved since it was read, and only the addresses
+    // that moved are this release's to write.
+    await this.applicationsRepository.changeEnv(app.id, (stored) =>
+      stored.map((e) => {
+        const to = settled.get(e.name);
+        return to && isDeepStrictEqual(e.serviceRef, to.serviceRef)
+          ? { ...e, value: to.value }
+          : e;
+      }),
+    );
+    return Object.assign(app, { env });
   }
 
   private async restoreFromRevision(
@@ -932,32 +1041,47 @@ export class ApplicationDeployProcessor {
     // direct address.
     const derived = (name: string) =>
       name === CONNECTION_URL_KEY || name === DIRECT_URL_KEY;
+    // By content when it is known: the tag may have moved since.
+    const imageRef = this.revisionRecord
+      ? await this.revisionRecord.imageOf(app, revision)
+      : revision.imageRef && pinnedTo(revision.imageRef, revision.imageDigest);
+    const source = revision.sourceConfigSnapshot;
     await this.applicationsRepository.update(app.id, {
-      sourceConfig: revision.sourceConfigSnapshot,
+      sourceConfig:
+        imageRef && source && 'imageRef' in source
+          ? { ...source, imageRef }
+          : source,
       env: [
         ...(revision.envSnapshot ?? []).filter((e) => !derived(e.name)),
         ...(app.env ?? []).filter((e) => derived(e.name)),
       ],
       resources: revision.resourcesSnapshot,
       replicas: revision.replicas || app.replicas,
-      imageRef: revision.imageRef,
+      imageRef,
     });
 
     return this.applicationsRepository.findById(app.id);
   }
 
   /**
-   * True when every workload was declared and some replicas wait for a node
-   * with room: the install is done, and starting is the app's own state from
-   * here — scaling decides when a node arrives, not a timeout.
+   * False when everything is ready. Otherwise the state it is left in, when
+   * every workload was declared and starting is the app's own from here: some
+   * replicas wait for a node with room, which scaling decides, or a database
+   * is laying down its backup, which the restore that made it follows.
    */
   private async waitForAllReady(
     kubeconfig: string,
     app: ApplicationEntity,
     manifests: GeneratedManifest[],
-    onDownloading?: (images: string[]) => void,
-  ): Promise<boolean> {
-    let waitingForRoom = false;
+    {
+      restored,
+      onDownloading,
+    }: {
+      restored?: boolean;
+      onDownloading?: (images: string[]) => void;
+    } = {},
+  ): Promise<ApplicationStatus | false> {
+    let notYet: ApplicationStatus | false = false;
     const download = {
       graceMs: this.deployConfig.getImageDownloadGraceMs(),
       onDownloading,
@@ -982,9 +1106,22 @@ export class ApplicationDeployProcessor {
             download,
           );
         } catch (err) {
-          if (!(err instanceof WaitingForRoomError)) throw err;
+          if (err instanceof WaitingForRoomError) {
+            notYet = ApplicationStatus.WAITING_FOR_ROOM;
+          } else if (
+            restored &&
+            stillRestoring(
+              await this.kubernetesService.listPodsByLabel(
+                kubeconfig,
+                app.k8sNamespace,
+                `flui-app-id=${app.id}`,
+              ),
+              app.slug,
+            )
+          ) {
+            notYet = ApplicationStatus.DEGRADED;
+          } else throw err;
           this.logger.log(`[${app.id}] ${err.message} — declared, not failed`);
-          waitingForRoom = true;
           continue;
         }
 
@@ -1004,7 +1141,7 @@ export class ApplicationDeployProcessor {
         }
       }
     }
-    return waitingForRoom;
+    return notYet;
   }
 
   @Process('delete-application')

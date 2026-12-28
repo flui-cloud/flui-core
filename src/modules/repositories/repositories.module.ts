@@ -42,6 +42,7 @@ import { CatalogAppDefinitionEntity } from '../catalog/entities/catalog-app-defi
 import { RepoTreeReaderService } from '../applications/services/repo-tree-reader.service';
 import { RepoMapService } from './services/repo-map.service';
 import { RepoApplyService } from './services/repo-apply.service';
+import { StackMembershipModule } from '../stacks/stack-membership.module';
 import { ApplicationsModule } from '../applications/applications.module';
 import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
 
@@ -75,6 +76,7 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
     // declared on both sides rather than half-declared.
     forwardRef(() => ApplicationsModule),
     SharedInfrastructureModule,
+    StackMembershipModule,
   ],
   controllers: [
     RepositoriesController,

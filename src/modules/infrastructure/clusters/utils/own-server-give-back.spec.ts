@@ -56,6 +56,10 @@ describe('the give-back script on a server', () => {
       `if [ "$1" = -u ]; then echo "\${FAKE_UID:-0}"; exit 0; fi\n[ -f "${at('users')}/$1" ]`,
     );
     fake('sshd', 'exit "${FAKE_SSHD:-0}"');
+    fake(
+      'ip6tables',
+      `[ -e "${at('rule-gone')}" ] && exit 1\ntouch "${at('rule-gone')}"`,
+    );
     for (const name of [
       'systemctl',
       'ip',
@@ -89,6 +93,9 @@ describe('the give-back script on a server', () => {
     put('etc/cron.d/flui-wg-reresolve', '');
     put('usr/local/sbin/flui-wg-reresolve', '');
     put('usr/local/lib/flui/metadata-guard.sh', '');
+    put('usr/local/lib/flui/server-isolation.sh', '');
+    put('etc/systemd/system/flui-server-isolation.timer', '');
+    put('etc/systemd/system/flui-server-isolation.service', '');
     put('etc/flui/flui-firewall.nft', 'table inet flui {}\n');
     put('var/lib/flui/local.img', '');
     put('var/lib/flui/storage/app/data', 'x');
@@ -139,6 +146,8 @@ describe('the give-back script on a server', () => {
     for (const gone of [
       'var/lib/rancher',
       'etc/systemd/system/flui-node-status.timer',
+      'etc/systemd/system/flui-server-isolation.timer',
+      'etc/systemd/system/flui-server-isolation.service',
       'etc/systemd/system/vector.service',
       'etc/wireguard/flui0.conf',
       'etc/wireguard/flui0.key',
@@ -179,6 +188,7 @@ describe('the give-back script on a server', () => {
     );
     const log = calls();
     expect(log).toContain('nft delete table inet flui');
+    expect(log).toContain('-t raw -D PREROUTING -i cni0 -j DROP');
     expect(log).toContain('systemctl disable --now wg-quick@flui0');
     expect(log).toContain('ip link delete flui0');
     expect(log).toContain('systemctl disable --now nfs-server');
@@ -243,9 +253,34 @@ describe('the give-back script on a server', () => {
     expect(existsSync(at('var/lib/flui/storage/app/data'))).toBe(true);
   });
 
+  it('takes Flui’s own K3s settings off even without an uninstaller, and leaves the person’s', () => {
+    const k3s = 'etc/rancher/k3s/config.yaml.d';
+    put(`${k3s}/20-flui-agent-token.yaml`, 'agent-token: "x"\n', 0o600);
+    put(`${k3s}/50-flui-memory.yaml`, '');
+    put(`${k3s}/90-mine.yaml`, 'mine: true\n');
+    put('etc/rancher/k3s/config.yaml', 'mine: true\n');
+
+    expect(run()).toContain(GIVE_BACK_MARK.done);
+
+    expect(existsSync(at(`${k3s}/20-flui-agent-token.yaml`))).toBe(false);
+    expect(existsSync(at(`${k3s}/50-flui-memory.yaml`))).toBe(false);
+    expect(read(`${k3s}/90-mine.yaml`)).toBe('mine: true\n');
+    expect(read('etc/rancher/k3s/config.yaml')).toBe('mine: true\n');
+  });
+
+  it('leaves no empty K3s folder when only Flui’s settings were there', () => {
+    put('etc/rancher/k3s/config.yaml.d/20-flui-agent-token.yaml', 'x');
+    run();
+    expect(existsSync(at('etc/rancher'))).toBe(false);
+  });
+
   it('says when the cluster software would not come off', () => {
     put('var/lib/rancher/k3s/agent/x', '');
+    put('etc/rancher/k3s/config.yaml.d/20-flui-agent-token.yaml', 'x');
     expect(run()).toContain(`${GIVE_BACK_MARK.incomplete} cluster-software`);
+    expect(
+      existsSync(at('etc/rancher/k3s/config.yaml.d/20-flui-agent-token.yaml')),
+    ).toBe(false);
   });
 
   it('leaves the password rule the person chose, and points it out', () => {

@@ -14,12 +14,20 @@ import { GitHubWorkflowService } from './github-workflow.service';
 describe('GitHubWorkflowService delivery', () => {
   const build = () => {
     const calls: string[] = [];
+    const written: string[] = [];
+    const trees: object[][] = [];
     const octokit = {
       git: {
         getRef: async () => ({ data: { object: { sha: 'base-sha' } } }),
         getCommit: async () => ({ data: { tree: { sha: 'tree-sha' } } }),
-        createTree: async () => ({ data: { sha: 'new-tree' } }),
-        createCommit: async () => ({ data: { sha: 'abcdef1234567890' } }),
+        createTree: async ({ tree }: { tree: object[] }) => {
+          trees.push(tree);
+          return { data: { sha: 'new-tree' } };
+        },
+        createCommit: async ({ message }: { message: string }) => {
+          written.push(message);
+          return { data: { sha: 'abcdef1234567890' } };
+        },
         createRef: async ({ ref }: { ref: string }) => {
           calls.push(`createRef ${ref}`);
           return { data: {} };
@@ -30,7 +38,12 @@ describe('GitHubWorkflowService delivery', () => {
         },
       },
       pulls: {
-        create: async ({ base, head }: { base: string; head: string }) => {
+        create: async ({
+          base,
+          head,
+          title,
+        }: Record<'base' | 'head' | 'title', string>) => {
+          written.push(title);
           calls.push(`pr ${head} -> ${base}`);
           return {
             data: { number: 7, html_url: 'https://github.com/o/r/pull/7' },
@@ -51,7 +64,7 @@ describe('GitHubWorkflowService delivery', () => {
         getOctokit: async () => octokit,
       } as never,
     );
-    return { service, calls };
+    return { service, calls, written, trees };
   };
 
   it('pushes to the branch by default, as an owner connecting their own repo expects', async () => {
@@ -155,6 +168,44 @@ describe('GitHubWorkflowService delivery', () => {
       expect(result.workflowUrl).toBe(
         'https://github.com/o/r/blob/flui/deploy-workflow-abcdef1/.github/workflows/flui-their-app.yml',
       );
+    });
+
+    it('says it is the deployment workflow unless told otherwise', async () => {
+      const { service, calls, written } = build();
+      const commit = (options: object) =>
+        service.commitWorkflowOnly('u1', 'o', 'r', 'main', 'on: push', {
+          workflowFileName: 'flui-their-app.yml',
+          delivery: 'pull-request',
+          ...options,
+        });
+      await commit({});
+      await commit({
+        message: 'other message',
+        proposal: { branch: 'flui/other', title: 'Other', body: 'Other' },
+      });
+      expect(written).toEqual([
+        'chore: add Flui deployment workflow',
+        'Add the Flui deployment workflow',
+        'other message',
+        'Other',
+      ]);
+      expect(calls.at(-1)).toBe('pr flui/other-abcdef1 -> main');
+    });
+
+    it('takes away only the file it is given, when it is given nothing for it', async () => {
+      const { service, trees } = build();
+      const file = { workflowFileName: 'preview-flui-app.yml' };
+      await service.commitWorkflowOnly('u1', 'o', 'r', 'main', null, file);
+      await service.commitWorkflowOnly('u1', 'o', 'r', 'main', 'on: x', file);
+      const entry = {
+        path: '.github/workflows/preview-flui-app.yml',
+        mode: '100644',
+        type: 'blob',
+      };
+      expect(trees).toEqual([
+        [{ ...entry, sha: null }],
+        [{ ...entry, content: 'on: x' }],
+      ]);
     });
   });
 });

@@ -13,7 +13,7 @@ import {
   defineTool,
   resolveClusterId,
 } from './mcp-tool.util';
-import type { RemovalPreviewDto as RemovalDto } from '../../infrastructure/scaling/dto/scaling-response.dto';
+import type { ScalingRemovalPreviewDto as RemovalDto } from '../../infrastructure/scaling/dto/scaling-response.dto';
 import {
   scalingConsequenceOf,
   ScalingGroupAuthorityFacts,

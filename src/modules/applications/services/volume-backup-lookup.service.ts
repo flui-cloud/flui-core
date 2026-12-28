@@ -36,6 +36,7 @@ import {
 } from './application-volume-claims.service';
 import { ApplicationAccessService } from './application-access.service';
 import { stripTrailingSlashes } from '../../../common/utils/url.util';
+import { assertNotInInstance } from '../../stacks/stack-errors';
 
 export interface VolumeBackupTarget {
   app: { id: string; slug: string; k8sNamespace: string; clusterId: string };
@@ -172,12 +173,13 @@ export class VolumeBackupLookupService {
     user?: AuthenticatedUser,
   ): Promise<VolumeBackupTarget> {
     const id = targetAppId || sourceAppId;
-    const app = await this.applications.findById(id);
+    const app = await this.applications.findWithStack(id);
     if (!app) throw new NotFoundException(`Application ${id} not found`);
     if (id !== sourceAppId) {
       if (!user) throw new ForbiddenException('Unauthenticated');
       await this.access.assertCan(user, IAM_PERMISSION.APP_WRITE, app);
     }
+    assertNotInInstance(app, 'filled from a backup');
     const cluster = await this.clusterRepo.findOne({
       where: { id: app.clusterId },
     });

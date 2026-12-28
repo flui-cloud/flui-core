@@ -126,6 +126,15 @@ export const IAM_PERMISSION = {
    */
   DATA_ACCESS: 'data:access',
   /**
+   * Copy the real data of an application somewhere else: into a temporary
+   * instance, or into a second copy of it. Asked on the source, on top of
+   * `data:access` there and of creating on the destination
+   * (`ApplicationAccessService.assertCanCopyData`). Apart from `data:access`,
+   * which nearly every role holds: reading data where it is and making another
+   * place that holds it are different decisions. No agent scope carries it.
+   */
+  DATA_COPY: 'data:copy',
+  /**
    * Change the installation's own keys: cloud provider accounts, DNS zones and
    * the certificates issued on them, mail connections, object storage. Not
    * application data, but whoever holds them can redirect traffic or spend on

@@ -47,6 +47,8 @@ export interface IamResourceDto {
   tags: string[];
   /** The owning user's id, or null when the app belongs to nobody. */
   owner: string | null;
+  /** The temporary instance of a stack it was made for: it goes away with it. */
+  stackInstanceId?: string;
 }
 
 /** A choosable grantee for the "Who" picker. */
@@ -116,6 +118,7 @@ export class IamService {
       // it the client cannot tell which apps such a grant reaches and counts
       // them all, which overstates the reach of every tenancy grant there is.
       owner: a.userId ?? null,
+      stackInstanceId: a.stackInstanceId ?? undefined,
     }));
   }
 

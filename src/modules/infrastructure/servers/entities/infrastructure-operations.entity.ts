@@ -91,6 +91,11 @@ export enum OperationType {
   MIGRATE_APPLICATION = 'migrate_application',
   // Full-app lifecycle (app + DB)
   MIGRATE_FULL_APP = 'migrate_full_app',
+  // A temporary instance of a stack
+  CREATE_STACK_INSTANCE = 'create_stack_instance',
+  UPDATE_STACK_INSTANCE = 'update_stack_instance',
+  // A permanent copy of a stack
+  CLONE_STACK = 'clone_stack',
   // Platform lifecycle
   UPDATE_PLATFORM = 'update_platform',
   UPGRADE_K3S = 'upgrade_k3s',

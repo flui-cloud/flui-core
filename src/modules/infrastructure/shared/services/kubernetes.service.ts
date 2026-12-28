@@ -5,6 +5,7 @@ import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import * as k8s from '@kubernetes/client-node';
 import { Writable, Readable } from 'node:stream';
 import { describeQuotaRefusal } from '../../../shared/utils/quota-refusal.util';
+import { NOT_PAUSED } from '../utils/volume-pause-marks';
 import { withRequestTimeout } from '../utils/kube-request-timeout.util';
 import {
   releaseKubeConfig,
@@ -21,6 +22,7 @@ import {
   ImageDownloadWait,
   imagesStillDownloading,
 } from '../utils/image-download.util';
+import { fenceWaitProblem } from '../utils/fence-wait-problem.util';
 import { runningPodForDatabase } from '../utils/database-pod.util';
 import {
   previousApplied,
@@ -107,6 +109,14 @@ export class AdmissionRefusedError extends Error {
     // that says this was a refusal rather than a fault.
     this.name = 'AdmissionRefusedError';
   }
+}
+
+/** The client's own words for a kind the cluster has no definition for. */
+export function isKindNotServed(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message.startsWith('Unrecognized API version and kind')
+  );
 }
 
 /** How often a stalled rollout is asked what Kubernetes said about it. */
@@ -704,8 +714,18 @@ export class KubernetesService {
         )
       : [];
     if (!arriving.length) {
+      const fenced = downloadSelector
+        ? fenceWaitProblem(
+            await this.listPodsByLabel(
+              kubeconfigContent,
+              namespace,
+              downloadSelector,
+            ).catch(() => []),
+          )
+        : null;
       return new Error(
-        `Timeout waiting for ${workload} to be ready after ${timeoutMs}ms`,
+        fenced ??
+          `Timeout waiting for ${workload} to be ready after ${timeoutMs}ms`,
       );
     }
     const minutes = Math.round(elapsedMs / 60_000);
@@ -889,6 +909,7 @@ export class KubernetesService {
     containerName?: string,
     tailLines?: number,
     previous?: boolean,
+    since?: Date | null,
   ): Promise<string> {
     const { coreApi } = this.getKubeClient(kubeconfigContent);
 
@@ -899,6 +920,14 @@ export class KubernetesService {
         container: containerName,
         tailLines,
         ...(previous ? { previous: true } : {}),
+        ...(since
+          ? {
+              sinceSeconds: Math.max(
+                1,
+                Math.floor((Date.now() - since.getTime()) / 1000),
+              ),
+            }
+          : {}),
       });
       return response as unknown as string;
     } catch (error) {
@@ -1110,6 +1139,36 @@ export class KubernetesService {
   }
 
   /**
+   * The same listing for a caller that must tell "nothing there" from "could
+   * not be read": every failure throws, except a kind this cluster does not
+   * serve, which is nothing. Without a namespace it reads the whole cluster.
+   */
+  async listResourcesOrThrow(
+    kubeconfigContent: string,
+    kind: string,
+    labelSelector: string,
+    namespace?: string,
+  ): Promise<any[]> {
+    try {
+      const response = await this.objectApi(kubeconfigContent).list(
+        this.getApiVersionForKind(kind),
+        kind,
+        namespace,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        labelSelector || undefined,
+      );
+      const body = (response as any).body ?? response;
+      return body.items ?? [];
+    } catch (error) {
+      if (this.httpCode(error) === 404 || isKindNotServed(error)) return [];
+      throw error;
+    }
+  }
+
+  /**
    * Get resource details including container specs (requests/limits) and replica info.
    * Returns structured data for Deployment, StatefulSet, DaemonSet.
    */
@@ -1266,6 +1325,49 @@ export class KubernetesService {
       labelSelector,
     });
     return response.items ?? [];
+  }
+
+  /** False when it changed, or went, since it was read: then it was left alone. */
+  async deletePodAsSeen(
+    kubeconfigContent: string,
+    namespace: string,
+    { name, uid, resourceVersion }: k8s.V1ObjectMeta,
+  ): Promise<boolean> {
+    const { coreApi } = this.getKubeClient(kubeconfigContent);
+    try {
+      await coreApi.deleteNamespacedPod({
+        name,
+        namespace,
+        body: { preconditions: { uid, resourceVersion } },
+      });
+      return true;
+    } catch (error) {
+      if ([404, 409].includes(this.httpCode(error))) return false;
+      throw error;
+    }
+  }
+
+  /** The same for a Job. Its pods stay, and nothing makes others in their place. */
+  async deleteJobAsSeen(
+    kubeconfigContent: string,
+    namespace: string,
+    { name, uid, resourceVersion }: k8s.V1ObjectMeta,
+  ): Promise<boolean> {
+    const { batchApi } = this.getKubeClient(kubeconfigContent);
+    try {
+      await batchApi.deleteNamespacedJob({
+        name,
+        namespace,
+        body: {
+          propagationPolicy: 'Orphan',
+          preconditions: { uid, resourceVersion },
+        },
+      });
+      return true;
+    } catch (error) {
+      if ([404, 409].includes(this.httpCode(error))) return false;
+      throw error;
+    }
   }
 
   /** Events naming this object, whatever kind it is (involvedObject.name). */
@@ -1476,7 +1578,9 @@ export class KubernetesService {
           ].filter(Boolean),
         }
       : await coreApi.listNamespacedPod({ namespace, labelSelector });
-    const pod = runningPodForDatabase(pods.items ?? []);
+    const pod = podNameOverride
+      ? pods.items[0]
+      : runningPodForDatabase(pods.items ?? []);
     if (!pod?.metadata?.name) {
       throw new Error(
         `No running pod found with selector "${labelSelector}" in namespace "${namespace}"`,
@@ -1719,12 +1823,8 @@ export class KubernetesService {
     }>
   > {
     const [deployments, statefulSets] = await Promise.all([
-      this.listResources(kubeconfigContent, 'deployments', namespace).catch(
-        () => [] as any[],
-      ),
-      this.listResources(kubeconfigContent, 'statefulsets', namespace).catch(
-        () => [] as any[],
-      ),
+      this.listResources(kubeconfigContent, 'deployments', namespace),
+      this.listResources(kubeconfigContent, 'statefulsets', namespace),
     ]);
 
     const mountsClaim = (workload: any): boolean =>
@@ -1792,11 +1892,7 @@ export class KubernetesService {
     namespace: string,
     pvcName: string,
   ): Promise<string[]> {
-    const pods = await this.listResources(
-      kubeconfigContent,
-      'pods',
-      namespace,
-    ).catch(() => [] as any[]);
+    const pods = await this.listResources(kubeconfigContent, 'pods', namespace);
     return pods
       .filter(
         (pod: any) =>
@@ -1830,11 +1926,7 @@ export class KubernetesService {
       ownerRootName?: string;
     }>
   > {
-    const pods = await this.listResources(
-      kubeconfigContent,
-      'pods',
-      namespace,
-    ).catch(() => [] as any[]);
+    const pods = await this.listResources(kubeconfigContent, 'pods', namespace);
     const holders = pods.filter(
       (pod: any) =>
         !TERMINAL_POD_PHASES.has(pod?.status?.phase ?? '') &&
@@ -1867,28 +1959,6 @@ export class KubernetesService {
       });
     }
     return detailed;
-  }
-
-  /**
-   * Sets or removes labels and annotations on a workload's metadata.
-   *
-   * A `null` value removes the key, which is how a strategic merge patch
-   * deletes a map entry — the lease depends on removal being as reliable as
-   * writing, or a released workload would keep looking paused to every sweep.
-   */
-  async annotateAndLabelWorkload(
-    kubeconfigContent: string,
-    kind: string,
-    namespace: string,
-    name: string,
-    labels: Record<string, string | null>,
-    annotations: Record<string, string | null>,
-  ): Promise<void> {
-    await this.strategicPatchWorkload(kubeconfigContent, {
-      apiVersion: 'apps/v1',
-      kind,
-      metadata: { name, namespace, labels, annotations },
-    });
   }
 
   /**
@@ -2018,7 +2088,7 @@ export class KubernetesService {
     const patch = {
       apiVersion: 'apps/v1',
       kind,
-      metadata: { name, namespace },
+      metadata: { name, namespace, ...NOT_PAUSED },
       spec: { replicas },
     };
     await this.strategicPatchWorkload(kubeconfigContent, patch);
@@ -2741,26 +2811,47 @@ export class KubernetesService {
 
   /**
    * Sum resource requests (CPU in millicores, memory in Mi) across all
-   * containers in Running pods across all namespaces.
+   * containers in Running pods across all namespaces, and in each of them.
+   * `waiting` is the same for pods that have not started, in no other figure.
    */
-  async getPodResourceRequests(
-    kubeconfigContent: string,
-  ): Promise<{ cpu: number; memory: number }> {
+  async getPodResourceRequests(kubeconfigContent: string): Promise<{
+    cpu: number;
+    memory: number;
+    byNamespace: Record<string, { cpu: number; memory: number }>;
+    waiting: Record<string, { cpu: number; memory: number }>;
+  }> {
     const { coreApi } = this.getKubeClient(kubeconfigContent);
     const pods = await coreApi.listPodForAllNamespaces();
     let totalCpu = 0;
     let totalMemory = 0;
+    const byNamespace: Record<string, { cpu: number; memory: number }> = {};
+    const waiting: typeof byNamespace = {};
 
     for (const pod of pods.items ?? []) {
-      if (pod.status?.phase !== 'Running') continue;
+      const running = pod.status?.phase === 'Running';
+      const waits =
+        pod.status?.phase === 'Pending' && !pod.metadata?.deletionTimestamp;
+      if (!running && !waits) continue;
+      const own = ((running ? byNamespace : waiting)[
+        pod.metadata?.namespace ?? ''
+      ] ??= {
+        cpu: 0,
+        memory: 0,
+      });
       for (const container of pod.spec?.containers ?? []) {
         const requests = container.resources?.requests ?? {};
-        totalCpu += this.parseCpu(requests['cpu'] ?? '0');
-        totalMemory += this.parseMemory(requests['memory'] ?? '0');
+        const cpu = this.parseCpu(requests['cpu'] ?? '0');
+        const memory = this.parseMemory(requests['memory'] ?? '0');
+        if (running) {
+          totalCpu += cpu;
+          totalMemory += memory;
+        }
+        own.cpu += cpu;
+        own.memory += memory;
       }
     }
 
-    return { cpu: totalCpu, memory: totalMemory };
+    return { cpu: totalCpu, memory: totalMemory, byNamespace, waiting };
   }
 
   /**

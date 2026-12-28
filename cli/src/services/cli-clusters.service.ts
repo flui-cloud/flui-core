@@ -11,6 +11,7 @@ import { CreateClusterDto } from 'src/modules/infrastructure/clusters/dto/create
 import { RELEASE } from 'src/config/release.config';
 import { installedReleaseOf } from 'src/config/bootstrap.config';
 import { getScriptsBaseUrl } from '../config/bootstrap.config';
+import { releaseKeepsAgentToken } from '../lib/agent-token-support';
 import { getEffectiveRelease } from '../config/release-override';
 import { HostnameMode } from 'src/modules/dns/enums/hostname-mode.enum';
 import {
@@ -90,6 +91,11 @@ export class CliClustersService {
     // Generate and encrypt K3s token
     const k3sToken = this.generateK3sToken();
     const k3sTokenEncrypted = this.encryptionService.encrypt(k3sToken);
+    const k3sAgentTokenEncrypted = (await releaseKeepsAgentToken(
+      !!createClusterDto.metadata?.useLatest,
+    ))
+      ? this.encryptionService.encrypt(this.generateK3sToken())
+      : null;
 
     // Generate and encrypt observability stack passwords
     const postgresPassword = this.generateSecurePassword(64);
@@ -160,6 +166,7 @@ export class CliClustersService {
       status: ClusterStatus.CREATING,
       clusterType,
       k3sTokenEncrypted,
+      k3sAgentTokenEncrypted,
       k3sVersion: createClusterDto.k3sVersion || RELEASE.k3s.version,
       ...installedReleaseOf(
         getScriptsBaseUrl(!!metadata.useLatest),
@@ -171,6 +178,7 @@ export class CliClustersService {
       sharedStorageVolumeSizeGb: createClusterDto.sharedStorageVolumeSizeGb,
       metadata: {
         ...createClusterDto.metadata,
+        serverIsolation: 'on',
         sshPublicKey,
         caPublicKey,
         // Store encrypted passwords for observability stack

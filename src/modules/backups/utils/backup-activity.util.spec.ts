@@ -199,6 +199,38 @@ describe('computeHealth', () => {
     );
   });
 
+  it('says what a run that succeeded found to look at', () => {
+    const run = job({
+      metadata: { notice: 'The storage is 90% full.' },
+      createdAt: new Date('2026-09-30T02:00:01Z'),
+      startedAt: new Date('2026-09-30T02:00:05Z'),
+      finishedAt: new Date('2026-09-30T02:03:05Z'),
+    });
+    const health = computeHealth(policy(), [run], new Map(), NOW);
+    expect(health.state).toBe('ok');
+    expect(health.detail).toContain('The storage is 90% full.');
+  });
+
+  it('reads a run whose changes never reached storage as failed, though its copy did', () => {
+    const run = job({
+      status: 'partially_completed',
+      metadata: { changesNotSaved: true },
+      errorMessage: 'The companion is too old.',
+      createdAt: new Date('2026-09-30T02:00:01Z'),
+      startedAt: new Date('2026-09-30T02:00:05Z'),
+      finishedAt: new Date('2026-09-30T02:03:05Z'),
+    });
+    const health = computeHealth(
+      policy(),
+      [run],
+      new Map([['job-1', platformArtifacts]]),
+      NOW,
+    );
+    expect(health.state).toBe('failed');
+    expect(health.detail).toContain('full copy');
+    expect(health.detail).toContain('The companion is too old.');
+  });
+
   it('reads a policy without a schedule as on demand, or never run', () => {
     const manual = policy({ cronSchedule: null, nextRunAt: null });
     expect(computeHealth(manual, [job()], none, NOW).state).toBe('on_demand');
@@ -240,6 +272,7 @@ describe('toBackupRun', () => {
       expiresAt: '2026-10-29T02:03:05.000Z',
       stored: 'present',
       errorMessage: null,
+      note: null,
     });
   });
 
@@ -380,5 +413,85 @@ describe('clampActivityLimit', () => {
     ['500', 100],
   ])('%p gives %p', (raw, limit) => {
     expect(clampActivityLimit(raw)).toBe(limit);
+  });
+});
+
+describe('what a database dump holds', () => {
+  const dump = (summary: Record<string, unknown>): ActivityArtifact[] => [
+    { manifestSummary: summary, locations: [{ state: 'available' }] },
+  ];
+  const older = job({
+    id: 'job-old',
+    createdAt: new Date('2026-09-28T02:00:01Z'),
+  });
+  const activity = (newest: ActivityArtifact[], old: ActivityArtifact[] = []) =>
+    buildPolicyActivity(
+      policy({ engineClass: 'database' }),
+      [job(), older],
+      new Map([
+        ['job-1', newest],
+        ['job-old', old],
+      ]),
+      new Date('2026-09-29T08:00:00Z'),
+    );
+
+  it('says a backup held no tables, on the run and in the health of the policy', () => {
+    const a = activity(dump({ contents: { database: 'app', tables: 0 } }));
+    expect(a.runs[0].note).toBe(
+      'The database app held no tables, so this backup is empty.',
+    );
+    expect(a.health.state).toBe('ok');
+    expect(a.health.detail).toContain('this backup is empty');
+  });
+
+  it('names the databases a backup left out', () => {
+    const a = activity(
+      dump({ contents: { database: 'app', tables: 2, leftOut: ['a', 'b'] } }),
+    );
+    expect(a.runs[0].note).toBe(
+      'Only the database app is in this backup. Not included: a, b.',
+    );
+    expect(a.health.state).toBe('failed');
+    expect(a.health.detail).toContain('Not included: a, b.');
+    expect(a.health.detail).toContain('its volume');
+  });
+
+  it('names what is missing from an empty backup too', () => {
+    const a = activity(
+      dump({ contents: { database: 'app', tables: 0, leftOut: ['a'] } }),
+    );
+    expect(a.runs[0].note).toBe(
+      'The database app held no tables, so this backup is empty. Not included: a.',
+    );
+    expect(a.health.state).toBe('failed');
+  });
+
+  it('does not hold an earlier partial backup against a policy whose last run is whole', () => {
+    const a = activity(
+      dump({ contents: { database: 'app', tables: 2 } }),
+      dump({ contents: { database: 'app', tables: 2, leftOut: ['a'] } }),
+    );
+    expect(a.health.state).toBe('ok');
+  });
+
+  it('marks earlier backups that copied a database the application does not use', () => {
+    const a = activity(
+      dump({
+        contents: { database: 'zitadel', tables: 144 },
+        identities: { database: 'zitadel' },
+      }),
+      dump({ identities: { database: 'postgres' } }),
+    );
+    expect(a.runs[0].note).toBeNull();
+    expect(a.runs[1].note).toBe(
+      'This backup holds the database postgres, but the data is in zitadel. Do not restore from it.',
+    );
+    expect(a.health.detail).not.toContain('postgres');
+  });
+
+  it('adds nothing to a backup that never recorded what it holds', () => {
+    const a = activity(dump({ identities: { database: 'app' } }));
+    expect(a.runs[0].note).toBeNull();
+    expect(a.health.detail).toMatch(/^The last run succeeded at [^,]+\.$/);
   });
 });

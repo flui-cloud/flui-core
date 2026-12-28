@@ -21,9 +21,13 @@ import {
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import {
   VolumeCopyPreflightService,
+  asItWasTaken,
   describeCopyRisk,
 } from './volume-copy-preflight.service';
-import { VolumePauseLeaseService } from './volume-pause-lease.service';
+import {
+  PauseOutcome,
+  VolumePauseLeaseService,
+} from './volume-pause-lease.service';
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { AppResourcesRepository } from '../repositories/app-resources.repository';
 import { ApplicationVolumeClaimsService } from './application-volume-claims.service';
@@ -43,6 +47,8 @@ import {
   ResolvedDestination,
   StartedBackup,
 } from './volume-backups.types';
+import type { ApplicationEntity } from '../entities/application.entity';
+import { assertNotInInstance } from '../../stacks/stack-errors';
 
 export * from './volume-backups.types';
 
@@ -89,6 +95,7 @@ export class VolumeBackupsService {
     const { app, kubeconfig } = await this.resolveAppContext(
       request.applicationId,
     );
+    assertNotInInstance(app, 'backed up');
     const pvcName = await this.resolvePvcName(
       kubeconfig,
       app,
@@ -160,6 +167,7 @@ export class VolumeBackupsService {
   ): Promise<BackupResponse & { operationId: string }> {
     const { app, cluster, kubeconfig, ops, provider } =
       await this.resolveAppContext(request.applicationId);
+    assertNotInInstance(app, 'backed up');
     const pvcName = await this.resolvePvcName(
       kubeconfig,
       app,
@@ -206,12 +214,13 @@ export class VolumeBackupsService {
       },
       async (): Promise<BackupResponse> => {
         const pausedAt = Date.now();
-        const { facts, paused } = await this.preflight.check({
+        const { facts: before, paused } = await this.preflight.check({
           kubeconfig,
           namespace: app.k8sNamespace,
           pvcName,
           allowInconsistent: request.allowInconsistent,
           pause: request.pause,
+          afterPause: request.afterPause,
         });
         const labels: Record<string, string> = {
           'flui.cloud/managed-by': 'flui-cloud',
@@ -220,6 +229,7 @@ export class VolumeBackupsService {
           'flui.cloud/backup-trigger': 'manual',
         };
         let exp: ExportResult;
+        let stopped: PauseOutcome = 'stayed';
         try {
           exp = await ops.createExport({
             sink: 's3-archive',
@@ -234,13 +244,14 @@ export class VolumeBackupsService {
             accessKeyId: destination.accessKeyId,
             secretAccessKey: destination.secretAccessKey,
             labels,
-            consistentSqlite: facts.quiesce === 'sqlite-snapshot',
+            consistentSqlite: before.quiesce === 'sqlite-snapshot',
           });
         } finally {
           // Before the ledger write and the S3 bookkeeping on purpose: neither
           // may extend the outage, and a failed copy must still give the app back.
-          await this.pauseLease.release(kubeconfig, paused);
+          stopped = await this.pauseLease.release(kubeconfig, paused);
         }
+        const facts = asItWasTaken(before, stopped);
         const backReady = paused.length
           ? await this.pauseLease.waitUntilReady(kubeconfig, paused)
           : undefined;
@@ -287,7 +298,11 @@ export class VolumeBackupsService {
           encrypted: !!exp.encrypted,
           engine: 'rclone',
           artifactId: recorded?.id,
-          warning: describeCopyRisk(facts, exp.writesObservedDuringCopy),
+          warning: describeCopyRisk(
+            facts,
+            exp.writesObservedDuringCopy,
+            stopped,
+          ),
           ...(interruptionSeconds !== undefined
             ? { interruptionSeconds, applicationBack: backReady }
             : {}),
@@ -336,13 +351,16 @@ export class VolumeBackupsService {
       clusterId: string;
       k8sNamespace: string;
       kind?: string;
+      name?: string;
+      stackInstanceId?: string | null;
+      stack?: ApplicationEntity['stack'];
     };
     cluster: ClusterEntity;
     kubeconfig: string;
     ops: IVolumeExport;
     provider: CloudProvider;
   }> {
-    const app = await this.applicationsRepository.findById(applicationId);
+    const app = await this.applicationsRepository.findWithStack(applicationId);
     if (!app)
       throw new NotFoundException(`Application ${applicationId} not found`);
     const cluster = await this.clusterRepository.findOne({
@@ -370,6 +388,9 @@ export class VolumeBackupsService {
         clusterId: cluster.id,
         k8sNamespace: app.k8sNamespace,
         kind: app.kind,
+        name: app.name,
+        stackInstanceId: app.stackInstanceId,
+        stack: app.stack,
       },
       cluster,
       kubeconfig,

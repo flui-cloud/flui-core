@@ -15,6 +15,7 @@ import { ApplicationEntity } from '../../applications/entities/application.entit
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { DbPodExecService } from '../../db-lifecycle/services/db-pod-exec.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
+import { assertNotInInstance } from '../../stacks/stack-errors';
 import {
   externalPgSourceProblems,
   ExternalPgSource,
@@ -96,6 +97,7 @@ export class DbImportService {
       problems.push('password is required and cannot contain a line break');
     }
     if (problems.length) throw new BadRequestException(problems.join('; '));
+    await this.assertMayFill(applicationId);
     const running = await this.imports.findOne({
       where: {
         targetApplicationId: applicationId,
@@ -188,6 +190,12 @@ export class DbImportService {
   async runCopy(importId: string): Promise<void> {
     const row = await this.imports.findOneByOrFail({ id: importId });
     if (row.status !== DbImportStatus.CHECKING) return;
+    try {
+      await this.assertMayFill(row.targetApplicationId);
+    } catch (err) {
+      await this.end(row, DbImportStatus.FAILED, (err as Error).message);
+      return;
+    }
     const ctx = await this.context(row);
     try {
       const refused = await this.runner(row).copy(ctx);
@@ -289,6 +297,13 @@ export class DbImportService {
       throw new Error('The source password is no longer held for this import');
     }
     return this.encryption.decrypt(row.sourcePasswordEncrypted);
+  }
+
+  /** What an import adds on the source would also be left there by a temporary instance that ends. */
+  private async assertMayFill(id: string): Promise<void> {
+    const app = await this.applications.findWithStack(id);
+    if (!app) throw new NotFoundException('Application not found');
+    assertNotInInstance(app, 'filled from another database');
   }
 
   private async application(id: string): Promise<ApplicationEntity> {

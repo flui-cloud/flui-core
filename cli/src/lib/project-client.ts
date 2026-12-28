@@ -1,5 +1,6 @@
 import { ApiClient } from './api-client';
 import { ConfigStorage } from './config-storage';
+import type { HeldInstance } from './held-instances';
 
 export interface ProjectItem {
   id: string;
@@ -14,7 +15,7 @@ export interface ProjectItem {
  * project named here or, when none is named, to the caller's personal one.
  */
 export class ProjectClient {
-  private readonly api: ApiClient;
+  readonly api: ApiClient;
 
   constructor(api: ApiClient) {
     this.api = api;
@@ -44,8 +45,21 @@ export class ProjectClient {
     });
   }
 
-  async remove(id: string): Promise<void> {
-    await this.api.delete(`/projects/${encodeURIComponent(id)}`);
+  /**
+   * `removeInstances` are the temporary instances a person confirmed go too.
+   * Answers with those still going: until they are gone the project stays.
+   */
+  async remove(
+    id: string,
+    removeInstances: string[] = [],
+  ): Promise<HeldInstance[]> {
+    const path = `/projects/${encodeURIComponent(id)}`;
+    const answer = await (removeInstances.length
+      ? this.api.delete<{ waitingFor?: HeldInstance[] } | undefined>(path, {
+          data: { removeInstances },
+        })
+      : this.api.delete<undefined>(path));
+    return answer?.waitingFor ?? [];
   }
 
   /** `ref` is a slug, an id or a name: whichever the person has at hand. */

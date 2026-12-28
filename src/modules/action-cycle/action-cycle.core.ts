@@ -65,7 +65,9 @@ export const PROPOSAL_TTL_MS = 60 * 60 * 1000;
  * joined this list no longer applies.
  */
 export const ALWAYS_ASK_ACTIONS: ReadonlySet<string> = new Set([
+  'DELETE /applications/:id',
   'DELETE /applications/:id/install',
+  'DELETE /catalog/installs/:id',
   'DELETE /applications/:id/schedules/:name',
   'DELETE /applications/:id/messaging/queues/:name',
   'DELETE /applications/:id/gateway/routes/:endpointId',
@@ -79,13 +81,34 @@ export const ALWAYS_ASK_ACTIONS: ReadonlySet<string> = new Set([
   'POST /app-migrations/:id/destroy-source',
   'POST /full-migrations/:id/destroy-source',
   'POST /infrastructure/scaling-groups/:id/approve-removal',
+  'POST /projects/:projectId/stack-instances/:instanceId/abandon',
+  'DELETE /projects/:projectId/stacks/:stackId/cloning',
+  'PUT /projects/:projectId/stacks/:stackId/previews/forks',
+  'POST /projects/:projectId/stacks/:stackId/instances/from-production',
+  'POST /projects/:projectId/stack-instances/:instanceId/recreate-from-production',
+  'POST /projects/:projectId/stacks/:stackId/clone/from-production',
+  'POST /projects/:projectId/stacks/:stackId/cloning/retry-from-production',
   'PATCH /auth/api-keys/:id/scopes',
   'PATCH /auth/api-keys/:id/applications',
   'PATCH /auth/api-keys/:id/projects',
+  'PATCH /auth/api-keys/:id/temporary-instances',
 ]);
 
 export function asksEveryTime(action: string): boolean {
   return ALWAYS_ASK_ACTIONS.has(action);
+}
+
+/** Whether what this body asks for is answered every time, whatever its action. */
+export function bodyAsksEveryTime(
+  decl: { everyTime?: { asks: (body: unknown) => boolean } },
+  body: unknown,
+): boolean {
+  if (!decl.everyTime) return false;
+  try {
+    return decl.everyTime.asks(body);
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -95,12 +118,19 @@ export function asksEveryTime(action: string): boolean {
 const SUBJECT_TABLES: readonly [RegExp, string][] = [
   [/^[A-Z]+ \/applications\/:id(\/|$)/, 'applications'],
   [/^[A-Z]+ \/auth\/api-keys\/:id(\/|$)/, 'api_keys'],
+  [/^[A-Z]+ \/projects\/:id(\/|$)/, 'projects'],
   [/^[A-Z]+ \/infrastructure\/clusters\/:id(\/|$)/, 'infrastructure_clusters'],
   [
     /^[A-Z]+ \/infrastructure\/scaling-groups\/:id(\/|$)/,
     'infrastructure_scaling_groups',
   ],
 ];
+
+/** Path parameters that always hold the id of the same thing, on every route. */
+export const SUBJECT_TABLE_OF_PARAM: Readonly<Record<string, string>> = {
+  projectId: 'projects',
+  stackId: 'stacks',
+};
 
 export function subjectTableOf(action: string): string | undefined {
   return SUBJECT_TABLES.find(([route]) => route.test(action))?.[1];

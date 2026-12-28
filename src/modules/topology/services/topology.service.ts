@@ -16,6 +16,7 @@ import { exampleTopology } from '../../sandbox/stand-in/sandbox-world-topology';
 import { TopologyResponseDto } from '../dto/topology.dto';
 import { inboundOf } from '../utils/topology-inbound.util';
 import { assignStacks } from '../utils/topology-enrich.util';
+import { noteSavedStacks } from '../utils/topology-saved-stacks.util';
 import { ClusterContext, ServerRecord } from './topology-k8s.helper';
 import { TopologyLinksService } from './topology-links.service';
 import { TopologyRecordsService } from './topology-records.service';
@@ -85,11 +86,13 @@ export class TopologyService {
       this.records.overlayMembers(),
       this.records.firewalls(clusters.map((c) => c.id)),
     ]);
-    const [installs, projects] = await Promise.all([
+    const [installs, projects, saved] = await Promise.all([
       this.records.installRecords(records),
       this.records.projectRecords(records),
+      this.records.stackRecords(records),
     ]);
     const stacks = assignStacks(apps, records, installs);
+    noteSavedStacks(apps, records, saved);
     const networkOn = managementNetworkSwitch().enabled;
     const clusterDtos = parts.map((p) =>
       clusterDto(p, stacks, {

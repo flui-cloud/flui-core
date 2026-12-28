@@ -15,6 +15,10 @@ import {
   TopologyServerDto,
   TopologyStreamPayloadDto,
 } from '../dto/topology.dto';
+import {
+  savedStackKeys,
+  stackChangeOf,
+} from '../utils/topology-saved-stacks.util';
 
 export interface TopologyChange {
   event: TopologyEventType;
@@ -50,6 +54,7 @@ export class TopologyEventsService implements OnModuleInit, OnModuleDestroy {
   private stopped = false;
   private apps = new Map<string, TopologyAppDto>();
   private servers = new Map<string, TopologyServerDto>();
+  private savedStacks = new Map<string, string>();
   private sentCapacity = new Map<string, string>();
   private sentLinks = '';
   private capacitySentAt = 0;
@@ -132,10 +137,16 @@ export class TopologyEventsService implements OnModuleInit, OnModuleDestroy {
     const topology = await this.topologyService.buildTopology();
     const apps = new Map(topology.apps.map((a) => [a.id, a]));
     const servers = new Map(topology.servers.map((s) => [s.id, s]));
+    const savedStacks = savedStackKeys(topology.apps);
     // The first snapshot is the baseline, not news: diffing it against an
     // empty one would announce every app as just deployed.
     if (this.latest) {
       this.diffApps(apps);
+      for (const app of topology.apps) {
+        if (this.savedStacks.get(app.id) !== savedStacks.get(app.id)) {
+          this.subject.next(stackChangeOf(app, topology));
+        }
+      }
       this.diffServers(servers);
       this.emitPeriodic(topology);
     } else {
@@ -146,6 +157,7 @@ export class TopologyEventsService implements OnModuleInit, OnModuleDestroy {
     this.latestAt = Date.now();
     this.apps = apps;
     this.servers = servers;
+    this.savedStacks = savedStacks;
     return topology;
   }
 

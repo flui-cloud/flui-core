@@ -13,11 +13,18 @@ import { KeyStorageService } from '../../../../access/services/key-storage.servi
 import { ScalewayProviderModule } from '../scaleway-provider.module';
 import { ScalewayObjectStorageProvisioner } from './scaleway-object-storage.provisioner';
 import { ScalewayObjectStoragePreset } from './scaleway-object-storage.preset';
+import { ScalewayObjectStorageConnectionService } from './scaleway-object-storage-connection.service';
+import { ScalewayObjectStorageConnectionController } from './scaleway-object-storage-connection.controller';
+import { EncryptionModule } from '../../../../shared/encryption/encryption.module';
+import { BackupDestinationEntity } from '../../../../backups/entities/backup-destination.entity';
+import { BackupJobEntity } from '../../../../backups/entities/backup-job.entity';
+import { IamModule } from '../../../../iam/iam.module';
+import { BackupPolicyDestinationEntity } from '../../../../backups/entities/backup-policy-destination.entity';
 
 /**
  * API-only module che aggiunge il provisioning automatico di Scaleway Object
- * Storage. Riusa le credenziali Scaleway compute esistenti — quindi richiede
- * ApiTokenRepository (TypeORM DataSource).
+ * Storage. Usa la chiave collegata per lo storage o, se manca, quella
+ * dell'account — quindi richiede ApiTokenRepository (TypeORM DataSource).
  *
  * Importa questo modulo in ProvidersModule (API), NON in CliProvidersModule.
  */
@@ -25,11 +32,20 @@ import { ScalewayObjectStoragePreset } from './scaleway-object-storage.preset';
   imports: [
     StorageModule,
     ScalewayProviderModule,
-    TypeOrmModule.forFeature([ApiTokenEntity]),
+    EncryptionModule,
+    IamModule,
+    TypeOrmModule.forFeature([
+      ApiTokenEntity,
+      BackupDestinationEntity,
+      BackupPolicyDestinationEntity,
+      BackupJobEntity,
+    ]),
   ],
+  controllers: [ScalewayObjectStorageConnectionController],
   providers: [
     ApiTokenRepository,
     KeyStorageService,
+    ScalewayObjectStorageConnectionService,
     ScalewayObjectStorageProvisioner,
     ScalewayObjectStoragePreset,
 

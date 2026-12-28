@@ -15,6 +15,11 @@ import { HetznerObjectStorageConnectionService } from './hetzner-object-storage-
 import { HetznerObjectStorageConnectionController } from './hetzner-object-storage-connection.controller';
 import { HetznerObjectStorageProvisioner } from './hetzner-object-storage.provisioner';
 import { HetznerObjectStoragePreset } from './hetzner-object-storage.preset';
+import { EncryptionModule } from '../../../../shared/encryption/encryption.module';
+import { IamModule } from '../../../../iam/iam.module';
+import { BackupDestinationEntity } from '../../../../backups/entities/backup-destination.entity';
+import { BackupJobEntity } from '../../../../backups/entities/backup-job.entity';
+import { BackupPolicyDestinationEntity } from '../../../../backups/entities/backup-policy-destination.entity';
 
 /**
  * API-only module che aggiunge il provisioning automatico di Hetzner Object
@@ -26,7 +31,14 @@ import { HetznerObjectStoragePreset } from './hetzner-object-storage.preset';
   imports: [
     StorageModule,
     HetznerProviderModule,
-    TypeOrmModule.forFeature([ApiTokenEntity]),
+    EncryptionModule,
+    IamModule,
+    TypeOrmModule.forFeature([
+      ApiTokenEntity,
+      BackupDestinationEntity,
+      BackupPolicyDestinationEntity,
+      BackupJobEntity,
+    ]),
   ],
   controllers: [HetznerObjectStorageConnectionController],
   providers: [

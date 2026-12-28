@@ -1,7 +1,7 @@
-import { Process, Processor } from '@nestjs/bull';
+import { InjectQueue, Process, Processor } from '@nestjs/bull';
 import { Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Job } from 'bull';
+import type { Job, Queue } from 'bull';
 import { Repository } from 'typeorm';
 import { BACKUP_QUEUE, BACKUP_JOB_TYPES } from '../backups.constants';
 import { BackupJobsService } from '../services/backup-jobs.service';
@@ -20,15 +20,25 @@ import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.en
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { VOLUME_COPY_REFUSED } from '../../applications/services/volume-copy-preflight.service';
 import { KopiaReplicationService } from '../services/kopia-replication.service';
+import { triesAgainAt } from '../../stacks/release-hold';
 
 interface RunVolumeCopyData {
   backupJobId: string;
+  /** What came of its volumes before it had to wait: none of them is gone over again. */
+  done?: Outcomes;
   operationId?: string;
 }
 
 interface VolumeOutcome {
   volume: string;
   reason: string;
+}
+
+interface Outcomes {
+  copied: string[];
+  needsDecision: VolumeOutcome[];
+  failed: VolumeOutcome[];
+  stoppedSeconds: Record<string, number>;
 }
 
 /**
@@ -69,14 +79,23 @@ export class RunVolumeCopyProcessor {
     private readonly clusterRepo: Repository<ClusterEntity>,
     private readonly encryption: EncryptionService,
     @Optional() private readonly replication?: KopiaReplicationService,
+    @InjectQueue(BACKUP_QUEUE) private readonly queue?: Queue,
   ) {}
 
   @Process(BACKUP_JOB_TYPES.RUN_VOLUME_COPY)
   async handle(job: Job<RunVolumeCopyData>): Promise<void> {
     const { backupJobId } = job.data;
+    const done: Outcomes = job.data.done ?? {
+      copied: [],
+      needsDecision: [],
+      failed: [],
+      stoppedSeconds: {},
+    };
     try {
-      await this.run(backupJobId);
+      await this.run(backupJobId, done);
     } catch (err: any) {
+      const at = triesAgainAt(err);
+      if (at && (await this.runsFrom(at, { backupJobId, done }))) return;
       this.logger.error(`[volume-copy] Failed: ${err?.message}`);
       await this.jobsService.update(backupJobId, {
         status: BackupJobStatus.FAILED,
@@ -87,7 +106,33 @@ export class RunVolumeCopyProcessor {
     }
   }
 
-  private async run(backupJobId: string): Promise<void> {
+  /**
+   * Its next one may be a day away, so this one waits for the application to
+   * run again. False when it could not be queued: it is not said to wait then.
+   */
+  private async runsFrom(at: Date, data: RunVolumeCopyData): Promise<boolean> {
+    try {
+      await this.queue.add(BACKUP_JOB_TYPES.RUN_VOLUME_COPY, data, {
+        delay: Math.max(at.getTime() - Date.now(), 0),
+      });
+    } catch (err: any) {
+      this.logger.error(
+        `[volume-copy] job=${data.backupJobId} could not be put off: ${err?.message}`,
+      );
+      return false;
+    }
+    await this.jobsService.update(data.backupJobId, {
+      status: BackupJobStatus.PENDING,
+      errorMessage:
+        'The application is stopped for a few minutes while another copy of its data is taken. This backup is taken once it runs again.',
+    });
+    this.logger.log(
+      `[volume-copy] job=${data.backupJobId} waits until ${at.toISOString()}`,
+    );
+    return true;
+  }
+
+  private async run(backupJobId: string, done: Outcomes): Promise<void> {
     const backupJob = await this.jobsService.findById(backupJobId);
     const policy = backupJob.policyId
       ? await this.policyRepo.findById(backupJob.policyId)
@@ -114,19 +159,25 @@ export class RunVolumeCopyProcessor {
     await this.jobsService.update(backupJobId, {
       status: BackupJobStatus.RUNNING,
       startedAt: new Date(),
+      errorMessage: null,
     });
 
     const volumes = await this.resolveVolumes(app, policy);
     const preDeploy = backupJob.triggerType === BackupJobTriggerType.PRE_DEPLOY;
-    const { copied, needsDecision, failed, stoppedSeconds } =
-      await this.copyEach(
-        volumes,
-        app,
-        policy,
-        destination.id,
-        backupJobId,
-        preDeploy ? 'pre-deploy' : 'scheduled',
-      );
+    const { copied, needsDecision, failed, stoppedSeconds } = done;
+    const seen = [
+      ...copied,
+      ...[...needsDecision, ...failed].map((v) => v.volume),
+    ];
+    await this.copyEach(
+      volumes.filter((name) => !seen.includes(name)),
+      done,
+      app,
+      policy,
+      destination.id,
+      backupJobId,
+      preDeploy ? 'pre-deploy' : 'scheduled',
+    );
 
     // A run that left volumes for a person to decide on is partial while it
     // copied something; when it copied nothing, nothing is protected, and
@@ -185,6 +236,7 @@ export class RunVolumeCopyProcessor {
    */
   private async copyEach(
     volumes: string[],
+    { copied, needsDecision, failed, stoppedSeconds }: Outcomes,
     app: { id: string; slug: string },
     policy: {
       id: string;
@@ -195,25 +247,16 @@ export class RunVolumeCopyProcessor {
     destinationId: string,
     backupJobId: string,
     trigger: 'scheduled' | 'pre-deploy',
-  ): Promise<{
-    copied: string[];
-    needsDecision: VolumeOutcome[];
-    failed: VolumeOutcome[];
-    stoppedSeconds: Record<string, number>;
-  }> {
+  ): Promise<void> {
     // Chosen on the policy by the person who accepted the stop; never
     // decided here, because stopping an application is theirs to allow.
     const pause = policy.metadata?.pauseDuringCopy === true;
-    const stoppedSeconds: Record<string, number> = {};
-    const copied: string[] = [];
-    const needsDecision: VolumeOutcome[] = [];
-    const failed: VolumeOutcome[] = [];
-
     for (const volumeName of volumes) {
       try {
         const res = await this.volumeBackups.createForApp({
           applicationId: app.id,
           pause,
+          afterPause: pause && volumeName !== volumes[0],
           volumeName,
           destinationId,
           userId: policy.userId,
@@ -234,6 +277,7 @@ export class RunVolumeCopyProcessor {
         }
         copied.push(volumeName);
       } catch (err: any) {
+        if (triesAgainAt(err)) throw err;
         const code = err?.response?.code ?? err?.code;
         if (code === VOLUME_COPY_REFUSED) {
           // Not a failure of this run: a decision nobody has made yet. It is
@@ -251,8 +295,6 @@ export class RunVolumeCopyProcessor {
         });
       }
     }
-
-    return { copied, needsDecision, failed, stoppedSeconds };
   }
 
   private statusOf(

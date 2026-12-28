@@ -14,6 +14,7 @@ import {
   DbConnectionResolveInput,
   DbConnectionResolver,
 } from '../interfaces/db-connection';
+import { assertArchiveMayEnter } from '../../stacks/stack-errors';
 
 interface Creds {
   user?: string;
@@ -210,6 +211,9 @@ export class DbBackupService {
         info.reason ?? 'Logical backup not supported for this engine.',
       );
     }
+    assertArchiveMayEnter(
+      (await this.resolver.resolve(input)).target.namespace,
+    );
     const dest = await this.destinations.findById(destinationId);
     const creds = this.destinations.toCredentials(dest);
     const backend = this.storageFactory.forProvider(dest.provider);

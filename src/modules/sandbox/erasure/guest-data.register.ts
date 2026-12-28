@@ -57,6 +57,8 @@ export const GUEST_DATA: readonly GuestDataRule[] = [
   },
   { table: 'nats_accounts', column: 'applicationId', by: 'application' },
   { table: 'object_store_shares', column: 'appId', by: 'application' },
+  { table: 'preview_builds', column: 'applicationId', by: 'application' },
+  { table: 'preview_workflows', column: 'applicationId', by: 'application' },
   { table: 'registry_credentials', column: 'applicationId', by: 'application' },
   { table: 'scheduled_jobs', column: 'applicationId', by: 'application' },
 
@@ -173,6 +175,8 @@ export const NOT_GUEST_DATA: Readonly<Record<string, string>> = {
   sandbox_visitor_pool: 'Prepared identities nobody has used.',
   sandbox_visitor_upgrades: 'Removed by the visitors’ own sweep.',
   sandbox_visitors: 'Removed by the visitors’ own sweep.',
+  stack_instances: 'A guest cannot create one; it is removed at its deadline.',
+  stacks: 'A guest cannot create a stack; one goes with its project.',
   users: 'Deleted last.',
   vnets: 'The installation, not a guest.',
   wg_links: 'The installation, not a guest.',

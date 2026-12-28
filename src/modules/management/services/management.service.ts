@@ -28,7 +28,10 @@ import { PricingQueryDto } from '../dto/pricing-query.dto';
 import { PricingResponseDto } from '../dto/pricing-response.dto';
 import { CacheService } from 'src/modules/common/cache/cache.service';
 import { CacheCategory } from 'src/modules/common/cache/enums/cache-category.enum';
-import { markCredentialsChanged } from '../../credentials/credentials-version';
+import {
+  markCredentialsChanged,
+  markProviderKeyChanged,
+} from '../../credentials/credentials-version';
 
 @Injectable()
 export class ManagementService {
@@ -174,7 +177,7 @@ export class ManagementService {
       const enriched = await this.enrichConfigurationsWithProviderData([
         updatedConfig,
       ]);
-      markCredentialsChanged();
+      markProviderKeyChanged(configDto.provider);
       await this.clearNodeSizesCache(configDto.provider);
       return enriched[0];
     } catch (error) {
@@ -372,7 +375,7 @@ export class ManagementService {
     });
 
     const enriched = await this.enrichConfigurationsWithProviderData([updated]);
-    markCredentialsChanged();
+    markProviderKeyChanged(provider);
     await this.clearNodeSizesCache(provider);
     return enriched[0];
   }

@@ -12,6 +12,7 @@ import { WorkloadNamespaceService } from './workload-namespace.service';
 import { GhcrSecretRefreshService } from './ghcr-secret-refresh.service';
 import { describeError } from '../../shared/utils/error.util';
 import { applyAppManifest } from '../utils/app-manifest-scope';
+import { withInstanceRuntime } from '../utils/runtime-rules';
 import { sweepPoolerObjects } from '../utils/pooler-sweep';
 import { ENV_HASH_ANNOTATION } from '../utils/env-hash.util';
 import { load } from 'js-yaml';
@@ -79,9 +80,9 @@ export class ApplicationMaterializerService {
     const kubeconfig = await this.kubeconfigFor(targetClusterId);
     // In-memory clone so overrides (e.g. staging at replicas 0) never touch the
     // persisted entity; the generator only reads fields.
-    const effectiveApp = this.withOverrides(app, overrides);
+    const wantedApp = this.withOverrides(app, overrides);
 
-    await this.workloadNamespace.ensure(
+    const instance = await this.workloadNamespace.ensure(
       kubeconfig,
       app.k8sNamespace,
       {
@@ -89,7 +90,9 @@ export class ApplicationMaterializerService {
         ...(app.projectId ? { 'flui.cloud/project': app.projectId } : {}),
       },
       app.systemProtected ? undefined : targetClusterId,
+      app.stackInstanceId,
     );
+    const effectiveApp = withInstanceRuntime(wantedApp, instance);
 
     let imagePullSecretName: string | undefined;
     if (app.sourceType === ApplicationSourceType.GIT_BUILD && app.userId) {

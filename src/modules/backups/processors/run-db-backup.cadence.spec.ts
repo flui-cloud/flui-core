@@ -95,6 +95,20 @@ describe('RunDbBackupProcessor base cadence', () => {
     dueAt: '2026-10-05T02:00:00.000Z',
   };
 
+  it('keeps the base it took when what is in storage cannot be read afterwards', async () => {
+    const { run, saved, jobUpdates } = make(
+      engine('mariadb', {
+        info: jest.fn(async () => {
+          throw new Error('could not be read');
+        }),
+      }),
+    );
+    await run();
+    expect(saved).toHaveLength(1);
+    expect(saved[0].manifestSummary.newestRecoverable).toBeNull();
+    expect(jobUpdates.at(-1).status).toBe(BackupJobStatus.COMPLETED);
+  });
+
   it('completes a scheduled run without a base while the last one is recent', async () => {
     const mariadb = engine('mariadb', {
       baseNotDue: jest.fn(async () => notDue),
@@ -127,6 +141,113 @@ describe('RunDbBackupProcessor base cadence', () => {
 
     expect(mariadb.baseBackup).toHaveBeenCalledWith('app-1', 'full');
     expect(saved).toHaveLength(1);
+  });
+
+  describe('when changes after the copy are not reaching storage', () => {
+    const why = 'The companion is too old to follow this database.';
+    const stuck = () =>
+      engine('mariadb', {
+        baseNotDue: jest.fn(async () => notDue),
+        logShippingProblem: jest.fn(async () => why),
+      });
+
+    it('takes the copy anyway, and does not call the run a success', async () => {
+      const mariadb = stuck();
+      const { run, saved, jobUpdates } = make(mariadb);
+
+      await run();
+
+      expect(mariadb.baseBackup).toHaveBeenCalled();
+      expect(saved[0].manifestSummary.changesNotSaved).toBe(true);
+      expect(jobUpdates.at(-1)).toMatchObject({
+        status: BackupJobStatus.PARTIALLY_COMPLETED,
+        errorMessage: why,
+        metadata: { changesNotSaved: true },
+      });
+    });
+
+    it('leaves nothing on the backup of a database whose changes do arrive', async () => {
+      const { run, saved, jobUpdates } = make(
+        engine('mariadb', { logShippingProblem: jest.fn(async () => null) }),
+      );
+
+      await run();
+
+      expect(saved[0].manifestSummary).not.toHaveProperty('changesNotSaved');
+      expect(jobUpdates.at(-1).status).toBe(BackupJobStatus.COMPLETED);
+    });
+  });
+
+  describe('when the disk of the database is filling, and its changes do arrive', () => {
+    const notice = 'The storage of this database is 90% full.';
+    const filling = (more: object = {}) =>
+      engine('mariadb', {
+        logShippingProblem: jest.fn(async () => null),
+        storageNotice: jest.fn(async () => notice),
+        ...more,
+      });
+
+    it('is a run that succeeded, with something to look at', async () => {
+      const { run, saved, jobUpdates } = make(filling());
+      await run();
+      expect(saved[0].manifestSummary).not.toHaveProperty('changesNotSaved');
+      expect(jobUpdates.at(-1)).toMatchObject({
+        status: BackupJobStatus.COMPLETED,
+        metadata: { notice },
+      });
+      expect(jobUpdates.at(-1).metadata).not.toHaveProperty('changesNotSaved');
+    });
+
+    it('takes a full copy only when one is due', async () => {
+      const mariadb = filling({ baseNotDue: jest.fn(async () => notDue) });
+      const { run, jobUpdates } = make(mariadb);
+      await run();
+      expect(mariadb.baseBackup).not.toHaveBeenCalled();
+      expect(jobUpdates.at(-1).metadata).toMatchObject({
+        baseSkipped: true,
+        notice,
+      });
+    });
+
+    it('never stops a run because nobody could say', async () => {
+      const { run, jobUpdates } = make(
+        filling({
+          storageNotice: jest.fn(async () => {
+            throw new Error('no answer');
+          }),
+        }),
+      );
+      await run();
+      expect(jobUpdates.at(-1).status).toBe(BackupJobStatus.COMPLETED);
+      expect(jobUpdates.at(-1).metadata).not.toHaveProperty('notice');
+    });
+
+    it('is said to have room when it was looked at', async () => {
+      const { run, jobUpdates } = make(
+        filling({ storageNotice: jest.fn(async () => null) }),
+      );
+      await run();
+      expect(jobUpdates.at(-1).metadata).toMatchObject({ notice: null });
+    });
+
+    it.each(['enable', 'baseBackup'])(
+      'is said also when the run fails, as storage that does not answer fills it: %s',
+      async (step) => {
+        const { run, jobUpdates } = make(
+          filling({
+            [step]: jest.fn(async () => {
+              throw new Error('503');
+            }),
+          }),
+        );
+        await expect(run()).rejects.toThrow('503');
+        expect(jobUpdates.at(-1)).toMatchObject({
+          status: BackupJobStatus.FAILED,
+          errorMessage: '503',
+          metadata: { notice },
+        });
+      },
+    );
   });
 
   it('always takes a base someone asked for', async () => {

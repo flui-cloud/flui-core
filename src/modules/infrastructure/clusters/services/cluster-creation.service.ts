@@ -129,6 +129,9 @@ export class ClusterCreationService {
     // Generate and encrypt K3s token
     const k3sToken = this.encryptionService.generateK3sToken();
     const k3sTokenEncrypted = this.encryptionService.encrypt(k3sToken);
+    const k3sAgentTokenEncrypted = this.encryptionService.encrypt(
+      this.encryptionService.generateK3sToken(),
+    );
 
     // Determine cluster type from metadata
     const metadata = dto.metadata || {};
@@ -218,6 +221,7 @@ export class ClusterCreationService {
       minNodes: dto.minNodes,
       maxNodes: dto.maxNodes,
       k3sTokenEncrypted,
+      k3sAgentTokenEncrypted,
       k3sVersion: dto.k3sVersion,
       ...installedReleaseOf(BOOTSTRAP_CONFIG.scriptsBaseUrl, RELEASE),
       status: ClusterStatus.CREATING,
@@ -236,7 +240,11 @@ export class ClusterCreationService {
         dto.provider !== CloudProvider.BYOS &&
         dto.sharedStorageEnabled !== false,
       sharedStorageVolumeSizeGb: dto.sharedStorageVolumeSizeGb ?? 20,
-      metadata: { ...metadata, ...ha.clusterMetadata },
+      metadata: {
+        ...metadata,
+        ...ha.clusterMetadata,
+        serverIsolation: 'on',
+      },
     });
 
     const savedCluster = await this.clusterRepository.save(cluster);

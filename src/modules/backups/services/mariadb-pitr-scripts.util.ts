@@ -23,6 +23,14 @@ export interface ShippingState {
 export interface RepositoryEntry {
   at: string;
   path: string;
+  size?: number;
+}
+
+export interface ServerLog {
+  name: string;
+  size: number;
+  /** In seconds; also when the one before it was closed. */
+  createdAt: number;
 }
 
 export interface RepositoryListing {
@@ -51,6 +59,10 @@ export const NO_SHIPPER_FOR_POLICY =
 export const DATABASE_NOT_RUNNING =
   'This database is not running, so continuous backup cannot be set ' +
   'up on it. Start it and try again.';
+
+export const DATABASE_NOT_ANSWERING =
+  'This database did not answer, so continuous backup was not set up and ' +
+  'nothing was changed. Try again in a moment.';
 
 export const LOG_BIN_OFF =
   'This MariaDB was created before Flui enabled binary logging, and ' +
@@ -84,6 +96,9 @@ export function missingToolMessage(tools: string): string | null {
   );
 }
 
+/** The server's own default: ten days. */
+const SERVER_EXPIRY_SECONDS = 864_000;
+
 /**
  * Three settings, all dynamic, all reversed by {@link releaseServerScript}:
  *
@@ -98,21 +113,50 @@ export function missingToolMessage(tools: string): string | null {
  * `binlog_expire_logs_seconds = 0` because the server's own ten-day purge
  * knows nothing about what has been shipped. With it at zero the disk fills
  * if shipping stalls, which is loud; with it left alone the recovery window
- * silently develops a hole that is discovered during a restore.
+ * silently develops a hole that is discovered during a restore. When nothing
+ * can ever copy the logs there is no window to protect and only a disk to fill,
+ * so `keepLogs: false` hands the purge back to the server.
+ *
+ * `max_binlog_total_size` removes logs by size with the same blindness, so it
+ * is lifted together; MariaDB before 11.4 does not have it.
+ *
+ * None of this survives a restart: the limits are lifted in the configuration
+ * file too, see `held-logs.util.ts`.
  */
-export function prepareServerScript(client: string): string {
+export function prepareServerScript(
+  client: string,
+  { keepLogs, limit }: { keepLogs: boolean; limit?: string | null },
+): string {
   return [
     'set -e',
     `${client} -e "SET GLOBAL binlog_format = 'ROW'"`,
     `${client} -e "SET GLOBAL sync_binlog = 1"`,
-    `${client} -e "SET GLOBAL binlog_expire_logs_seconds = 0"`,
+    `${client} -e "SET GLOBAL binlog_expire_logs_seconds = ${keepLogs ? 0 : SERVER_EXPIRY_SECONDS}"`,
+    keepLogs
+      ? `${client} -e "SET GLOBAL max_binlog_total_size = 0" 2>/dev/null || true`
+      : ownLogLimitScript(client, limit),
     `${client} -e "FLUSH BINARY LOGS"`,
   ].join('\n');
 }
 
-export function releaseServerScript(client: string): string {
+/** Back to the limit its configuration has without a backup; the file it was started with may say none. */
+function ownLogLimitScript(client: string, limit?: string | null): string {
   return [
-    `${client} -e "SET GLOBAL binlog_expire_logs_seconds = 864000" || true`,
+    limit
+      ? `LIMIT=${limit}`
+      : `LIMIT=$(my_print_defaults mariadb 2>/dev/null | sed -n 's/^--max[-_]binlog[-_]total[-_]size=//p' | tail -1)`,
+    `case "$LIMIT" in *[Kk]) LIMIT=$((\${LIMIT%?} * 1024));; *[Mm]) LIMIT=$((\${LIMIT%?} * 1048576));; *[Gg]) LIMIT=$((\${LIMIT%?} * 1073741824));; esac`,
+    `${client} -e "SET GLOBAL max_binlog_total_size = \${LIMIT:-0}" 2>/dev/null || true`,
+  ].join('\n');
+}
+
+export function releaseServerScript(
+  client: string,
+  limit?: string | null,
+): string {
+  return [
+    ownLogLimitScript(client, limit),
+    `${client} -e "SET GLOBAL binlog_expire_logs_seconds = ${SERVER_EXPIRY_SECONDS}" || true`,
     `${client} -e "SET GLOBAL sync_binlog = 0" || true`,
   ].join('\n');
 }
@@ -186,6 +230,14 @@ export function baseLabel(now: Date): string {
   return `base-${now.toISOString().replace(/[:.]/g, '').slice(0, 15)}`;
 }
 
+export const CLOCKS_APART_MS = 20 * 60_000;
+
+/** To the minute, as its label says it. */
+export function baseBegan(label: string): Date | null {
+  const m = /^base-(\d{4}-\d{2}-\d{2}T\d{2})(\d{2})$/.exec(label);
+  return m ? new Date(`${m[1]}:${m[2]}:00Z`) : null;
+}
+
 /**
  * Run in the shipper container rather than the database's own, and that is
  * the point: the official MariaDB image has no way to talk to S3 — no rclone,
@@ -220,9 +272,9 @@ export function baseBackupScript(
       `--host=${host} --port=${port} ` +
       '--user=root"',
     'if [ "$COMP" = "zstd" ]; then',
-    `  $BACKUP_CMD --password="$MARIADB_ROOT_PASSWORD" 2>/tmp/backup.log | zstd -q -${SHIPPER_ZSTD_LEVEL} -T2 -c | rclone rcat "$DEST/base.mbstream${ZSTD_SUFFIX}" --s3-no-check-bucket`,
+    `  $BACKUP_CMD --password="$MARIADB_ROOT_PASSWORD" 2>/tmp/backup.log | zstd -q -${SHIPPER_ZSTD_LEVEL} -T2 -c | rclone rcat "$DEST/base.mbstream${ZSTD_SUFFIX}" --s3-no-check-bucket --contimeout 10s`,
     'else',
-    '  $BACKUP_CMD --password="$MARIADB_ROOT_PASSWORD" 2>/tmp/backup.log | rclone rcat "$DEST/base.mbstream" --s3-no-check-bucket',
+    '  $BACKUP_CMD --password="$MARIADB_ROOT_PASSWORD" 2>/tmp/backup.log | rclone rcat "$DEST/base.mbstream" --s3-no-check-bucket --contimeout 10s',
     'fi',
     // The position the logs have to be replayed from. It travels INSIDE
     // the base as `mariadb_backup_binlog_info`, which is what a restore
@@ -235,7 +287,7 @@ export function baseBackupScript(
     'FILE=$(echo "$POS" | sed -E "s/.*filename \x27([^\x27]+)\x27.*/\\1/")',
     'POSN=$(echo "$POS" | sed -E "s/.*position \x27([0-9]+)\x27.*/\\1/")',
     'GTID=$(echo "$POS" | sed -E "s/.*change \x27([^\x27]*)\x27.*/\\1/")',
-    String.raw`printf "%s\t%s\t%s\n" "$FILE" "$POSN" "$GTID" | rclone rcat "$DEST/binlog_info" --s3-no-check-bucket`,
+    String.raw`printf "%s\t%s\t%s\n" "$FILE" "$POSN" "$GTID" | rclone rcat "$DEST/binlog_info" --s3-no-check-bucket --contimeout 10s`,
     'echo "FLUI_BASE_OK=$LABEL POS=$FILE:$POSN CIPHER=${FLUI_ENCRYPTION:-none} COMPRESSION=$COMP LOGS=$COMP"',
   ].join('\n');
 }
@@ -267,7 +319,19 @@ export function shippedEdgeWithinTolerance(out: string): boolean {
   return shipped >= server - SHIPPED_EDGE_TOLERANCE;
 }
 
+export const LISTING_FAILED = 'FLUI_LISTING_FAILED';
+
+/** rclone's own code for a folder that is not there: nothing was written yet. */
+const NO_SUCH_FOLDER = 3;
+
+/** Storage that does not answer is said within a couple of minutes, not after rclone's own retries. */
+const SOON = '--contimeout 10s --timeout 30s --low-level-retries 3';
+
 export function listRepositoryScript(): string {
+  const list = (into: string, format: string, args: string) => [
+    `${into}="$(rclone lsf ${SOON} --format ${format} ${args} 2>/dev/null)"`,
+    `CODE=$?; if [ $CODE -ne 0 ] && [ $CODE -ne ${NO_SUCH_FOLDER} ]; then echo ${LISTING_FAILED}; exit 0; fi`,
+  ];
   return [
     'export TZ=UTC',
     '. /etc/flui/shipper/config 2>/dev/null || exit 0',
@@ -276,12 +340,14 @@ export function listRepositoryScript(): string {
     // moments: a base label truncated to a column width reads like a date
     // and is not one, and `Date.parse` on it yields NaN, so every check
     // written against the window silently stops being a check.
-    'echo "BASES=$(rclone lsf --format tp -R "$FLUI_S3_REMOTE/base/" 2>/dev/null | grep "/binlog_info$" | sort | tr "\n" " ")"',
-    'echo "LOGS=$(rclone lsf --format tp "$FLUI_S3_REMOTE/binlog/" 2>/dev/null | sort -t";" -k2 | tr "\n" " ")"',
+    ...list('COPIES', 'tp', '-R "$FLUI_S3_REMOTE/base/"'),
+    ...list('CHANGES', 'tps', '"$FLUI_S3_REMOTE/binlog/"'),
+    String.raw`echo "BASES=$(printf '%s\n' "$COPIES" | grep "/binlog_info$" | sort | tr "\n" " ")"`,
+    String.raw`echo "LOGS=$(printf '%s\n' "$CHANGES" | sort -t";" -k2 | tr "\n" " ")"`,
   ].join('\n');
 }
 
-/** Each entry is `YYYY-MM-DD HH:MM:SS;path`. */
+/** Each entry is `YYYY-MM-DD HH:MM:SS;path`, a log with its size after it. */
 function parseListingLine(line: string | undefined): RepositoryEntry[] {
   return (line ?? '')
     .trim()
@@ -290,7 +356,8 @@ function parseListingLine(line: string | undefined): RepositoryEntry[] {
     .filter(Boolean)
     .map((e) => {
       const [when, ...rest] = e.split(';');
-      return { at: when, path: rest.join(';') };
+      const [, path, size] = /^(.*?)(?:;(\d+))?$/.exec(rest.join(';')) ?? [];
+      return { at: when, path, ...(size ? { size: Number(size) } : {}) };
     });
 }
 
@@ -305,7 +372,70 @@ export function utcIso(when: string | undefined): string | null {
   return when ? `${when.trim().replace(' ', 'T')}Z` : null;
 }
 
-export function repositoryWindow({ bases, logs }: RepositoryListing): {
+/** Every log the server still has, with what its first event says of when it was started. */
+export function serverLogsScript(client: string): string {
+  return [
+    `LOGS="$(${client} -e 'SELECT @@log_bin_basename' 2>/dev/null | tail -1)"`,
+    '[ -n "$LOGS" ] || exit 0',
+    String.raw`ls "$LOGS".* 2>/dev/null | grep -E '\.[0-9]+$' | while read -r f; do`,
+    `  echo "$(basename "$f") $(stat -c %s "$f") $(od -An -tu4 -j4 -N4 "$f" | tr -d ' ')"`,
+    'done',
+  ].join('\n');
+}
+
+export function parseServerLogs(out: string): ServerLog[] | null {
+  const logs = [...out.matchAll(/^(\S+\.\d+) (\d+) (\d+)$/gm)].map(
+    ([, name, size, createdAt]) => ({
+      name,
+      size: Number(size),
+      createdAt: Number(createdAt),
+    }),
+  );
+  return logs.length ? logs : null;
+}
+
+const numberOf = (name: string): number =>
+  Number(/\.(\d+)(?:\.zst)?$/.exec(name)?.[1]);
+
+/**
+ * Up to when nothing is missing. A log says when it was saved, not when it was
+ * written: after the storage did not answer for a while, the first ones to
+ * arrive look as recent as the ones that are still to come.
+ */
+function savedUpTo(
+  logs: RepositoryEntry[],
+  server: ServerLog[] | null,
+): string | null {
+  const newest = utcIso(logs.at(-1)?.at);
+  if (!newest || !server) return newest;
+  const first = logs.reduce(
+    (least, l) => Math.min(least, numberOf(l.path)),
+    Infinity,
+  );
+  const copies = new Map<number, RepositoryEntry[]>();
+  for (const log of logs) {
+    const n = numberOf(log.path);
+    copies.set(n, [...(copies.get(n) ?? []), log]);
+  }
+  const whole = ({ name, size }: ServerLog) =>
+    (copies.get(numberOf(name)) ?? []).some(
+      (c) => c.path.endsWith('.zst') || c.size === undefined || c.size >= size,
+    );
+  const missing = [...server]
+    .sort((a, b) => numberOf(a.name) - numberOf(b.name))
+    .find((log) => numberOf(log.name) >= first && !whole(log));
+  if (!missing) return newest;
+  const part = copies.get(numberOf(missing.name))?.[0];
+  const until = part
+    ? utcIso(part.at)
+    : new Date(missing.createdAt * 1000).toISOString().replace('.000Z', 'Z');
+  return until < newest ? until : newest;
+}
+
+export function repositoryWindow(
+  { bases, logs }: RepositoryListing,
+  server: ServerLog[] | null = null,
+): {
   latestLabel: string | null;
   oldestRecoverable: string | null;
   newestRecoverable: string | null;
@@ -317,8 +447,7 @@ export function repositoryWindow({ bases, logs }: RepositoryListing): {
     // A base with no logs after it is a single point, not a window; a log
     // with no base before it cannot be replayed onto anything.
     oldestRecoverable: bases.length && logs.length ? utcIso(bases[0].at) : null,
-    newestRecoverable:
-      bases.length && logs.length ? utcIso(logs.at(-1)?.at) : null,
+    newestRecoverable: bases.length ? savedUpTo(logs, server) : null,
   };
 }
 

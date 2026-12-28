@@ -3,7 +3,12 @@ import {
   FLUI_REGISTRY_CONFIG,
   FluiRegistryConfig,
 } from '../flui-registry.config';
-import { fluiImageName, registrySecretNames } from '../registry-image';
+import {
+  fluiImageName,
+  forkImagesOf,
+  previewImagesOf,
+  registrySecretNames,
+} from '../registry-image';
 import { FluiRegistryClientService } from './flui-registry-client.service';
 import { RegistryCredentialsService } from './registry-credentials.service';
 import { RegistrySettingService } from './registry-setting.service';
@@ -57,6 +62,11 @@ export class FluiRegistryPublisherService {
     return fluiPushTargetOn(this.host(), app);
   }
 
+  /** What the images of pull requests from forks may take, all applications together. */
+  get forkQuotaBytes(): number {
+    return this.config.forkQuotaMb * 1024 * 1024;
+  }
+
   /** The registry host, read from the stored setting at this moment. */
   async currentHost(): Promise<string | null> {
     return hostOf(await this.setting.current());
@@ -71,6 +81,14 @@ export class FluiRegistryPublisherService {
 
   issuePushCredential(applicationId: string) {
     return this.credentials.issue(applicationId, 'push');
+  }
+
+  issuePreviewCredential(applicationId: string) {
+    return this.credentials.issue(applicationId, 'preview');
+  }
+
+  revokePreviewCredential(applicationId: string) {
+    return this.credentials.revokeForApplication(applicationId, 'preview');
   }
 
   issuePullCredential(applicationId: string) {
@@ -88,13 +106,21 @@ export class FluiRegistryPublisherService {
     imageRegistryHost?: string | null;
   }): Promise<void> {
     await this.credentials.revokeForApplication(app.id);
-    if (!app.imageRegistryHost) return;
+    if (app.imageRegistryHost) await this.removeImages(app.id, 'Images');
+    // Where the releases go says nothing of the previews.
+    if (await this.currentHost().catch(() => null)) {
+      await this.removeImages(previewImagesOf(app.id), 'Preview images');
+      await this.removeImages(forkImagesOf(app.id), 'Images of forks');
+    }
+  }
+
+  private async removeImages(images: string, what: string): Promise<void> {
     try {
-      const removed = await this.client.deleteRepository(app.id);
-      this.logger.log(`Removed ${removed} image(s) of application ${app.id}`);
+      const removed = await this.client.deleteRepository(images);
+      if (removed) this.logger.log(`Removed ${removed} image(s) of ${images}`);
     } catch (error) {
       this.logger.warn(
-        `Images of application ${app.id} left on the registry: ${
+        `${what} of application ${images} left on the registry: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );

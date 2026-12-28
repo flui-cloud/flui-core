@@ -10,6 +10,7 @@ jest.mock('@kubernetes/client-node', () => ({
 import { NEVER, firstValueFrom, take } from 'rxjs';
 import { TopologyController } from './topology.controller';
 import { SANDBOX_GUEST_REQUEST } from '../../sandbox/guards/sandbox-fence.guard';
+import { noteSavedStacks } from '../utils/topology-saved-stacks.util';
 import { WORLD_CLUSTERS } from '../../sandbox/stand-in/sandbox-world-topology-data';
 
 function make() {
@@ -51,6 +52,36 @@ describe('TopologyController', () => {
     );
     expect(events.snapshot).not.toHaveBeenCalled();
     expect(scope.scope).not.toHaveBeenCalled();
+  });
+
+  it('groups by saved stack only when asked, and never for a guest', async () => {
+    const { controller, scope } = make();
+    const apps = [{ id: 'web', clusterId: 'c1', stackId: 'app:web' }];
+    noteSavedStacks(
+      apps as never,
+      new Map([['web', { id: 'web', name: 'web', stackId: 's1' }]]) as never,
+      new Map([['s1', { id: 's1', name: 'Shop', clusterId: 'c1' }]]),
+    );
+    scope.scope.mockResolvedValue({
+      apps,
+      clusters: [],
+      stacks: [
+        { id: 'app:web', appIds: ['web'], clusterId: 'c1', name: 'web' },
+      ],
+      stats: {},
+      projects: [],
+    } as never);
+    const ids = async (stacks?: string, guest?: object) =>
+      (
+        await controller.getTopology(
+          { user, [SANDBOX_GUEST_REQUEST]: guest } as never,
+          undefined,
+          stacks,
+        )
+      ).stacks.map((s) => s.id);
+    expect(await ids()).toEqual(['app:web']);
+    expect(await ids('true')).toEqual(['s1']);
+    expect(await ids('true', { userId: 'u1' })).toEqual(['app:web']);
   });
 
   it('narrows the real snapshot to the caller and says where the dashboard is', async () => {

@@ -11,6 +11,7 @@ import { AppRevisionEntity } from './entities/app-revision.entity';
 import { AppResourceEntity } from './entities/app-resource.entity';
 import { InfrastructureOperationEntity } from '../infrastructure/servers/entities/infrastructure-operations.entity';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
+import { StackEntity } from '../stacks/entities/stack.entity';
 import { ProjectEntity } from '../projects/entities/project.entity';
 import { IamModule } from '../iam/iam.module';
 import { AuditModule } from '../audit/audit.module';
@@ -23,6 +24,7 @@ import { SandboxTenantEntity } from '../sandbox/entities/sandbox-tenant.entity';
 import { ReplicatedVolumesModule } from '../replicated-volumes/replicated-volumes.module';
 import { SharedInfrastructureModule } from '../infrastructure/shared/shared-infrastructure.module';
 import { EgressModule } from '../infrastructure/egress/egress.module';
+import { InstanceSpaceModule } from '../stacks/instance-space.module';
 import { ClustersModule } from '../infrastructure/clusters/clusters.module';
 import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { BuildAgentConfigModule } from '../app-builds/build-agent-config.module';
@@ -38,6 +40,7 @@ import { ApplicationDeployService } from './services/application-deploy.service'
 import { DeployConfigService } from './services/deploy-config.service';
 import { ApplicationReconciliationService } from './services/application-reconciliation.service';
 import { ApplicationReconciliationScheduler } from './schedulers/application-reconciliation.scheduler';
+import { OpenDeletionsService } from './services/open-deletions.service';
 import { LostOperationsService } from './services/lost-operations.service';
 import { WorkloadNamespaceService } from './services/workload-namespace.service';
 import { SystemAppCatalogService } from './services/system-app-catalog.service';
@@ -46,6 +49,7 @@ import { AppManagementService } from './services/app-management.service';
 import { ApplicationWorkflowService } from './services/application-workflow.service';
 import { ApplicationBuildWatcherService } from './services/application-build-watcher.service';
 import { ApplicationReleaseService } from './services/application-release.service';
+import { RevisionRecordService } from './services/revision-record.service';
 import { GhcrSecretRefreshService } from './services/ghcr-secret-refresh.service';
 import { ApplicationVersionsService } from './services/application-versions.service';
 import { ApplicationSourceDeployService } from './services/application-source-deploy.service';
@@ -117,14 +121,24 @@ import { SandboxGateModule } from '../sandbox/gate/sandbox-slot-gate';
 import { VolumeExportService } from '../providers/services/volume-export.service';
 import { StatefulSetVolumeSwapService } from './services/statefulset-volume-swap.service';
 import { SpareVolumesService } from './services/spare-volumes.service';
+import { StackMembershipModule } from '../stacks/stack-membership.module';
 import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
 import { ClusterFirewallEntity } from '../infrastructure/firewalls/entities/cluster-firewall.entity';
 import { AppUdpPortsService } from './services/app-udp-ports.service';
+import { BuildReportingService } from './services/build-reporting.service';
+import { ApplicationPromotionController } from './controllers/application-promotion.controller';
+import { ApplicationPromotionService } from './promotion/application-promotion.service';
+import { ReleaseCandidateService } from './promotion/release-candidate.service';
+import { ImageInspectionService } from './promotion/image-inspection.service';
+import { BuildReportingController } from './controllers/build-reporting.controller';
+import { SupersededBuildsController } from './controllers/superseded-builds.controller';
+import { SupersededBuildsService } from './services/superseded-builds.service';
 import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
 
 @Module({
   imports: [
     FluiRegistryModule,
+    StackMembershipModule,
     ConfigModule,
     TypeOrmModule.forFeature([
       // The volume-copy ledger writes backup rows from this module; registering
@@ -151,6 +165,7 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
       // We bind the entity at TypeORM level (not via CatalogModule) to avoid
       // a circular module dependency.
       CatalogInstallEntity,
+      StackEntity,
       // Bound at TypeORM level for the same reason: ApplicationAccessService
       // pins sandbox guests to their tenancy cluster.
       SandboxTenantEntity,
@@ -164,6 +179,7 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     SharedInfrastructureModule,
     ReplicatedVolumesModule,
     EgressModule,
+    InstanceSpaceModule,
     EncryptionModule,
     ImagesModule,
     // forwardRef since RepositoriesModule now reaches back for the archive
@@ -183,9 +199,13 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     SandboxGateModule,
   ],
   controllers: [
+    // Before the routes of one application: its path would read as an id there.
+    SupersededBuildsController,
     ApplicationsController,
     AppUdpPortsController,
+    BuildReportingController,
     ApplicationReleasesController,
+    ApplicationPromotionController,
     ApplicationSnapshotsController,
     VariablesController,
     AppManagementController,
@@ -196,6 +216,8 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
   ],
   providers: [
     AppUdpPortsService,
+    SupersededBuildsService,
+    BuildReportingService,
     ShowcaseService,
     // IAM enforcement (resource-aware app access)
     ApplicationAccessService,
@@ -216,6 +238,7 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     ApplicationReconciliationService,
     ApplicationReconciliationScheduler,
     LostOperationsService,
+    OpenDeletionsService,
     WorkloadNamespaceService,
     SystemAppCatalogService,
     AppConfigService,
@@ -228,6 +251,10 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     ApplicationWorkflowService,
     ApplicationBuildWatcherService,
     ApplicationReleaseService,
+    RevisionRecordService,
+    ApplicationPromotionService,
+    ReleaseCandidateService,
+    ImageInspectionService,
     GhcrSecretRefreshService,
     ApplicationVersionsService,
     ApplicationSourceDeployService,
@@ -273,6 +300,7 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     GhcrSecretRefreshProcessor,
   ],
   exports: [
+    ImageInspectionService,
     AppUdpPortsService,
     // Re-exported so the guards that hang off this module's repositories can
     // ask IAM the same question the rest of the product asks it. The alternative
@@ -281,6 +309,7 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     // `GET /applications/:id` about the same id.
     IamModule,
     ApplicationAccessService,
+    WorkloadNamespaceService,
     ApplicationVolumeClaimsService,
     ApplicationVolumeResizeService,
     // The scheduled volume-copy engine runs this rather than reimplementing
@@ -305,15 +334,19 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     AppManagementService,
     AppResourcesConsequenceService,
     AppAutoscalingService,
+    GhcrSecretRefreshService,
     ApplicationWorkflowService,
     ApplicationBuildWatcherService,
     ApplicationReleaseService,
+    ImageInspectionService,
+    RevisionRecordService,
     SystemAppCatalogService,
     PlatformApiSizingScheduler,
     DeployConfigService,
     DedicatedPlacementService,
     ScheduledJobsService,
     GatewayService,
+    VolumePauseLeaseService,
   ],
 })
 export class ApplicationsModule {}

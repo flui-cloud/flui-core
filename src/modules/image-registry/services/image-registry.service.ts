@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { ImageRepository } from '../repositories/image.repository';
 import { ImageEntity } from '../entities/image.entity';
-import { GhcrTagDto } from '../dto/ghcr.dto';
+import { GhcrTagDto, LostRevisionDto } from '../dto/ghcr.dto';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { RepositoriesRepository } from '../../repositories/repositories/repositories.repository';
 import {
@@ -28,6 +28,12 @@ import {
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { FluiRegistryClientService } from '../../flui-registry/services/flui-registry-client.service';
 import { fluiImageName } from '../../flui-registry/registry-image';
+import { AppRevisionsRepository } from '../../applications/repositories/app-revisions.repository';
+import {
+  PLATFORM_CHILD_WINDOW_MS,
+  pinnedTo,
+  withoutDigest,
+} from '../../applications/utils/image-digest.util';
 
 @Injectable()
 export class ImageRegistryService {
@@ -46,6 +52,8 @@ export class ImageRegistryService {
     @InjectRepository(InfrastructureOperationEntity)
     private readonly operationRepository: Repository<InfrastructureOperationEntity>,
     private readonly registryClient: FluiRegistryClientService,
+    @Inject(forwardRef(() => AppRevisionsRepository))
+    private readonly appRevisionsRepository: AppRevisionsRepository,
   ) {}
 
   private async assertSafeToDeleteVersion(
@@ -73,10 +81,94 @@ export class ImageRegistryService {
       latestRelease?.metadata as { imageRef?: string } | undefined
     )?.imageRef;
     if (latestImageRef && this.versionMatchesImageRef(target, latestImageRef)) {
-      return 'Cannot delete the image of the latest release. Pass force=true to override.';
+      return 'Cannot delete the image of the latest release. Force the deletion to remove it anyway.';
     }
 
     return null;
+  }
+
+  /** What the application needs of this version: itself, or the image it is a part of. */
+  private async needFor(
+    app: ApplicationEntity,
+    target: GhcrPackageVersion,
+    versions: GhcrPackageVersion[],
+  ): Promise<{ runs: boolean; rollbacks: boolean; lost: LostRevisionDto[] }> {
+    // An untagged version pushed with another is a part of it: without it the
+    // image is still listed and can no longer be pulled.
+    const wholes = versions.filter(
+      (version) =>
+        version === target ||
+        (target.tags.length === 0 &&
+          !!version.createdAt &&
+          !!target.createdAt &&
+          Math.abs(
+            Date.parse(version.createdAt) - Date.parse(target.createdAt),
+          ) <= PLATFORM_CHILD_WINDOW_MS),
+    );
+    const isIn = (image: {
+      imageRef?: string | null;
+      imageDigest?: string | null;
+    }) =>
+      wholes.some((version) =>
+        image.imageDigest
+          ? version.digest === image.imageDigest
+          : this.versionMatchesImageRef(version, image.imageRef),
+      );
+    const [running, kept, revisions] = await Promise.all([
+      app.currentRevisionId
+        ? this.appRevisionsRepository.findById(app.currentRevisionId)
+        : null,
+      this.appRevisionsRepository.findImagesToKeep(
+        app.id,
+        this.registryClient.versionsKept,
+      ),
+      this.appRevisionsRepository.findImagesOfRevisions(app.id),
+    ]);
+    return {
+      runs:
+        this.versionMatchesImageRef(target, app.imageRef) ||
+        isIn({ imageRef: app.imageRef }) ||
+        (!!running && isIn(running)),
+      rollbacks: kept.some(isIn),
+      lost: revisions
+        .filter(isIn)
+        .map(({ revisionNumber, imageRef, createdAt }) => ({
+          revisionNumber,
+          imageRef,
+          releasedAt: createdAt,
+        })),
+    };
+  }
+
+  /**
+   * A GitHub package is shared by every application built from the same code,
+   * and one may run an image another built. In the instance's own registry each
+   * has its own copy.
+   */
+  private async assertNotNeededElsewhere(
+    app: ApplicationEntity,
+    target: GhcrPackageVersion,
+    store: { name: string; versions: GhcrPackageVersion[] },
+    force = false,
+  ): Promise<void> {
+    if (app.imageRegistryHost) return;
+    const others = await this.applicationsRepository.findOthersWithImage(
+      app.id,
+      store.name,
+    );
+    for (const other of others) {
+      const need = await this.needFor(other, target, store.versions);
+      if (need.runs) {
+        throw new BadRequestException(
+          'Cannot delete this image version: another application runs it.',
+        );
+      }
+      if (need.rollbacks && !force) {
+        throw new BadRequestException(
+          'Another application would need this image version to go back to one of its latest releases. Force the deletion to remove it anyway: those releases can then no longer be restored.',
+        );
+      }
+    }
   }
 
   private versionMatchesImageRef(
@@ -119,19 +211,26 @@ export class ImageRegistryService {
   }
 
   /**
-   * Record a new image after a successful build/webhook.
-   * Idempotent — upserts by imageRef.
+   * Record a new image after a successful build/webhook. Idempotent — upserts
+   * by imageRef. `released: false` keeps it as an available version without
+   * calling it the one that runs.
    */
   async recordImage(data: {
     appId: string;
     imageRef: string;
     commitSha: string;
     branch: string;
+    released?: boolean;
+    imageDigest?: string | null;
   }): Promise<ImageEntity> {
-    return this.setActiveImage(data.appId, data.imageRef, {
+    const hint = {
       commitSha: data.commitSha,
       branch: data.branch,
-    });
+      imageDigest: data.imageDigest,
+    };
+    return data.released === false
+      ? this.findOrCreateImage(data.appId, data.imageRef, hint)
+      : this.setActiveImage(data.appId, data.imageRef, hint);
   }
 
   /**
@@ -142,23 +241,39 @@ export class ImageRegistryService {
   async setActiveImage(
     appId: string,
     imageRef: string,
-    hint?: { commitSha?: string; branch?: string },
+    hint?: { commitSha?: string; branch?: string; imageDigest?: string | null },
   ): Promise<ImageEntity> {
-    let image = await this.imageRepository.findByImageRef(imageRef);
-    if (!image) {
-      image = await this.imageRepository.save({
-        appId,
-        imageRef,
-        commitSha: hint?.commitSha ?? '',
-        branch: hint?.branch ?? '',
-        fluiTags: [],
-        isCurrentlyDeployed: false,
-      });
-      this.logger.log(`Recorded image ${imageRef} for app ${appId}`);
-    }
+    const image = await this.findOrCreateImage(appId, imageRef, hint);
     await this.imageRepository.clearCurrentlyDeployed(appId);
     await this.imageRepository.update(image.id, { isCurrentlyDeployed: true });
     image.isCurrentlyDeployed = true;
+    return image;
+  }
+
+  private async findOrCreateImage(
+    appId: string,
+    imageRef: string,
+    hint?: { commitSha?: string; branch?: string; imageDigest?: string | null },
+  ): Promise<ImageEntity> {
+    const known = await this.imageRepository.findByImageRef(imageRef);
+    const imageDigest = hint?.imageDigest;
+    if (known) {
+      if (imageDigest && known.imageDigest !== imageDigest) {
+        await this.imageRepository.update(known.id, { imageDigest });
+        known.imageDigest = imageDigest;
+      }
+      return known;
+    }
+    const image = await this.imageRepository.save({
+      appId,
+      imageRef,
+      commitSha: hint?.commitSha ?? '',
+      branch: hint?.branch ?? '',
+      ...(imageDigest ? { imageDigest } : {}),
+      fluiTags: [],
+      isCurrentlyDeployed: false,
+    });
+    this.logger.log(`Recorded image ${imageRef} for app ${appId}`);
     return image;
   }
 
@@ -221,7 +336,7 @@ export class ImageRegistryService {
     for (const img of localImages) {
       const sha = img.commitSha.slice(0, 7);
       localByShortSha.set(sha, img);
-      const digest = this.extractDigest(img.imageRef);
+      const digest = this.extractDigest(img.imageRef) ?? img.imageDigest;
       if (digest) localByDigest.set(digest, img);
     }
 
@@ -388,7 +503,7 @@ export class ImageRegistryService {
     versionId: number,
     userId: string,
     options?: { force?: boolean },
-  ): Promise<void> {
+  ): Promise<LostRevisionDto[]> {
     const app = await this.ownedApplication(appId, userId);
     const store = await this.imageStoreFor(app);
     const target = store.versions.find((v) => v.versionId === versionId);
@@ -396,11 +511,18 @@ export class ImageRegistryService {
       throw new NotFoundException('Image version not found');
     }
 
-    if (this.versionMatchesImageRef(target, app.imageRef)) {
+    const need = await this.needFor(app, target, store.versions);
+    if (need.runs) {
       throw new BadRequestException(
         'Cannot delete the image version currently deployed. Deploy a different image first.',
       );
     }
+    if (need.rollbacks && !options?.force) {
+      throw new BadRequestException(
+        'A rollback to one of the latest releases would need this image version. Force the deletion to remove it anyway: those releases can then no longer be restored.',
+      );
+    }
+    await this.assertNotNeededElsewhere(app, target, store, options?.force);
     if (!options?.force) {
       const blockReason = await this.assertSafeToDeleteVersion(
         app,
@@ -433,6 +555,27 @@ export class ImageRegistryService {
     this.logger.log(
       `Deleted image version ${versionId} (tags=${target.tags.join(',') || '(untagged)'}, digest=${target.digest ?? 'n/a'}) for app ${appId}${options?.force ? ' [forced]' : ''}`,
     );
+    return need.lost;
+  }
+
+  /** The content a tag of the application's own image means now; null when the registry does not say. */
+  async digestOfTag(
+    app: ApplicationEntity,
+    imageRef: string,
+  ): Promise<string | null> {
+    try {
+      const { name, versions } = await this.imageStoreFor(app);
+      const tagged = withoutDigest(imageRef);
+      const found = versions.find((v) =>
+        v.tags.some((tag) => tagged === `${name}:${tag}`),
+      );
+      return found?.digest || null;
+    } catch (err) {
+      this.logger.warn(
+        `Could not read what ${imageRef} means now: ${err.message}`,
+      );
+      return null;
+    }
   }
 
   /** Access (`app:deploy`) is checked by the route. */
@@ -445,6 +588,7 @@ export class ImageRegistryService {
     const isShortDigest = !isDigestRef && /^[0-9a-f]{12,64}$/.test(tag);
 
     let imageRef: string;
+    let digest: string | null = null;
     if (isDigestRef || isShortDigest) {
       const match = versions.find((v) =>
         isDigestRef
@@ -458,19 +602,20 @@ export class ImageRegistryService {
       }
       imageRef = `${name}@${match.digest}`;
     } else {
-      const exists = versions.some((v) => v.tags.includes(tag));
-      if (!exists) {
+      const tagged = versions.find((v) => v.tags.includes(tag));
+      if (!tagged) {
         throw new NotFoundException(`Tag "${tag}" not found for ${name}`);
       }
       imageRef = `${name}:${tag}`;
+      digest = tagged.digest;
     }
 
     const op = await this.applicationDeployService.triggerDeployWithImage(
       app.id,
-      imageRef,
+      pinnedTo(imageRef, digest),
       app.userId,
     );
-    await this.setActiveImage(app.id, imageRef);
+    await this.setActiveImage(app.id, imageRef, { imageDigest: digest });
     return op;
   }
 
@@ -479,12 +624,14 @@ export class ImageRegistryService {
     const app = await this.applicationsRepository.findById(image.appId);
     if (!app) throw new NotFoundException('Application not found');
 
+    const digest =
+      (await this.digestOfTag(app, image.imageRef)) ?? image.imageDigest;
     const op = await this.applicationDeployService.triggerDeployWithImage(
       app.id,
-      image.imageRef,
+      pinnedTo(image.imageRef, digest),
       userId,
     );
-    await this.setActiveImage(app.id, image.imageRef);
+    await this.setActiveImage(app.id, image.imageRef, { imageDigest: digest });
     return op;
   }
 

@@ -96,6 +96,8 @@ export class ClusterDecisionsService {
         where: {
           clusterId: In(clusterIds),
           deletedAt: IsNull(),
+          // What is made to be thrown away asks for no backup.
+          stackInstanceId: IsNull(),
           status: Not(In(GONE_APPS)),
         },
       }),

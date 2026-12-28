@@ -62,6 +62,7 @@ describe('GatewayMiddlewareCompilerService', () => {
       'https://api.example.com/api/v1/authz/gateway',
     );
     expect(spec.forwardAuth.trustForwardHeader).toBe(true);
+    expect(spec.forwardAuth.authResponseHeaders).toContain('Authorization');
   });
 
   it('orders the chain allowlist → ratelimit → sso', () => {

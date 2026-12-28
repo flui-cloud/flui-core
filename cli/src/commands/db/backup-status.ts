@@ -12,6 +12,8 @@ interface DbPitrStatus {
   backupCount: number;
   window: { oldest: string | null; newest: string | null } | null;
   lastBackup: { engineRef: string | null; at: string } | null;
+  latestRestoresTo?: string | null;
+  warning?: string | null;
   latestArtifactId: string | null;
   sourceDestinationId: string | null;
 }
@@ -96,6 +98,7 @@ export default class DbBackupStatus extends Command {
           `Last backup: ${chalk.cyan(status.lastBackup.engineRef ?? '—')} ${chalk.gray('at ' + status.lastBackup.at)}`,
         );
       }
+      if (status.warning) this.log(chalk.yellow(`Warning: ${status.warning}`));
       if (!on) {
         this.log(
           chalk.gray(

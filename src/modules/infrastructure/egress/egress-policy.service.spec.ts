@@ -84,6 +84,18 @@ describe('EgressPolicyService', () => {
     expect(applied.join('\n')).not.toContain('flui-system');
   });
 
+  it('leaves out of what a project may reach the pods that prepare the data of a permanent copy', async () => {
+    const { service, applied } = build({
+      ports: [{ port: 443, protocol: 'TCP' }],
+    });
+    await service.reconcile('c1');
+    const of = (space: string) =>
+      applied.find((y) => y.includes(`namespace: ${space}`))!;
+    expect(of('p-team')).toContain(
+      '{"key":"flui.cloud/clone-data","operator":"DoesNotExist"}',
+    );
+  });
+
   it('removes the fence from application namespaces when the rule opens again', async () => {
     const { service, applied, deleted } = build({
       ports: [{ port: 443, protocol: 'TCP' }],
@@ -154,5 +166,339 @@ describe('EgressPolicyService', () => {
     expect(guest.match(/198\.51\.100\.7\/32/g)).toHaveLength(1);
     const team = applied.find((y) => y.includes('namespace: p-team'))!;
     expect(team).not.toContain('198.51.100.8/32');
+  });
+
+  it("keeps a temporary instance from the servers of every cluster when the cluster's rule changes", async () => {
+    const applied: Record<string, string> = {};
+    const labels: Record<string, Record<string, string>> = {
+      'i-shop-1': { 'flui.cloud/instance': 'a' },
+      'i-shop-2': {
+        'flui.cloud/instance': 'b',
+        'flui.cloud/untrusted': 'true',
+      },
+    };
+    const service = new EgressPolicyService(
+      {
+        findOne: async () => ({
+          id: 'c1',
+          kubeconfigEncrypted: 'enc',
+          egressPolicy: { ports: [{ port: 443, protocol: 'TCP' }] },
+        }),
+      } as never,
+      {
+        find: async () =>
+          Object.keys(labels).map((k8sNamespace) => ({ k8sNamespace })),
+      } as never,
+      {
+        applyManifest: async (_kc: string, yaml: string) => {
+          applied[/namespace: (\S+)/.exec(yaml)![1]] = yaml;
+        },
+        listNodeAddresses: async () => ['203.0.113.10'],
+        listNamespaces: async () => [],
+        getResource: async (_kc: string, _kind: string, name: string) => ({
+          metadata: { name, labels: labels[name] },
+        }),
+      } as never,
+      { decrypt: () => 'kc' } as never,
+      {
+        read: async () => ({
+          addresses: ['203.0.113.10', '198.51.100.9'],
+          unknown: [],
+        }),
+        networks: async () => [],
+      } as never,
+      { findOne: async () => ({ settings: null, origin: {} }) } as never,
+    );
+    await service.reconcile('c1');
+    expect(applied['i-shop-1']).toContain('198.51.100.9/32');
+    expect(applied['i-shop-1']).toContain('port: 443');
+    expect(applied['i-shop-2']).toContain('egress: []');
+  });
+
+  describe('with a network chosen for the instance', () => {
+    const world = (settings: object | null, more: object = {}) => {
+      const state = {
+        servers: ['203.0.113.10'],
+        policy: null as { ports: object[] } | null,
+        rule: '',
+        labels: { 'flui.cloud/instance': 'a' } as Record<string, string>,
+        networks: [] as string[],
+        instance: {
+          id: 'a',
+          settings,
+          realData: null,
+          origin: {},
+          versions: [],
+          ...more,
+        } as Record<string, unknown> | null,
+      };
+      const start = (
+        held: { nodes?: () => Promise<void>; write?: () => Promise<void> } = {},
+      ) =>
+        new EgressPolicyService(
+          {
+            findOne: async () => ({
+              id: 'c1',
+              kubeconfigEncrypted: 'enc',
+              egressPolicy: state.policy,
+            }),
+          } as never,
+          {
+            find: async () => [{ k8sNamespace: 'i-shop' }],
+            findOne: async () => ({
+              id: 'app-1',
+              clusterId: 'c1',
+              stackInstanceId: 'a',
+            }),
+          } as never,
+          {
+            applyManifest: async (_kc: string, yaml: string) => {
+              await held.write?.();
+              state.rule = yaml;
+            },
+            listNodeAddresses: async () => {
+              await held.nodes?.();
+              return ['203.0.113.10'];
+            },
+            listNamespaces: async () => [],
+            getResource: async () => ({
+              metadata: { name: 'i-shop', labels: { ...state.labels } },
+            }),
+          } as never,
+          { decrypt: () => 'kc' } as never,
+          {
+            read: async () => ({ addresses: state.servers, unknown: [] }),
+            networks: async () => state.networks,
+          } as never,
+          {
+            findOne: async ({ where }: { where: { id: string } }) =>
+              where.id === state.instance?.id ? state.instance : null,
+          } as never,
+        );
+      const service = start();
+      const written = async () => {
+        await service.reconcile('c1');
+        return state.rule;
+      };
+      return { state, service, start, written };
+    };
+    const listed = {
+      network: {
+        mode: 'listed',
+        addresses: [
+          {
+            address: '198.51.100.0/24',
+            ports: [{ port: 5432, protocol: 'TCP' }],
+          },
+          {
+            address: '192.0.2.10/32',
+            ports: [{ port: 443, protocol: 'TCP' }],
+          },
+        ],
+      },
+    };
+    const INTERNET = 'cidr: 0.0.0.0/0';
+
+    it('opens the addresses listed and not the internet', async () => {
+      const rule = await world(listed).written();
+      expect(rule).toContain('cidr: 198.51.100.0/24');
+      expect(rule).toContain('port: 5432');
+      expect(rule).toContain('cidr: 192.0.2.10/32');
+      expect(rule).not.toContain(INTERNET);
+    });
+
+    it('closes itself to one that becomes a server later', async () => {
+      const { state, written } = world(listed);
+      await written();
+      state.servers.push('192.0.2.10', '198.51.100.40');
+      const rule = await written();
+      expect(rule).not.toContain('cidr: 192.0.2.10/32');
+      expect(rule).toContain('- 198.51.100.40/32');
+    });
+
+    it('keeps under the rule of the cluster, also when that changes later', async () => {
+      const { state, written } = world(listed);
+      state.policy = { ports: [{ port: 443, protocol: 'TCP' }] };
+      const rule = await written();
+      expect(rule).not.toContain('198.51.100.0/24');
+      expect(rule).toContain('cidr: 192.0.2.10/32');
+      state.policy = { ports: [] };
+      expect(await written()).toContain('egress: []');
+    });
+
+    it('opens nothing when it was made closed, whatever the cluster lets out', async () => {
+      const { state, written } = world({ network: { mode: 'closed' } });
+      expect(await written()).toContain('egress: []');
+      state.policy = { ports: [{ port: 443, protocol: 'TCP' }] };
+      expect(await written()).toContain('egress: []');
+    });
+
+    it('opens the internet to code of a pull request only when that was chosen', async () => {
+      const chosen = world({ network: { mode: 'open' } });
+      chosen.state.labels['flui.cloud/untrusted'] = 'true';
+      expect(await chosen.written()).toContain(INTERNET);
+      const silent = world(null);
+      expect(await silent.written()).toContain(INTERNET);
+      silent.state.labels['flui.cloud/untrusted'] = 'true';
+      expect(await silent.written()).toContain('egress: []');
+    });
+
+    it.each([
+      ['data of the original', { realData: { by: 'u1' } }],
+      [
+        'code of another repository',
+        { origin: { pullRequest: { fork: true } } },
+      ],
+    ])('closes one that holds %s, whatever its row says', async (_n, more) => {
+      for (const settings of [listed, { network: { mode: 'open' } }]) {
+        expect(await world(settings, more).written()).toContain('egress: []');
+      }
+    });
+
+    /** Lets whoever comes here first wait until it is let go. */
+    const gate = () => {
+      let open: () => void;
+      let came: () => void;
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      const arrived = new Promise<void>((resolve) => (came = resolve));
+      let first = true;
+      const hold = async () => {
+        if (!first) return;
+        first = false;
+        came();
+        await opened;
+      };
+      return { hold, arrived, open: () => open() };
+    };
+
+    describe.each(['nodes', 'write'] as const)(
+      'closed while another process is at its %s',
+      (at) => {
+        it.each([
+          ['chosen open', { network: { mode: 'open' } }],
+          ['chosen as a list', listed],
+          ['with nothing chosen', null],
+        ])('stays closed, %s', async (_n, settings) => {
+          const { state, start } = world(settings);
+          const { hold, arrived, open } = gate();
+          const round = start({ [at]: hold }).reconcile('c1');
+          await arrived;
+          state.instance = { ...state.instance, realData: { by: 'u1' } };
+          state.labels['flui.cloud/untrusted'] = 'true';
+          await start().applyByLabels('kc', 'c1', 'i-shop', state.labels, []);
+          expect(state.rule).toContain('egress: []');
+          open();
+          await round;
+          expect(state.rule).toContain('egress: []');
+        });
+      },
+    );
+
+    it('takes the rule of the cluster as it is when the round gets to write', async () => {
+      const { state, start } = world({ network: { mode: 'open' } });
+      const { hold, arrived, open } = gate();
+      const round = start({ write: hold }).reconcile('c1');
+      await arrived;
+      state.policy = { ports: [] };
+      open();
+      await round;
+      expect(state.rule).toContain('egress: []');
+    });
+
+    it('keeps away from a server added while the round was writing', async () => {
+      const { state, start } = world({ network: { mode: 'open' } });
+      const { hold, arrived, open } = gate();
+      const round = start({ write: hold }).reconcile('c1');
+      await arrived;
+      state.servers = [...state.servers, '203.0.113.77'];
+      open();
+      await round;
+      expect(state.rule).toContain('203.0.113.77/32');
+    });
+
+    it('closes one whose row is not there', async () => {
+      const { state, written } = world({ network: { mode: 'open' } });
+      state.instance = null;
+      expect(await written()).toContain('egress: []');
+    });
+
+    it('keeps away from the private networks of every cluster', async () => {
+      const { state, service, written } = world({
+        network: {
+          mode: 'listed',
+          addresses: [
+            {
+              address: '10.20.0.0/16',
+              ports: [{ port: 5432, protocol: 'TCP' }],
+            },
+            {
+              address: '10.30.0.9/32',
+              ports: [{ port: 5432, protocol: 'TCP' }],
+            },
+          ],
+        },
+      });
+      state.networks = ['10.20.4.0/24', '10.30.0.0/24'];
+      const rule = await written();
+      expect(rule).toContain('- 10.20.4.0/24');
+      expect(rule).not.toContain('10.30.0.9');
+      await expect(service.closedOn('c1')).resolves.toMatchObject({
+        own: expect.arrayContaining(['10.20.4.0/24', '10.30.0.0/24']),
+      });
+    });
+
+    describe('tells whoever reads about one of its applications', () => {
+      const told = (settings: object | null, more?: object) =>
+        world(settings, more).service.viewForApplication('app-1');
+
+      it('that it is closed', async () => {
+        for (const view of [
+          await told({ network: { mode: 'closed' } }),
+          await told({ network: { mode: 'open' } }, { realData: { by: 'u1' } }),
+          await told(null, { origin: { keptClosed: true } }),
+          await told(null, { versions: [{ from: 'pull_request' }] }),
+        ]) {
+          expect(view).toEqual({
+            open: false,
+            ports: [],
+            summary: expect.stringContaining('reaches nothing outside'),
+          });
+        }
+      });
+
+      it('that only what is listed is open, without saying where that is', async () => {
+        const view = await told(listed);
+        expect(view).toMatchObject({
+          open: false,
+          ports: [
+            { port: 443, protocol: 'TCP' },
+            { port: 5432, protocol: 'TCP' },
+          ],
+        });
+        expect(view.summary).toContain('only the addresses listed for it');
+        expect(view.summary).toContain('443, 5432');
+        expect(view.summary).not.toContain('198.51.100');
+      });
+
+      it('that nothing is open once the cluster closed the ports listed', async () => {
+        const { state, service } = world(listed);
+        state.policy = { ports: [{ port: 80, protocol: 'TCP' }] };
+        await expect(
+          service.viewForApplication('app-1'),
+        ).resolves.toMatchObject({
+          open: false,
+          ports: [],
+          summary: expect.stringContaining('none of them is open'),
+        });
+      });
+
+      it('the rule of the cluster when it is open', async () => {
+        await expect(told({ network: { mode: 'open' } })).resolves.toEqual({
+          open: true,
+          ports: [],
+          summary: expect.stringContaining('every port but 25'),
+        });
+      });
+    });
   });
 });

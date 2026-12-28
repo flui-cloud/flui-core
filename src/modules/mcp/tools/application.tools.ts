@@ -21,8 +21,10 @@ import {
   coerceBoolean,
   coerceNumber,
   defineTool,
+  REMOVAL_INPUT,
   removeApplication,
   resolveClusterId,
+  serviceNames,
   startedOutcome,
   ToolDef,
 } from './mcp-tool.util';
@@ -45,7 +47,15 @@ function removalPreviewView(raw: unknown): unknown {
     volumesKnown?: boolean;
     dataWarning?: string | null;
     note?: string;
+    snapshotOffer?: {
+      serviceName?: string;
+      block?: string;
+      installId?: string | null;
+    }[];
+    keptNote?: string | null;
+    backupNote?: string | null;
   };
+  const servicesRemoved = serviceNames(p.snapshotOffer);
   return {
     removes: p.removes,
     label: p.label,
@@ -60,9 +70,13 @@ function removalPreviewView(raw: unknown): unknown {
       : 'unknown — the cluster could not be read, so do NOT tell the person no data will be lost',
     dataWarning:
       p.dataWarning ??
-      (p.volumesKnown
+      (p.volumesKnown && !servicesRemoved.length
         ? 'This removal takes no persistent volume with it.'
         : null),
+    servicesRemoved,
+    services: (p.snapshotOffer ?? []).flatMap((s) => s.installId ?? []),
+    keptNote: p.keptNote ?? undefined,
+    backupNote: p.backupNote ?? undefined,
     note: p.note,
   };
 }
@@ -323,6 +337,40 @@ export const APPLICATION_TOOLS: ToolDef[] = [
     run: (args, ctx) => ctx.api.get(`/applications/${enc(args.id)}/udp-ports`),
   }),
   defineTool({
+    name: 'app_build_reporting',
+    routes: ['GET /applications/:id/build-reporting'],
+    description:
+      'Whether the builds of an application can tell Flui they have finished. Applications of one repository used to share a single secret, and adding one could cut the others off: their builds succeed on GitHub and Flui never hears of it. Read it when a build is green on GitHub but no new version shows up in app_releases. connectionProblem, when present, is the reason Flui cannot read the repository on GitHub: builds then stay on record and are not released until the person puts the connection right. needsRepair says that the shared secret is the trouble and applications lists those sharing the secret, also when nothing looks wrong; hiddenApplications counts the ones this person cannot see. Changes nothing: the repair is app_build_reporting_repair.',
+    scope: MCP_SCOPE.APP_READ,
+    inputSchema: { id: z.string() },
+    run: (args, ctx) =>
+      ctx.api.get(`/applications/${enc(args.id)}/build-reporting`),
+  }),
+  defineTool({
+    name: 'app_superseded_builds',
+    routes: ['GET /applications/superseded-builds'],
+    description:
+      'The applications that release every new build of their branch and yet run something else than the newest one. running is null when the build they run is not on record: say then that it is not known whether it is older. lastRelease tells who made the last release and whether it went back to an earlier version on purpose, so ask before bringing such an application forward. Applications with automatic releases off are not listed. Changes nothing: app_deploy_image brings one to the image of its newest build.',
+    scope: MCP_SCOPE.APP_READ,
+    inputSchema: { clusterId: z.string().optional() },
+    run: (args, ctx) =>
+      ctx.api.get('/applications/superseded-builds', {
+        clusterId: args.clusterId,
+      }),
+  }),
+  defineTool({
+    name: 'app_build_reporting_repair',
+    routes: ['POST /applications/:id/build-reporting/repair'],
+    description:
+      'Replace the build secret a repository shares, on GitHub and for every application that reads it. Use it when app_build_reporting says needsRepair, and tell the person which applications it touches before calling. Tell them too that, if another Flui installation deploys from the same repository, its shared secret changes as well and its builds stop reporting back until it is repaired there: Flui cannot tell whether there is one. force replaces the secret even when nothing looks wrong: only when the person says the secret was changed on GitHub, or builds are still not heard of after a repair. A person has to allow it first. Nothing is committed, built or released. skipped lists the applications left as they were because their workflow does not read the shared secret: deploying each of them again from its repository gives it a secret of its own. Refused when the person may not deploy every application it would touch.',
+    scope: MCP_SCOPE.APP_WRITE,
+    inputSchema: { id: z.string(), force: z.boolean().optional() },
+    run: (args, ctx) =>
+      ctx.api.post(`/applications/${enc(args.id)}/build-reporting/repair`, {
+        force: args.force === true,
+      }),
+  }),
+  defineTool({
     name: 'app_debug',
     summary:
       'Why an application is failing or stuck: pod phase, crash reasons, missing secrets, recent events.',
@@ -346,7 +394,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
       'Release history of an application (deploys and rollbacks), most recent first.',
     routes: ['GET /applications/:id/releases'],
     description:
-      'List the deploy/rollback release history of an application, most recent first.',
+      'List the deploy/rollback release history of an application, most recent first, with the commit each was built from (commitSha) and the exact image it ran (digest). digest null means it is not known which one ran: that version cannot be copied or promoted.',
     scope: MCP_SCOPE.APP_READ,
     inputSchema: {
       id: z.string(),
@@ -369,7 +417,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
       'History of an application: deploys, rollbacks, scaling, most recent first.',
     routes: ['GET /applications/:id/events'],
     description:
-      'List audit/history events for an application (deploy, rollback, scale, ...), most recent first.',
+      'List audit/history events for an application (deploy, rollback, scale, ...), most recent first. A deploy or a rollback carries revisionNumber, commitSha and imageDigest, null when not known.',
     scope: MCP_SCOPE.APP_READ,
     inputSchema: {
       id: z.string(),
@@ -432,7 +480,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
         .string()
         .optional()
         .describe(
-          "Project the new application belongs to, and therefore the namespace it runs in (from project_list). Omitted: the caller's personal project. It cannot be changed afterwards.",
+          'Project to deploy into, and therefore the namespace it runs in (from project_list). The same repository, branch and name in two projects are two applications. Omitted: the application that already exists is updated where it is, and a new one goes to the personal project. It cannot be changed afterwards.',
         ),
       branch: z.string().optional(),
       validateOnly: z.boolean().optional(),
@@ -716,9 +764,9 @@ export const APPLICATION_TOOLS: ToolDef[] = [
     name: 'app_delete',
     routes: ['DELETE /applications/:id/install'],
     description:
-      'Remove an INSTALLED application by its id and clean up its resources, INCLUDING its persistent volumes — the data goes with it and cannot be recovered. Call app_removal_preview first and repeat its `dataWarning` to the person before doing this. Find the id with app_list first — the catalog only lists installable definitions, not what is installed. Works for both catalog-installed apps (removes the entire multi-component install) and custom apps; you do NOT need to know which it is. Returns an async operation — confirm via operation_status. Destructive.',
+      'Remove an INSTALLED application by its id and clean up its resources, INCLUDING its persistent volumes — the data goes with it and cannot be recovered. Call app_removal_preview first and repeat its `dataWarning`, and the databases in `servicesRemoved` and `keptNote`, to the person before doing this. Its databases go only when you pass the `services` ids of the preview; without them they stay and `keptNote` says so. Find the id with app_list first — the catalog only lists installable definitions, not what is installed. Works for both catalog-installed apps (removes the entire multi-component install) and custom apps; you do NOT need to know which it is. Returns an async operation — confirm via operation_status. Destructive.',
     scope: MCP_SCOPE.APP_DESTRUCTIVE,
-    inputSchema: { id: z.string() },
-    run: (args, ctx) => removeApplication(ctx, args.id),
+    inputSchema: REMOVAL_INPUT,
+    run: (args, ctx) => removeApplication(ctx, args.id, args.services),
   }),
 ];

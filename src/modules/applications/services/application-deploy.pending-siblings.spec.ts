@@ -26,7 +26,7 @@ function serviceWithQueue() {
         findById: jest.fn(async () => app),
         updateStatus: jest.fn(),
       },
-      applicationRepository: { update: jest.fn() },
+      applicationRepository: { update: jest.fn(async () => ({ affected: 1 })) },
       operationRepository: {
         findOne: jest.fn(async () => null),
         create: jest.fn((o: object) => o),

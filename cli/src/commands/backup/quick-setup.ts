@@ -86,6 +86,9 @@ export default class BackupQuickSetup extends Command {
     }
 
     this.log(`  Ready      ${chalk.green('yes')}`);
+    if (options.primary.warning) {
+      this.log(`  ${chalk.yellow('Note')}       ${options.primary.warning}`);
+    }
 
     if (flags['dry-run']) {
       this.log('');

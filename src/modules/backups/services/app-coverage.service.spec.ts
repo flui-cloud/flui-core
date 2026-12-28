@@ -1,3 +1,4 @@
+import { IsNull } from 'typeorm';
 import { AppCoverageService } from './app-coverage.service';
 import { BackupScope } from '../enums/backup-scope.enum';
 import { BackupEngineClass } from '../enums/backup-engine-class.enum';
@@ -335,4 +336,14 @@ describe('AppCoverageService', () => {
       alarms: 0,
     });
   });
+});
+
+it('asks for no backup of what was made for a temporary instance', async () => {
+  const { service, apps } = build({ policies: [], jobs: [] });
+  await service.candidates();
+  expect(apps.find).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({ stackInstanceId: IsNull() }),
+    }),
+  );
 });

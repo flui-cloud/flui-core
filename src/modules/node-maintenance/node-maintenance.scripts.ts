@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { POD_NETWORK } from '../infrastructure/clusters/constants';
 import { K3S_RESTART_CHECK_SHELL } from './memory-protection.core';
+import {
+  ISOLATION_CHECK_SHELL,
+  ISOLATION_METRIC,
+  serverIsolationStep,
+} from './server-isolation.core';
 
 /**
  * Outside /var/lib/flui on purpose: the own-server install creates that one
@@ -33,7 +38,7 @@ ${K3S_RESTART_CHECK_SHELL}updates=0
 if systemctl is-enabled apt-daily-upgrade.timer >/dev/null 2>&1 && systemctl is-active apt-daily-upgrade.timer >/dev/null 2>&1 && grep -q 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades 2>/dev/null; then
   updates=1
 fi
-{
+${ISOLATION_CHECK_SHELL}{
   echo '# HELP flui_node_reboot_required 1 when an installed update waits for a reboot.'
   echo '# TYPE flui_node_reboot_required gauge'
   echo "flui_node_reboot_required $reboot"
@@ -52,6 +57,9 @@ fi
   echo '# HELP flui_node_memory_protection 1 when Flui has written the memory kept for the system and K3s on the node.'
   echo '# TYPE flui_node_memory_protection gauge'
   echo "flui_node_memory_protection $memory_protection"
+  echo '# HELP ${ISOLATION_METRIC} 1 when the pods of the node are kept apart over IPv6 too, 0 when not, 2 when ip6tables is missing, 3 when the pods have IPv6 addresses.'
+  echo '# TYPE ${ISOLATION_METRIC} gauge'
+  echo "${ISOLATION_METRIC} $server_isolation"
 } > "$tmp" && chmod 644 "$tmp" && mv "$tmp" "$out"
 `;
 
@@ -86,6 +94,8 @@ iptables -t raw -C PREROUTING -s ${POD_CIDR} -d ${LINK_LOCAL} -j DROP 2>/dev/nul
 export interface BaselineOptions {
   /** Off when the cluster's owner turned the operating system's updates off. */
   securityUpdates: boolean;
+  /** Absent while nobody decided for this cluster: its nodes are left as they are. */
+  serverIsolation?: boolean;
 }
 
 /**
@@ -184,6 +194,7 @@ if grep -q '^drbd ' /proc/modules 2>/dev/null && command -v apt-get >/dev/null 2
   fi
 fi
 
+${serverIsolationStep(options.serverIsolation)}
 mkdir -p /usr/local/lib/flui ${NODE_STATUS_DIR}
 chmod 755 ${NODE_EXPORTER_DIR} ${NODE_STATUS_DIR}
 rm -f ${LEGACY_NODE_STATUS_DIR}/flui_node.prom

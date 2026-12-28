@@ -1,6 +1,7 @@
 import { load } from 'js-yaml';
 import { ApplicationManifestGeneratorService } from './application-manifest-generator.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
+import { previewPackageOf } from '../../preview-builds/core/preview-workflow.core';
 import { ApplicationEntity } from '../entities/application.entity';
 
 /**
@@ -56,6 +57,19 @@ describe('the image of a monorepo application built from a subdirectory', () => 
         app({ imageRef: 'ghcr.io/acme/mono:90b4a04', imageRegistryHost: null }),
       ),
     ).toThrow(/missing the monorepo subPath "apps\/center"/);
+  });
+
+  it('deploys one built for a preview, whose package is beside that of the releases', () => {
+    const ref = `ghcr.io/acme/${previewPackageOf('mono', '2d2b7dcb-4fc7-48ce-887e-6829527c5b13')}:${'a'.repeat(40)}@sha256:${'b'.repeat(64)}`;
+    expect(imageOf(app({ imageRef: ref, imageRegistryHost: null }))).toBe(ref);
+    expect(() =>
+      imageOf(
+        app({
+          imageRef: 'ghcr.io/acme/mono-flui-previews:90b4a04',
+          imageRegistryHost: null,
+        }),
+      ),
+    ).toThrow(/missing the monorepo subPath/);
   });
 
   it('still refuses an instance-registry image that belongs to another application', () => {

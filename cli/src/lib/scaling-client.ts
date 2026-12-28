@@ -4,7 +4,7 @@ import type {
   ScalingCostDto,
   ScalingDecisionResponseDto,
   ScalingGroupResponseDto,
-  RemovalPreviewDto,
+  ScalingRemovalPreviewDto,
 } from 'src/modules/infrastructure/scaling/dto/scaling-response.dto';
 import type { ScalingCostRequestDto } from 'src/modules/infrastructure/scaling/dto/scaling-group.dto';
 import type { ScalingPreviewDto } from 'src/modules/infrastructure/scaling/dto/scaling-preview.dto';
@@ -219,8 +219,8 @@ export class ScalingClient {
   removalPreview(
     id: string,
     proposed: { min?: number; desired?: number },
-  ): Promise<RemovalPreviewDto> {
-    return this.api.post<RemovalPreviewDto>(
+  ): Promise<ScalingRemovalPreviewDto> {
+    return this.api.post<ScalingRemovalPreviewDto>(
       `/infrastructure/scaling-groups/${id}/removal-preview`,
       proposed,
     );

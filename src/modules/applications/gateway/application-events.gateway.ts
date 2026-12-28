@@ -78,6 +78,9 @@ export const dataRoom = (appId: string) => `application-data:${appId}`;
 /** The guests and visitors in an application room, told what a guest may know. */
 export const guestRoom = (appId: string) => `application-guests:${appId}`;
 
+/** Whoever is in the data room with a key limited to temporary instances. */
+const limitedRoom = (appId: string) => `application-limited:${appId}`;
+
 @WebSocketGateway({
   cors: WS_CORS,
   namespace: '/applications',
@@ -139,6 +142,7 @@ export class ApplicationEventsGateway implements OnGatewayInit {
     client.join(roomName);
     if (await this.mayReadApplicationData(appId, client)) {
       client.join(dataRoom(appId));
+      if (user.temporaryInstancesOnly) client.join(limitedRoom(appId));
     }
     if (await this.isGuest(client)) client.join(guestRoom(appId));
     this.logger.log(`Client ${client.id} subscribed to application ${appId}`);
@@ -186,6 +190,7 @@ export class ApplicationEventsGateway implements OnGatewayInit {
     const user = client.data.user as AuthenticatedUser | undefined;
     if (!user) return false;
     if (ceilingWithholds(user, IAM_PERMISSION.DATA_ACCESS)) return false;
+    if ((await this.access.originalIn(appId)).onlyForFlui) return false;
     if (carriesAdminReach(user)) return true;
     const app = await this.applications.findOne({ where: { id: appId } });
     if (!app) return false;
@@ -234,6 +239,7 @@ export class ApplicationEventsGateway implements OnGatewayInit {
     const roomName = `application:${appId}`;
     client.leave(roomName);
     client.leave(dataRoom(appId));
+    client.leave(limitedRoom(appId));
     client.leave(guestRoom(appId));
     this.logger.log(
       `Client ${client.id} unsubscribed from application ${appId}`,
@@ -378,11 +384,25 @@ export class ApplicationEventsGateway implements OnGatewayInit {
 
   // ── Crash diagnosis events ────────────────────────────────────────────────
 
-  /** Evidence and logs of a crash: what the diagnosis routes open only with `data:access`. */
-  emitCrashDiagnosis(appId: string, diagnosis: CrashDiagnosisDto): void {
-    this.server
-      .to(dataRoom(appId))
-      .emit('application:crash-diagnosis', diagnosis);
+  /**
+   * Evidence and logs of a crash: what the diagnosis routes open only with
+   * `data:access`. What is there may have changed since each one subscribed, so
+   * it is asked again, and not sent when nobody can tell.
+   */
+  async emitCrashDiagnosis(
+    appId: string,
+    diagnosis: CrashDiagnosisDto,
+  ): Promise<void> {
+    const held = await this.access.originalIn(appId).catch((error: Error) => {
+      this.logger.warn(`[${appId}] crash diagnosis not sent: ${error.message}`);
+      return null;
+    });
+    if (!held || held.onlyForFlui) return;
+    const room = this.server.to(dataRoom(appId));
+    (held.keepsKeysAway ? room.except(limitedRoom(appId)) : room).emit(
+      'application:crash-diagnosis',
+      diagnosis,
+    );
     this.logger.warn(`[${appId}] crash diagnosis emitted`);
   }
 

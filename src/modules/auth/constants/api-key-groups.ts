@@ -154,7 +154,7 @@ export const PERMISSION_GROUPS: PermissionGroupDef[] = [
     depth: PERMISSION_DEPTH.CHANGE,
     label: 'Deploy and operate applications',
     summary:
-      'Deploy, install, scale, restart, stop and roll back applications, make a managed PostgreSQL highly available once a person approves it, change how much CPU and memory they may use, set their non-secret configuration, set up the routes, schedules, wildcard DNS and repository links they need, choose whether a backup is taken before each deploy, read a connected repository and commit the manifests Flui renders for it onto a branch of Flui’s own — never yours — starting builds that spend that repository’s own GitHub Actions minutes, read the logs, metrics, traffic and alerts of what it is running, and ask you in person for a sensitive value it must never hold itself, on top of everything See applications reads — but never delete one.',
+      'Deploy, install, scale, restart, stop and roll back applications, make a managed PostgreSQL highly available once a person approves it, change how much CPU and memory they may use, set their non-secret configuration, set up the routes, schedules, wildcard DNS and repository links they need, group them into stacks, write a stack out as a file and create one from it, make temporary instances of a stack and permanent copies of it, choose whether a backup is taken before each deploy, read a connected repository and commit the manifests Flui renders for it onto a branch of Flui’s own — never yours — starting builds that spend that repository’s own GitHub Actions minutes, read the logs, metrics, traffic and alerts of what it is running, and ask you in person for a sensitive value it must never hold itself, on top of everything See applications reads — but never delete one.',
     scopes: APPS_CHANGE,
   },
   {
@@ -163,7 +163,7 @@ export const PERMISSION_GROUPS: PermissionGroupDef[] = [
     depth: PERMISSION_DEPTH.DESTROY,
     label: 'Delete applications',
     summary:
-      'Everything Deploy and operate applications can do, plus deleting an application, a schedule or a gateway route for good.',
+      'Everything Deploy and operate applications can do, plus deleting an application, a schedule, a gateway route, a temporary instance or an unfinished copy of a stack for good.',
     scopes: [...APPS_CHANGE, MCP_SCOPE.APP_DESTRUCTIVE],
   },
   {

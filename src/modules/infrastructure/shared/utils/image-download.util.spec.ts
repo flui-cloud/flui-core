@@ -1,5 +1,9 @@
 import type * as k8s from '@kubernetes/client-node';
-import { imagesStillDownloading } from './image-download.util';
+import {
+  imageNotArriving,
+  imagesStillDownloading,
+  willNotArrive,
+} from './image-download.util';
 
 const IMAGE = 'ghcr.io/acme/web:1';
 
@@ -88,5 +92,88 @@ describe('telling an image still on its way from one that will never come', () =
         event('Pulling', 2),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe('giving up on an image that does not arrive', () => {
+  const now = new Date(Date.UTC(2026, 11, 14, 6, 0)).getTime();
+  const ago = (minutes: number) => new Date(now - minutes * 60_000);
+  const happened = (
+    reason: string,
+    first: number,
+    last: number,
+    message = '',
+  ) =>
+    ({
+      reason,
+      message,
+      firstTimestamp: ago(first),
+      lastTimestamp: ago(last),
+    }) as unknown as k8s.CoreV1Event;
+  const told = (reason: string, events: k8s.CoreV1Event[]) =>
+    willNotArrive(imageNotArriving(pod(reason)), events, now);
+
+  it.each([
+    ['one that is not there, after a few minutes', missing, 6, true],
+    ['one that is not there, at first', missing, 4, false],
+    [
+      'a connection that drops, for as long as it may come back',
+      dropped,
+      14,
+      false,
+    ],
+    ['a connection that drops, after that', dropped, 16, true],
+  ])('says it of %s', (_what, message, first, expected) => {
+    const events = [
+      happened('Pulling', 30, 2),
+      happened('Failed', first, 2, message),
+      happened('Failed', first, 2, 'Error: ErrImagePull'),
+      happened('BackOff', first, 1),
+    ];
+    expect(told('ImagePullBackOff', events)).toBe(expected);
+    expect(told('ErrImagePull', events)).toBe(expected);
+  });
+
+  it('waits when any of the answers was of a connection that dropped', () => {
+    const events = [
+      happened('Failed', 10, 2, missing),
+      happened('Failed', 10, 5, dropped),
+    ];
+    expect(told('ImagePullBackOff', events)).toBe(false);
+  });
+
+  it('leaves alone one that is downloading again, however long ago it failed', () => {
+    const events = [
+      happened('Failed', 40, 20, dropped),
+      happened('Pulling', 60, 19),
+    ];
+    expect(told('ImagePullBackOff', events)).toBe(false);
+  });
+
+  it('does not count the time another image took', () => {
+    const other = missing.replaceAll(IMAGE, 'ghcr.io/acme/other:1');
+    const events = [
+      happened('Failed', 30, 25, other),
+      happened('Failed', 1, 1, missing),
+    ];
+    expect(told('ErrImagePull', events)).toBe(false);
+  });
+
+  it('says it at once of a name that is not one, and never of what it cannot tell', () => {
+    expect(told('InvalidImageName', [])).toBe(true);
+    expect(told('ImagePullBackOff', [])).toBe(false);
+    expect(imageNotArriving(pod('ContainerCreating'))).toBeUndefined();
+    expect(imageNotArriving(pod('CrashLoopBackOff'))).toBeUndefined();
+  });
+
+  it('looks at what runs before the others too', () => {
+    const { status } = pod('ErrImagePull');
+    const initContainerStatuses = status.containerStatuses;
+    const waiting = pod('PodInitializing').status.containerStatuses;
+    expect(
+      imageNotArriving({
+        status: { initContainerStatuses, containerStatuses: waiting },
+      }),
+    ).toEqual({ image: IMAGE, reason: 'ErrImagePull' });
   });
 });

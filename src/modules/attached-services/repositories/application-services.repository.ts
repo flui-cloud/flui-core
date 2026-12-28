@@ -1,11 +1,12 @@
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import * as crypto from 'node:crypto';
 import {
   ApplicationServiceEntity,
   AttachedServiceStatus,
 } from '../entities/application-service.entity';
+import { lockRow, unlockRow } from '../../common/leadership/row-lock';
 import { LinkedEnvSpec } from '../attached-service-env.core';
 
 export interface DesiredAttachment {
@@ -95,37 +96,56 @@ export class ApplicationServicesRepository {
     return row;
   }
 
-  /**
-   * Take the row for the duration of a provisioning run.
-   *
-   * A conditional UPDATE, not a transaction: installing a block takes minutes,
-   * and a transaction held that long is a different failure. The expiry is what
-   * survives an API restart in the middle of one — the row becomes takeable
-   * again instead of staying locked forever.
-   */
-  async acquireLock(id: string, ttlMs: number): Promise<string | null> {
-    const token = crypto.randomUUID();
-    const result: { affected?: number } = await this.repo
-      .createQueryBuilder()
-      .update(ApplicationServiceEntity)
-      .set({
-        lockToken: token,
-        lockExpiresAt: new Date(Date.now() + ttlMs),
-        status: AttachedServiceStatus.PROVISIONING,
-      })
-      .where('id = :id', { id })
-      .andWhere('("lockExpiresAt" IS NULL OR "lockExpiresAt" < now())')
-      .execute();
-    return result.affected === 1 ? token : null;
+  /** Take the row for the duration of a provisioning run, which takes minutes. */
+  acquireLock(id: string, ttlMs: number): Promise<string | null> {
+    return lockRow(this.repo, id, ttlMs, {
+      status: AttachedServiceStatus.PROVISIONING,
+    });
   }
 
-  async releaseLock(id: string, token: string): Promise<void> {
-    await this.repo
-      .createQueryBuilder()
-      .update(ApplicationServiceEntity)
-      .set({ lockToken: null, lockExpiresAt: null })
-      .where('id = :id AND "lockToken" = :token', { id, token })
-      .execute();
+  releaseLock(id: string, token: string): Promise<void> {
+    return unlockRow(this.repo, id, token);
+  }
+
+  /** False when the row was released meanwhile, because its application is going. */
+  async recordInstall(id: string, catalogInstallId: string): Promise<boolean> {
+    const result = await this.repo.update(
+      { id, deletedAt: IsNull() },
+      { catalogInstallId },
+    );
+    return result?.affected !== 0;
+  }
+
+  /**
+   * Records a block that was there already. A retired row may still name it,
+   * and it has one owner at a time. False as for `recordInstall`.
+   */
+  async takeOverInstall(
+    id: string,
+    catalogInstallId: string,
+  ): Promise<boolean> {
+    return this.repo.manager.transaction(async (manager) => {
+      const rows = manager.getRepository(ApplicationServiceEntity);
+      const owner = await rows.findOne({
+        where: { catalogInstallId, deletedAt: IsNull(), id: Not(id) },
+      });
+      if (owner) {
+        throw new ConflictException(
+          `The ${owner.block} found for this service already belongs to another application.`,
+        );
+      }
+      const result = await rows.update(
+        { id, deletedAt: IsNull() },
+        { updatedAt: new Date() },
+      );
+      if (result.affected === 0) return false;
+      await rows.update(
+        { catalogInstallId, deletedAt: Not(IsNull()) },
+        { catalogInstallId: null },
+      );
+      await rows.update({ id }, { catalogInstallId });
+      return true;
+    });
   }
 
   async markReady(

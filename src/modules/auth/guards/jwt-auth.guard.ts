@@ -7,7 +7,10 @@ import {
   CURRENT_API_KEY_ID,
   ApiKeyStrategy,
 } from '../strategies/api-key.strategy';
-import { extractJwtFromFluiSessionCookie } from '../utils/cookie-extractor.util';
+import {
+  extractJwtFromFluiSessionCookie,
+  IGNORE_SESSION_COOKIE,
+} from '../utils/cookie-extractor.util';
 import { setCurrentActor } from '../utils/actor-context';
 import { actorFromRequest, actorOf } from '../utils/actor.util';
 
@@ -30,6 +33,13 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
     }
 
     const request = context.switchToHttp().getRequest();
+    const optional = this.reflector.getAllAndOverride<boolean>(
+      IS_OPTIONAL_AUTH_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    // Marked on the request because the strategies read the cookie again when
+    // the header holds no Bearer token.
+    if (optional) request[IGNORE_SESSION_COOKIE] = true;
     const authHeader: string = request.headers['authorization'] || '';
     // A sandbox guest is handed its credential as a cookie, because the claim
     // that creates it is a page navigation, not an XHR that could set a header.
@@ -38,15 +48,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       extractJwtFromFluiSessionCookie(request) ||
       '';
 
-    if (
-      !token &&
-      this.reflector.getAllAndOverride<boolean>(IS_OPTIONAL_AUTH_KEY, [
-        context.getHandler(),
-        context.getClass(),
-      ])
-    ) {
-      return true;
-    }
+    if (!token && optional) return true;
 
     // API key M2M — valid for both local and OIDC modes
     if (token.startsWith('flui_')) {

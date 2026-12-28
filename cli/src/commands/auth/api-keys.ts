@@ -2,8 +2,9 @@ import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { ApiClient } from '../../lib/api-client';
 import { ConfigStorage } from '../../lib/config-storage';
+import { KeyLimits, limitWords } from '../../lib/key-limits';
 
-interface ApiKeySummary {
+interface ApiKeySummary extends KeyLimits {
   id: string;
   name: string;
   revoked: boolean;
@@ -14,7 +15,7 @@ interface ApiKeySummary {
 
 export default class AuthApiKeys extends Command {
   static readonly description =
-    'List the API keys issued for the signed-in identity, with the scopes each one carries.';
+    'List the API keys issued for the signed-in identity, with the scopes and limits each one carries.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
@@ -73,6 +74,12 @@ export default class AuthApiKeys extends Command {
       console.log(
         `  ${k.name.padEnd(nameW)}  ${painted}  ${scopeList(k)}  ${chalk.dim(k.id)}`,
       );
+      const limitedTo = limitWords(k);
+      if (limitedTo) {
+        console.log(
+          `  ${''.padEnd(nameW)}  ${''.padEnd(8)}  limited to ${limitedTo}`,
+        );
+      }
     }
     console.log('');
     console.log(

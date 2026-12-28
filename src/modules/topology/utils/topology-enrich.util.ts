@@ -19,6 +19,9 @@ export interface AppRecord extends GroupableApp {
   /** Removed in Flui while its workload still runs on the cluster. */
   deletedAt?: Date | null;
   projectId?: string | null;
+  /** The saved stack it was put in. */
+  stackId?: string | null;
+  stackInstanceId?: string | null;
   sourceConfig?: {
     repositoryId?: string;
     gitUrl?: string;
@@ -71,7 +74,7 @@ function withoutTrailingSlashes(value: string): string {
  * says nothing about the repository it came from.
  */
 export function groupKeyOf(record: AppRecord): string {
-  if (installIdOf(record)) return `app:${record.id}`;
+  if (installIdOf(record) || record.stackInstanceId) return `app:${record.id}`;
   const repository = repositoryOf(record);
   if (repository) {
     const subPath = record.sourceConfig?.subPath ?? '';
@@ -105,8 +108,8 @@ export function worstStatus(statuses: TopologyAppStatus[]): TopologyAppStatus {
   );
 }
 
-function primaryOf(
-  install: InstallRecord,
+export function primaryOf(
+  install: Pick<InstallRecord, 'resolvedFqdn'>,
   apps: TopologyAppDto[],
   records: Map<string, AppRecord>,
 ): TopologyAppDto {
@@ -160,6 +163,7 @@ export function assignStacks(
     // The name every other page shows, not the workload's suffixed one.
     if (record?.name) app.displayName = record.name;
     app.projectId = record?.projectId ?? null;
+    if (record?.stackInstanceId) app.stackInstanceId = record.stackInstanceId;
     if (record?.deletedAt) {
       stacks.push(leftoverStack(app, record));
       continue;

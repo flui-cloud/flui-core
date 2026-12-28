@@ -10,6 +10,7 @@ import { ApiTokenEntity } from '../modules/access/entities/api-token.entity';
 import { ProviderConfigurationEntity } from '../modules/management/entities/provider-configuration.entity';
 import { InfrastructureOperationEntity } from '../modules/infrastructure/servers/entities/infrastructure-operations.entity';
 import { InfrastructureOperationLogEntity } from '../modules/infrastructure/operations/entities/infrastructure-operation-log.entity';
+import { ServerNameEntity } from '../modules/infrastructure/egress/entities/server-name.entity';
 import { ServerEntity } from '../modules/infrastructure/servers/entities/server.entity';
 import { ClusterEntity } from '../modules/infrastructure/clusters/entities/cluster.entity';
 import { ClusterNodeEntity } from '../modules/infrastructure/clusters/entities/cluster-node.entity';
@@ -70,6 +71,12 @@ import { StatusReportDestinationEntity } from '../modules/status-report/status-r
 import { NodeAccessAddressEntity } from '../modules/security/node-access/node-access-address.entity';
 import { IamGroupEntity } from '../modules/iam/entities/iam-group.entity';
 import { ProjectEntity } from '../modules/projects/entities/project.entity';
+import { PreviewBuildEntity } from '../modules/preview-builds/entities/preview-build.entity';
+import { PreviewWorkflowEntity } from '../modules/preview-builds/entities/preview-workflow.entity';
+import { StackEntity } from '../modules/stacks/entities/stack.entity';
+import { StackInstanceEntity } from '../modules/stacks/entities/stack-instance.entity';
+import { StackPullRequestEntity } from '../modules/stacks/entities/stack-pull-request.entity';
+import { StackInstanceSettingsEntity } from '../modules/stacks/entities/stack-instance-settings.entity';
 import { DbReplicationLinkEntity } from '../modules/db-lifecycle/entities/db-replication-link.entity';
 import { DbMigrationEntity } from '../modules/db-lifecycle/entities/db-migration.entity';
 import { AppMigrationEntity } from '../modules/app-migration/entities/app-migration.entity';
@@ -177,6 +184,13 @@ export const entities = [
   NodeAccessAddressEntity,
   IamGroupEntity,
   ProjectEntity,
+  PreviewBuildEntity,
+  PreviewWorkflowEntity,
+  StackEntity,
+  StackInstanceEntity,
+  StackInstanceSettingsEntity,
+  StackPullRequestEntity,
+  ServerNameEntity,
   DbReplicationLinkEntity,
   DbMigrationEntity,
   AppMigrationEntity,

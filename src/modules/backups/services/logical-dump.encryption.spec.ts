@@ -2,7 +2,8 @@ jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
 
 import { PostgresDumpService } from './logical-dump.service';
-import { DumpFamily, dumpScript, loadScript } from './logical-dump.util';
+import { DumpFamily, dumpScript } from './logical-dump.util';
+import { fetchScript, loadFetches } from './logical-load.util';
 import {
   RCLONE_CRYPT_CIPHER,
   deriveCryptPasswords,
@@ -10,7 +11,7 @@ import {
 
 const PASSPHRASE = 'destination-passphrase-for-tests';
 
-function make(opts: { stored?: string[] } = {}) {
+function make(opts: { stored?: string[]; logs?: string } = {}) {
   const service = Object.create(
     PostgresDumpService.prototype,
   ) as PostgresDumpService;
@@ -47,7 +48,7 @@ function make(opts: { stored?: string[] } = {}) {
       applied.push(JSON.parse(m));
     }),
     getResource: async () => ({ status: { succeeded: 1 } }),
-    getPodLogs: async () => 'FLUI_DUMP_BYTES=42',
+    getPodLogs: async () => opts.logs ?? 'FLUI_DUMP_BYTES=42',
     deleteResource: jest.fn(async () => undefined),
   };
   const dest = {
@@ -88,13 +89,13 @@ const jobOf = (applied: any[]) => applied.find((m) => m.kind === 'Job');
 describe('logical dumps through rclone crypt', () => {
   const keys = deriveCryptPasswords(PASSPHRASE);
 
-  it('configures crypt in both scripts, with the borrowed rclone', () => {
-    for (const script of [
-      dumpScript(DumpFamily.POSTGRES),
-      loadScript(DumpFamily.MARIADB),
+  it('configures crypt in both scripts, each with the rclone it has', () => {
+    for (const [script, rclone] of [
+      [dumpScript(DumpFamily.POSTGRES), '/flui/rclone'],
+      [fetchScript(loadFetches(DumpFamily.MARIADB, false)), 'rclone'],
     ]) {
       expect(script).toContain('RCLONE_CONFIG_FLUI_CRYPT_TYPE=crypt');
-      expect(script).toContain('| /flui/rclone obscure -');
+      expect(script).toContain(`| ${rclone} obscure -`);
     }
   });
 
@@ -144,6 +145,9 @@ describe('logical dumps through rclone crypt', () => {
       'flui_crypt:b/pre/dumps/app-src/L1/dump.pgdump',
     );
     expect(secret.FLUI_CRYPT_PASSWORD).toBe(keys.password);
+    // Twice what a load had when a dump was read once.
+    const job = applied.find((o: any) => o.kind === 'Job') as any;
+    expect(job.spec.activeDeadlineSeconds).toBe(4 * 60 * 60);
   });
 
   it('loads a dump taken before encryption as it is, with no key', async () => {
@@ -161,6 +165,28 @@ describe('logical dumps through rclone crypt', () => {
     expect(secret.FLUI_REMOTE).toBe('flui:b/pre/dumps/app-src/L0/dump.pgdump');
     expect(secret.FLUI_CRYPT_PASSWORD).toBeUndefined();
   });
+
+  it.each([
+    ['17.2', '16.4'],
+    ['16.4', '17.2'],
+    [undefined, '16.4'],
+    ['17.2', ''],
+  ])(
+    'a dump from version %s is tried in a server running "%s"',
+    async (engineVersion, running) => {
+      const { service, applied, dest } = make({
+        stored: ['pre/dumps/app-src/L1/dump.pgdump.bin'],
+      });
+      (service as any).k8s.execInPod = async () => running;
+      await service.loadIntoRestored('app-1', {
+        sourceAppId: 'app-src',
+        engineRef: 'L1',
+        engineVersion,
+        destination: dest as never,
+      });
+      expect(applied.length).toBeGreaterThan(0);
+    },
+  );
 
   it('refuses a dump that is no longer in the bucket', async () => {
     const { service, applied, dest } = make({ stored: [] });
@@ -180,7 +206,61 @@ describe('logical dumps through rclone crypt', () => {
     expect(service.artifactObjectKeys('app-1', 'L1')).toEqual([
       'dumps/app-1/L1/dump.pgdump.bin',
       'dumps/app-1/L1/dump.pgdump',
+      'dumps/app-1/L1/database.sql.bin',
+      'dumps/app-1/L1/database.sql',
     ]);
+  });
+
+  describe('when the data is in a database other than the declared one', () => {
+    const stored = [
+      'pre/dumps/app-1/L1/dump.pgdump.bin',
+      'pre/dumps/app-1/L1/database.sql.bin',
+    ];
+    const load = async (into: string) => {
+      const { service, applied, dest } = make({ stored });
+      await service.loadIntoRestored(into, {
+        sourceAppId: 'app-1',
+        engineRef: 'L1',
+        destination: dest as never,
+      });
+      return secretOf(applied);
+    };
+
+    it('records which database was dumped and how many tables it held', async () => {
+      const { service, applied } = make({
+        logs: 'FLUI_DUMP_DATABASE=zitadel\nFLUI_DUMP_TABLES=144\nFLUI_DUMP_BYTES=42',
+      });
+      const label = await service.baseBackup('app-1');
+      expect(secretOf(applied).FLUI_REMOTE_DATABASE).toBe(
+        `flui_crypt:b/pre/dumps/app-1/${label}/database.sql`,
+      );
+      const facts = await service.describeForArtifact('app-1');
+      expect(facts.identities.database).toBe('zitadel');
+      expect(facts.contents).toEqual({ database: 'zitadel', tables: 144 });
+    });
+
+    it('records the databases a dump left out', async () => {
+      const { service } = make({
+        logs: 'FLUI_DUMP_DATABASE=postgres\nFLUI_DUMP_TABLES=3\nFLUI_DUMP_LEFT_OUT=a, b',
+      });
+      await service.baseBackup('app-1');
+      const facts = await service.describeForArtifact('app-1');
+      expect(facts.contents).toEqual({
+        database: 'postgres',
+        tables: 3,
+        leftOut: ['a', 'b'],
+      });
+    });
+
+    it('rebuilds that database when the same application comes back', async () => {
+      expect((await load('app-1')).FLUI_REMOTE_DATABASE).toBe(
+        'flui_crypt:b/pre/dumps/app-1/L1/database.sql',
+      );
+    });
+
+    it("loads into a new install's own database, whose user has to read it", async () => {
+      expect((await load('app-2')).FLUI_REMOTE_DATABASE).toBeUndefined();
+    });
   });
 
   it('retires plaintext only after an encrypted dump', async () => {

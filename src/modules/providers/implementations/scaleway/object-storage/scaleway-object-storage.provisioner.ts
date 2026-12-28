@@ -8,11 +8,14 @@ import {
 } from '../../../../storage/interfaces/object-storage-provisioner.interface';
 import { StorageBackendProvider } from '../../../../storage/enums/storage-backend-provider.enum';
 import { ApiTokenRepository } from '../../../../access/repositories/api-token.repository';
-import { CredentialPurpose } from '../../../../access/enums/credential-purpose.enum';
-import { CredentialType } from '../../../../management/entities/credentials.entity';
-import { CloudProvider } from '../../../enums/cloud-provider.enum';
 import { KeyStorageService } from '../../../../access/services/key-storage.service';
 import { GenericS3Backend } from '../../../../storage/implementations/generic-s3.backend';
+import {
+  ACCOUNT_KEY_WARNING,
+  KeyPair,
+  findScalewayStorageKey,
+  readKeyPair,
+} from '../../../object-storage-keys/storage-key-pair';
 
 const SCALEWAY_DEFAULT_REGION = 'fr-par';
 
@@ -21,12 +24,9 @@ function endpointFor(region: string): string {
 }
 
 /**
- * Provisioner Scaleway Object Storage — FULL_AUTO.
- * Riusa le credenziali Scaleway compute esistenti (Scaleway IAM access keys
- * unificati: la stessa key opera su Compute API e Object Storage S3 API).
- *
- * Future: estendere ScalewayIamAdapter con createApplicationKey scoped al
- * bucket per least-privilege per-destination.
+ * Creates the bucket and hands out the key kept beside what it protects: the
+ * one connected for storage, or the account key where none was connected.
+ * Scaleway grants storage per project, never per bucket.
  */
 @Injectable()
 export class ScalewayObjectStorageProvisioner
@@ -43,22 +43,18 @@ export class ScalewayObjectStorageProvisioner
   ) {}
 
   async isReady(_userId: string): Promise<ProvisionerReadiness> {
-    const tokens = await this.apiTokenRepo.findByProviderAndPurpose(
-      CloudProvider.SCALEWAY,
-      CredentialPurpose.COMPUTE,
-    );
-    const hasAccessKey = tokens?.some(
-      (t) => t.credential_type === CredentialType.ACCESS_KEY_SECRET,
-    );
-    if (!hasAccessKey) {
+    const key = await findScalewayStorageKey(this.apiTokenRepo);
+    if (!key) {
       return {
         ready: false,
         reason: 'CONNECT_SCALEWAY_REQUIRED',
         message:
-          'Scaleway non collegato. Aggiungi credenziali Scaleway nelle impostazioni provider.',
+          'Scaleway is not connected. Add its key in the provider settings.',
       };
     }
-    return { ready: true };
+    return key.source === 'account'
+      ? { ready: true, warning: ACCOUNT_KEY_WARNING }
+      : { ready: true };
   }
 
   async provisionDestination(input: ProvisionInput): Promise<ProvisionResult> {
@@ -104,23 +100,11 @@ export class ScalewayObjectStorageProvisioner
     return `flui-backups-${short}`;
   }
 
-  private async loadScalewayCreds(): Promise<{
-    accessKey: string;
-    secretKey: string;
-  }> {
-    const tokens = await this.apiTokenRepo.findByProviderAndPurpose(
-      CloudProvider.SCALEWAY,
-      CredentialPurpose.COMPUTE,
-    );
-    const t = tokens?.find(
-      (x) => x.credential_type === CredentialType.ACCESS_KEY_SECRET,
-    );
-    if (!t) throw new Error('Scaleway access key not found');
-    const secretKey = this.keyStorage.decryptKeyFromString(t.encrypted_token);
-    const accessKey = t.encrypted_access_key
-      ? this.keyStorage.decryptKeyFromString(t.encrypted_access_key)
-      : '';
-    return { accessKey, secretKey };
+  private async loadScalewayCreds(): Promise<KeyPair> {
+    const key = await findScalewayStorageKey(this.apiTokenRepo);
+    if (!key) throw new Error('Scaleway access key not found');
+    if (key.source === 'account') this.logger.warn(ACCOUNT_KEY_WARNING);
+    return readKeyPair(this.keyStorage, key.token);
   }
 
   private async bucketExists(

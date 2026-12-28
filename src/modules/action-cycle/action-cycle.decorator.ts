@@ -58,6 +58,20 @@ export interface ActionCycleDecl {
    */
   clause?: SentenceClause;
   /**
+   * What this action's *body* can add that a person answers every time, like
+   * an action in `ALWAYS_ASK_ACTIONS`: such a call is covered by no standing
+   * permission and offers none. Its own `consequence` is read in place of the
+   * action's.
+   *
+   * `asks` has the contract of {@link clause}. A body that makes it throw asks.
+   */
+  everyTime?: {
+    asks: (body: unknown) => boolean;
+    consequence?: string;
+    /** Without it the call is not stopped at all, by this or anything here. */
+    only?: true;
+  };
+  /**
    * When this route's own body says the call will not act at all.
    *
    * A handful of routes are two actions on one path: `deploy-from-yaml` takes

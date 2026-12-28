@@ -1,9 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Repository } from 'typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
 import { haRoleOf } from '../../clusters/utils/ha-node-role';
 import { REPLICATED_STORAGE_NODE_LABEL } from '../../../replicated-volumes/replicated-volumes.constants';
 import * as k8s from '@kubernetes/client-node';
+import { StackInstanceEntity } from '../../../stacks/entities/stack-instance.entity';
 import { ApplicationEntity } from '../../../applications/entities/application.entity';
 import {
   ClusterEntity,
@@ -111,6 +112,7 @@ export class DrainFeasibilityService {
         isServer:
           haRoleOf(node) === 'server' || labels[CONTROL_PLANE_LABEL] === 'true',
         holdsCopies: labels[REPLICATED_STORAGE_NODE_LABEL] === 'true',
+        asleepVolumes: await this.asleepVolumes(cluster.id, pinned),
       });
     } catch (err) {
       this.logger.warn(
@@ -272,6 +274,19 @@ export class DrainFeasibilityService {
     } catch {
       return null;
     }
+  }
+
+  private async asleepVolumes(
+    clusterId: string,
+    pinned: Set<string>,
+  ): Promise<string[]> {
+    if (!pinned.size) return [];
+    const asleep = await this.applications.manager.find(StackInstanceEntity, {
+      where: { clusterId, asleep: Not(IsNull()) },
+      select: { id: true, namespace: true },
+    });
+    const spaces = new Set(asleep.map((instance) => instance.namespace));
+    return [...pinned].filter((claim) => spaces.has(claim.split('/')[0]));
   }
 
   private async dedicatedApps(

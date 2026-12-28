@@ -173,10 +173,18 @@ async function harness(initial: Principal): Promise<Harness> {
             (generate as (...a: unknown[]) => unknown)(...args),
           listForUser: async (userId: string) =>
             keys.filter((k) => k.userId === userId),
-          updateApplicationIds: (...args: unknown[]) =>
-            (update as (...a: unknown[]) => unknown)(...args),
-          updateProjectIds: (...args: unknown[]) =>
-            (updateProjects as (...a: unknown[]) => unknown)(...args),
+          findById: async (id: string) => keys.find((k) => k.id === id) ?? null,
+          updateLimits: async (
+            id: string,
+            userId: string,
+            change: {
+              applicationIds?: string[] | null;
+              projectIds?: string[] | null;
+            },
+          ) =>
+            'projectIds' in change
+              ? updateProjects(id, userId, change.projectIds)
+              : update(id, userId, change.applicationIds),
           findOwned: async (id: string, userId: string) =>
             keys.find(
               (k) => k.id === id && k.userId === userId && !k.revoked,

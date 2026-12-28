@@ -58,6 +58,7 @@ export class StandaloneBuildsController {
    * guest to the cluster of its own tenancy.
    */
   @Post()
+  @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ApiOperation({ summary: 'Trigger a standalone build (wizard flow)' })
   @ApiResponse({ status: 201, type: AppBuildResponseDto })
   async triggerStandaloneBuild(
@@ -67,6 +68,7 @@ export class StandaloneBuildsController {
     const user = req.user as AuthenticatedUser;
     await this.access.assertCanCreate(user, {
       clusterId: dto.targetClusterId,
+      placesApplication: false,
     });
     const build = await this.appBuildService.triggerStandaloneBuild(
       dto.gitUrl,

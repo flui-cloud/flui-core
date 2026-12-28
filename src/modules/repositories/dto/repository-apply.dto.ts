@@ -202,6 +202,13 @@ export class RepositoryApplyResponseDto {
   @ApiProperty({ type: [AppliedUnitDto] })
   units: AppliedUnitDto[];
 
+  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @ApiPropertyOptional({
+    description:
+      'The stack these applications were grouped into, with the services they asked for. Absent when there is only one component, or when they could not be grouped.',
+  })
+  stackId?: string;
+
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({
     description:

@@ -48,7 +48,7 @@ describe('connecting a catalog client to a building block', () => {
         findById: jest.fn(async (id: string) => installs[id] ?? null),
       } as never,
       {} as never,
-      { assertCan } as never,
+      { assertCan, assertMayStart: async () => undefined } as never,
       {
         findById: jest.fn(async (id: string) =>
           id === clientApp.id

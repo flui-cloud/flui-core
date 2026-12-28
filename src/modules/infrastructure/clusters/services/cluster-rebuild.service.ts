@@ -3,6 +3,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   forwardRef,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bull';
@@ -17,6 +18,8 @@ import {
   Repository,
 } from 'typeorm';
 import { ClusterEntity, ClusterStatus } from '../entities/cluster.entity';
+import { outstanding } from '../../../stacks/core/instance-room.core';
+import { InstanceReservationsService } from './instance-reservations.service';
 import { ApplicationEntity } from '../../../applications/entities/application.entity';
 import { ApplicationStatus } from '../../../applications/enums/application-status.enum';
 import { ApplicationServiceEntity } from '../../../attached-services/entities/application-service.entity';
@@ -68,6 +71,7 @@ import {
   blockingRefusals,
   isPlatformComponent,
   isRebuildable,
+  isTemporary,
   isRetired,
   parseCpuMillis,
   parseMemoryMi,
@@ -135,6 +139,8 @@ export class ClusterRebuildService {
     @InjectRepository(ApplicationServiceEntity)
     private readonly attachmentRepo: Repository<ApplicationServiceEntity>,
     private readonly controlSources: ControlRestoreSourceService,
+    @Optional()
+    private readonly reservations?: InstanceReservationsService,
   ) {}
 
   async plan(fromId: string, toId: string): Promise<RebuildPlan> {
@@ -206,6 +212,15 @@ export class ClusterRebuildService {
       warnings.push(
         `${platform.length} platform component(s) recorded on ${from.name} are ` +
           `not rebuilt: ${to.name} runs its own.`,
+      );
+    }
+
+    const temporary = listed.filter(isTemporary);
+    if (temporary.length > 0) {
+      warnings.push(
+        `${temporary.length} application(s) of temporary instances are not ` +
+          `rebuilt: ${temporary.map((app) => app.slug).join(', ')}. Ask for new ` +
+          `instances once the applications they copy are back.`,
       );
     }
 
@@ -1241,7 +1256,9 @@ export class ClusterRebuildService {
     // 2000000m and a 3.7Gi one as 0Mi, refusing every rebuild.
     const allocatable = await this.k8s.getNodeAllocatable(kubeconfig);
     // Allocatable is the size of the cluster, not the room in it.
+    const reserved = (await this.reservations?.on(to.id)) ?? [];
     const requested = await this.k8s.getPodResourceRequests(kubeconfig);
+    const held = outstanding(reserved, requested.byNamespace);
 
     let cpu = 0;
     let memory = 0;
@@ -1260,9 +1277,12 @@ export class ClusterRebuildService {
         parseMemoryMi(r?.memory?.request ?? r?.memory?.limit) * replicas;
     }
 
-    const availableCpuMillis = Math.max(allocatable.cpu - requested.cpu, 0);
+    const availableCpuMillis = Math.max(
+      allocatable.cpu - requested.cpu - held.cpu,
+      0,
+    );
     const availableMemoryMi = Math.max(
-      allocatable.memory - requested.memory,
+      allocatable.memory - requested.memory - held.memory,
       0,
     );
     return {

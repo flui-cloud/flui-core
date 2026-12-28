@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { noteSeen, refuseIfBlocked } from '../utils/user-presence.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
+import { ApiKeyEntity } from '../entities/api-key.entity';
 import { ApiKeyService } from '../services/api-key.service';
 import { IdentityRole, UserEntity } from '../entities/user.entity';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
@@ -68,26 +69,42 @@ export class ApiKeyStrategy {
     // refused below, and "something is still presenting it" is exactly the fact
     // whoever comes to clean up needs.
     this.apiKeyService.touch(record.id);
+    return { user: await this.principalOf(record), keyId: record.id };
+  }
 
+  /**
+   * Whoever a key stands for now, limits included, when what was presented
+   * only names it. Null once it no longer works.
+   */
+  async principalOfKey(keyId: string): Promise<AuthenticatedUser | null> {
+    const record = await this.apiKeyService.findValidById(keyId);
+    if (!record) return null;
+    this.apiKeyService.touch(record.id);
+    return this.principalOf(record, false);
+  }
+
+  /** A page left open is not somebody being here, so what only names a key does not say so. */
+  private async principalOf(
+    record: ApiKeyEntity,
+    present = true,
+  ): Promise<AuthenticatedUser> {
     if (record.userId && USER_ID.test(record.userId)) {
       const user = await this.userRepo.findOne({
         where: { id: record.userId },
       });
       if (user) {
         refuseIfBlocked(user);
-        noteSeen(this.userRepo, user);
+        if (present) noteSeen(this.userRepo, user);
         return {
-          user: {
-            userId: user.id,
-            email: user.email,
-            roles: {},
-            role: user.role ?? IdentityRole.USER,
-            isAdmin: user.isAdmin,
-            scopes: record.scopes ?? undefined,
-            applicationIds: record.applicationIds ?? undefined,
-            projectIds: record.projectIds ?? undefined,
-          },
-          keyId: record.id,
+          userId: user.id,
+          email: user.email,
+          roles: {},
+          role: user.role ?? IdentityRole.USER,
+          isAdmin: user.isAdmin,
+          scopes: record.scopes ?? undefined,
+          applicationIds: record.applicationIds ?? undefined,
+          projectIds: record.projectIds ?? undefined,
+          temporaryInstancesOnly: record.temporaryInstancesOnly ?? undefined,
         };
       }
     }
@@ -104,17 +121,15 @@ export class ApiKeyStrategy {
     }
 
     return {
-      user: {
-        userId: identity.id,
-        email: identity.email,
-        roles: {},
-        role: identity.role,
-        isAdmin: identity.isAdmin,
-        scopes: narrowToIdentity(record.scopes, identity.scopes),
-        applicationIds: record.applicationIds ?? undefined,
-        projectIds: record.projectIds ?? undefined,
-      },
-      keyId: record.id,
+      userId: identity.id,
+      email: identity.email,
+      roles: {},
+      role: identity.role,
+      isAdmin: identity.isAdmin,
+      scopes: narrowToIdentity(record.scopes, identity.scopes),
+      applicationIds: record.applicationIds ?? undefined,
+      projectIds: record.projectIds ?? undefined,
+      temporaryInstancesOnly: record.temporaryInstancesOnly ?? undefined,
     };
   }
 

@@ -4,9 +4,8 @@ import {
   Get,
   HttpCode,
   HttpStatus,
-  Inject,
-  Optional,
   Param,
+  Query,
   Req,
   UseGuards,
 } from '@nestjs/common';
@@ -15,6 +14,7 @@ import {
   ApiBearerAuth,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -34,11 +34,15 @@ import {
   RemovalSnapshotOfferDto,
 } from '../dto/removal-preview.dto';
 import { RemovalPreviewService } from '../services/removal-preview.service';
+import { InfrastructureOperationEntity } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
 import {
-  ATTACHED_SERVICES_PORT,
-  AttachedServicesPort,
-} from '../../applications/interfaces/attached-services.port';
+  SERVICES_SHOWN_QUERY,
+  servicesKeptBy,
+  servicesShown,
+  servicesTakenBy,
+  whyItStays,
+} from '../../applications/utils/services-taken.util';
 
 /**
  * Remove an application the way it was installed, decided server-side.
@@ -65,9 +69,6 @@ export class AppRemovalController {
     private readonly installer: CatalogInstallerService,
     private readonly deploy: ApplicationDeployService,
     private readonly preview: RemovalPreviewService,
-    @Optional()
-    @Inject(ATTACHED_SERVICES_PORT)
-    private readonly attachedServices?: AttachedServicesPort,
   ) {}
 
   @Get('removal-preview')
@@ -95,12 +96,49 @@ export class AppRemovalController {
    */
   private async previewOrNothing(
     id: string,
+    confirmed: string[] | undefined,
   ): Promise<RemovalPreviewDto | null> {
     try {
-      return await this.preview.preview(id);
+      return await this.preview.preview(id, confirmed);
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Read from the operation, which records what it takes and what it leaves;
+   * the preview only adds what it knows about each.
+   */
+  private whatGoes(
+    operation: Pick<InfrastructureOperationEntity, 'metadata'>,
+    before: RemovalPreviewDto | null,
+  ): Pick<
+    AppRemovalResponseDto,
+    'attachedServicesRemoved' | 'dataWarning' | 'keptNote'
+  > {
+    const offerByName = new Map(
+      (before?.snapshotOffer ?? []).map((o) => [o.serviceName, o]),
+    );
+    const kept = servicesKeptBy(operation);
+    return {
+      attachedServicesRemoved: servicesTakenBy(operation).map(
+        (r): RemovalSnapshotOfferDto =>
+          offerByName.get(r.name) ?? {
+            serviceName: r.name,
+            block: r.block,
+            installId: r.catalogInstallId,
+            applicationId: r.bbApplicationId ?? '',
+            applicationName: r.name,
+            engine: null,
+            snapshotEndpoint: null,
+            sentence:
+              `"${r.name}" (${r.block}) is removed with this application. ` +
+              `Its data goes with it.`,
+          },
+      ),
+      dataWarning: before?.dataWarning ?? null,
+      keptNote: kept.length ? kept.map(whyItStays).join(' ') : null,
+    };
   }
 
   @Delete('install')
@@ -110,7 +148,8 @@ export class AppRemovalController {
     bind: ['id'],
     sentence:
       'remove application {id} for good — every application installed alongside ' +
-      'it, if it came from the catalog — and the data all of them hold',
+      'it, if it came from the catalog — with the databases created for them ' +
+      'and the data all of them hold',
   })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
@@ -120,16 +159,21 @@ export class AppRemovalController {
       'install (every component); a standalone application removes itself. ' +
       'A removal already underway is reported as such instead of being ' +
       'started again — the components of one install all go together, so a ' +
-      'second call for a sibling component must not queue a second uninstall.',
+      'second call for a sibling component must not queue a second uninstall. ' +
+      'Databases and other services created only for it go too, with their ' +
+      'data; one that another application uses stays.',
   })
   @ApiParam({ name: 'id', description: 'Application ID' })
+  @ApiQuery(SERVICES_SHOWN_QUERY)
   @ApiResponse({ status: 202, type: AppRemovalResponseDto })
   @ApiResponse({ status: 404, description: 'Application not found' })
   async remove(
     @Param('id') id: string,
     @Req() req: Request,
+    @Query('services') services?: string,
   ): Promise<AppRemovalResponseDto> {
     const userId = (req.user as AuthenticatedUser | undefined)?.userId;
+    const shown = { services: servicesShown(services) };
     const app = await this.applications.findById(id);
     const install = await this.installer.findInstallByApplicationId(
       id,
@@ -143,46 +187,24 @@ export class AppRemovalController {
       // prevent — but a preview that cannot be produced must never be what
       // makes a removal impossible, so it degrades to "unknown" instead of
       // throwing.
-      const before = await this.previewOrNothing(id);
-      const operation = await this.deploy.deleteApplication(id, userId);
-      const removed = this.attachedServices
-        ? await this.attachedServices.detachAll(id, userId)
-        : [];
-      const offerByName = new Map(
-        (before?.snapshotOffer ?? []).map((o) => [o.serviceName, o]),
-      );
+      const before = await this.previewOrNothing(id, shown.services);
+      const operation = await this.deploy.deleteApplication(id, userId, shown);
       return {
         removed: 'application',
         operationId: operation.id,
         status: operation.status,
         done: false,
         label: `Delete ${app.name}`,
-        // Built from what was ACTUALLY detached, enriched by the preview where
-        // there is one: the list must not shrink because a cluster was
-        // unreachable a second earlier.
-        attachedServicesRemoved: removed.map(
-          (r): RemovalSnapshotOfferDto =>
-            offerByName.get(r.name) ?? {
-              serviceName: r.name,
-              block: r.block,
-              applicationId: r.bbApplicationId ?? '',
-              applicationName: r.name,
-              engine: null,
-              snapshotEndpoint: null,
-              sentence:
-                `"${r.name}" (${r.block}) was removed with this application. ` +
-                `Its data went with it.`,
-            },
-        ),
-        dataWarning: before?.dataWarning ?? null,
+        ...this.whatGoes(operation, before),
       };
     }
 
+    const done = install.status === CatalogInstallStatus.UNINSTALLED;
     if (
-      install.status === CatalogInstallStatus.UNINSTALLING ||
-      install.status === CatalogInstallStatus.UNINSTALLED
+      done ||
+      (install.status === CatalogInstallStatus.UNINSTALLING &&
+        (await this.installer.isUnderway(install)))
     ) {
-      const done = install.status === CatalogInstallStatus.UNINSTALLED;
       return {
         removed: 'catalog-install',
         operationId: install.operationId ?? '',
@@ -190,21 +212,23 @@ export class AppRemovalController {
         done,
         alreadyUnderway: true,
         label: `Uninstall ${install.displayName}`,
-        // A catalog install owns its components outright; nothing was attached
-        // to it through `deploy.services`, which only applications from source
-        // can declare.
         attachedServicesRemoved: [],
       };
     }
 
-    const { operation } = await this.installer.uninstall(install.id, userId);
+    const before = await this.previewOrNothing(id, shown.services);
+    const { operation } = await this.installer.uninstall(
+      install.id,
+      userId,
+      shown,
+    );
     return {
       removed: 'catalog-install',
       operationId: operation.id,
       status: operation.status,
       done: false,
       label: `Uninstall ${install.displayName}`,
-      attachedServicesRemoved: [],
+      ...this.whatGoes(operation, before),
     };
   }
 }

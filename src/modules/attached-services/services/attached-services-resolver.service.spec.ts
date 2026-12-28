@@ -38,6 +38,12 @@ describe('AttachedServicesResolverService', () => {
   function makeHarness(opts?: {
     installStatuses?: CatalogInstallStatus[];
     existingRow?: Record<string, any>;
+    users?: string[];
+    unsure?: string[];
+    detachedBeforeInstall?: boolean;
+    app?: object;
+    /** What the installer finds already in the place of the service. */
+    standing?: Record<string, any>;
   }) {
     const statuses = [
       ...(opts?.installStatuses ?? [CatalogInstallStatus.RUNNING]),
@@ -70,6 +76,10 @@ describe('AttachedServicesResolverService', () => {
     }
 
     const installBuildingBlock = jest.fn(async () => {
+      if (opts?.standing) {
+        installs.set(opts.standing.id, opts.standing);
+        return { install: opts.standing, operation: null, reused: true };
+      }
       const install = {
         id: 'install-new',
         clusterId: CLUSTER,
@@ -79,7 +89,7 @@ describe('AttachedServicesResolverService', () => {
         errorMessage: null as string | null,
       };
       installs.set(install.id, install);
-      return { install, operation: { id: 'op-1' } };
+      return { install, operation: { id: 'op-1' }, reused: false };
     });
 
     let poll = 0;
@@ -114,6 +124,16 @@ describe('AttachedServicesResolverService', () => {
       }),
       markDetached: jest.fn(async () => undefined),
       retire: jest.fn(async () => undefined),
+      recordInstall: jest.fn(async (_id: string, installId: string) => {
+        if (opts?.detachedBeforeInstall) return false;
+        row.catalogInstallId = installId;
+        return true;
+      }),
+      takeOverInstall: jest.fn(async (_id: string, installId: string) => {
+        if (opts?.detachedBeforeInstall) return false;
+        row.catalogInstallId = installId;
+        return true;
+      }),
     };
 
     const blockApp = {
@@ -129,9 +149,24 @@ describe('AttachedServicesResolverService', () => {
       findById: jest.fn(async (id: string) =>
         id === 'bb-app-1'
           ? blockApp
-          : { id: APP, userId: 'u1', projectId: 'team-project' },
+          : {
+              id: APP,
+              userId: 'u1',
+              projectId: 'team-project',
+              ...opts?.app,
+            },
       ),
       update: jest.fn(async () => undefined),
+      isBeingDeleted: jest.fn(async () => false),
+      findByIdsLite: jest.fn(async () => []),
+    };
+    const uninstall = jest.fn();
+    const blockUsage = {
+      usageOf: jest.fn(async () => ({
+        users: opts?.users ?? [],
+        unsure: opts?.unsure ?? [],
+      })),
+      dependenciesOf: jest.fn(async () => []),
     };
 
     const definitionRepo = {
@@ -150,14 +185,17 @@ describe('AttachedServicesResolverService', () => {
     const service = new AttachedServicesResolverService(
       rows as any,
       applicationsRepo as any,
-      { installBuildingBlock, uninstall: jest.fn() } as any,
+      { installBuildingBlock, uninstall } as any,
       installRepo as any,
       definitionRepo as any,
       blockConnectionUrl as any,
       users as any,
+      blockUsage as any,
     );
 
     return {
+      uninstall,
+      blockUsage,
       service,
       rows,
       row,
@@ -185,6 +223,52 @@ describe('AttachedServicesResolverService', () => {
     waitTimeoutMs: 200,
     pollIntervalMs: 1,
   };
+
+  it('installs the block in the temporary instance its application is part of', async () => {
+    const h = makeHarness({
+      app: { stackInstanceId: 'i1', componentName: 'api' },
+    });
+
+    await h.service.reconcile({ ...ctx, services: [dbService] });
+
+    expect(h.installBuildingBlock).toHaveBeenCalledWith(
+      'postgresql',
+      CLUSTER,
+      'u1',
+      'a@b.c',
+      { stackInstanceId: 'i1', componentName: 'api-db' },
+    );
+  });
+
+  describe('in a temporary instance', () => {
+    const app = { stackInstanceId: 'i1', componentName: 'api' };
+    const standing = {
+      id: 'install-standing',
+      clusterId: CLUSTER,
+      status: CatalogInstallStatus.RUNNING,
+      applicationIds: ['bb-app-1'],
+      catalogAppDefinitionId: 'def-postgres',
+    };
+
+    it('takes over the block an earlier declaration of the service left running', async () => {
+      const h = makeHarness({ app, standing });
+      await h.service.reconcile({ ...ctx, services: [dbService] });
+      expect(h.rows.takeOverInstall).toHaveBeenCalledWith(
+        'row-1',
+        'install-standing',
+      );
+      expect(h.rows.recordInstall).not.toHaveBeenCalled();
+      expect(h.row.status).toBe(AttachedServiceStatus.READY);
+    });
+
+    it('does not remove a block it only found when the application is going', async () => {
+      const h = makeHarness({ app, standing, detachedBeforeInstall: true });
+      await expect(
+        h.service.reconcile({ ...ctx, services: [dbService] }),
+      ).rejects.toThrow('being deleted');
+      expect(h.uninstall).not.toHaveBeenCalled();
+    });
+  });
 
   it('installs the block when the application owns none, and wires its env', async () => {
     const h = makeHarness();
@@ -403,6 +487,120 @@ describe('AttachedServicesResolverService', () => {
       expect(
         h.service.collidingEnvNames([dbService], ['DB_HOST', 'PORT']),
       ).toEqual(['DB_HOST']);
+    });
+  });
+
+  describe('when the application is deleted', () => {
+    const owned = {
+      id: 'row-1',
+      applicationId: APP,
+      name: 'db',
+      block: 'postgresql',
+      status: AttachedServiceStatus.READY,
+      catalogInstallId: 'install-1',
+      bbApplicationId: 'bb-app-1',
+    };
+
+    it('takes its database with it', async () => {
+      const h = makeHarness({ existingRow: { ...owned } });
+      const left = await h.service.detachAll(APP, ['install-1'], 'u1');
+      expect(h.uninstall).toHaveBeenCalledWith('install-1', 'u1');
+      expect(h.rows.markDetached).toHaveBeenCalledWith('row-1');
+      expect(left).toEqual([]);
+    });
+
+    it('never removes a database another application uses', async () => {
+      const h = makeHarness({
+        existingRow: { ...owned },
+        users: ['reports'],
+      });
+      const [kept] = await h.service.detachAll(APP, ['install-1']);
+      expect(h.uninstall).not.toHaveBeenCalled();
+      expect(h.rows.markDetached).toHaveBeenCalledWith('row-1');
+      expect(kept.keptFor).toEqual(['reports']);
+    });
+
+    it('leaves one it cannot be sure about, and says why', async () => {
+      const h = makeHarness({
+        existingRow: { ...owned },
+        unsure: ['a secret value of reports could not be read'],
+      });
+      const [left] = await h.service.detachAll(APP, ['install-1']);
+      expect(h.uninstall).not.toHaveBeenCalled();
+      expect(left.unsure).toHaveLength(1);
+    });
+
+    it('leaves one that was not part of what was confirmed', async () => {
+      const h = makeHarness({ existingRow: { ...owned } });
+      const [left] = await h.service.detachAll(APP, []);
+      expect(h.uninstall).not.toHaveBeenCalled();
+      expect(h.rows.markDetached).toHaveBeenCalledWith('row-1');
+      expect(left.heldBack).toBe(true);
+    });
+
+    it('does not take one whose install is not on record for gone', async () => {
+      const h = makeHarness({ existingRow: { ...owned } });
+      h.installRepo.findById.mockResolvedValue(null);
+      h.applicationsRepo.findByIdsLite.mockResolvedValue([
+        { id: 'bb-app-1', name: 'pg' },
+      ] as never);
+      const [service] = await h.service.servicesRemovedWith(APP);
+      expect(service.unsure).toHaveLength(1);
+      h.applicationsRepo.findByIdsLite.mockResolvedValue([]);
+      expect(await h.service.servicesRemovedWith(APP)).toEqual([]);
+    });
+
+    it('keeps the record when the removal could not be started', async () => {
+      const h = makeHarness({ existingRow: { ...owned } });
+      h.uninstall.mockRejectedValue(new Error('queue unavailable'));
+      await expect(h.service.detachAll(APP, ['install-1'])).rejects.toThrow(
+        'queue',
+      );
+      expect(h.rows.markDetached).not.toHaveBeenCalled();
+    });
+
+    it('also takes the databases of the catalog app it was the last part of', async () => {
+      const h = makeHarness({ existingRow: { ...owned } });
+      h.rows.listByApplication.mockResolvedValue([]);
+      h.applicationsRepo.findById.mockResolvedValue({
+        id: APP,
+        metadata: { catalogInstallId: 'install-1' },
+      } as never);
+      h.blockUsage.dependenciesOf.mockResolvedValue([
+        {
+          name: 'Postgres',
+          block: 'postgresql',
+          catalogInstallId: 'dep-1',
+          bbApplicationId: null,
+          keptFor: [],
+          unsure: [],
+        },
+      ] as never);
+      h.installRepo.findById.mockResolvedValue({
+        id: 'install-1',
+        status: CatalogInstallStatus.RUNNING,
+        applicationIds: [APP],
+      });
+      await h.service.detachAll(APP, ['dep-1'], 'u1');
+      expect(h.uninstall).toHaveBeenCalledWith('dep-1', 'u1');
+      expect(h.rows.markDetached).not.toHaveBeenCalled();
+    });
+
+    it('takes back the database a deploy was installing for it', async () => {
+      const h = makeHarness({ detachedBeforeInstall: true });
+      await expect(
+        h.service.reconcile({ ...ctx, services: [dbService] }),
+      ).rejects.toThrow(/being deleted/);
+      expect(h.uninstall).toHaveBeenCalledWith('install-new', 'u1');
+    });
+
+    it('installs nothing for an application already going', async () => {
+      const h = makeHarness();
+      h.applicationsRepo.isBeingDeleted.mockResolvedValue(true);
+      await expect(
+        h.service.reconcile({ ...ctx, services: [dbService] }),
+      ).rejects.toThrow(/being deleted/);
+      expect(h.installBuildingBlock).not.toHaveBeenCalled();
     });
   });
 });

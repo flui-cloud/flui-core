@@ -256,7 +256,7 @@ export const TOPOLOGY_TOOLS: ToolDef[] = [
     },
     run: async (args, ctx): Promise<TopologyRead> => {
       const topology = await ctx.api.get<Snapshot>(
-        `/topology${args.system ? '?system=1' : ''}`,
+        `/topology?stacks=true${args.system ? '&system=1' : ''}`,
       );
       return { focus: focusOf(topology, args), topology };
     },

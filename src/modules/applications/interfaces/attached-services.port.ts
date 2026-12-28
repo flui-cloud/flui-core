@@ -50,6 +50,20 @@ export interface AttachedServiceRecord {
   bbApplicationId: string | null;
 }
 
+/** What a removal does with one service. */
+export interface AttachedServiceRemoval
+  extends Pick<
+    AttachedServiceRecord,
+    'id' | 'name' | 'block' | 'catalogInstallId' | 'bbApplicationId'
+  > {
+  /** Applications that use it too: then it is left running, data included. */
+  keptFor: string[];
+  /** What kept Flui from knowing whether anybody does: then it is left too. */
+  unsure: string[];
+  /** It was not among what a person confirmed: then it is left as well. */
+  heldBack?: boolean;
+}
+
 export interface AttachedServicesReconcileContext {
   applicationId: string;
   clusterId: string;
@@ -97,12 +111,21 @@ export interface AttachedServicesPort {
   attachmentsOf(applicationId: string): Promise<AttachedServiceRecord[]>;
 
   /**
-   * Uninstall every block an application attached, and mark the rows detached.
-   * Returns what it started, so a removal can report it instead of taking the
-   * data away silently.
+   * The services that go when this application is deleted, and those of them
+   * that stay because another application uses them, or may.
+   */
+  servicesRemovedWith(applicationId: string): Promise<AttachedServiceRemoval[]>;
+
+  /**
+   * Uninstall the services of an application that is gone, and mark its rows
+   * detached. Who uses each is read again here: only one that nobody uses and
+   * that was `confirmed`, by its install id, is removed. Answers with the ones
+   * left. Safe to repeat: a row is released only once its uninstall was
+   * accepted, so a failure here leaves the deletion open.
    */
   detachAll(
     applicationId: string,
+    confirmed: string[],
     userId?: string,
-  ): Promise<AttachedServiceRecord[]>;
+  ): Promise<AttachedServiceRemoval[]>;
 }

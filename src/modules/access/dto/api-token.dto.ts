@@ -1,4 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { CredentialPurpose } from '../enums/credential-purpose.enum';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 import { CredentialType } from '../../management/entities/credentials.entity';
 
 export class ApiTokenDto {
@@ -20,6 +22,13 @@ export class ApiTokenDto {
     example: CredentialType.API_KEY,
   })
   credential_type: CredentialType;
+
+  @ApiProperty({
+    description: 'What this credential is used for',
+    enum: CredentialPurpose,
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  purpose: CredentialPurpose;
 
   @ApiProperty({
     description: 'Label for this credential',

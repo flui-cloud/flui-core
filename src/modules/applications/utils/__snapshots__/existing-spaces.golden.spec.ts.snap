@@ -1,0 +1,2498 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`the spaces that existed before temporary instances an application as a StatefulSet with companions of a guest 1`] = `
+"apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+data:
+  PLAIN: "1"
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-secret
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+type: Opaque
+data:
+  HIDDEN: "eA=="
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-svc
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-headless
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+spec:
+  clusterIP: None
+  selector:
+    app: web
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: web
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+  annotations:
+    "flui.cloud/revision": "0"
+spec:
+  serviceName: web-headless
+  replicas: 2
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  # Uninstalling an application takes its data with it; scaling in
+  # is reversible, so a claim outlives the replica that used it.
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Delete
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+      annotations:
+        "flui.cloud/config-hash": "dde5a9f509ba2685"
+        "flui.cloud/env-hash": "ec54265eedfd2381"
+        "kubernetes.io/egress-bandwidth": "20M"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      priorityClassName: flui-app-data
+
+
+      containers:
+        - name: web
+          image: "nginx:1"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PLAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: web-config
+                  key: PLAIN
+            - name: HIDDEN
+              valueFrom:
+                secretKeyRef:
+                  name: web-secret
+                  key: HIDDEN
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+
+
+          volumeMounts:
+            - name: data
+              mountPath: /data
+        - name: shipper
+          image: "shipper:1"
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "32Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: flui-local
+        resources:
+          requests:
+            storage: 1Gi
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: web-nightly
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+    "flui.cloud/resource": "scheduled-job"
+    "flui.cloud/scheduled-job": "nightly"
+  annotations:
+    flui.cloud/scheduled-job: "web-nightly"
+spec:
+  schedule: "0 3 * * *"
+
+  concurrencyPolicy: Forbid
+  suspend: false
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 120
+  jobTemplate:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+        "flui.cloud/resource": "scheduled-job"
+        "flui.cloud/scheduled-job": "nightly"
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            "app": "web"
+            "app.kubernetes.io/name": "web"
+            "app.kubernetes.io/managed-by": "flui-cloud"
+            "app.kubernetes.io/instance": "web"
+            "flui-app-id": "11111111-1111-4111-8111-111111111111"
+            "flui.cloud/app-kind": "undefined"
+            "flui.cloud/resource": "scheduled-job"
+            "flui.cloud/scheduled-job": "nightly"
+        spec:
+          restartPolicy: Never
+          priorityClassName: flui-app-data
+          automountServiceAccountToken: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+
+          containers:
+            - name: web
+              image: "nginx:1"
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              command: ["/bin/sh", "-c"]
+              args:
+                - "true"
+              env:
+                - name: PLAIN
+                  valueFrom:
+                    configMapKeyRef:
+                      name: web-config
+                      key: PLAIN
+                - name: HIDDEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: web-secret
+                      key: HIDDEN
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "128Mi"
+
+                limits:
+                  cpu: "1"
+                  memory: "512Mi"
+
+"
+`;
+
+exports[`the spaces that existed before temporary instances an application as a StatefulSet with companions permanent 1`] = `
+"apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+data:
+  PLAIN: "1"
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-secret
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+type: Opaque
+data:
+  HIDDEN: "eA=="
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-svc
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-headless
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+spec:
+  clusterIP: None
+  selector:
+    app: web
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: web
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+  annotations:
+    "flui.cloud/revision": "0"
+spec:
+  serviceName: web-headless
+  replicas: 2
+  podManagementPolicy: OrderedReady
+  updateStrategy:
+    type: RollingUpdate
+  # Uninstalling an application takes its data with it; scaling in
+  # is reversible, so a claim outlives the replica that used it.
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Delete
+    whenScaled: Retain
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+      annotations:
+        "flui.cloud/config-hash": "dde5a9f509ba2685"
+        "flui.cloud/env-hash": "ec54265eedfd2381"
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      priorityClassName: flui-app-data
+
+
+      containers:
+        - name: web
+          image: "nginx:1"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PLAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: web-config
+                  key: PLAIN
+            - name: HIDDEN
+              valueFrom:
+                secretKeyRef:
+                  name: web-secret
+                  key: HIDDEN
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+
+
+          volumeMounts:
+            - name: data
+              mountPath: /data
+        - name: shipper
+          image: "shipper:1"
+          resources:
+            requests:
+              cpu: "10m"
+              memory: "32Mi"
+            limits:
+              cpu: "250m"
+              memory: "256Mi"
+
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        storageClassName: flui-local
+        resources:
+          requests:
+            storage: 1Gi
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: web-nightly
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+    "flui.cloud/resource": "scheduled-job"
+    "flui.cloud/scheduled-job": "nightly"
+  annotations:
+    flui.cloud/scheduled-job: "web-nightly"
+spec:
+  schedule: "0 3 * * *"
+
+  concurrencyPolicy: Forbid
+  suspend: false
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 120
+  jobTemplate:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+        "flui.cloud/resource": "scheduled-job"
+        "flui.cloud/scheduled-job": "nightly"
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            "app": "web"
+            "app.kubernetes.io/name": "web"
+            "app.kubernetes.io/managed-by": "flui-cloud"
+            "app.kubernetes.io/instance": "web"
+            "flui-app-id": "11111111-1111-4111-8111-111111111111"
+            "flui.cloud/app-kind": "undefined"
+            "flui.cloud/resource": "scheduled-job"
+            "flui.cloud/scheduled-job": "nightly"
+        spec:
+          restartPolicy: Never
+          priorityClassName: flui-app-data
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+
+          containers:
+            - name: web
+              image: "nginx:1"
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+              command: ["/bin/sh", "-c"]
+              args:
+                - "true"
+              env:
+                - name: PLAIN
+                  valueFrom:
+                    configMapKeyRef:
+                      name: web-config
+                      key: PLAIN
+                - name: HIDDEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: web-secret
+                      key: HIDDEN
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "128Mi"
+
+                limits:
+                  cpu: "1"
+                  memory: "512Mi"
+
+"
+`;
+
+exports[`the spaces that existed before temporary instances an application plain of a guest 1`] = `
+"apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+data:
+  PLAIN: "1"
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-secret
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+type: Opaque
+data:
+  HIDDEN: "eA=="
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-svc
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+  annotations:
+    "flui.cloud/revision": "0"
+spec:
+  replicas: 2
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+      annotations:
+        "flui.cloud/config-hash": "c54cab8d3f8ead2b"
+        "flui.cloud/env-hash": "ec54265eedfd2381"
+        "kubernetes.io/egress-bandwidth": "20M"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: web
+
+
+      containers:
+        - name: web
+          image: "nginx:1"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - NET_RAW
+
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PLAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: web-config
+                  key: PLAIN
+            - name: HIDDEN
+              valueFrom:
+                secretKeyRef:
+                  name: web-secret
+                  key: HIDDEN
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+
+
+
+
+
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: web-nightly
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+    "flui.cloud/resource": "scheduled-job"
+    "flui.cloud/scheduled-job": "nightly"
+  annotations:
+    flui.cloud/scheduled-job: "web-nightly"
+spec:
+  schedule: "0 3 * * *"
+
+  concurrencyPolicy: Forbid
+  suspend: false
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 120
+  jobTemplate:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+        "flui.cloud/resource": "scheduled-job"
+        "flui.cloud/scheduled-job": "nightly"
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            "app": "web"
+            "app.kubernetes.io/name": "web"
+            "app.kubernetes.io/managed-by": "flui-cloud"
+            "app.kubernetes.io/instance": "web"
+            "flui-app-id": "11111111-1111-4111-8111-111111111111"
+            "flui.cloud/app-kind": "undefined"
+            "flui.cloud/resource": "scheduled-job"
+            "flui.cloud/scheduled-job": "nightly"
+        spec:
+          restartPolicy: Never
+
+          automountServiceAccountToken: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+
+          containers:
+            - name: web
+              image: "nginx:1"
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - NET_RAW
+              command: ["/bin/sh", "-c"]
+              args:
+                - "true"
+              env:
+                - name: PLAIN
+                  valueFrom:
+                    configMapKeyRef:
+                      name: web-config
+                      key: PLAIN
+                - name: HIDDEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: web-secret
+                      key: HIDDEN
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "128Mi"
+
+                limits:
+                  cpu: "1"
+                  memory: "512Mi"
+
+"
+`;
+
+exports[`the spaces that existed before temporary instances an application plain permanent 1`] = `
+"apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+data:
+  PLAIN: "1"
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-secret
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+type: Opaque
+data:
+  HIDDEN: "eA=="
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-svc
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+  annotations:
+    "flui.cloud/revision": "0"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+      annotations:
+        "flui.cloud/config-hash": "c54cab8d3f8ead2b"
+        "flui.cloud/env-hash": "ec54265eedfd2381"
+    spec:
+
+
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: web
+
+
+      containers:
+        - name: web
+          image: "nginx:1"
+          imagePullPolicy: IfNotPresent
+
+
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PLAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: web-config
+                  key: PLAIN
+            - name: HIDDEN
+              valueFrom:
+                secretKeyRef:
+                  name: web-secret
+                  key: HIDDEN
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+
+
+
+
+
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: web-nightly
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+    "flui.cloud/resource": "scheduled-job"
+    "flui.cloud/scheduled-job": "nightly"
+  annotations:
+    flui.cloud/scheduled-job: "web-nightly"
+spec:
+  schedule: "0 3 * * *"
+
+  concurrencyPolicy: Forbid
+  suspend: false
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 120
+  jobTemplate:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+        "flui.cloud/resource": "scheduled-job"
+        "flui.cloud/scheduled-job": "nightly"
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            "app": "web"
+            "app.kubernetes.io/name": "web"
+            "app.kubernetes.io/managed-by": "flui-cloud"
+            "app.kubernetes.io/instance": "web"
+            "flui-app-id": "11111111-1111-4111-8111-111111111111"
+            "flui.cloud/app-kind": "undefined"
+            "flui.cloud/resource": "scheduled-job"
+            "flui.cloud/scheduled-job": "nightly"
+        spec:
+          restartPolicy: Never
+
+
+
+          containers:
+            - name: web
+              image: "nginx:1"
+              imagePullPolicy: IfNotPresent
+
+              command: ["/bin/sh", "-c"]
+              args:
+                - "true"
+              env:
+                - name: PLAIN
+                  valueFrom:
+                    configMapKeyRef:
+                      name: web-config
+                      key: PLAIN
+                - name: HIDDEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: web-secret
+                      key: HIDDEN
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "128Mi"
+
+                limits:
+                  cpu: "1"
+                  memory: "512Mi"
+
+"
+`;
+
+exports[`the spaces that existed before temporary instances an application with a UDP port and volumes of a guest 1`] = `
+"apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+data:
+  PLAIN: "1"
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-secret
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+type: Opaque
+data:
+  HIDDEN: "eA=="
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: web-data
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-svc
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+  annotations:
+    "flui.cloud/revision": "0"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+      annotations:
+        "flui.cloud/config-hash": "dde5a9f509ba2685"
+        "flui.cloud/env-hash": "ec54265eedfd2381"
+        "kubernetes.io/egress-bandwidth": "20M"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      priorityClassName: flui-app-data
+
+
+
+      containers:
+        - name: web
+          image: "nginx:1"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - NET_RAW
+
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+          env:
+            - name: PLAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: web-config
+                  key: PLAIN
+            - name: HIDDEN
+              valueFrom:
+                secretKeyRef:
+                  name: web-secret
+                  key: HIDDEN
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+
+
+          volumeMounts:
+            - name: data
+              mountPath: /data
+
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: web-data
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: web-nightly
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+    "flui.cloud/resource": "scheduled-job"
+    "flui.cloud/scheduled-job": "nightly"
+  annotations:
+    flui.cloud/scheduled-job: "web-nightly"
+spec:
+  schedule: "0 3 * * *"
+
+  concurrencyPolicy: Forbid
+  suspend: false
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 120
+  jobTemplate:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+        "flui.cloud/resource": "scheduled-job"
+        "flui.cloud/scheduled-job": "nightly"
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            "app": "web"
+            "app.kubernetes.io/name": "web"
+            "app.kubernetes.io/managed-by": "flui-cloud"
+            "app.kubernetes.io/instance": "web"
+            "flui-app-id": "11111111-1111-4111-8111-111111111111"
+            "flui.cloud/app-kind": "undefined"
+            "flui.cloud/resource": "scheduled-job"
+            "flui.cloud/scheduled-job": "nightly"
+        spec:
+          restartPolicy: Never
+          priorityClassName: flui-app-data
+          automountServiceAccountToken: false
+          securityContext:
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            runAsUser: 1000
+            seccompProfile:
+              type: RuntimeDefault
+
+          containers:
+            - name: web
+              image: "nginx:1"
+              imagePullPolicy: IfNotPresent
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - NET_RAW
+              command: ["/bin/sh", "-c"]
+              args:
+                - "true"
+              env:
+                - name: PLAIN
+                  valueFrom:
+                    configMapKeyRef:
+                      name: web-config
+                      key: PLAIN
+                - name: HIDDEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: web-secret
+                      key: HIDDEN
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "128Mi"
+
+                limits:
+                  cpu: "1"
+                  memory: "512Mi"
+
+"
+`;
+
+exports[`the spaces that existed before temporary instances an application with a UDP port and volumes permanent 1`] = `
+"apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: web-config
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+data:
+  PLAIN: "1"
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: web-secret
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+type: Opaque
+data:
+  HIDDEN: "eA=="
+
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: web-data
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-svc
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+spec:
+  selector:
+    app: web
+  ports:
+    - port: 8080
+      targetPort: 8080
+      protocol: TCP
+  type: ClusterIP
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+  annotations:
+    "flui.cloud/revision": "0"
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+      annotations:
+        "flui.cloud/config-hash": "dde5a9f509ba2685"
+        "flui.cloud/env-hash": "ec54265eedfd2381"
+    spec:
+      securityContext:
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        runAsUser: 1000
+      priorityClassName: flui-app-data
+
+
+
+      containers:
+        - name: web
+          image: "nginx:1"
+          imagePullPolicy: IfNotPresent
+
+
+          ports:
+            - containerPort: 8080
+              protocol: TCP
+            - name: game
+              containerPort: 10001
+              hostPort: 10001
+              protocol: UDP
+          env:
+            - name: PLAIN
+              valueFrom:
+                configMapKeyRef:
+                  name: web-config
+                  key: PLAIN
+            - name: HIDDEN
+              valueFrom:
+                secretKeyRef:
+                  name: web-secret
+                  key: HIDDEN
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+
+
+          volumeMounts:
+            - name: data
+              mountPath: /data
+
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: web-data
+
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: web-nightly
+  namespace: p-team
+  labels:
+    "app": "web"
+    "app.kubernetes.io/name": "web"
+    "app.kubernetes.io/managed-by": "flui-cloud"
+    "app.kubernetes.io/instance": "web"
+    "flui-app-id": "11111111-1111-4111-8111-111111111111"
+    "flui.cloud/app-kind": "undefined"
+    "flui.cloud/resource": "scheduled-job"
+    "flui.cloud/scheduled-job": "nightly"
+  annotations:
+    flui.cloud/scheduled-job: "web-nightly"
+spec:
+  schedule: "0 3 * * *"
+
+  concurrencyPolicy: Forbid
+  suspend: false
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 120
+  jobTemplate:
+    metadata:
+      labels:
+        "app": "web"
+        "app.kubernetes.io/name": "web"
+        "app.kubernetes.io/managed-by": "flui-cloud"
+        "app.kubernetes.io/instance": "web"
+        "flui-app-id": "11111111-1111-4111-8111-111111111111"
+        "flui.cloud/app-kind": "undefined"
+        "flui.cloud/resource": "scheduled-job"
+        "flui.cloud/scheduled-job": "nightly"
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            "app": "web"
+            "app.kubernetes.io/name": "web"
+            "app.kubernetes.io/managed-by": "flui-cloud"
+            "app.kubernetes.io/instance": "web"
+            "flui-app-id": "11111111-1111-4111-8111-111111111111"
+            "flui.cloud/app-kind": "undefined"
+            "flui.cloud/resource": "scheduled-job"
+            "flui.cloud/scheduled-job": "nightly"
+        spec:
+          restartPolicy: Never
+          priorityClassName: flui-app-data
+          securityContext:
+            fsGroup: 1000
+            fsGroupChangePolicy: OnRootMismatch
+            runAsUser: 1000
+
+          containers:
+            - name: web
+              image: "nginx:1"
+              imagePullPolicy: IfNotPresent
+
+              command: ["/bin/sh", "-c"]
+              args:
+                - "true"
+              env:
+                - name: PLAIN
+                  valueFrom:
+                    configMapKeyRef:
+                      name: web-config
+                      key: PLAIN
+                - name: HIDDEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: web-secret
+                      key: HIDDEN
+              resources:
+                requests:
+                  cpu: "100m"
+                  memory: "128Mi"
+
+                limits:
+                  cpu: "1"
+                  memory: "512Mi"
+
+"
+`;
+
+exports[`the spaces that existed before temporary instances the limits and the fence of a guest area 1`] = `
+"apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: sandbox-quota
+  namespace: p-guest
+  labels:
+    app.kubernetes.io/managed-by: flui
+    flui.cloud/sandbox: "true"
+  annotations:
+    flui.cloud/quota-fingerprint: "55f0892df43c9d3a"
+spec:
+  hard:
+    requests.cpu: "100m"
+    limits.cpu: "1500m"
+    requests.memory: "256Mi"
+    limits.memory: "1Gi"
+    requests.storage: "12Gi"
+    requests.ephemeral-storage: "4Gi"
+    limits.ephemeral-storage: "8Gi"
+    pods: "12"
+    services: "12"
+    persistentvolumeclaims: "8"
+    services.nodeports: "0"
+    services.loadbalancers: "0"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: sandbox-limits
+  namespace: p-guest
+  labels:
+    app.kubernetes.io/managed-by: flui
+    flui.cloud/sandbox: "true"
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: "250m"
+        memory: "256Mi"
+        ephemeral-storage: "1Gi"
+      defaultRequest:
+        cpu: "10m"
+        memory: "32Mi"
+        ephemeral-storage: "64Mi"
+      max:
+        cpu: "1"
+        memory: "512Mi"
+        ephemeral-storage: "4Gi"
+    - type: PersistentVolumeClaim
+      max:
+        storage: "12Gi"
+"
+`;
+
+exports[`the spaces that existed before temporary instances the limits and the fence of a guest area 2`] = `
+"apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-isolation
+  namespace: p-guest
+  labels:
+    app.kubernetes.io/managed-by: flui
+    flui.cloud/sandbox: "true"
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Traffic from the ingress controller, and from this tenancy to itself.
+    - from:
+        - podSelector: {}
+        # Kept, and a no-op while Traefik is host-networked: it becomes the
+        # precise rule again the day it stops being.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+        - ipBlock:
+            cidr: 10.42.0.0/31
+        - ipBlock:
+            cidr: 10.42.1.0/31
+        - ipBlock:
+            cidr: 10.42.2.0/31
+        - ipBlock:
+            cidr: 10.42.3.0/31
+        - ipBlock:
+            cidr: 10.42.4.0/31
+        - ipBlock:
+            cidr: 10.42.5.0/31
+        - ipBlock:
+            cidr: 10.42.6.0/31
+        - ipBlock:
+            cidr: 10.42.7.0/31
+        - ipBlock:
+            cidr: 10.42.8.0/31
+        - ipBlock:
+            cidr: 10.42.9.0/31
+        - ipBlock:
+            cidr: 10.42.10.0/31
+        - ipBlock:
+            cidr: 10.42.11.0/31
+        - ipBlock:
+            cidr: 10.42.12.0/31
+        - ipBlock:
+            cidr: 10.42.13.0/31
+        - ipBlock:
+            cidr: 10.42.14.0/31
+        - ipBlock:
+            cidr: 10.42.15.0/31
+        - ipBlock:
+            cidr: 10.42.16.0/31
+        - ipBlock:
+            cidr: 10.42.17.0/31
+        - ipBlock:
+            cidr: 10.42.18.0/31
+        - ipBlock:
+            cidr: 10.42.19.0/31
+        - ipBlock:
+            cidr: 10.42.20.0/31
+        - ipBlock:
+            cidr: 10.42.21.0/31
+        - ipBlock:
+            cidr: 10.42.22.0/31
+        - ipBlock:
+            cidr: 10.42.23.0/31
+        - ipBlock:
+            cidr: 10.42.24.0/31
+        - ipBlock:
+            cidr: 10.42.25.0/31
+        - ipBlock:
+            cidr: 10.42.26.0/31
+        - ipBlock:
+            cidr: 10.42.27.0/31
+        - ipBlock:
+            cidr: 10.42.28.0/31
+        - ipBlock:
+            cidr: 10.42.29.0/31
+        - ipBlock:
+            cidr: 10.42.30.0/31
+        - ipBlock:
+            cidr: 10.42.31.0/31
+        - ipBlock:
+            cidr: 10.42.32.0/31
+        - ipBlock:
+            cidr: 10.42.33.0/31
+        - ipBlock:
+            cidr: 10.42.34.0/31
+        - ipBlock:
+            cidr: 10.42.35.0/31
+        - ipBlock:
+            cidr: 10.42.36.0/31
+        - ipBlock:
+            cidr: 10.42.37.0/31
+        - ipBlock:
+            cidr: 10.42.38.0/31
+        - ipBlock:
+            cidr: 10.42.39.0/31
+        - ipBlock:
+            cidr: 10.42.40.0/31
+        - ipBlock:
+            cidr: 10.42.41.0/31
+        - ipBlock:
+            cidr: 10.42.42.0/31
+        - ipBlock:
+            cidr: 10.42.43.0/31
+        - ipBlock:
+            cidr: 10.42.44.0/31
+        - ipBlock:
+            cidr: 10.42.45.0/31
+        - ipBlock:
+            cidr: 10.42.46.0/31
+        - ipBlock:
+            cidr: 10.42.47.0/31
+        - ipBlock:
+            cidr: 10.42.48.0/31
+        - ipBlock:
+            cidr: 10.42.49.0/31
+        - ipBlock:
+            cidr: 10.42.50.0/31
+        - ipBlock:
+            cidr: 10.42.51.0/31
+        - ipBlock:
+            cidr: 10.42.52.0/31
+        - ipBlock:
+            cidr: 10.42.53.0/31
+        - ipBlock:
+            cidr: 10.42.54.0/31
+        - ipBlock:
+            cidr: 10.42.55.0/31
+        - ipBlock:
+            cidr: 10.42.56.0/31
+        - ipBlock:
+            cidr: 10.42.57.0/31
+        - ipBlock:
+            cidr: 10.42.58.0/31
+        - ipBlock:
+            cidr: 10.42.59.0/31
+        - ipBlock:
+            cidr: 10.42.60.0/31
+        - ipBlock:
+            cidr: 10.42.61.0/31
+        - ipBlock:
+            cidr: 10.42.62.0/31
+        - ipBlock:
+            cidr: 10.42.63.0/31
+        - ipBlock:
+            cidr: 10.42.64.0/31
+        - ipBlock:
+            cidr: 10.42.65.0/31
+        - ipBlock:
+            cidr: 10.42.66.0/31
+        - ipBlock:
+            cidr: 10.42.67.0/31
+        - ipBlock:
+            cidr: 10.42.68.0/31
+        - ipBlock:
+            cidr: 10.42.69.0/31
+        - ipBlock:
+            cidr: 10.42.70.0/31
+        - ipBlock:
+            cidr: 10.42.71.0/31
+        - ipBlock:
+            cidr: 10.42.72.0/31
+        - ipBlock:
+            cidr: 10.42.73.0/31
+        - ipBlock:
+            cidr: 10.42.74.0/31
+        - ipBlock:
+            cidr: 10.42.75.0/31
+        - ipBlock:
+            cidr: 10.42.76.0/31
+        - ipBlock:
+            cidr: 10.42.77.0/31
+        - ipBlock:
+            cidr: 10.42.78.0/31
+        - ipBlock:
+            cidr: 10.42.79.0/31
+        - ipBlock:
+            cidr: 10.42.80.0/31
+        - ipBlock:
+            cidr: 10.42.81.0/31
+        - ipBlock:
+            cidr: 10.42.82.0/31
+        - ipBlock:
+            cidr: 10.42.83.0/31
+        - ipBlock:
+            cidr: 10.42.84.0/31
+        - ipBlock:
+            cidr: 10.42.85.0/31
+        - ipBlock:
+            cidr: 10.42.86.0/31
+        - ipBlock:
+            cidr: 10.42.87.0/31
+        - ipBlock:
+            cidr: 10.42.88.0/31
+        - ipBlock:
+            cidr: 10.42.89.0/31
+        - ipBlock:
+            cidr: 10.42.90.0/31
+        - ipBlock:
+            cidr: 10.42.91.0/31
+        - ipBlock:
+            cidr: 10.42.92.0/31
+        - ipBlock:
+            cidr: 10.42.93.0/31
+        - ipBlock:
+            cidr: 10.42.94.0/31
+        - ipBlock:
+            cidr: 10.42.95.0/31
+        - ipBlock:
+            cidr: 10.42.96.0/31
+        - ipBlock:
+            cidr: 10.42.97.0/31
+        - ipBlock:
+            cidr: 10.42.98.0/31
+        - ipBlock:
+            cidr: 10.42.99.0/31
+        - ipBlock:
+            cidr: 10.42.100.0/31
+        - ipBlock:
+            cidr: 10.42.101.0/31
+        - ipBlock:
+            cidr: 10.42.102.0/31
+        - ipBlock:
+            cidr: 10.42.103.0/31
+        - ipBlock:
+            cidr: 10.42.104.0/31
+        - ipBlock:
+            cidr: 10.42.105.0/31
+        - ipBlock:
+            cidr: 10.42.106.0/31
+        - ipBlock:
+            cidr: 10.42.107.0/31
+        - ipBlock:
+            cidr: 10.42.108.0/31
+        - ipBlock:
+            cidr: 10.42.109.0/31
+        - ipBlock:
+            cidr: 10.42.110.0/31
+        - ipBlock:
+            cidr: 10.42.111.0/31
+        - ipBlock:
+            cidr: 10.42.112.0/31
+        - ipBlock:
+            cidr: 10.42.113.0/31
+        - ipBlock:
+            cidr: 10.42.114.0/31
+        - ipBlock:
+            cidr: 10.42.115.0/31
+        - ipBlock:
+            cidr: 10.42.116.0/31
+        - ipBlock:
+            cidr: 10.42.117.0/31
+        - ipBlock:
+            cidr: 10.42.118.0/31
+        - ipBlock:
+            cidr: 10.42.119.0/31
+        - ipBlock:
+            cidr: 10.42.120.0/31
+        - ipBlock:
+            cidr: 10.42.121.0/31
+        - ipBlock:
+            cidr: 10.42.122.0/31
+        - ipBlock:
+            cidr: 10.42.123.0/31
+        - ipBlock:
+            cidr: 10.42.124.0/31
+        - ipBlock:
+            cidr: 10.42.125.0/31
+        - ipBlock:
+            cidr: 10.42.126.0/31
+        - ipBlock:
+            cidr: 10.42.127.0/31
+        - ipBlock:
+            cidr: 10.42.128.0/31
+        - ipBlock:
+            cidr: 10.42.129.0/31
+        - ipBlock:
+            cidr: 10.42.130.0/31
+        - ipBlock:
+            cidr: 10.42.131.0/31
+        - ipBlock:
+            cidr: 10.42.132.0/31
+        - ipBlock:
+            cidr: 10.42.133.0/31
+        - ipBlock:
+            cidr: 10.42.134.0/31
+        - ipBlock:
+            cidr: 10.42.135.0/31
+        - ipBlock:
+            cidr: 10.42.136.0/31
+        - ipBlock:
+            cidr: 10.42.137.0/31
+        - ipBlock:
+            cidr: 10.42.138.0/31
+        - ipBlock:
+            cidr: 10.42.139.0/31
+        - ipBlock:
+            cidr: 10.42.140.0/31
+        - ipBlock:
+            cidr: 10.42.141.0/31
+        - ipBlock:
+            cidr: 10.42.142.0/31
+        - ipBlock:
+            cidr: 10.42.143.0/31
+        - ipBlock:
+            cidr: 10.42.144.0/31
+        - ipBlock:
+            cidr: 10.42.145.0/31
+        - ipBlock:
+            cidr: 10.42.146.0/31
+        - ipBlock:
+            cidr: 10.42.147.0/31
+        - ipBlock:
+            cidr: 10.42.148.0/31
+        - ipBlock:
+            cidr: 10.42.149.0/31
+        - ipBlock:
+            cidr: 10.42.150.0/31
+        - ipBlock:
+            cidr: 10.42.151.0/31
+        - ipBlock:
+            cidr: 10.42.152.0/31
+        - ipBlock:
+            cidr: 10.42.153.0/31
+        - ipBlock:
+            cidr: 10.42.154.0/31
+        - ipBlock:
+            cidr: 10.42.155.0/31
+        - ipBlock:
+            cidr: 10.42.156.0/31
+        - ipBlock:
+            cidr: 10.42.157.0/31
+        - ipBlock:
+            cidr: 10.42.158.0/31
+        - ipBlock:
+            cidr: 10.42.159.0/31
+        - ipBlock:
+            cidr: 10.42.160.0/31
+        - ipBlock:
+            cidr: 10.42.161.0/31
+        - ipBlock:
+            cidr: 10.42.162.0/31
+        - ipBlock:
+            cidr: 10.42.163.0/31
+        - ipBlock:
+            cidr: 10.42.164.0/31
+        - ipBlock:
+            cidr: 10.42.165.0/31
+        - ipBlock:
+            cidr: 10.42.166.0/31
+        - ipBlock:
+            cidr: 10.42.167.0/31
+        - ipBlock:
+            cidr: 10.42.168.0/31
+        - ipBlock:
+            cidr: 10.42.169.0/31
+        - ipBlock:
+            cidr: 10.42.170.0/31
+        - ipBlock:
+            cidr: 10.42.171.0/31
+        - ipBlock:
+            cidr: 10.42.172.0/31
+        - ipBlock:
+            cidr: 10.42.173.0/31
+        - ipBlock:
+            cidr: 10.42.174.0/31
+        - ipBlock:
+            cidr: 10.42.175.0/31
+        - ipBlock:
+            cidr: 10.42.176.0/31
+        - ipBlock:
+            cidr: 10.42.177.0/31
+        - ipBlock:
+            cidr: 10.42.178.0/31
+        - ipBlock:
+            cidr: 10.42.179.0/31
+        - ipBlock:
+            cidr: 10.42.180.0/31
+        - ipBlock:
+            cidr: 10.42.181.0/31
+        - ipBlock:
+            cidr: 10.42.182.0/31
+        - ipBlock:
+            cidr: 10.42.183.0/31
+        - ipBlock:
+            cidr: 10.42.184.0/31
+        - ipBlock:
+            cidr: 10.42.185.0/31
+        - ipBlock:
+            cidr: 10.42.186.0/31
+        - ipBlock:
+            cidr: 10.42.187.0/31
+        - ipBlock:
+            cidr: 10.42.188.0/31
+        - ipBlock:
+            cidr: 10.42.189.0/31
+        - ipBlock:
+            cidr: 10.42.190.0/31
+        - ipBlock:
+            cidr: 10.42.191.0/31
+        - ipBlock:
+            cidr: 10.42.192.0/31
+        - ipBlock:
+            cidr: 10.42.193.0/31
+        - ipBlock:
+            cidr: 10.42.194.0/31
+        - ipBlock:
+            cidr: 10.42.195.0/31
+        - ipBlock:
+            cidr: 10.42.196.0/31
+        - ipBlock:
+            cidr: 10.42.197.0/31
+        - ipBlock:
+            cidr: 10.42.198.0/31
+        - ipBlock:
+            cidr: 10.42.199.0/31
+        - ipBlock:
+            cidr: 10.42.200.0/31
+        - ipBlock:
+            cidr: 10.42.201.0/31
+        - ipBlock:
+            cidr: 10.42.202.0/31
+        - ipBlock:
+            cidr: 10.42.203.0/31
+        - ipBlock:
+            cidr: 10.42.204.0/31
+        - ipBlock:
+            cidr: 10.42.205.0/31
+        - ipBlock:
+            cidr: 10.42.206.0/31
+        - ipBlock:
+            cidr: 10.42.207.0/31
+        - ipBlock:
+            cidr: 10.42.208.0/31
+        - ipBlock:
+            cidr: 10.42.209.0/31
+        - ipBlock:
+            cidr: 10.42.210.0/31
+        - ipBlock:
+            cidr: 10.42.211.0/31
+        - ipBlock:
+            cidr: 10.42.212.0/31
+        - ipBlock:
+            cidr: 10.42.213.0/31
+        - ipBlock:
+            cidr: 10.42.214.0/31
+        - ipBlock:
+            cidr: 10.42.215.0/31
+        - ipBlock:
+            cidr: 10.42.216.0/31
+        - ipBlock:
+            cidr: 10.42.217.0/31
+        - ipBlock:
+            cidr: 10.42.218.0/31
+        - ipBlock:
+            cidr: 10.42.219.0/31
+        - ipBlock:
+            cidr: 10.42.220.0/31
+        - ipBlock:
+            cidr: 10.42.221.0/31
+        - ipBlock:
+            cidr: 10.42.222.0/31
+        - ipBlock:
+            cidr: 10.42.223.0/31
+        - ipBlock:
+            cidr: 10.42.224.0/31
+        - ipBlock:
+            cidr: 10.42.225.0/31
+        - ipBlock:
+            cidr: 10.42.226.0/31
+        - ipBlock:
+            cidr: 10.42.227.0/31
+        - ipBlock:
+            cidr: 10.42.228.0/31
+        - ipBlock:
+            cidr: 10.42.229.0/31
+        - ipBlock:
+            cidr: 10.42.230.0/31
+        - ipBlock:
+            cidr: 10.42.231.0/31
+        - ipBlock:
+            cidr: 10.42.232.0/31
+        - ipBlock:
+            cidr: 10.42.233.0/31
+        - ipBlock:
+            cidr: 10.42.234.0/31
+        - ipBlock:
+            cidr: 10.42.235.0/31
+        - ipBlock:
+            cidr: 10.42.236.0/31
+        - ipBlock:
+            cidr: 10.42.237.0/31
+        - ipBlock:
+            cidr: 10.42.238.0/31
+        - ipBlock:
+            cidr: 10.42.239.0/31
+        - ipBlock:
+            cidr: 10.42.240.0/31
+        - ipBlock:
+            cidr: 10.42.241.0/31
+        - ipBlock:
+            cidr: 10.42.242.0/31
+        - ipBlock:
+            cidr: 10.42.243.0/31
+        - ipBlock:
+            cidr: 10.42.244.0/31
+        - ipBlock:
+            cidr: 10.42.245.0/31
+        - ipBlock:
+            cidr: 10.42.246.0/31
+        - ipBlock:
+            cidr: 10.42.247.0/31
+        - ipBlock:
+            cidr: 10.42.248.0/31
+        - ipBlock:
+            cidr: 10.42.249.0/31
+        - ipBlock:
+            cidr: 10.42.250.0/31
+        - ipBlock:
+            cidr: 10.42.251.0/31
+        - ipBlock:
+            cidr: 10.42.252.0/31
+        - ipBlock:
+            cidr: 10.42.253.0/31
+        - ipBlock:
+            cidr: 10.42.254.0/31
+        - ipBlock:
+            cidr: 10.42.255.0/31
+  egress:
+    # DNS, or nothing works at all.
+    #
+    # This selector holds only because CoreDNS is an ordinary pod. Host-network
+    # it, or put a node-local DNS cache in front of it — those are host-network
+    # by design — and kube-router stops matching it here exactly as it stopped
+    # matching Traefik above, with no error: a guest's names simply stop
+    # resolving, which reads as a broken demo rather than a policy that changed.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # This tenancy talking to itself.
+    - to:
+        - podSelector: {}
+"
+`;
+
+exports[`the spaces that existed before temporary instances the limits and the fence of a guest area 3`] = `
+"apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sandbox-isolation
+  namespace: p-guest
+  labels:
+    app.kubernetes.io/managed-by: flui
+    flui.cloud/sandbox: "true"
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Traffic from the ingress controller, and from this tenancy to itself.
+    - from:
+        - podSelector: {}
+        # Kept, and a no-op while Traefik is host-networked: it becomes the
+        # precise rule again the day it stops being.
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress
+        - ipBlock:
+            cidr: 10.42.0.0/31
+        - ipBlock:
+            cidr: 10.0.0.0/16
+  egress:
+    # DNS, or nothing works at all.
+    #
+    # This selector holds only because CoreDNS is an ordinary pod. Host-network
+    # it, or put a node-local DNS cache in front of it — those are host-network
+    # by design — and kube-router stops matching it here exactly as it stopped
+    # matching Traefik above, with no error: a guest's names simply stop
+    # resolving, which reads as a broken demo rather than a policy that changed.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # This tenancy talking to itself.
+    - to:
+        - podSelector: {}
+"
+`;
+
+exports[`the spaces that existed before temporary instances with the way out closed a deploy into a guest area 1`] = `
+[
+  [
+    "ensureNamespaceExists",
+    "p-space",
+    {
+      "flui.cloud/tier": "user",
+    },
+  ],
+  [
+    "applyManifest",
+    "apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flui-egress
+  namespace: p-space
+  labels:
+    app.kubernetes.io/managed-by: flui
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress: []
+",
+  ],
+]
+`;
+
+exports[`the spaces that existed before temporary instances with the way out closed a deploy into a project space 1`] = `
+[
+  [
+    "ensureNamespaceExists",
+    "p-space",
+    {
+      "flui.cloud/tier": "user",
+    },
+  ],
+  [
+    "applyManifest",
+    "apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flui-egress
+  namespace: p-space
+  labels:
+    app.kubernetes.io/managed-by: flui
+spec:
+  podSelector: {"matchExpressions":[{"key":"flui.cloud/clone-data","operator":"DoesNotExist"}]}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.42.0.0/16
+        - ipBlock:
+            cidr: 10.43.0.0/16
+",
+  ],
+  [
+    "applyManifest",
+    "apiVersion: v1
+kind: LimitRange
+metadata:
+  name: flui-workload-limits
+  namespace: p-space
+  labels:
+    app.kubernetes.io/managed-by: flui
+    flui.cloud/managed-by: flui-cloud
+spec:
+  limits:
+    - type: Container
+      default:
+        ephemeral-storage: "8Gi"
+      defaultRequest:
+        ephemeral-storage: "256Mi"
+",
+  ],
+  [
+    "mergePatchObject",
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "labels": {
+          "pod-security.kubernetes.io/audit": "restricted",
+          "pod-security.kubernetes.io/warn": "restricted",
+        },
+        "name": "p-space",
+      },
+    },
+  ],
+]
+`;
+
+exports[`the spaces that existed before temporary instances with the way out limited to ports a deploy into a guest area 1`] = `
+[
+  [
+    "ensureNamespaceExists",
+    "p-space",
+    {
+      "flui.cloud/tier": "user",
+    },
+  ],
+  [
+    "applyManifest",
+    "apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flui-egress
+  namespace: p-space
+  labels:
+    app.kubernetes.io/managed-by: flui
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+              - 100.64.0.0/10
+              - 198.18.0.0/15
+              - 203.0.113.10/32
+              - 10.0.0.2/32
+              - 203.0.113.20/32
+              - 203.0.113.21/32
+      ports:
+        - protocol: TCP
+          port: 443
+",
+  ],
+]
+`;
+
+exports[`the spaces that existed before temporary instances with the way out limited to ports a deploy into a project space 1`] = `
+[
+  [
+    "ensureNamespaceExists",
+    "p-space",
+    {
+      "flui.cloud/tier": "user",
+    },
+  ],
+  [
+    "applyManifest",
+    "apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flui-egress
+  namespace: p-space
+  labels:
+    app.kubernetes.io/managed-by: flui
+spec:
+  podSelector: {"matchExpressions":[{"key":"flui.cloud/clone-data","operator":"DoesNotExist"}]}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.42.0.0/16
+        - ipBlock:
+            cidr: 10.43.0.0/16
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 443
+",
+  ],
+  [
+    "applyManifest",
+    "apiVersion: v1
+kind: LimitRange
+metadata:
+  name: flui-workload-limits
+  namespace: p-space
+  labels:
+    app.kubernetes.io/managed-by: flui
+    flui.cloud/managed-by: flui-cloud
+spec:
+  limits:
+    - type: Container
+      default:
+        ephemeral-storage: "8Gi"
+      defaultRequest:
+        ephemeral-storage: "256Mi"
+",
+  ],
+  [
+    "mergePatchObject",
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "labels": {
+          "pod-security.kubernetes.io/audit": "restricted",
+          "pod-security.kubernetes.io/warn": "restricted",
+        },
+        "name": "p-space",
+      },
+    },
+  ],
+]
+`;
+
+exports[`the spaces that existed before temporary instances with the way out open a deploy into a guest area 1`] = `
+[
+  [
+    "ensureNamespaceExists",
+    "p-space",
+    {
+      "flui.cloud/tier": "user",
+    },
+  ],
+  [
+    "applyManifest",
+    "apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: flui-egress
+  namespace: p-space
+  labels:
+    app.kubernetes.io/managed-by: flui
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 169.254.0.0/16
+              - 127.0.0.0/8
+              - 100.64.0.0/10
+              - 198.18.0.0/15
+              - 203.0.113.10/32
+              - 10.0.0.2/32
+              - 203.0.113.20/32
+              - 203.0.113.21/32
+      ports:
+        - protocol: TCP
+          port: 1
+          endPort: 24
+        - protocol: TCP
+          port: 26
+          endPort: 65535
+        - protocol: UDP
+          port: 1
+          endPort: 65535
+",
+  ],
+]
+`;
+
+exports[`the spaces that existed before temporary instances with the way out open a deploy into a project space 1`] = `
+[
+  [
+    "ensureNamespaceExists",
+    "p-space",
+    {
+      "flui.cloud/tier": "user",
+    },
+  ],
+  [
+    "deleteResource",
+    "NetworkPolicy",
+    "flui-egress",
+    "p-space",
+  ],
+  [
+    "applyManifest",
+    "apiVersion: v1
+kind: LimitRange
+metadata:
+  name: flui-workload-limits
+  namespace: p-space
+  labels:
+    app.kubernetes.io/managed-by: flui
+    flui.cloud/managed-by: flui-cloud
+spec:
+  limits:
+    - type: Container
+      default:
+        ephemeral-storage: "8Gi"
+      defaultRequest:
+        ephemeral-storage: "256Mi"
+",
+  ],
+  [
+    "mergePatchObject",
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "labels": {
+          "pod-security.kubernetes.io/audit": "restricted",
+          "pod-security.kubernetes.io/warn": "restricted",
+        },
+        "name": "p-space",
+      },
+    },
+  ],
+]
+`;

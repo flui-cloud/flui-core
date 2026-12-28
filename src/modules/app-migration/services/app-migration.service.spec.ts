@@ -223,6 +223,14 @@ describe('AppMigrationService.assertMovable', () => {
     expect(migRepo.findOne).not.toHaveBeenCalled();
   });
 
+  it('refuses to take an application out of its temporary instance', async () => {
+    const { service, app } = setup();
+    app.stackInstanceId = 'i1';
+    await expect(service.assertMovable(app, DST)).rejects.toMatchObject({
+      response: { code: 'IN_TEMPORARY_INSTANCE' },
+    });
+  });
+
   it('lets an app read the Secret of the database moving with it, and nothing else', async () => {
     const { service, app } = setup();
     app.env = [

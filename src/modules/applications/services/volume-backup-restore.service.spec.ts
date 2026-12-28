@@ -79,14 +79,13 @@ function make(row: any) {
   r.clusterRepo = {
     findOne: async () => ({ id: 'cl-1', kubeconfigEncrypted: 'kc' }),
   };
-  r.applications = {
-    findById: jest.fn(async (id: string) => ({
-      id,
-      slug: id === 'app-1' ? 'web' : 'web-copy',
-      k8sNamespace: `ns-${id}`,
-      clusterId: 'cl-1',
-    })),
-  };
+  const byId = jest.fn(async (id: string) => ({
+    id,
+    slug: id === 'app-1' ? 'web' : 'web-copy',
+    k8sNamespace: `ns-${id}`,
+    clusterId: 'cl-1',
+  }));
+  r.applications = { findById: byId, findWithStack: byId };
   r.appResources = { findByApplicationId: async () => [] };
   r.volumeClaims = {
     resolveForApplication: async () => [

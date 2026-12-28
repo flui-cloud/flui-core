@@ -53,11 +53,16 @@ export class DbLogicalMigrationRun {
     const triggeringUser = await this.ctx.userRepo.findOne({
       where: { id: mig.userId },
     });
+    const source = await this.ctx.appRepo.findOne({
+      where: { id: mig.srcAppId },
+      select: { id: true, projectId: true },
+    });
     const { install } = await this.ctx.installer.install(
       POSTGRESQL_SLUG,
       {
         clusterId: mig.targetClusterId,
         displayName: mig.displayName,
+        projectId: source?.projectId ?? undefined,
         options: { [POOLER_OPTION]: false },
       },
       mig.userId,

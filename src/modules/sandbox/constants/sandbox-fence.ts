@@ -27,6 +27,7 @@ import {
 import { SANDBOX_ALLOW_OWN } from './sandbox-fence-own';
 import { SANDBOX_ALLOW_SHOWN } from './sandbox-fence-shown';
 import { SANDBOX_ALLOW_EXAMPLE } from './sandbox-fence-example';
+import { isSandboxRefused } from './sandbox-fence-refused';
 import { INSTALL_FLUI_URL } from './sandbox-visitor';
 
 export type {
@@ -71,6 +72,7 @@ export function sandboxLevelOf(
   route = false,
   caller: SandboxCaller = 'visitor',
 ): SandboxLevel {
+  if (isSandboxRefused(verb, path, route)) return 'closed';
   const rule = matching(verb, path, route)[0];
   return rule ? LEVEL_FOR[caller](rule) : 'closed';
 }

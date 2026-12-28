@@ -1,4 +1,9 @@
+import {
+  ISOLATION_RULE_REMOVAL,
+  ISOLATION_UNITS,
+} from 'src/modules/node-maintenance/server-isolation.core';
 import { Injectable, Logger } from '@nestjs/common';
+import { FLUI_K3S_SETTINGS_REMOVAL } from '../../../src/modules/infrastructure/clusters/utils/join-tokens.util';
 import { CliSshService } from './cli-ssh.service';
 
 export interface ByosPurgeTarget {
@@ -46,6 +51,12 @@ export class CliByosPurgeService {
       '"$NFT" delete table inet flui 2>/dev/null && echo "[flui-purge] nft table flui removed" || true',
       'systemctl disable --now flui-firewall.service 2>/dev/null || true',
       'rm -f /etc/systemd/system/flui-firewall.service',
+      `for u in ${ISOLATION_UNITS.join(' ')}; do`,
+      '  systemctl disable --now "$u" 2>/dev/null || true',
+      '  rm -f "/etc/systemd/system/$u"',
+      'done',
+      'rm -f /usr/local/lib/flui/server-isolation.sh',
+      ISOLATION_RULE_REMOVAL,
       'for svc in node-exporter vector; do',
       '  systemctl disable --now "$svc" 2>/dev/null || true',
       '  rm -f /etc/systemd/system/"$svc".service',
@@ -66,6 +77,7 @@ export class CliByosPurgeService {
       // K3s keeps its node password here, and a fresh install that mints a
       // different one is refused with "Node password rejected".
       'rm -rf /etc/rancher/node /etc/rancher/flui-resolv.conf',
+      ...FLUI_K3S_SETTINGS_REMOVAL,
       'rmdir /etc/rancher 2>/dev/null || true',
       'systemctl daemon-reload 2>/dev/null || true',
       'rm -f /usr/local/bin/node_exporter /usr/local/bin/vector',

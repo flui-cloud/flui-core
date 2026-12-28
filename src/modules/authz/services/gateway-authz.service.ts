@@ -19,9 +19,18 @@ import {
   principalFromUser,
 } from '../../iam/interfaces/iam.types';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
+import {
+  applicationAccessWithheld,
+  applicationCeilingRefusal,
+  ceilingRefusal,
+  ceilingWithholds,
+  instanceCeilingRefusal,
+  instanceCeilingWithholds,
+} from '../../auth/utils/credential-ceiling.util';
 import { IAM_ROLE, IamRole } from '../../iam/constants/iam-roles';
 import { EndpointType } from '../../dns/enums/endpoint-type.enum';
 import { ApplicationExposure } from '../../applications/enums/application-exposure.enum';
+import { ApplicationAccessService } from '../../applications/services/application-access.service';
 
 export interface GatewayAuthzDecision {
   endpoint: AppEndpointEntity;
@@ -52,6 +61,7 @@ export class GatewayAuthzService {
     @InjectRepository(AppEndpointEntity)
     private readonly endpoints: Repository<AppEndpointEntity>,
     @Inject(POLICY_ENGINE) private readonly policy: PolicyEngine,
+    private readonly access: ApplicationAccessService,
   ) {}
 
   /**
@@ -97,10 +107,32 @@ export class GatewayAuthzService {
     return this.decide(user, endpoint);
   }
 
+  /**
+   * Asked at every request, not only when an agent is given what opens the
+   * address: data of the original may have come into the instance since.
+   */
+  async refuseAgent(endpointId: string): Promise<void> {
+    const endpoint = await this.endpoints.findOne({
+      where: { id: endpointId },
+      relations: ['application'],
+    });
+    if (endpoint?.application)
+      await this.assertAgentMay(endpoint.application.id);
+  }
+
+  async assertAgentMay(applicationId: string): Promise<void> {
+    if ((await this.access.originalIn(applicationId)).keepsKeysAway) {
+      throw new ForbiddenException(
+        'It holds data of the original that nobody made anonymous, so an agent is not given what opens it. A person can, with `flui stack instance access`.',
+      );
+    }
+  }
+
   private async decide(
     user: AuthenticatedUser,
     endpoint: AppEndpointEntity,
   ): Promise<GatewayAuthzDecision> {
+    await this.holdToLimits(user, endpoint);
     if (endpoint.endpointType === EndpointType.INTERNAL) {
       return this.decideInternal(user, endpoint);
     }
@@ -114,21 +146,21 @@ export class GatewayAuthzService {
       );
     }
 
-    if (auth.minRole && !user.isAdmin) {
-      const required = MIN_ROLE_PERMISSION[auth.minRole];
+    const app = endpoint.application;
+    // A temporary instance is never open to whoever merely signed in.
+    const minRole =
+      auth.minRole ?? (app?.stackInstanceId ? IAM_ROLE.VIEWER : undefined);
+    if (minRole && !user.isAdmin) {
+      const required = MIN_ROLE_PERMISSION[minRole];
       const allowed = required
-        ? await this.policy.check(
-            this.principalFrom(user),
-            required,
-            this.resourceFor(endpoint),
-          )
+        ? await this.mayOn(user, required, endpoint)
         : false;
       if (!allowed) {
         this.logger.warn(
-          `[gateway-authz] deny user=${user.userId} route=${fqdn} minRole=${auth.minRole}`,
+          `[gateway-authz] deny user=${user.userId} route=${fqdn} minRole=${minRole}`,
         );
         throw new ForbiddenException(
-          `access to "${fqdn}" requires at least the ${auth.minRole} role`,
+          `access to "${fqdn}" requires at least the ${minRole} role`,
         );
       }
     }
@@ -137,6 +169,53 @@ export class GatewayAuthzService {
       endpoint,
       appSlug: endpoint.application?.slug ?? endpoint.serviceName,
     };
+  }
+
+  /** An instance is its project's, so there what counts is what its project says too. */
+  private mayOn(
+    user: AuthenticatedUser,
+    action: string,
+    endpoint: AppEndpointEntity,
+  ): Promise<boolean> {
+    return endpoint.application?.stackInstanceId
+      ? this.access.can(user, action, endpoint.application)
+      : this.policy.check(
+          this.principalFrom(user),
+          action,
+          this.resourceFor(endpoint),
+        );
+  }
+
+  /**
+   * The limits of a credential come before whose it is: a key made by an
+   * administrator opens no more than it says. What answers behind an address
+   * holds its data and takes writes, so one kept to instances stays there.
+   */
+  private async holdToLimits(
+    user: AuthenticatedUser,
+    endpoint: AppEndpointEntity,
+  ): Promise<void> {
+    const { application: app, fqdn, gatewayConfig } = endpoint;
+    if (instanceCeilingWithholds(user, IAM_PERMISSION.APP_WRITE, app)) {
+      throw new ForbiddenException(instanceCeilingRefusal(fqdn));
+    }
+    if (user.temporaryInstancesOnly) {
+      await this.access.assertKeyMay(user, IAM_PERMISSION.DATA_ACCESS, app.id);
+    }
+    if (
+      applicationAccessWithheld(user, app?.id ?? '', app?.projectId ?? null)
+    ) {
+      throw new ForbiddenException(applicationCeilingRefusal(fqdn));
+    }
+    const minRole =
+      endpoint.endpointType === EndpointType.INTERNAL
+        ? undefined
+        : gatewayConfig?.auth?.minRole;
+    const needed =
+      (minRole && MIN_ROLE_PERMISSION[minRole]) ?? IAM_PERMISSION.APP_READ;
+    if (ceilingWithholds(user, needed)) {
+      throw new ForbiddenException(ceilingRefusal(needed, user));
+    }
   }
 
   /**

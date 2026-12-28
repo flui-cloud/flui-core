@@ -46,9 +46,9 @@ function setup(opts: { copyFails?: boolean } = {}) {
   };
   const appRepo = {
     findOne: jest.fn(async () => app),
-    save: jest.fn(async (a: any) => {
-      calls.push(`rebind:${a.clusterId}:${a.dedicatedNodeName}`);
-      return a;
+    save: jest.fn(),
+    update: jest.fn(async (_id: string, patch: any) => {
+      calls.push(`rebind:${patch.clusterId}:${patch.dedicatedNodeName}`);
     }),
   };
   const endpointRepo = {
@@ -105,7 +105,7 @@ function setup(opts: { copyFails?: boolean } = {}) {
     { findOne: jest.fn(async () => null) } as any,
     {} as any,
   );
-  return { processor, calls, mig, app, volumes };
+  return { processor, calls, mig, app, appRepo, volumes };
 }
 
 describe('moving an application with volumes', () => {
@@ -132,6 +132,17 @@ describe('moving an application with volumes', () => {
       DST,
     );
     expect(mig.status).toBe(AppMigrationStatus.COMPLETED);
+  });
+
+  it('writes only where the application now runs, not the rest of a row read before the copy', async () => {
+    const { processor, mig, app, appRepo } = setup();
+    const before = { ...app };
+    await processor.run({ data: { migrationId: mig.id } } as any);
+
+    const written = { clusterId: DST, dedicatedNodeName: 'dst-worker-2' };
+    expect(appRepo.update.mock.calls).toEqual([[app.id, written]]);
+    expect(appRepo.save).not.toHaveBeenCalled();
+    expect(app).toEqual({ ...before, ...written });
   });
 
   it('gives the source back its copies and leaves DNS alone when the copy fails', async () => {

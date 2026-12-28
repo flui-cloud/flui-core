@@ -6,6 +6,8 @@ import { CreateBackupJobDto } from '../dto/create-backup-job.dto';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
+import { ArtifactAccessService } from '../services/artifact-access.service';
+import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { personUserIdOf } from '../utils/person-user-id.util';
 
 @ApiTags('Backups')
@@ -13,7 +15,10 @@ import { personUserIdOf } from '../utils/person-user-id.util';
 @Controller('backup-jobs')
 @RequireSection('backup')
 export class BackupJobsController {
-  constructor(private readonly service: BackupJobsService) {}
+  constructor(
+    private readonly service: BackupJobsService,
+    private readonly artifactAccess: ArtifactAccessService,
+  ) {}
 
   private userId(req: Request): string {
     return personUserIdOf(req);
@@ -26,8 +31,13 @@ export class BackupJobsController {
   }
 
   @Get(':id')
-  async get(@Param('id') id: string) {
-    return this.service.findById(id);
+  async get(@Req() req: Request, @Param('id') id: string) {
+    const job = await this.service.findById(id);
+    const [artifact = null] = await this.artifactAccess.reachable(
+      req.user as AuthenticatedUser,
+      job.artifact ? [job.artifact] : [],
+    );
+    return { ...job, artifact };
   }
 
   /**

@@ -23,6 +23,7 @@ const SECRETS = {
   PROVIDER_SCALEWAY_ACCESS_KEY: 'SCWXXXXXXXXXXXXXXXXX',
   PROVIDER_SCALEWAY_SECRET_KEY: 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff',
   K3S_TOKEN: 'K10aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa::server:secret',
+  K3S_AGENT_TOKEN: 'agent-cccccccccccccccccccccccccccc',
   KUBECONFIG_CONTENT:
     'apiVersion: v1\nclusters:\n- cluster:\n    token: hidden',
 };

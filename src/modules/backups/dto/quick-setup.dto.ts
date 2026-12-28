@@ -62,6 +62,7 @@ export class SetupOptionsResponse {
     needsConnection: boolean;
     reason?: string;
     message?: string;
+    warning?: string;
   };
 
   /** Every destination this cluster may use, so a client can offer a choice. */
@@ -72,6 +73,7 @@ export class SetupOptionsResponse {
     needsConnection: boolean;
     reason?: string;
     message?: string;
+    warning?: string;
   }>;
 
   @ApiProperty()

@@ -14,7 +14,9 @@ import { StorageBackendFactory } from '../../storage/factories/storage-backend.f
 import { ContinuousBackupEngineRegistry } from '../services/continuous-backup-engine.registry';
 import { BackupPolicyRepository } from '../repositories/backup-policy.repository';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
+import { LastBackupsService } from '../services/last-backups.service';
 import { trimSlashes } from '../utils/destination-layout.util';
+import { NO_LAST_BACKUP, isLastBackup } from '../utils/last-backup.util';
 import {
   dumpsBeyondRetention,
   newestCompletePlatformRun,
@@ -74,6 +76,7 @@ export class BackupRetentionSweeper {
     private readonly storage: StorageBackendFactory,
     private readonly engines: ContinuousBackupEngineRegistry,
     private readonly policyRepo: BackupPolicyRepository,
+    private readonly lastBackups: LastBackupsService,
   ) {}
 
   @Cron(CronExpression.EVERY_HOUR)
@@ -82,6 +85,7 @@ export class BackupRetentionSweeper {
       ...(await this.findExpired()),
       ...(await this.findBeyondRetainedCount()),
       ...(await this.findDumpsBeyondRetention()),
+      ...(await this.lastBackups.over(new Date())),
     ];
     if (candidates.length === 0) return;
 
@@ -109,11 +113,17 @@ export class BackupRetentionSweeper {
    * An artifact with no `expiresAt` is permanent and stays so. One whose job
    * has no `policyId` was made by hand — `flui app snapshot`, `flui app
    * backup` — and nothing scheduled it, so nothing may unschedule it either;
-   * deleting it is the person's call, through `snapshot delete`.
+   * deleting it is the person's call, through `snapshot delete`. The one
+   * exception is asked for apart: the last backup of a temporary instance,
+   * made with its end written on it.
    */
   private async findExpired(): Promise<BackupArtifactEntity[]> {
     const rows = await this.artifactRepo.find({
-      where: { expiresAt: LessThanOrEqual(new Date()) },
+      where: {
+        expiresAt: LessThanOrEqual(new Date()),
+        // They have their own turn, and those on a storage that is away would fill this one.
+        manifestSummary: NO_LAST_BACKUP,
+      },
       order: { expiresAt: 'ASC' },
       take: MAX_DELETIONS_PER_SWEEP * 4,
     });
@@ -151,6 +161,7 @@ export class BackupRetentionSweeper {
         {
           engineClass: BackupEngineClass.DATABASE,
           applicationId: appId,
+          manifestSummary: NO_LAST_BACKUP,
         },
       ],
       order: { createdAt: 'DESC' },
@@ -173,7 +184,10 @@ export class BackupRetentionSweeper {
    */
   private async findBeyondRetainedCount(): Promise<BackupArtifactEntity[]> {
     const rows = await this.artifactRepo.find({
-      where: { engineClass: BackupEngineClass.DATABASE },
+      where: {
+        engineClass: BackupEngineClass.DATABASE,
+        manifestSummary: NO_LAST_BACKUP,
+      },
       order: { createdAt: 'DESC' },
       take: 500,
     });
@@ -226,6 +240,7 @@ export class BackupRetentionSweeper {
           engineClass: BackupEngineClass.DATABASE,
           applicationId: appId,
           engine: policy.engine,
+          manifestSummary: NO_LAST_BACKUP,
         },
         order: { createdAt: 'DESC' },
       });
@@ -269,6 +284,8 @@ export class BackupRetentionSweeper {
       );
       return true;
     }
+    // One of a kind, taken of what is gone since: nothing is built on it.
+    if (isLastBackup(artifact)) return false;
 
     if (artifact.engineClass === BackupEngineClass.PLATFORM) {
       if (await this.isInNewestPlatformRun(artifact)) {
@@ -288,6 +305,7 @@ export class BackupRetentionSweeper {
           ? { applicationId: artifact.applicationId }
           : {}),
         ...(artifact.volumeName ? { volumeName: artifact.volumeName } : {}),
+        manifestSummary: NO_LAST_BACKUP,
       },
     });
     // Never the newest base of a chain.
@@ -336,6 +354,7 @@ export class BackupRetentionSweeper {
    * volume-copy reconcile already heals on the read path.
    */
   private async prune(artifact: BackupArtifactEntity): Promise<void> {
+    if (isLastBackup(artifact)) return this.lastBackups.erase(artifact);
     const owned =
       artifact.engineClass === BackupEngineClass.PLATFORM ||
       artifact.engineClass === BackupEngineClass.VOLUME_COPY;

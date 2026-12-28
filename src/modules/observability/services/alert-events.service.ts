@@ -47,7 +47,7 @@ const STALE_AFTER_HOURS = 6;
  * resolve: a backup that keeps failing stays one open episode until the next
  * success closes it.
  */
-export const SELF_CLOSING_KINDS = ['backup', 'security'];
+export const SELF_CLOSING_KINDS = ['backup', 'security', 'instance'];
 const DEFAULT_RETENTION_DAYS = 90;
 
 /**

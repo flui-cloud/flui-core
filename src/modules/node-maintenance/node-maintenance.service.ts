@@ -32,8 +32,13 @@ import {
   roundProgress,
 } from './reboot-round.core';
 import {
+  ISOLATION_METRIC,
+  serverIsolationChoice,
+} from './server-isolation.core';
+import {
   NodeMaintenanceView,
   ServerSamples,
+  clusterIsolation,
   nodeMaintenanceRows,
 } from './node-status.core';
 import {
@@ -145,6 +150,7 @@ export class NodeMaintenanceService {
       kubeconfig,
       baselineManifest(now, {
         securityUpdates: cluster.metadata?.securityUpdates !== 'off',
+        serverIsolation: serverIsolationChoice(cluster.metadata),
       }),
     );
     const nodes = await this.kube.listNodes(kubeconfig);
@@ -305,16 +311,25 @@ export class NodeMaintenanceService {
       }
       return out;
     };
-    const [updates, reboot, since, packages, boot, memory, k3sRestart] =
-      await Promise.all([
-        byServer('flui_node_security_updates_enabled'),
-        byServer('flui_node_reboot_required'),
-        byServer('flui_node_reboot_required_since_seconds'),
-        byServer('flui_node_reboot_packages'),
-        byServer('node_boot_time_seconds'),
-        byServer('flui_node_memory_protection'),
-        byServer('flui_node_k3s_restart_required'),
-      ]);
+    const [
+      updates,
+      reboot,
+      since,
+      packages,
+      boot,
+      memory,
+      k3sRestart,
+      isolation,
+    ] = await Promise.all([
+      byServer('flui_node_security_updates_enabled'),
+      byServer('flui_node_reboot_required'),
+      byServer('flui_node_reboot_required_since_seconds'),
+      byServer('flui_node_reboot_packages'),
+      byServer('node_boot_time_seconds'),
+      byServer('flui_node_memory_protection'),
+      byServer('flui_node_k3s_restart_required'),
+      byServer(ISOLATION_METRIC),
+    ]);
     const kube: Record<string, { marked: boolean; schedulable: boolean }> = {};
     if (cluster.kubeconfigEncrypted) {
       const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted);
@@ -334,12 +349,31 @@ export class NodeMaintenanceService {
         cluster.metadata?.securityUpdates === 'off' ? 'off' : 'on',
       window: cluster.maintenanceWindow ?? null,
       nextWindow: next ? next.toISOString() : null,
+      serverIsolation: clusterIsolation(
+        serverIsolationChoice(cluster.metadata),
+        [
+          ...new Set([
+            ...(cluster.nodes ?? []).map((n) => n.serverName),
+            ...Object.keys(kube),
+          ]),
+        ],
+        isolation,
+      ),
       nodes: nodeMaintenanceRows(
         (cluster.nodes ?? []).map((n) => ({
           id: n.id,
           serverName: n.serverName,
         })),
-        { updates, reboot, since, packages, boot, memory, k3sRestart },
+        {
+          updates,
+          reboot,
+          since,
+          packages,
+          boot,
+          memory,
+          k3sRestart,
+          isolation,
+        },
         kube,
       ),
     };
@@ -354,22 +388,46 @@ export class NodeMaintenanceService {
     clusterId: string,
     enabled: boolean,
   ): Promise<NodeMaintenanceView> {
+    return this.setOnEveryNode(
+      clusterId,
+      { securityUpdates: enabled ? 'on' : 'off' },
+      'updates',
+    );
+  }
+
+  /**
+   * Keeps the pods of each server of a cluster apart over IPv6 too, or stops
+   * doing it. On a cluster older than this only a person turns it on.
+   */
+  async setServerIsolation(
+    clusterId: string,
+    enabled: boolean,
+  ): Promise<NodeMaintenanceView> {
+    return this.setOnEveryNode(
+      clusterId,
+      { serverIsolation: enabled ? 'on' : 'off' },
+      'isolation',
+    );
+  }
+
+  private async setOnEveryNode(
+    clusterId: string,
+    choice: Record<string, 'on' | 'off'>,
+    what: string,
+  ): Promise<NodeMaintenanceView> {
     const cluster = await this.clusters.findOne({ where: { id: clusterId } });
     if (!cluster) throw new NotFoundException(`Cluster ${clusterId} not found`);
     if (!cluster.kubeconfigEncrypted) {
       throw new BadRequestException(
-        `Flui does not hold the kubeconfig of ${cluster.name}, so it cannot reach its nodes to change their updates.`,
+        `Flui does not hold the kubeconfig of ${cluster.name}, so it cannot reach its nodes to change their ${what}.`,
       );
     }
-    cluster.metadata = {
-      ...cluster.metadata,
-      securityUpdates: enabled ? 'on' : 'off',
-    };
+    cluster.metadata = { ...cluster.metadata, ...choice };
     await this.clusters.save(cluster);
-    if (cluster.kubeconfigEncrypted && cluster.status === ClusterStatus.READY) {
+    if (cluster.status === ClusterStatus.READY) {
       await this.reconcile(cluster, new Date()).catch((error) =>
         this.logger.warn(
-          `Updates switch saved for ${cluster.name}, applied at the next pass: ${(error as Error).message}`,
+          `The choice about ${what} is saved for ${cluster.name}, applied at the next pass: ${(error as Error).message}`,
         ),
       );
     }

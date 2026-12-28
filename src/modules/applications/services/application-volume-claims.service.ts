@@ -49,6 +49,8 @@ export interface ClaimLookup {
    * copy it was never switched to, are left out for the same reason.
    */
   excludeCopies?: boolean;
+  /** Throw when the cluster cannot be read, instead of answering "none". */
+  mustAnswer?: boolean;
 }
 
 /**
@@ -88,13 +90,18 @@ export class ApplicationVolumeClaimsService {
       kubeconfig,
       ApplicationResourceKind.PERSISTENT_VOLUME_CLAIM,
       namespace,
+      lookup.mustAnswer,
     );
     if (items.length === 0) return [];
 
     const ours = new Set(lookup.statefulSetNames);
     const competitors = new Set(ours);
     if (ours.size > 0) {
-      for (const name of await this.statefulSetNamesIn(kubeconfig, namespace)) {
+      for (const name of await this.statefulSetNamesIn(
+        kubeconfig,
+        namespace,
+        lookup.mustAnswer,
+      )) {
         competitors.add(name);
       }
     }
@@ -149,7 +156,7 @@ export class ApplicationVolumeClaimsService {
     kubeconfig: string,
     app: ClaimOwner,
     trackedRows: ReadonlyArray<{ kind: ApplicationResourceKind; name: string }>,
-    options: { excludeCopies?: boolean } = {},
+    options: { excludeCopies?: boolean; mustAnswer?: boolean } = {},
   ): Promise<ApplicationVolumeClaim[]> {
     const statefulSetNames = new Set(
       trackedRows
@@ -162,6 +169,7 @@ export class ApplicationVolumeClaimsService {
     return this.listForApplication(kubeconfig, app, {
       statefulSetNames,
       excludeCopies: options.excludeCopies,
+      mustAnswer: options.mustAnswer,
       trackedNames: new Set(
         trackedRows
           .filter(
@@ -265,11 +273,13 @@ export class ApplicationVolumeClaimsService {
   private async statefulSetNamesIn(
     kubeconfig: string,
     namespace: string,
+    mustAnswer?: boolean,
   ): Promise<string[]> {
     const items = await this.listAll(
       kubeconfig,
       ApplicationResourceKind.STATEFUL_SET,
       namespace,
+      mustAnswer,
     );
     return items
       .map((i: any) => i?.metadata?.name as string)
@@ -280,7 +290,16 @@ export class ApplicationVolumeClaimsService {
     kubeconfig: string,
     kind: ApplicationResourceKind,
     namespace: string,
+    mustAnswer = false,
   ): Promise<any[]> {
+    if (mustAnswer) {
+      return this.kubernetesService.listResourcesOrThrow(
+        kubeconfig,
+        kind,
+        '',
+        namespace,
+      );
+    }
     try {
       return await this.kubernetesService.listResourcesByLabel(
         kubeconfig,

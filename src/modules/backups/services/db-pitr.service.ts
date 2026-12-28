@@ -1,12 +1,16 @@
 import { RESTORE_POINT_KIND } from '../utils/restore-point.util';
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { ProjectEntity } from '../../projects/entities/project.entity';
+import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
+import { sourceOf } from '../utils/restore-entry.util';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { BackupArtifactRepository } from '../repositories/backup-artifact.repository';
 import { BackupPolicyRepository } from '../repositories/backup-policy.repository';
@@ -16,9 +20,13 @@ import { RestoreJobEntity } from '../entities/restore-job.entity';
 import { RestoreTargetKind } from '../enums/restore-job.enum';
 import { DestinationRole } from '../enums/destination-role.enum';
 import { DbPitrRestoreDto } from '../dto/db-pitr-restore.dto';
-import { BackupJobEntity } from '../entities/backup-job.entity';
 import { BackupEngineClass } from '../enums/backup-engine-class.enum';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
+
+interface Landing {
+  clusterId: string;
+  projectId?: string;
+}
 
 export interface DbPitrStatus {
   applicationId: string;
@@ -32,6 +40,10 @@ export interface DbPitrStatus {
   /** [oldest, newest] recoverable window; newest is the last archived change. */
   window: { oldest: string | null; newest: string | null } | null;
   lastBackup: { engineRef: string | null; at: string } | null;
+  /** The moment a restore without a time brings back; null when it cannot be read. */
+  latestRestoresTo: string | null;
+  /** Why this backup protects less than it says, with what to do. */
+  warning: string | null;
   latestArtifactId: string | null;
   sourceDestinationId: string | null;
 }
@@ -51,8 +63,6 @@ export class DbPitrService {
     private readonly policyRepo: BackupPolicyRepository,
     private readonly restoreJobs: RestoreJobsService,
     private readonly engines: ContinuousBackupEngineRegistry,
-    @InjectRepository(BackupJobEntity)
-    private readonly jobRepo: Repository<BackupJobEntity>,
     @InjectRepository(ClusterEntity)
     private readonly clusterRepo: Repository<ClusterEntity>,
   ) {}
@@ -81,6 +91,11 @@ export class DbPitrService {
       );
     }
 
+    const warning = policy?.enabled
+      ? ((await engine?.logShippingProblem?.(appId).catch(() => null)) ??
+        (await engine?.storageNotice?.(appId).catch(() => null)))
+      : null;
+
     return {
       applicationId: appId,
       continuousBackupEnabled: !!policy?.enabled,
@@ -96,6 +111,10 @@ export class DbPitrService {
             at: artifact.createdAt.toISOString(),
           }
         : null,
+      latestRestoresTo: window
+        ? (window.newest ?? artifact?.createdAt.toISOString() ?? null)
+        : null,
+      warning: warning ?? null,
       latestArtifactId: artifact?.id ?? null,
       sourceDestinationId: this.primaryDestinationOf(artifact),
     };
@@ -134,32 +153,36 @@ export class DbPitrService {
     if (!app) throw new NotFoundException(`Application ${appId} not found`);
     const clusterId = dto.clusterId ?? app.clusterId;
 
-    return this.restoreJobs.create(userId, {
-      artifactId: artifact.id,
-      sourceDestinationId,
-      targetClusterId: clusterId,
-      targetKind: RestoreTargetKind.DATABASE,
-      targetSelector: { newInstall: { name: dto.name, clusterId } },
-      recoveryTargetTime: dto.recoveryTargetTime,
-    });
+    return this.restoreJobs.create(
+      userId,
+      {
+        artifactId: artifact.id,
+        sourceDestinationId,
+        targetClusterId: clusterId,
+        targetKind: RestoreTargetKind.DATABASE,
+        targetSelector: { newInstall: { name: dto.name, clusterId } },
+        recoveryTargetTime: dto.recoveryTargetTime,
+      },
+      { projectId: app.projectId ?? undefined },
+    );
   }
 
   /**
    * Restore a database from one of its backups, whether or not the database
-   * still exists — the case the backup exists for. Only the person whose
-   * backup it is may restore it; the new install lands on the named cluster,
-   * or on the source's cluster while that cluster is still there.
+   * still exists — the case the backup exists for. The caller has already been
+   * checked against the backup (`ArtifactAccessService`); the new install lands
+   * on the named cluster, or on the source's cluster while that cluster is
+   * still there. `authorize` is asked about the cluster it settles on, before
+   * anything is written.
    */
   async restoreArtifact(
     userId: string,
     artifactId: string,
     dto: DbPitrRestoreDto,
+    authorize?: (landing: Landing) => Promise<unknown>,
   ): Promise<RestoreJobEntity> {
     const artifact = await this.artifactRepo.findArtifact(artifactId);
-    const job = artifact?.backupJobId
-      ? await this.jobRepo.findOne({ where: { id: artifact.backupJobId } })
-      : null;
-    if (!artifact || job?.userId !== userId) {
+    if (!artifact) {
       throw new NotFoundException(`Backup ${artifactId} not found`);
     }
     if (artifact.engineClass !== BackupEngineClass.DATABASE) {
@@ -168,7 +191,12 @@ export class DbPitrService {
       );
     }
     if (artifact.manifestSummary?.kind === RESTORE_POINT_KIND) {
-      return this.restoreToPoint(userId, artifact.manifestSummary, dto);
+      return this.restoreToPoint(
+        userId,
+        artifact.manifestSummary,
+        dto,
+        authorize,
+      );
     }
     const sourceDestinationId = this.primaryDestinationOf(artifact);
     if (!sourceDestinationId) {
@@ -186,14 +214,43 @@ export class DbPitrService {
         'The cluster this database ran on no longer exists: choose the cluster to restore it into.',
       );
     }
-    return this.restoreJobs.create(userId, {
-      artifactId: artifact.id,
-      sourceDestinationId,
-      targetClusterId: clusterId,
-      targetKind: RestoreTargetKind.DATABASE,
-      targetSelector: { newInstall: { name: dto.name, clusterId } },
-      recoveryTargetTime: dto.recoveryTargetTime,
-    });
+    let projectId = await this.projectOf(artifact);
+    try {
+      await authorize?.({ clusterId, projectId });
+    } catch (err) {
+      if (!projectId || !(err instanceof ForbiddenException)) throw err;
+      projectId = undefined;
+      await authorize({ clusterId, projectId });
+    }
+    return this.restoreJobs.create(
+      userId,
+      {
+        artifactId: artifact.id,
+        sourceDestinationId,
+        targetClusterId: clusterId,
+        targetKind: RestoreTargetKind.DATABASE,
+        targetSelector: { newInstall: { name: dto.name, clusterId } },
+        recoveryTargetTime: dto.recoveryTargetTime,
+        fromTemporaryInstance: dto.fromTemporaryInstance,
+      },
+      { projectId },
+    );
+  }
+
+  /** The project of the source while it is there; without one, or without leave to add to it, it lands in the personal project of whoever asked. */
+  private async projectOf(
+    artifact: BackupArtifactEntity,
+  ): Promise<string | undefined> {
+    const summary = artifact.manifestSummary ?? {};
+    const app = summary.applicationId
+      ? await this.appRepo.findOne({ where: { id: summary.applicationId } })
+      : null;
+    const { projectId } = sourceOf(summary, app);
+    if (!projectId || app?.projectId === projectId) return projectId;
+    const there = await this.appRepo.manager
+      .getRepository(ProjectEntity)
+      .exists({ where: { id: projectId } });
+    return there ? projectId : undefined;
   }
 
   /**
@@ -205,6 +262,7 @@ export class DbPitrService {
     userId: string,
     point: Record<string, any>,
     dto: DbPitrRestoreDto,
+    authorize?: (landing: Landing) => Promise<unknown>,
   ): Promise<RestoreJobEntity> {
     const at = new Date(dto.recoveryTargetTime ?? point.recoverTo);
     const base = await this.artifactRepo.findDbArtifactForAppAt(
@@ -216,10 +274,12 @@ export class DbPitrService {
         'No base backup of this database finished before that restore point, so there is nothing to replay up to it.',
       );
     }
-    return this.restoreArtifact(userId, base.id, {
-      ...dto,
-      recoveryTargetTime: at.toISOString(),
-    });
+    return this.restoreArtifact(
+      userId,
+      base.id,
+      { ...dto, recoveryTargetTime: at.toISOString() },
+      authorize,
+    );
   }
 
   private primaryDestinationOf(

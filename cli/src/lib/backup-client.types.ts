@@ -146,6 +146,7 @@ export interface RestoreJob {
   startedAt?: string;
   completedAt?: string;
   errorMessage?: string;
+  previewResult?: { warning?: string } | null;
 }
 
 export interface QuickSetupOptions {
@@ -156,6 +157,7 @@ export interface QuickSetupOptions {
     needsConnection?: boolean;
     reason?: string;
     message?: string;
+    warning?: string;
   };
 }
 
@@ -199,6 +201,8 @@ export interface BackupRun {
   expiresAt: string | null;
   stored: 'present' | 'expired' | 'missing' | 'unknown';
   errorMessage: string | null;
+  /** Absent from an API that does not report it. */
+  note?: string | null;
 }
 
 export interface HeartbeatStatus {

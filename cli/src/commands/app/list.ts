@@ -1,17 +1,39 @@
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import ora from 'ora';
-import { CliAppService, AppGroup } from '../../lib/services/cli-app.service';
+import {
+  CliAppService,
+  AppGroup,
+  AppSummary,
+} from '../../lib/services/cli-app.service';
+import { supersededLines } from '../../lib/superseded-builds';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
 import { envFlag, useLinkedEnvironment } from '../../lib/repo-link/linked-env';
 
+/** One application of a temporary instance, in the shape of the listing. */
+const inInstance = (app: AppSummary): AppGroup => ({
+  id: app.id,
+  type: 'standalone',
+  name: app.name,
+  slug: app.slug,
+  status: app.status,
+  category: 'user',
+  clusterId: app.clusterId,
+  stackInstanceId: app.stackInstanceId,
+  componentCount: 1,
+  components: [app],
+});
+
 export default class AppList extends Command {
-  static readonly description = 'List all applications in the cluster';
+  static readonly description =
+    'List all applications in the cluster. Those of temporary instances are left out, unless --instances asks for them.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> --expanded',
     '<%= config.bin %> <%= command.id %> --output json',
+    '<%= config.bin %> <%= command.id %> --superseded',
+    '<%= config.bin %> <%= command.id %> --instances',
   ];
 
   static readonly flags = {
@@ -23,8 +45,20 @@ export default class AppList extends Command {
     }),
     expanded: Flags.boolean({
       char: 'x',
-      description: 'Show the individual components of composed apps',
+      description: 'Show the individual components of composed apps and stacks',
       default: false,
+    }),
+    superseded: Flags.boolean({
+      description:
+        'Show only the applications that follow their branch and run an older build than its newest',
+      default: false,
+      exclusive: ['expanded'],
+    }),
+    instances: Flags.boolean({
+      description:
+        'Also show the applications of temporary instances. Other commands take one by its short name',
+      default: false,
+      exclusive: ['superseded'],
     }),
     output: Flags.string({
       char: 'o',
@@ -47,16 +81,31 @@ export default class AppList extends Command {
         allowRetired: true,
       });
       const service = await CliAppService.create(cluster.id);
-      const groups = await service.listAppGroups();
+      if (flags.superseded) {
+        const behind = await service.getSupersededBuilds();
+        spinner.stop();
+        console.log(
+          flags.output === 'json'
+            ? JSON.stringify(behind, null, 2)
+            : `\n${supersededLines(behind)
+                .map((line) => (line ? `  ${line}` : ''))
+                .join('\n')}\n`,
+        );
+        return;
+      }
+      const groups = await service.listAppGroups({ stacks: true });
+      const temporary = flags.instances
+        ? (await service.listInstanceApps()).map(inInstance)
+        : [];
 
       spinner.stop();
 
       if (flags.output === 'json') {
-        console.log(JSON.stringify(groups, null, 2));
+        console.log(JSON.stringify([...groups, ...temporary], null, 2));
         return;
       }
 
-      if (groups.length === 0) {
+      if (groups.length + temporary.length === 0) {
         console.log(
           chalk.yellow('\n  No applications found in this cluster.\n'),
         );
@@ -77,14 +126,28 @@ export default class AppList extends Command {
       for (const group of groups) {
         this.printGroup(group, flags.expanded);
       }
+      if (temporary.length) {
+        console.log(
+          chalk.dim(
+            '\n  In temporary instances. See when they go away with: flui stack instance list',
+          ),
+        );
+        for (const group of temporary) this.printGroup(group, false);
+      }
 
       const appCount = groups.reduce((n, g) => n + g.componentCount, 0);
       const composed = groups.filter((g) => g.type === 'composed').length;
+      const stacks = groups.filter((g) => g.stackId).length;
+      const apps = groups.length - stacks;
       console.log('');
       console.log(
         chalk.dim(
-          `  ${groups.length} app${groups.length === 1 ? '' : 's'}` +
+          `  ${apps} app${apps === 1 ? '' : 's'}` +
+            (stacks > 0 ? `, ${stacks} stack${stacks === 1 ? '' : 's'}` : '') +
             (composed > 0 ? ` (${appCount} components)` : '') +
+            (temporary.length
+              ? `, ${temporary.length} in temporary instances`
+              : '') +
             (composed > 0 && !flags.expanded
               ? chalk.dim(' · use --expanded to list components')
               : ''),
@@ -120,7 +183,7 @@ export default class AppList extends Command {
       slug: group.slug,
       status: group.status,
       replicas: group.replicas == null ? '-' : String(group.replicas),
-      kind: 'composed',
+      kind: group.stackId ? 'stack' : 'composed',
       exposure: (primary?.exposure || '').toLowerCase(),
       lastDeploy: undefined,
     });
@@ -134,8 +197,9 @@ export default class AppList extends Command {
       const short = c.slug.startsWith(`${group.slug}-`)
         ? c.slug.slice(group.slug.length + 1)
         : c.slug;
+      const shown = group.stackId ? (c.componentName ?? c.name) : short;
       this.printRow({
-        name: `    ${branch} ${short}${c.isPrimary ? chalk.dim(' (primary)') : ''}`,
+        name: `    ${branch} ${shown}${c.isPrimary ? chalk.dim(' (primary)') : ''}`,
         slug: c.slug,
         status: c.status,
         replicas: String(c.replicas ?? '-'),

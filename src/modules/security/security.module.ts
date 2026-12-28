@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ApplicationEntity } from '../applications/entities/application.entity';
 import { CAKeypairEntity } from '../access/entities/ca-keypair.entity';
 import { ActionCycleModule } from '../action-cycle/action-cycle.module';
 import { AccessRequestEntity } from '../iam/entities/access-request.entity';
@@ -32,6 +33,7 @@ import { NodeAccessService } from './node-access/node-access.service';
       ClusterNodeEntity,
       AlertEventEntity,
       NodeAccessAddressEntity,
+      ApplicationEntity,
     ]),
     SharedInfrastructureModule,
     EncryptionModule,

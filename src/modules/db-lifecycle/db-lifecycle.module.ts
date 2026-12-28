@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { BullModule } from '@nestjs/bull';
+import { ApplicationsModule } from '../applications/applications.module';
 import { ApplicationEntity } from '../applications/entities/application.entity';
 import { UserEntity } from '../auth/entities/user.entity';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
@@ -52,6 +53,7 @@ import { FullMigrationEntity } from '../full-migration/entities/full-migration.e
     BullModule.registerQueue({ name: DB_LIFECYCLE_QUEUE }),
     SharedInfrastructureModule,
     EncryptionModule,
+    ApplicationsModule,
     CatalogModule,
     BackupsModule,
     NetworkingModule,

@@ -17,6 +17,9 @@ import {
   RestorePointMark,
   ContinuousBackupEngine,
   EngineEnableOptions,
+  RestoreRefusal,
+  StoredBase,
+  StoredChanges,
 } from './continuous-backup-engine.interface';
 import {
   latestPgBackup,
@@ -25,6 +28,10 @@ import {
 import { BackupDestinationsService } from './backup-destinations.service';
 import { PgLegacyRepoRetirer } from './pg-legacy-repo.retirer';
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
+import { StorageBackendFactory } from '../../storage/factories/storage-backend.factory';
+import { saidOnce } from '../utils/restore-expectation.util';
+import { keysKept } from '../utils/restore-keys.util';
+import { storedObjects } from '../utils/stored-objects.util';
 import { parseRestorePoint } from '../utils/restore-point.util';
 import {
   REPO_PATH_MARKER,
@@ -43,8 +50,13 @@ import {
   PgBackrestTarget,
   PgBackupInfo,
   RECOVERY_ENDED_BEFORE_TARGET,
+  FORGET_RESTORE_SOURCE_SCRIPT,
   RESET_SUPERUSER_PASSWORD_SCRIPT,
+  LOGICAL_WORKERS,
+  QUIET_SUBSCRIPTIONS_SCRIPT,
   RESTORE_RECONCILE_POLL_INTERVAL_MS,
+  SUBSCRIPTIONS_HELD,
+  subscriptionsNote,
   RESTORE_RECONCILE_TIMEOUT_MS,
   serverVersionCommand,
   archiveTimeoutSeconds,
@@ -59,10 +71,19 @@ import {
   parsePgbackrestInfo,
   pgRestoreEnv,
   pgbackrestTargetFor,
+  pgRefusalFrom,
   restoreFailureFrom,
   withArchivedEdge,
 } from './pgbackrest-config.util';
+import { PG_RECOVERY_SETTINGS } from '../../catalog/utils/restored-manifest.util';
 import { databaseHaServes } from '../../postgres-ha/postgres-ha.types';
+import { assertArchiveMayEnter } from '../../stacks/stack-errors';
+
+const AFTER_RESTORE_TRIES = 10;
+const AFTER_RESTORE_PAUSE_MS = 5_000;
+const PASSWORD_KEPT =
+  'The data is back, but the password of the new database could not be set, so it still opens only with the one of the original. ' +
+  'Sign in with that one and set the password that Flui shows for the new database, or delete it and restore again.';
 
 /**
  * Drives pgBackRest inside a managed Postgres pod over `kubectl exec`. Config +
@@ -91,6 +112,7 @@ export class PgBackrestService implements ContinuousBackupEngine {
     private readonly clusterRepo: Repository<ClusterEntity>,
     private readonly destinations: BackupDestinationsService,
     private readonly retirer: PgLegacyRepoRetirer,
+    private readonly storage?: StorageBackendFactory,
   ) {}
 
   /**
@@ -199,7 +221,10 @@ export class PgBackrestService implements ContinuousBackupEngine {
    * entrypoint because it survives long WAL replays and container restarts,
    * and a failure fails the restore job instead of vanishing into a pod log.
    */
-  async reconcileAfterRestore(newAppId: string): Promise<void> {
+  async reconcileAfterRestore(
+    newAppId: string,
+    stopped?: () => Promise<string | null>,
+  ): Promise<string | null> {
     const target = await this.resolveTarget(newAppId);
     const run = (cmd: string) =>
       this.k8s.execInPod(
@@ -213,13 +238,73 @@ export class PgBackrestService implements ContinuousBackupEngine {
     await this.untilPrimary(
       run,
       'Restored postgres did not finish recovery in time — password not reconciled',
+      stopped,
     );
 
     // psql interpolates :'pw' (safely quoted) only from stdin/-f, not from -c.
-    await run(RESET_SUPERUSER_PASSWORD_SCRIPT);
-    this.logger.log(
-      `[pgbackrest] reconciled superuser password for app=${newAppId}`,
+    const password = await this.patiently(
+      () => run(RESET_SUPERUSER_PASSWORD_SCRIPT),
+      () => PASSWORD_KEPT,
     );
+    const warning = await run(QUIET_SUBSCRIPTIONS_SCRIPT)
+      .then(subscriptionsNote)
+      .catch((err: any) => {
+        this.logger.warn(
+          `[pgbackrest] subscriptions of app=${newAppId} not turned off: ${err?.message}`,
+        );
+        return SUBSCRIPTIONS_HELD;
+      });
+    const source = await this.patiently(
+      () => run(FORGET_RESTORE_SOURCE_SCRIPT),
+      () => keysKept('it did not answer'),
+    );
+    this.logger.log(`[pgbackrest] reconciled app=${newAppId}`);
+    return saidOnce(password, warning, source) || null;
+  }
+
+  /** Once the data is back a step that fails is told, never a reason to lose it. */
+  private async patiently(
+    step: () => Promise<unknown>,
+    told: () => string,
+  ): Promise<string | null> {
+    for (let tries = 1; ; tries++) {
+      try {
+        await step();
+        return null;
+      } catch (err: any) {
+        this.logger.warn(`[pgbackrest] after a restore: ${err?.message}`);
+        if (tries >= AFTER_RESTORE_TRIES) return told();
+        await new Promise((r) => setTimeout(r, AFTER_RESTORE_PAUSE_MS));
+      }
+    }
+  }
+
+  async changesInStorage(
+    appId: string,
+    { destination, summary }: StoredBase,
+  ): Promise<StoredChanges> {
+    const { objectKeyPrefix } = repositoryOf(appId, summary);
+    let last = 0;
+    for await (const { key, at } of storedObjects(
+      this.storage,
+      this.destinations,
+      destination,
+      `${objectKeyPrefix}archive/`,
+    )) {
+      if (/\/[0-9A-F]{24}(-[0-9a-f]{40})?(\.(gz|lz4|zst|bz2))?$/.test(key)) {
+        last = Math.max(last, +at);
+      }
+    }
+    return {
+      any: last > 0,
+      afterCopy: last > 0,
+      lastAt: last ? new Date(last) : null,
+    };
+  }
+
+  /** A subscription of the original would come up too, and take the changes meant for it. */
+  besideOriginalEnv(): Record<string, string> {
+    return { [PG_RECOVERY_SETTINGS]: `${LOGICAL_WORKERS}=0` };
   }
 
   /**
@@ -307,12 +392,15 @@ export class PgBackrestService implements ContinuousBackupEngine {
   private async untilPrimary(
     run: (cmd: string) => Promise<string>,
     timeoutMessage: string,
+    stopped?: () => Promise<string | null>,
   ): Promise<void> {
     const deadline = Date.now() + RESTORE_RECONCILE_TIMEOUT_MS;
     for (;;) {
       const out = await run(NOT_IN_RECOVERY_SCRIPT).catch(() => '');
       if (out.trim() === 't') return;
-      if (Date.now() > deadline) throw new Error(timeoutMessage);
+      const reason = await stopped?.();
+      if (reason) throw new Error(reason);
+      if (!stopped && Date.now() > deadline) throw new Error(timeoutMessage);
       await new Promise((r) =>
         setTimeout(r, RESTORE_RECONCILE_POLL_INTERVAL_MS),
       );
@@ -329,6 +417,7 @@ export class PgBackrestService implements ContinuousBackupEngine {
     opts?: EngineEnableOptions,
   ): Promise<void> {
     const target = await this.resolveTarget(appId);
+    assertArchiveMayEnter(target.namespace);
     await this.requirePgBackrest(target);
     const retentionFull = opts?.retentionFull ?? 2;
     const cipherPass = await this.destinations.passphraseFor(dest);
@@ -371,7 +460,7 @@ export class PgBackrestService implements ContinuousBackupEngine {
   async endedBeforeTarget(restoredAppId: string): Promise<boolean> {
     const ended = await this.firstFromPodLogs(
       restoredAppId,
-      [undefined],
+      [false, true],
       (l) => (RECOVERY_ENDED_BEFORE_TARGET.test(l) ? true : null),
     );
     return ended ?? false;
@@ -385,9 +474,15 @@ export class PgBackrestService implements ContinuousBackupEngine {
     );
   }
 
+  async restoreRefused(
+    restoredAppId: string,
+  ): Promise<RestoreRefusal | 'laid' | null> {
+    return this.firstFromPodLogs(restoredAppId, [false, true], pgRefusalFrom);
+  }
+
   private async firstFromPodLogs<T>(
     appId: string,
-    previousRuns: Array<boolean | undefined>,
+    previousRuns: boolean[],
     read: (logs: string) => T | null,
   ): Promise<T | null> {
     const target = await this.resolveTarget(appId);

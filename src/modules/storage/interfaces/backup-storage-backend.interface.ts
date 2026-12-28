@@ -24,6 +24,8 @@ export interface UsageResult {
 
 export interface ListObjectsResult {
   keys: string[];
+  /** The same ones, with when each was written. */
+  objects: Array<{ key: string; at: Date }>;
   continuationToken?: string;
   hasMore: boolean;
 }

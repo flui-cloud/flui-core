@@ -1,3 +1,4 @@
+import { serverIsolationEnv } from 'src/modules/node-maintenance/server-isolation.core';
 import { DomainInstall, domainScriptEnv } from '../lib/domain-install';
 import { Injectable, Logger } from '@nestjs/common';
 import { promises as fs } from 'node:fs';
@@ -18,15 +19,23 @@ import { k3sArtifactEnv } from '../../../src/config/k3s-artifacts.config';
 import { renderHostFirewallPreamble } from '../../../src/modules/providers/core/firewall/host-firewall-preamble';
 import { getFirewallRulesForClusterType } from '../../../src/modules/infrastructure/firewalls/templates/firewall-rules.template';
 import {
+  AGENT_TOKEN_CLEAR,
+  AGENT_TOKEN_SETUP,
+} from '../../../src/modules/infrastructure/clusters/utils/join-tokens.util';
+import {
+  agentTokenEnv,
   installedReleaseEnv,
   nfsAllowedNetworks,
 } from '../../../src/modules/infrastructure/clusters/services/k3s-script.service';
 
 export interface K3sMasterConfig {
+  serverIsolation?: boolean;
   serverId?: string; // Database node ID (ClusterNodeEntity.id) - used for observability metrics
   clusterId: string;
   clusterName: string;
   k3sToken: string;
+  /** What workers join this cluster with, when it is not the servers' token. */
+  k3sAgentToken?: string;
   k3sVersion?: string;
   instanceId: string;
   instanceName: string;
@@ -116,6 +125,7 @@ export interface K3sMasterConfig {
 }
 
 export interface K3sWorkerConfig {
+  serverIsolation?: boolean;
   serverId?: string; // Database node ID (ClusterNodeEntity.id) - used for observability metrics
   clusterId: string;
   clusterName: string;
@@ -209,6 +219,7 @@ export class CliK3sScriptService {
           CLUSTER_ID: config.clusterId,
           CLUSTER_NAME: config.clusterName,
           K3S_TOKEN: config.k3sToken,
+          ...agentTokenEnv(config.k3sAgentToken),
           K3S_VERSION: config.k3sVersion || RELEASE.k3s.version,
           ...k3sArtifactEnv(config.k3sVersion || RELEASE.k3s.version),
           ...installedReleaseEnv(
@@ -240,6 +251,7 @@ export class CliK3sScriptService {
           ZITADEL_ADMIN_TEMP_PASSWORD: config.zitadelAdminTempPassword || '',
           ZITADEL_AUDIENCE: '',
           FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
+          ...serverIsolationEnv(config.serverIsolation),
           SSH_CA_PRIVATE_KEY: config.caPrivateKey || '',
           FLUI_NIP_IO_CERT_ENABLED: config.nipIoCertEnabled ? 'true' : '',
           FLUI_ACME_STAGING: config.acmeStaging ? 'true' : '',
@@ -355,6 +367,7 @@ export class CliK3sScriptService {
         ...k3sArtifactEnv(config.k3sVersion || RELEASE.k3s.version),
         MASTER_IP: config.masterIp,
         FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
+        ...serverIsolationEnv(config.serverIsolation),
         // Flui shared storage (NFS+fscache, scaling doc §14)
         FLUI_SHARED_STORAGE_ENABLED: config.sharedStorage?.enabled
           ? 'true'
@@ -443,6 +456,7 @@ fi
 export PRIVATE_IP="\${PRIVATE_IP:-}"
 export FLUI_BOOTSTRAP_NODE_PRIVATE_IP="\${PRIVATE_IP:-}"
 echo "[Bootstrap] PRIVATE_IP=\${PRIVATE_IP:-(unresolved)}"
+${vars.K3S_AGENT_TOKEN ? AGENT_TOKEN_SETUP : AGENT_TOKEN_CLEAR}
 ${preamble}
 # Download and execute K3s initialization script
 echo "[Bootstrap] Downloading ${scriptName} from \${SCRIPTS_BASE_URL}..."

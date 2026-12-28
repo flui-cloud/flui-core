@@ -127,6 +127,29 @@ import { SandboxTrialRequests1790000000067 } from './1790000000067-SandboxTrialR
 import { SandboxTrialLifecycle1790000000068 } from './1790000000068-SandboxTrialLifecycle';
 import { ScalingMemoryTrigger1790000000069 } from './1790000000069-ScalingMemoryTrigger';
 import { SandboxSleep1790000000070 } from './1790000000070-SandboxSleep';
+import { AppBuildRunFacts1790000000071 } from './1790000000071-AppBuildRunFacts';
+import { Stacks1790000000073 } from './1790000000073-Stacks';
+import { ClusterAgentToken1790000000075 } from './1790000000075-ClusterAgentToken';
+import { RevisionArtifacts1790000000076 } from './1790000000076-RevisionArtifacts';
+import { StackInstances1790000000077 } from './1790000000077-StackInstances';
+import { StackInstanceLimits1790000000078 } from './1790000000078-StackInstanceLimits';
+import { ServerNames1790000000079 } from './1790000000079-ServerNames';
+import { ApiKeyTemporaryInstances1790000000080 } from './1790000000080-ApiKeyTemporaryInstances';
+import { StackInstanceSnapshot1790000000081 } from './1790000000081-StackInstanceSnapshot';
+import { PreviewBuilds1790000000082 } from './1790000000082-PreviewBuilds';
+import { StackInstanceWork1790000000083 } from './1790000000083-StackInstanceWork';
+import { CloneStackOperation1790000000084 } from './1790000000084-CloneStackOperation';
+import { StackInstanceAddresses1790000000085 } from './1790000000085-StackInstanceAddresses';
+import { StackInstanceData1790000000086 } from './1790000000086-StackInstanceData';
+import { StackPreviews1790000000087 } from './1790000000087-StackPreviews';
+import { StackInstanceSleep1790000000088 } from './1790000000088-StackInstanceSleep';
+import { StackPreviewComments1790000000089 } from './1790000000089-StackPreviewComments';
+import { StackInstanceRealData1790000000090 } from './1790000000090-StackInstanceRealData';
+import { ForkPreviews1790000000091 } from './1790000000091-ForkPreviews';
+import { RestoredInstalls1790000000093 } from './1790000000093-RestoredInstalls';
+import { CloneRealData1790000000094 } from './1790000000094-CloneRealData';
+import { PreviewClosedAt1790000000095 } from './1790000000095-PreviewClosedAt';
+import { InstanceSettings1790000000096 } from './1790000000096-InstanceSettings';
 
 // Explicit array, not a dist glob: nest build webpack-bundles to one file,
 // so a `dist/migrations/*.js` glob resolves to nothing at runtime.
@@ -261,4 +284,27 @@ export const migrations = [
   SandboxTrialLifecycle1790000000068,
   ScalingMemoryTrigger1790000000069,
   SandboxSleep1790000000070,
+  AppBuildRunFacts1790000000071,
+  Stacks1790000000073,
+  ClusterAgentToken1790000000075,
+  RevisionArtifacts1790000000076,
+  StackInstances1790000000077,
+  StackInstanceLimits1790000000078,
+  ServerNames1790000000079,
+  ApiKeyTemporaryInstances1790000000080,
+  StackInstanceSnapshot1790000000081,
+  PreviewBuilds1790000000082,
+  StackInstanceWork1790000000083,
+  CloneStackOperation1790000000084,
+  StackInstanceAddresses1790000000085,
+  StackInstanceData1790000000086,
+  StackPreviews1790000000087,
+  StackInstanceSleep1790000000088,
+  StackPreviewComments1790000000089,
+  StackInstanceRealData1790000000090,
+  ForkPreviews1790000000091,
+  RestoredInstalls1790000000093,
+  CloneRealData1790000000094,
+  PreviewClosedAt1790000000095,
+  InstanceSettings1790000000096,
 ];

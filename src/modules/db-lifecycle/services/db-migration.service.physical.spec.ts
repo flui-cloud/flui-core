@@ -173,7 +173,7 @@ describe('DbMigrationService.create, physical', () => {
     process.env.FLUI_WG_ENABLED = 'false';
   });
 
-  const build = (assertTargetReady: jest.Mock) => {
+  const build = (assertTargetReady: jest.Mock, app: object = {}) => {
     const op = {
       save: jest.fn(async (x: any) => ({ ...x, id: 'op1' })),
       create: (x: any) => x,
@@ -191,6 +191,7 @@ describe('DbMigrationService.create, physical', () => {
           id: 'src',
           clusterId: 'a',
           slug: 'pg',
+          ...app,
         })),
       } as any,
       { findOne: jest.fn(async () => ({ id: 'b' })) } as any,
@@ -219,6 +220,14 @@ describe('DbMigrationService.create, physical', () => {
     ).rejects.toThrow(/not live on the Flui network/);
     expect(op.save).not.toHaveBeenCalled();
     expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it('refuses to take a database out of its temporary instance', async () => {
+    const { svc, op } = build(jest.fn(), { stackInstanceId: 'i1' });
+    await expect(
+      svc.create('u1', { srcAppId: 'src', targetClusterId: 'b' } as any),
+    ).rejects.toMatchObject({ response: { code: 'IN_TEMPORARY_INSTANCE' } });
+    expect(op.save).not.toHaveBeenCalled();
   });
 
   it('does not ask a logical migration about the Flui network', async () => {

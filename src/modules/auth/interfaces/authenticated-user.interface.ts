@@ -16,6 +16,8 @@ export interface AuthenticatedUser {
   applicationIds?: string[];
   /** Project ids this credential may act on, alongside `applicationIds` rather than instead of it — the ceiling is their union. */
   projectIds?: string[];
+  /** True on a key that changes nothing but temporary instances and what they run. */
+  temporaryInstancesOnly?: boolean;
   /**
    * The token's `iat` claim, when one was decoded. Paired with `userId` as
    * this app's proxy for "this login session": mask mode salts its fake

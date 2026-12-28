@@ -1,5 +1,7 @@
 import {
   FluiRegistryClientService,
+  heldNameOf,
+  heldTagOf,
   versionIdOf,
 } from './flui-registry-client.service';
 
@@ -28,6 +30,7 @@ function harness(responses: Record<string, () => Response>) {
       cacheImage: 'redis',
       keepTags: 3,
       appQuotaMb: 0,
+      forkQuotaMb: 5120,
       maxRequestMb: 0,
       rateAverage: 0,
       rateBurst: 0,
@@ -111,6 +114,61 @@ describe('the API’s calls to the instance registry', () => {
     expect(calls.filter((c) => c.startsWith('DELETE'))).toHaveLength(2);
   });
 
+  describe('clearing what an application left', () => {
+    const left = (tags: string[]) => () => Response.json({ tags });
+
+    it('answers with nothing once no tag is there', async () => {
+      const removed = new Set<string>();
+      const image = (d: string) => () =>
+        removed.has(d) ? new Response(null, { status: 404 }) : digest(d)();
+      const drop = (d: string) => () => {
+        removed.add(d);
+        return new Response(null, { status: 202 });
+      };
+      const { client } = harness({
+        [`GET ${base}/tags/list`]: left(['a', 'b']),
+        [`HEAD ${base}/manifests/a`]: image(D1),
+        [`HEAD ${base}/manifests/b`]: image(D2),
+        [`DELETE ${base}/manifests/${D1}`]: drop(D1),
+        [`DELETE ${base}/manifests/${D2}`]: drop(D2),
+      });
+      await expect(client.clearRepository(APP)).resolves.toEqual([]);
+      expect([...removed]).toEqual([D1, D2]);
+    });
+
+    it('names a tag that stays', async () => {
+      const { client } = harness({
+        [`GET ${base}/tags/list`]: left(['a']),
+        [`HEAD ${base}/manifests/a`]: digest(D1),
+        [`DELETE ${base}/manifests/${D1}`]: () =>
+          new Response(null, { status: 202 }),
+      });
+      await expect(client.clearRepository(APP)).resolves.toEqual(['a']);
+    });
+
+    it('is fine with an application that never had one', async () => {
+      await expect(harness({}).client.clearRepository(APP)).resolves.toEqual(
+        [],
+      );
+    });
+
+    it.each([401, 500, 503])(
+      'does not take HTTP %i on a tag for no image',
+      async (status) => {
+        const { client, calls } = harness({
+          [`GET ${base}/tags/list`]: left(['a']),
+          [`HEAD ${base}/manifests/a`]: () => new Response(null, { status }),
+        });
+        await expect(client.clearRepository(APP)).rejects.toThrow(
+          `HTTP ${status}`,
+        );
+        expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+        // The deletion of an application is not held up by it, as before.
+        await expect(client.deleteRepository(APP)).resolves.toBe(0);
+      },
+    );
+  });
+
   it('says so when the registry refuses a deletion', async () => {
     const { client } = harness({
       [`DELETE ${base}/manifests/${D1}`]: () =>
@@ -149,5 +207,94 @@ describe('the API’s calls to the instance registry', () => {
     await expect(client.repositorySizeBytes(APP)).resolves.toBe(
       10 + 100 + 1000 + 10 + 1000 + 10,
     );
+  });
+
+  it('holds the images it is told to by a tag of its own, then lets go of the others', async () => {
+    const mine = heldTagOf(D1);
+    const old = heldTagOf(D2);
+    const { client, calls } = harness({
+      [`GET ${base}/tags/list`]: () =>
+        Response.json({ tags: ['abc1234', old] }),
+      [`GET ${base}/manifests/${D1}`]: () =>
+        new Response('{}', {
+          headers: {
+            'content-type': 'application/vnd.oci.image.index.v1+json',
+          },
+        }),
+      [`PUT ${base}/manifests/${mine}`]: () =>
+        new Response(null, { status: 201 }),
+      [`DELETE ${base}/manifests/${old}`]: () =>
+        new Response(null, { status: 202 }),
+    });
+    await client.hold(APP, [D1]);
+    expect(calls.slice(-2)).toEqual([
+      `PUT ${base}/manifests/${mine}`,
+      `DELETE ${base}/manifests/${old}`,
+    ]);
+  });
+
+  it('is not kept from letting go by a tag that is gone', async () => {
+    const old = heldTagOf(D2);
+    const { client, calls } = harness({
+      [`GET ${base}/tags/list`]: () => Response.json({ tags: [old] }),
+      [`DELETE ${base}/manifests/${old}`]: () =>
+        new Response(null, { status: 202 }),
+    });
+    await client.hold(APP, ['gone123']);
+    expect(calls).toContain(`DELETE ${base}/manifests/${old}`);
+  });
+
+  it('remembers what a tag means for as long as it is needed, whatever happens to the tag', async () => {
+    const kept = heldNameOf('old1234')!;
+    const tags = ['old1234'];
+    const { client, calls } = harness({
+      [`GET ${base}/tags/list`]: () => Response.json({ tags }),
+      [`HEAD ${base}/manifests/old1234`]: digest(D1),
+      [`GET ${base}/manifests/${D1}`]: () =>
+        new Response('{}', {
+          headers: {
+            'content-type': 'application/vnd.oci.image.index.v1+json',
+          },
+        }),
+      [`PUT ${base}/manifests/${kept}`]: () => {
+        tags.push(kept);
+        return new Response(null, { status: 201 });
+      },
+      [`HEAD ${base}/manifests/${kept}`]: digest(D1),
+    });
+    await client.hold(APP, ['old1234']);
+    expect(tags).toContain(kept);
+    tags.shift();
+    await client.hold(APP, ['old1234']);
+    expect(calls.filter((c) => /^(PUT|DELETE)/.test(c))).toHaveLength(1);
+    expect(await client.heldDigestOfTag(APP, 'old1234')).toBe(D1);
+  });
+
+  it('lets go of nothing while the registry does not answer about one of the images', async () => {
+    const { client, calls } = harness({
+      [`GET ${base}/tags/list`]: () => Response.json({ tags: [heldTagOf(D2)] }),
+      [`HEAD ${base}/manifests/busy123`]: () =>
+        new Response(null, { status: 503 }),
+      [`GET ${base}/manifests/${D1}`]: () => new Response('{}'),
+      [`PUT ${base}/manifests/${heldTagOf(D1)}`]: () =>
+        new Response(null, { status: 201 }),
+    });
+    await expect(client.hold(APP, ['busy123', D1])).rejects.toThrow('503');
+    expect(calls).toContain(`PUT ${base}/manifests/${heldTagOf(D1)}`);
+    expect(calls.some((c) => c.startsWith('DELETE'))).toBe(false);
+  });
+
+  it('lists an image only Flui holds without giving its own tag for a name', async () => {
+    const { client } = harness({
+      [`GET ${base}/tags/list`]: () =>
+        Response.json({ tags: ['abc1234', heldTagOf(D1), heldTagOf(D2)] }),
+      [`HEAD ${base}/manifests/abc1234`]: digest(D1),
+      [`HEAD ${base}/manifests/${heldTagOf(D1)}`]: digest(D1),
+      [`HEAD ${base}/manifests/${heldTagOf(D2)}`]: digest(D2),
+    });
+    expect(await client.listVersions(APP)).toEqual([
+      { versionId: versionIdOf(D1), digest: D1, tags: ['abc1234'] },
+      { versionId: versionIdOf(D2), digest: D2, tags: [] },
+    ]);
   });
 });

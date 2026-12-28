@@ -42,6 +42,7 @@ import {
   canResumeCutover,
 } from '../utils/app-migration-state.core';
 import { AppMigrationJobs } from './app-migration.jobs';
+import { assertNotInInstance } from '../../stacks/stack-errors';
 import { AppMigrationTeardown } from './app-migration.teardown';
 
 export type AppMigrationView = Omit<AppMigrationEntity, 'bridgeState'> & {
@@ -95,7 +96,10 @@ export class AppMigrationService implements OnModuleInit {
       allowSecretsOf?: string;
     },
   ): Promise<AppMigrationEntity> {
-    const app = await this.appRepo.findOne({ where: { id: dto.srcAppId } });
+    const app = await this.appRepo.findOne({
+      where: { id: dto.srcAppId },
+      relations: { stack: true },
+    });
     if (!app) {
       throw new NotFoundException(`Application ${dto.srcAppId} not found`);
     }
@@ -195,6 +199,7 @@ export class AppMigrationService implements OnModuleInit {
     targetClusterId?: string,
     opts: { allowSecretsOf?: string } = {},
   ): Promise<void> {
+    assertNotInInstance(app);
     const foreign = [
       ...new Set(
         (app.env ?? [])

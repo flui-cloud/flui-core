@@ -118,7 +118,7 @@ export class ConfigureAuthModeService {
     };
 
     this.logger.log(
-      `Auth mode configuration completed: ${JSON.stringify(result)}`,
+      `Auth mode configuration completed: ${JSON.stringify({ ...result, apiKey: apiKey ? '[hidden]' : undefined })}`,
     );
 
     return result;

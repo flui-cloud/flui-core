@@ -32,6 +32,10 @@ export class ImageEntity {
   @Column({ length: 500 })
   imageRef: string;
 
+  /** The content the reference last meant; it changes when its tag moves. */
+  @Column({ type: 'varchar', length: 80, nullable: true })
+  imageDigest?: string | null;
+
   @Column({ length: 40 })
   commitSha: string;
 

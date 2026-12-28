@@ -131,6 +131,25 @@ describe('ApplicationSourceDeployService.ensurePublicEndpoint', () => {
       .filter(Boolean)
       .pop();
 
+  it('creates it with the access rules it was recorded with, never without', async () => {
+    const rules = { auth: { sso: true }, allowIps: ['203.0.113.0/24'] };
+    const h = build(publicApp({ 'flui.endpoint.gateway': rules }));
+
+    await h.service.ensurePublicEndpoint(APP_ID);
+
+    expect(h.createCalls).toHaveLength(1);
+    expect(h.createCalls[0][2]).toEqual(rules);
+  });
+
+  it('leaves an application of a temporary instance without one', async () => {
+    const h = build({ ...publicApp(), stackInstanceId: 'inst-1' });
+
+    await h.service.ensurePublicEndpoint(APP_ID);
+
+    expect(h.createCalls).toEqual([]);
+    expect(h.updates).toEqual([]);
+  });
+
   /** The defect itself: no `deploy.domain`, and therefore no endpoint. */
   it('creates the endpoint for a manifest that declares no domain at all', async () => {
     const h = build(publicApp());

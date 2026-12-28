@@ -31,6 +31,9 @@ const UNTRUSTED_TEXT_TOOLS = [
   'app_alerts',
   'app_variables',
   'security_overview',
+  'stack_instance_get',
+  'stack_instance_list',
+  'stack_clone_status',
 ];
 
 const CANARY = 'CANARY';
@@ -399,6 +402,28 @@ const CASES: Case[] = [
       sensitiveKeys: [H],
       pendingKeys: [H],
     },
+  },
+  {
+    name: 'stack_instance_get',
+    tool: 'stack_instance_get',
+    args: { projectId: REPOSITORY_ID, instanceId: REPOSITORY_ID },
+    answer: {
+      state: 'failed',
+      lastError: H,
+      components: [{ name: H, applicationId: REPOSITORY_ID }],
+    },
+  },
+  {
+    name: 'stack_instance_list',
+    tool: 'stack_instance_list',
+    args: { projectId: REPOSITORY_ID, stackId: REPOSITORY_ID },
+    answer: [{ state: 'removal_blocked', remains: [{ name: H, reason: H }] }],
+  },
+  {
+    name: 'stack_clone_status',
+    tool: 'stack_clone_status',
+    args: { projectId: REPOSITORY_ID, stackId: REPOSITORY_ID },
+    answer: { state: 'failed', error: H },
   },
 ];
 

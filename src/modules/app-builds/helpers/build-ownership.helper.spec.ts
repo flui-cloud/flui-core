@@ -142,6 +142,18 @@ describe('who may act on a build', () => {
     expect(deps.canOnApplication).not.toHaveBeenCalled();
   });
 
+  it('asks the application when an administrator’s key is limited to some', async () => {
+    const deps = lookups({ app: { id: 'a1' }, mayRead: false });
+    await expect(
+      mayActOnBuild(
+        { applicationId: 'a1' },
+        { ...person('operator', true), projectIds: ['p-shop'] },
+        IAM_PERMISSION.APP_READ,
+        deps,
+      ),
+    ).resolves.toBe(false);
+  });
+
   it('refuses a build that is not there', async () => {
     await expect(
       mayActOnBuild(

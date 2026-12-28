@@ -1,3 +1,7 @@
+/* eslint-disable sonarjs/function-return-type --
+   What they return is one union, told apart by whoever reads it. */
+import { NOT_LAID_DOWN, STORAGE_UNREAD } from '../utils/restore-reasons.util';
+import type { RestoreRefusal } from './continuous-backup-engine.interface';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { BackupDestinationEntity } from '../entities/backup-destination.entity';
 import { PG_COMPRESS_LEVEL, PG_COMPRESS_TYPE } from './db-compression.util';
@@ -181,6 +185,57 @@ export const NOT_IN_RECOVERY_SCRIPT = `gosu postgres psql -U "$POSTGRES_USER" -d
 
 export const RESET_SUPERUSER_PASSWORD_SCRIPT = String.raw`printf '%s\n' "ALTER ROLE \"$POSTGRES_USER\" WITH PASSWORD :'pw';" | gosu postgres psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 -v pw="$POSTGRES_PASSWORD"`;
 
+export const LOGICAL_WORKERS = 'max_logical_replication_workers';
+
+/**
+ * Turns off what the original subscribes to and lets go of its place in the
+ * publisher's log, then lets a next start follow subscriptions again, with the
+ * setting the original had. Can be run again.
+ */
+export const QUIET_SUBSCRIPTIONS_SCRIPT = [
+  'set -e',
+  'ask() { PGDATABASE="$1" gosu postgres psql -X -qtA -U "$POSTGRES_USER" -v ON_ERROR_STOP=1 -f -; }',
+  `echo "SELECT DISTINCT d.datname FROM pg_subscription s JOIN pg_database d ON d.oid = s.subdbid" | ask postgres > /tmp/flui-subscribed`,
+  'while IFS= read -r db; do',
+  '  ask "$db" <<\'SQL\'',
+  "SELECT format('ALTER SUBSCRIPTION %I DISABLE', subname) FROM pg_subscription JOIN pg_database d ON d.oid = subdbid WHERE d.datname = current_database() AND subenabled \\gexec",
+  "SELECT format('ALTER SUBSCRIPTION %I SET (slot_name = NONE)', subname) FROM pg_subscription JOIN pg_database d ON d.oid = subdbid WHERE d.datname = current_database() AND subslotname IS NOT NULL \\gexec",
+  "SELECT 'FLUI_SUBSCRIPTION=' || subname || ' in ' || d.datname FROM pg_subscription JOIN pg_database d ON d.oid = subdbid WHERE d.datname = current_database() ORDER BY 1;",
+  'SQL',
+  'done < /tmp/flui-subscribed',
+  'rm -f /tmp/flui-subscribed',
+  `SET="$(echo "SELECT setting FROM pg_file_settings WHERE name = '${LOGICAL_WORKERS}' AND sourcefile LIKE '%postgresql.auto.conf' ORDER BY seqno DESC LIMIT 2" | ask postgres | tr '\\n' ' ')"`,
+  'case "$SET" in',
+  `  "0 ") echo "ALTER SYSTEM RESET ${LOGICAL_WORKERS}" | ask postgres ;;`,
+  `  "0 "*) echo "ALTER SYSTEM SET ${LOGICAL_WORKERS} = '$(echo "$SET" | cut -d' ' -f2)'" | ask postgres ;;`,
+  'esac',
+  'echo FLUI_QUIET',
+].join('\n');
+
+/** Said to whoever restored it: the copy is a database of its own from here. */
+export function subscriptionsNote(out: string): string | null {
+  const names = [...out.matchAll(/^FLUI_SUBSCRIPTION=(.+)$/gm)].map(
+    (m) => m[1],
+  );
+  if (!names.length) return null;
+  return (
+    `What the original subscribes to is off in the new database (${names.join(', ')}), so that it takes no change meant for the original. ` +
+    'To follow the same publications, give each subscription a slot of its own and turn it on.'
+  );
+}
+
+export const SUBSCRIPTIONS_HELD =
+  `Flui could not check whether the new database subscribes to other ones, so it follows none: ${LOGICAL_WORKERS} is 0. ` +
+  'Turn off the subscriptions it should not have before you reset it.';
+
+/** The restore read its storage with keys it wrote beside the data; a primary has no more use for them. */
+export const FORGET_RESTORE_SOURCE_SCRIPT = [
+  'set -e',
+  String.raw`printf 'ALTER SYSTEM RESET %s;\n' restore_command recovery_target recovery_target_time recovery_target_action | gosu postgres psql -X -q -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1`,
+  'gosu postgres psql -X -q -U "$POSTGRES_USER" -d postgres -c "SELECT pg_reload_conf()" >/dev/null',
+  'rm -f "$(dirname "$PGDATA")/pgbackrest.restore.conf"',
+].join('\n');
+
 export const PGBACKREST_PRESENT_SCRIPT =
   'command -v pgbackrest >/dev/null 2>&1 && echo yes || echo no';
 
@@ -353,17 +408,62 @@ export function parsePgbackrestInfo(json: string): PgBackupInfo {
   };
 }
 
-/**
- * The pgBackRest error a failed restore-bootstrap printed. An encrypted
- * repository read without its key fails on the first file it opens, and only
- * an image older than encrypted backups leaves the key out.
- */
+/** The errors of pgBackRest a person can act on, never as it printed them. */
+const PG_SAID: Array<[RegExp, string]> = [
+  // An encrypted repository read without its key fails on the first file it
+  // opens, and only an image older than encrypted backups leaves the key out.
+  [
+    /FormatError\] unable to load info file .*\/encrypted\//,
+    'This backup is encrypted and the PostgreSQL image the restore ran could not open it: update the flui-postgres image to a release that restores encrypted backups, then restore again.',
+  ],
+  [
+    /No space left on device/i,
+    'There is no room for the data on the new database.',
+  ],
+  [
+    /failed with 40[13]\b|AccessDenied|InvalidAccessKeyId|SignatureDoesNotMatch/,
+    'The backup storage refused the keys that Flui has for it. Nothing in it was changed: check them, then restore again.',
+  ],
+  [
+    /failed with (5\d\d|429)\b|HostConnectError|unable to connect|unable to get address|timed? ?out|TlsError|ServiceError/i,
+    STORAGE_UNREAD,
+  ],
+  [
+    /CryptoError|cipher/i,
+    'The key of this encrypted backup could not open it.',
+  ],
+  [
+    /unable to find backup set with stop time less than/,
+    'The backup storage has no copy from before the moment you chose. Choose a later one.',
+  ],
+  [
+    /backup set \S+ is not valid/,
+    'The copy you chose is no longer there. Choose another one.',
+  ],
+  [
+    /FileMissingError|no backup set|no prior backup/i,
+    'The copy could not be found in the backup storage.',
+  ],
+  [
+    /checksum|FormatError|unexpected eof|zlib|lz4|zst/i,
+    'The copy could not be opened: it may be damaged.',
+  ],
+];
+
+const PG_ERROR = /ERROR: \[\d+\]:/;
+
+/** Why a restore broke off, in words of our own: its log names files and places. */
 export function restoreFailureFrom(logs: string): string | null {
-  if (/FormatError\] unable to load info file .*\/encrypted\//.test(logs)) {
-    return 'This backup is encrypted and the PostgreSQL image the restore ran could not open it: update the flui-postgres image to a release that restores encrypted backups, then restore again.';
-  }
-  const error = /ERROR: \[\d+\]: ([^\n]+)/.exec(logs);
-  return error ? `pgBackRest stopped the restore: ${error[1].trim()}` : null;
+  if (!PG_ERROR.test(logs)) return null;
+  return PG_SAID.find(([said]) => said.test(logs))?.[1] ?? NOT_LAID_DOWN;
+}
+
+/** Only of the step that lays the files down: a later error leaves them there. */
+export function pgRefusalFrom(logs: string): RestoreRefusal | 'laid' | null {
+  if (/restore command end: completed successfully/.test(logs)) return 'laid';
+  if (!/restore command end: aborted with exception/.test(logs)) return null;
+  const said = restoreFailureFrom(logs) ?? NOT_LAID_DOWN;
+  return { said, ...(said === STORAGE_UNREAD ? { unread: true } : {}) };
 }
 
 export function withArchivedEdge(

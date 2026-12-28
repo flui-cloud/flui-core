@@ -265,6 +265,14 @@ export class ApplicationReconciliationService {
       );
       return summary;
     }
+    // Stopped with its whole temporary instance: that nothing of it runs is no fault.
+    if (
+      app.stackInstanceId &&
+      app.status === ApplicationStatus.STOPPED &&
+      app.replicas === 0
+    ) {
+      return summary;
+    }
 
     const resources = await this.appResourcesRepository.findByApplicationId(
       app.id,

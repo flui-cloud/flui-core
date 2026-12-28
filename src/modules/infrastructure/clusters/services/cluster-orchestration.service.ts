@@ -1,3 +1,4 @@
+import { serverIsolationChoice } from '../../../node-maintenance/server-isolation.core';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -79,6 +80,7 @@ import {
   encryptsSecrets,
   NODE_ARGS_ANNOTATION,
 } from '../utils/secrets-encryption.util';
+import { JoinTokens, joinTokensOf } from '../utils/join-tokens.util';
 import { liveControlWhere } from '../utils/live-control-cluster.util';
 
 // A server first syncs etcd from the cluster, so it is given longer than a worker.
@@ -194,7 +196,7 @@ export class ClusterOrchestrationService {
     );
 
     // Decrypt K3s token
-    const k3sToken = this.encryptionService.decrypt(cluster.k3sTokenEncrypted);
+    const joinTokens = this.joinTokens(cluster, 'server');
 
     const { caPublicKey, caPrivateKey } = await this.loadCaKeyPair(
       isControlClusterType(cluster.clusterType),
@@ -251,7 +253,8 @@ export class ClusterOrchestrationService {
       privateIp: overlay.mode === 'mesh' ? overlay.address : undefined,
       clusterId: cluster.id,
       clusterName: cluster.name,
-      k3sToken,
+      ...joinTokens,
+      serverIsolation: serverIsolationChoice(cluster.metadata),
       k3sVersion: cluster.k3sVersion,
       instanceId: serverName,
       instanceName: serverName,
@@ -769,7 +772,7 @@ export class ClusterOrchestrationService {
       `Creating ${count} worker nodes for cluster ${cluster.name}${role}`,
     );
 
-    const k3sToken = this.encryptionService.decrypt(cluster.k3sTokenEncrypted);
+    const joinTokens = this.joinTokens(cluster, k3sRoleOf(haRole ?? null));
     const workers: ClusterNodeEntity[] = [];
 
     const masterJoinIp = cluster.masterPrivateIp || cluster.masterIpAddress;
@@ -801,7 +804,7 @@ export class ClusterOrchestrationService {
           this.createWorkerNode(
             cluster,
             workerIndex,
-            k3sToken,
+            joinTokens,
             masterJoinIp,
             operationId,
             {
@@ -829,6 +832,15 @@ export class ClusterOrchestrationService {
     }
 
     return workers;
+  }
+
+  private joinTokens(
+    cluster: ClusterEntity,
+    role: 'agent' | 'server',
+  ): JoinTokens {
+    return joinTokensOf(cluster, role, (sealed) =>
+      this.encryptionService.decrypt(sealed),
+    );
   }
 
   /**
@@ -867,7 +879,8 @@ export class ClusterOrchestrationService {
       privateIp: overlay.mode === 'mesh' ? overlay.address : undefined,
       clusterId: cluster.id,
       clusterName: cluster.name,
-      k3sToken: this.encryptionService.decrypt(cluster.k3sTokenEncrypted),
+      ...this.joinTokens(cluster, 'agent'),
+      serverIsolation: serverIsolationChoice(cluster.metadata),
       masterIp,
       k3sRole: k3sRoleOf(null),
       joinLater: false,
@@ -901,13 +914,20 @@ export class ClusterOrchestrationService {
     operationId: string,
     providerFirewallIds: string[],
   ): Promise<ClusterNodeEntity> {
-    return this.createWorkerNode(cluster, index, '', '', operationId, {
-      providerFirewallIds,
-      serverType: server.shape,
-      region: server.zone,
-      haRole: 'server',
-      joinLater: true,
-    });
+    return this.createWorkerNode(
+      cluster,
+      index,
+      { k3sToken: '' },
+      '',
+      operationId,
+      {
+        providerFirewallIds,
+        serverType: server.shape,
+        region: server.zone,
+        haRole: 'server',
+        joinLater: true,
+      },
+    );
   }
 
   /** Waits for a server told where to join to be in the control plane. */
@@ -969,7 +989,7 @@ export class ClusterOrchestrationService {
   private async createWorkerNode(
     cluster: ClusterEntity,
     index: number,
-    k3sToken: string,
+    joinTokens: JoinTokens,
     masterIp: string,
     operationId: string,
     {
@@ -1047,7 +1067,8 @@ export class ClusterOrchestrationService {
       ...overlayConfig,
       clusterId: cluster.id,
       clusterName: cluster.name,
-      k3sToken,
+      ...joinTokens,
+      serverIsolation: serverIsolationChoice(cluster.metadata),
       masterIp,
       k3sRole,
       joinLater,

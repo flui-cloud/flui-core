@@ -6,6 +6,7 @@ import { NotFoundException } from '@nestjs/common';
 import { ShowcaseService } from './showcase.service';
 import { ApplicationEntity } from '../entities/application.entity';
 import { ApplicationStatus } from '../enums/application-status.enum';
+import { matches } from '../../sandbox/testing/memory-repository';
 import { SHOWCASE_TAG } from '../../iam/constants/iam-showcase';
 
 /**
@@ -63,18 +64,12 @@ const build = (
       return qb;
     },
     find: async (opts?: { where?: Record<string, unknown> }) =>
-      store.filter((r) => live(r) && r.name === opts?.where?.name),
+      store.filter((r) => matches(r, opts?.where)),
     findOne: async ({ where }: { where: Record<string, unknown> }) =>
-      store.find(
-        (r) =>
-          live(r) &&
-          Object.entries(where).every(
-            ([key, value]) =>
-              key === 'deletedAt' ||
-              (r as unknown as Record<string, unknown>)[key] === value,
-          ),
-      ) ?? null,
-    save: async (row: ApplicationEntity) => row,
+      store.find((r) => matches(r, where)) ?? null,
+    update: async (id: string, patch: Partial<ApplicationEntity>) => {
+      Object.assign(store.find((r) => r.id === id)!, patch);
+    },
   };
   const endpoints = {
     mapPrimaryEndpoints: async () =>
@@ -268,6 +263,17 @@ describe('ShowcaseService', () => {
       NotFoundException,
     );
     await expect(service.resolve('s2')).resolves.toMatchObject({ id: 'a2' });
+  });
+
+  it('never takes the copy in a temporary instance for the application it copies', async () => {
+    const copy = { stackInstanceId: 'i1', componentName: 'shop' };
+    const { service } = build([
+      app({ id: 'a1', slug: 'shop-1', name: 'Shop' }),
+      app({ id: 'a2', slug: 'shop-2', name: 'Shop', ...copy }),
+    ]);
+
+    await expect(service.resolve('Shop')).resolves.toMatchObject({ id: 'a1' });
+    await expect(service.resolve('shop-2')).rejects.toThrow(/No application/);
   });
 
   /**

@@ -102,6 +102,10 @@ export class ClusterEntity {
   @Column({ type: 'text' })
   k3sTokenEncrypted: string; // Encrypted with EncryptionService
 
+  /** What workers join with; null where they share the servers' token. */
+  @Column({ type: 'text', nullable: true })
+  k3sAgentTokenEncrypted?: string | null;
+
   @Column({ nullable: true })
   k3sVersion?: string;
 

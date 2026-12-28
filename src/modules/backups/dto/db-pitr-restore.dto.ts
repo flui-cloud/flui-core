@@ -1,11 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsISO8601,
   IsOptional,
   IsString,
   IsUUID,
   Length,
 } from 'class-validator';
+import { FROM_TEMPORARY_INSTANCE } from '../utils/last-backup.util';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
 export class DbPitrRestoreDto {
   @ApiProperty({ description: 'Display name for the restored install.' })
@@ -28,4 +31,10 @@ export class DbPitrRestoreDto {
   @IsOptional()
   @IsISO8601()
   recoveryTargetTime?: string;
+
+  @ApiPropertyOptional({ default: false, description: FROM_TEMPORARY_INSTANCE })
+  @Sensitivity(Sensitivity.PUBLIC)
+  @IsOptional()
+  @IsBoolean()
+  fromTemporaryInstance?: boolean;
 }

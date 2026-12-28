@@ -32,6 +32,27 @@ describe('joinDetailsScript', () => {
     );
   });
 
+  it('leaves the token workers join with where K3s reads it, before saying where to join', () => {
+    const root = mkdtempSync(join(tmpdir(), 'join-'));
+    const script = joinDetailsScript({ ...details, k3sAgentToken: 'agent:1' })
+      .replaceAll('/var/lib/flui', `${root}/flui`)
+      .replaceAll('/etc/rancher', `${root}/rancher`)
+      .replace('/etc/systemd/system/k3s.service', `${root}/none`);
+
+    execFileSync('bash', ['-c', script]);
+
+    expect(
+      readFileSync(
+        `${root}/rancher/k3s/config.yaml.d/20-flui-agent-token.yaml`,
+        'utf8',
+      ),
+    ).toBe('agent-token: "agent:1"\n');
+    expect(script.indexOf('agent-token')).toBeLessThan(
+      script.indexOf('k3s-join.env'),
+    );
+    expect(joinDetailsScript(details)).not.toMatch(/agent.token/i);
+  });
+
   it('hands nothing to a server that already joined', () => {
     const root = mkdtempSync(join(tmpdir(), 'join-'));
     const script = joinDetailsScript(details)

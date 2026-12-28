@@ -6,6 +6,7 @@ import { ApplicationEntity } from '../../applications/entities/application.entit
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
+import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { ApplicationEventsGateway } from '../../applications/gateway/application-events.gateway';
 import {
   DiagnosticEngineService,
@@ -43,6 +44,7 @@ export class DeploymentGuardService {
     private readonly crashDiagnosesRepository: CrashDiagnosesRepository,
     private readonly eventsGateway: ApplicationEventsGateway,
     private readonly crashRecoveryService: CrashRecoveryService,
+    private readonly access: ApplicationAccessService,
   ) {}
 
   async open(
@@ -130,12 +132,13 @@ export class DeploymentGuardService {
         app,
         kubeconfig,
         pod,
+        linesFrom: await this.access.linesFrom(app.id),
       });
       if (!diagnosis) return;
 
       handle.diagnosedPods.add(podName);
       const entity = await this.persistDiagnosis(app.id, diagnosis);
-      this.eventsGateway.emitCrashDiagnosis(
+      await this.eventsGateway.emitCrashDiagnosis(
         app.id,
         toCrashDiagnosisDto(entity),
       );

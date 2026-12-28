@@ -25,7 +25,13 @@
  * counted as nothing.
  */
 
-import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+  forwardRef,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import {
@@ -46,6 +52,8 @@ import {
   type RepoTreeReadResult,
 } from '../../applications/services/repo-tree-reader.service';
 import { DEFAULT_REPO_SNAPSHOT_LIMITS } from '../../applications/services/repo-archive-scan.util';
+import { InstanceReservationsService } from '../../infrastructure/clusters/services/instance-reservations.service';
+import { outstanding } from '../../stacks/core/instance-room.core';
 import { ClustersService } from '../../infrastructure/clusters/clusters.service';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { CatalogAppDefinitionEntity } from '../../catalog/entities/catalog-app-definition.entity';
@@ -98,6 +106,8 @@ export class RepoMapService {
     private readonly clustersService: ClustersService,
     @InjectRepository(CatalogAppDefinitionEntity)
     private readonly catalogDefinitions: Repository<CatalogAppDefinitionEntity>,
+    @Optional()
+    private readonly reservations?: InstanceReservationsService,
   ) {}
 
   async mapFor(
@@ -294,10 +304,17 @@ export class RepoMapService {
     let used: { cpu: number; memory: number };
     try {
       const kubeconfig = await this.clustersService.getKubeconfig(clusterId);
-      [total, used] = await Promise.all([
+      const reserved = (await this.reservations?.on(clusterId)) ?? [];
+      const [size, running] = await Promise.all([
         this.kubernetesService.getNodeAllocatable(kubeconfig),
         this.kubernetesService.getPodResourceRequests(kubeconfig),
       ]);
+      const held = outstanding(reserved, running.byNamespace);
+      total = size;
+      used = {
+        cpu: running.cpu + held.cpu,
+        memory: running.memory + held.memory,
+      };
     } catch (error) {
       this.logger.warn(
         `Could not read capacity of cluster ${clusterId}: ${error?.message}`,

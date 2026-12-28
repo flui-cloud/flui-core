@@ -52,8 +52,12 @@ import { DnsZoneReconciliationService } from './services/dns-zone-reconciliation
 import { DnsZoneReplicaService } from './services/dns-zone-replica.service';
 import { DnsZoneReconciliationScheduler } from './schedulers/dns-zone-reconciliation.scheduler';
 import { ClusterIngressScheduler } from './schedulers/cluster-ingress.scheduler';
+import { SignInRuleScheduler } from './schedulers/sign-in-rule.scheduler';
 import { ClusterIngressReconciler } from './services/cluster-ingress.reconciler';
 import { CertificateStatusRefreshService } from './services/certificate-status-refresh.service';
+import { DnsKeyService } from './services/dns-key.service';
+import { DnsKeyController } from './controllers/dns-key.controller';
+import { AccessModule } from '../access/access.module';
 import { AcmeResolversService } from './services/acme-resolvers.service';
 import { CertificateStatusScheduler } from './schedulers/certificate-status.scheduler';
 
@@ -64,6 +68,7 @@ import { AppEndpointController } from './controllers/app-endpoint.controller';
 import { SanCertificateController } from './controllers/san-certificate.controller';
 import { ClusterDnsGateway } from './gateway/cluster-dns.gateway';
 import { ClusterDnsReleaseService } from './services/cluster-dns-release.service';
+import { InstanceSpaceModule } from '../stacks/instance-space.module';
 import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-config.module';
 
 @Module({
@@ -83,6 +88,7 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
     ]),
     BullModule.registerQueue({ name: SAN_CERTIFICATE_QUEUE }),
     ProvidersModule,
+    forwardRef(() => AccessModule),
     SharedInfrastructureModule,
     EncryptionModule,
     forwardRef(() => ApplicationsModule),
@@ -91,6 +97,7 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
     IamModule,
     forwardRef(() => ScalingModule),
     DashboardConfigModule,
+    InstanceSpaceModule,
   ],
   providers: [
     DnsZoneService,
@@ -122,8 +129,10 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
     DnsZoneReconciliationScheduler,
     ClusterIngressReconciler,
     ClusterIngressScheduler,
+    SignInRuleScheduler,
     CertificateStatusRefreshService,
     AcmeResolversService,
+    DnsKeyService,
     CertificateStatusScheduler,
     EndpointBridgeService,
   ],
@@ -133,6 +142,7 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
     ClusterDnsZoneController,
     AppEndpointController,
     SanCertificateController,
+    DnsKeyController,
   ],
   exports: [
     DnsZoneService,

@@ -9,3 +9,12 @@ export class SecurityUpdatesDto {
   @IsBoolean()
   enabled: boolean;
 }
+
+export class ServerIsolationDto {
+  @ApiProperty({
+    description:
+      'Whether applications on the same server of the cluster are kept apart over IPv6 as well.',
+  })
+  @IsBoolean()
+  enabled: boolean;
+}

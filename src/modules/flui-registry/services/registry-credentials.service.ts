@@ -58,9 +58,12 @@ export class RegistryCredentialsService {
       : null;
   }
 
-  async revokeForApplication(applicationId: string): Promise<void> {
+  async revokeForApplication(
+    applicationId: string,
+    kind?: RegistryCredentialKind,
+  ): Promise<void> {
     await this.credentials.update(
-      { applicationId, revokedAt: IsNull() },
+      { applicationId, ...(kind ? { kind } : {}), revokedAt: IsNull() },
       { revokedAt: new Date() },
     );
   }

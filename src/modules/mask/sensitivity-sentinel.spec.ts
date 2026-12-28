@@ -1336,6 +1336,7 @@ const MASK_EXEMPT: string[] = [
   'ConfigureSystemIngressDto.apiDomain', // modules/dns/dto/configure-system-ingress.dto.ts
   'ConfigureSystemIngressDto.appDomain', // modules/dns/dto/configure-system-ingress.dto.ts
   'ConfigureSystemIngressDto.issuer', // modules/dns/dto/configure-system-ingress.dto.ts
+  'ConfirmedInstancesDto.removeInstances', // modules/stacks/dto/confirmed-instances.dto.ts
   'ConnectAppIdentityDto.envNames', // modules/app-identity/dto/app-identity.dto.ts
   'ConnectAppIdentityDto.identityInstallId', // modules/app-identity/dto/app-identity.dto.ts
   'ConnectAppIdentityDto.redirectPaths', // modules/app-identity/dto/app-identity.dto.ts
@@ -1404,6 +1405,7 @@ const MASK_EXEMPT: string[] = [
   'CreateApiKeyDto.name', // modules/auth/dto/create-api-key.dto.ts
   'CreateApiKeyDto.projectIds', // modules/auth/dto/create-api-key.dto.ts
   'CreateApiKeyDto.scopes', // modules/auth/dto/create-api-key.dto.ts
+  'CreateApiKeyDto.temporaryInstancesOnly', // modules/auth/dto/create-api-key.dto.ts
   'CreateApiKeyDto.unscoped', // modules/auth/dto/create-api-key.dto.ts
   'CreateApiTokenDto.expiresAt', // modules/access/dto/create-api-token.dto.ts
   'CreateApiTokenDto.label', // modules/access/dto/create-api-token.dto.ts
@@ -2013,6 +2015,7 @@ const MASK_EXEMPT: string[] = [
   'StatusReportDestinationDto.url', // modules/status-report/status-report.dto.ts
   'StatusReportDestinationDto.token', // modules/status-report/status-report.dto.ts
   'SecurityUpdatesDto.enabled', // modules/node-maintenance/node-maintenance.dto.ts
+  'ServerIsolationDto.enabled', // modules/node-maintenance/node-maintenance.dto.ts
   'StartCaRotationDto.publicKey', // modules/access/ca-rotation/ca-rotation.dto.ts
   'SetSandboxClusterDto.clusterId', // modules/sandbox/dto/sandbox-settings.dto.ts
   'SetSandboxClusterDto.force', // modules/sandbox/dto/sandbox-settings.dto.ts
@@ -2020,6 +2023,17 @@ const MASK_EXEMPT: string[] = [
   'UpdateSandboxSettingsDto.maxSlots', // modules/sandbox/dto/sandbox-settings.dto.ts
   'UpdateSandboxSettingsDto.trialRequestToken', // modules/sandbox/dto/sandbox-settings.dto.ts
   'UpdateSandboxSettingsDto.trialRequestUrl', // modules/sandbox/dto/sandbox-settings.dto.ts
+  'PreviewBuildReportDto.appId', // modules/preview-builds/dto/preview-build-report.dto.ts
+  'PreviewBuildReportDto.commitSha', // modules/preview-builds/dto/preview-build-report.dto.ts
+  'PreviewBuildReportDto.status', // modules/preview-builds/dto/preview-build-report.dto.ts
+  'ProjectInstanceLimitsDto.cpuMillicores', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.diskMustHold', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.maxHours', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.memoryMi', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.perProject', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.perStack', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.sleepAfterHours', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.storageMi', // modules/stacks/dto/instance-limits.dto.ts
   'PromoteCaRotationDto.privateKey', // modules/access/ca-rotation/ca-rotation.dto.ts
   'InviteSandboxTrialDto.email', // modules/sandbox/dto/sandbox-trial.dto.ts
   'InviteSandboxTrialDto.early', // modules/sandbox/dto/sandbox-trial.dto.ts
@@ -3366,6 +3380,7 @@ const MASK_EXEMPT: string[] = [
   'SetGatewayPolicyDto.auth', // modules/applications/dto/gateway-route.dto.ts
   'SetGatewayPolicyDto.path', // modules/applications/dto/gateway-route.dto.ts
   'SetGatewayPolicyDto.rateLimit', // modules/applications/dto/gateway-route.dto.ts
+  'SetInstanceLimitsDto.perInstallation', // modules/stacks/dto/instance-limits.dto.ts
   'SetManagementNetworkDto.enabled', // modules/infrastructure/networking/dto/management-network.dto.ts
   'SetPlatformConfigDto.clearHeartbeat', // modules/backups/dto/set-platform-config.dto.ts
   'SetPlatformConfigDto.heartbeatUrl', // modules/backups/dto/set-platform-config.dto.ts
@@ -3581,6 +3596,7 @@ const MASK_EXEMPT: string[] = [
   'UnschedulablePodsDto.oldestWaitingSeconds', // modules/infrastructure/clusters/dto/autoscale-status.dto.ts
   'UpdateApiKeyApplicationsDto.applicationIds', // modules/auth/dto/update-api-key-applications.dto.ts
   'UpdateApiKeyProjectsDto.projectIds', // modules/auth/dto/update-api-key-projects.dto.ts
+  'UpdateApiKeyTemporaryInstancesDto.temporaryInstancesOnly', // modules/auth/dto/update-api-key-temporary-instances.dto.ts
   'UpdateAppEndpointDto.certChallenge', // modules/dns/dto/update-app-endpoint.dto.ts
   'UpdateAppEndpointDto.certificateProvider', // modules/dns/dto/update-app-endpoint.dto.ts
   'UpdateAppEndpointDto.certificateRequired', // modules/dns/dto/update-app-endpoint.dto.ts

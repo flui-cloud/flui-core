@@ -84,6 +84,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       // Which GitHub credential was rejected, so the client can send the person
       // to the right place to replace it.
       'credential',
+      // The temporary instances that keep a stack or a project from going: whoever
+      // asked names them back to have them removed too.
+      'instances',
     ] as const;
     const carried: Record<string, unknown> = {};
     for (const field of CARRIED) {

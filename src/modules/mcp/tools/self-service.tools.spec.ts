@@ -86,13 +86,17 @@ const notFound = (path: string) =>
  * says so out loud.
  */
 describe('the guest is offered every one of these', () => {
-  // Widening a key is not something a guest does: its route stays fenced.
-  const forGuests = SELF_SERVICE_TOOLS.filter(
-    (t) => t.name !== 'credential_scope_request',
-  );
+  // Widening a key is not something a guest does, nor is taking the image of
+  // an application the trial only shows: their routes stay fenced.
+  const fenced = [
+    'credential_scope_request',
+    'app_promotion_preview',
+    'app_promote',
+  ];
+  const forGuests = SELF_SERVICE_TOOLS.filter((t) => !fenced.includes(t.name));
 
-  it('keeps a guest from widening its own key', () => {
-    expect(isOfferedToGuest(find('credential_scope_request'))).toBe(false);
+  it.each(fenced)('keeps %s from a guest', (name) => {
+    expect(isOfferedToGuest(find(name))).toBe(false);
   });
 
   it.each(forGuests.map((t) => t.name))(
@@ -168,6 +172,27 @@ describe('putting an application back', () => {
       revisionNumber: 2,
       reason: 'bad release',
     });
+  });
+
+  it('passes on what the rollback brings back and what it leaves alone', async () => {
+    const rollback = {
+      image: 'exact',
+      restores: ['image'],
+      keeps: ['start command'],
+      changedSince: ['start command'],
+    };
+    const { data } = await call(
+      'app_rollback',
+      { id: 'a1', revisionNumber: 2 },
+      {
+        'POST /applications/a1/rollback': {
+          id: 'op1',
+          status: 'PENDING',
+          metadata: { rollback },
+        },
+      },
+    );
+    expect(data.rollback).toEqual(rollback);
   });
 
   it('refuses with the history in the message when there is nowhere to go back to', async () => {
@@ -791,5 +816,49 @@ describe('asking for a scope the key lacks', () => {
     expect(data.state).toBe('no_key');
     expect(String(data.note)).toContain('api_key_request');
     expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
+  });
+});
+
+describe('promoting a version from another application', () => {
+  const route = '/applications/shop/promote/staging';
+
+  it('previews the version asked for and changes nothing', async () => {
+    const calls: Call[] = [];
+    await call(
+      'app_promotion_preview',
+      { id: 'shop', sourceId: 'staging', revisionNumber: 7 },
+      {},
+      calls,
+    );
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      `GET ${route}?revisionNumber=7`,
+    ]);
+  });
+
+  it('sends what was shown and answers with the operation to follow', async () => {
+    const calls: Call[] = [];
+    const { data } = await call(
+      'app_promote',
+      {
+        id: 'shop',
+        sourceId: 'staging',
+        revisionNumber: 7,
+        digest: 'sha256:a',
+      },
+      { [`POST ${route}`]: { id: 'op1', status: 'PENDING' } },
+      calls,
+    );
+    expect(calls).toEqual([
+      expect.objectContaining({
+        method: 'POST',
+        path: route,
+        body: { revisionNumber: 7, digest: 'sha256:a' },
+      }),
+    ]);
+    expect(JSON.stringify(data)).toContain('op1');
+    expect(data).toMatchObject({
+      applicationId: 'shop',
+      promotedFrom: { applicationId: 'staging', revisionNumber: 7 },
+    });
   });
 });

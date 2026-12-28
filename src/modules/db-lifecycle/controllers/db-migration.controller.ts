@@ -3,12 +3,14 @@ import {
   Controller,
   Delete,
   Get,
+  NotFoundException,
   Param,
   Post,
   Req,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Request } from 'express';
+import { OpenToLimitedKey } from '../../iam/decorators/open-to-limited-key.decorator';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
@@ -17,7 +19,16 @@ import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { DbMigrationService } from '../services/db-migration.service';
 import { DbMigrationViewService } from '../services/db-migration-view.service';
 import { CreateDbMigrationDto } from '../dto/create-db-migration.dto';
+import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
+import { ApplicationAccessService } from '../../applications/services/application-access.service';
+import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { DataDoor } from '../../iam/decorators/data-door.decorator';
+import {
+  MigrationAccessLookups,
+  assertMayDriveMigration,
+  mayReadMigration,
+  readableMigrations,
+} from '../../app-migration/utils/migration-access.util';
 
 /**
  * Database migration machine (plan §6, inner core). Management-plane / admin
@@ -41,14 +52,39 @@ export class DbMigrationController {
   constructor(
     private readonly service: DbMigrationService,
     private readonly views: DbMigrationViewService,
+    private readonly access: ApplicationAccessService,
+    private readonly applications: ApplicationsRepository,
   ) {}
+
+  private get lookups(): MigrationAccessLookups {
+    return { access: this.access, applications: this.applications };
+  }
 
   private userId(req: Request): string {
     const u = req.user as { userId?: string; id?: string } | undefined;
     return u?.id ?? u?.userId ?? '00000000-0000-0000-0000-000000000000';
   }
 
+  private async assertReadable(req: Request, id: string) {
+    const migration = await this.service.findById(id);
+    const user = req.user as AuthenticatedUser;
+    if (!(await mayReadMigration(user, migration, this.lookups))) {
+      throw new NotFoundException(`Migration ${id} not found`);
+    }
+    return migration;
+  }
+
+  private async assertDrivable(req: Request, id: string): Promise<void> {
+    const migration = await this.assertReadable(req, id);
+    await assertMayDriveMigration(
+      req.user as AuthenticatedUser,
+      migration,
+      this.lookups,
+    );
+  }
+
   @Post()
+  @OpenToLimitedKey()
   @DataDoor()
   @RequirePermission(IAM_PERMISSION.MIGRATION_EXECUTE)
   // Every call asks. The migration does not exist until this call makes it, so
@@ -65,23 +101,37 @@ export class DbMigrationController {
     summary:
       'Migrate a database to another cluster (live replication or restore-from-backup)',
   })
-  create(@Req() req: Request, @Body() dto: CreateDbMigrationDto) {
+  async create(@Req() req: Request, @Body() dto: CreateDbMigrationDto) {
+    const source = await this.applications.findById(dto.srcAppId);
+    if (source) {
+      await this.access.assertCanMigrate(
+        req.user as AuthenticatedUser,
+        source,
+        dto.targetClusterId,
+      );
+    }
     return this.service.create(this.userId(req), dto);
   }
 
   @Get()
   @RequirePermission(IAM_PERMISSION.APP_READ)
-  list(@Req() req: Request) {
-    return this.views.listViews(this.userId(req));
+  async list(@Req() req: Request) {
+    return readableMigrations(
+      req.user as AuthenticatedUser,
+      await this.views.listViews(this.userId(req)),
+      this.lookups,
+    );
   }
 
   @Get(':id')
   @RequirePermission(IAM_PERMISSION.APP_READ)
-  get(@Param('id') id: string) {
+  async get(@Req() req: Request, @Param('id') id: string) {
+    await this.assertReadable(req, id);
     return this.views.getView(id);
   }
 
   @Post(':id/cutover')
+  @OpenToLimitedKey()
   @DataDoor()
   @RequirePermission(IAM_PERMISSION.MIGRATION_EXECUTE)
   @ActionCycle({
@@ -92,11 +142,13 @@ export class DbMigrationController {
       'The destination database is promoted and the source stops taking writes. Applications that use the source are not repointed by this call.',
   })
   @ApiOperation({ summary: 'Fire the cutover of a SYNCED manual migration' })
-  cutover(@Param('id') id: string) {
+  async cutover(@Req() req: Request, @Param('id') id: string) {
+    await this.assertDrivable(req, id);
     return this.service.cutover(id);
   }
 
   @Delete(':id')
+  @OpenToLimitedKey()
   @RequirePermission(IAM_PERMISSION.MIGRATION_EXECUTE)
   @ActionCycle({
     action: 'DELETE /db-migrations/:id',
@@ -108,7 +160,8 @@ export class DbMigrationController {
   @ApiOperation({
     summary: 'Abort a pre-cutover migration (tears the replication link down)',
   })
-  abort(@Param('id') id: string) {
+  async abort(@Req() req: Request, @Param('id') id: string) {
+    await this.assertDrivable(req, id);
     return this.service.abort(id);
   }
 }

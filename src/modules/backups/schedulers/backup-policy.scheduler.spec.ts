@@ -231,7 +231,9 @@ describe('BackupPolicyScheduler, a policy whose application is gone', () => {
         jobs.push(args);
       }),
     };
-    return { scheduler, saved, jobs };
+    const policyStopped = jest.fn(async () => undefined);
+    r.alerts = { policyStopped };
+    return { scheduler, saved, jobs, policyStopped };
   }
 
   it('pauses it with the deleted application recorded instead of launching a job', async () => {
@@ -241,6 +243,10 @@ describe('BackupPolicyScheduler, a policy whose application is gone', () => {
     await h.scheduler.tick();
 
     expect(h.jobs).toHaveLength(0);
+    expect(h.policyStopped).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'p-1' }),
+      'stopped: its application was deleted',
+    );
     expect(h.saved).toHaveLength(1);
     expect(h.saved[0]).toMatchObject({
       enabled: false,

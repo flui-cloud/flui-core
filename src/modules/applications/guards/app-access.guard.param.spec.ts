@@ -2,7 +2,8 @@ jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
 jest.mock('jose', () => ({}));
 
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { DATA_DOOR_KEY } from '../../iam/decorators/data-door.decorator';
 import { AppAccessGuard } from './app-access.guard';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { IdentityRole } from '../../auth/entities/user.entity';
@@ -110,4 +111,91 @@ describe('AppAccessGuard parameter resolution', () => {
     ).resolves.toBe(true);
     expect(asked).toEqual([]);
   });
+});
+
+describe('AppAccessGuard in front of an application that sleeps', () => {
+  const APP = '3f0c5a52-0000-4000-8000-000000000001';
+  const ask = async (method: string, id = APP, refused = false) => {
+    const asked: string[] = [];
+    const guard = new AppAccessGuard(
+      { getAllAndOverride: () => undefined } as never,
+      { findByIdLite: async () => ({ id }) } as never,
+      {
+        assertCan: async () => {
+          if (refused) throw new ForbiddenException('denied');
+        },
+        assertAwake: async (appId: string) => {
+          asked.push(appId);
+          throw new ConflictException('asleep');
+        },
+      } as never,
+    );
+    const said = await guard
+      .canActivate({
+        switchToHttp: () => ({
+          getRequest: () => ({
+            user: { userId: 'u', roles: {} },
+            params: { id },
+            method,
+          }),
+        }),
+        getHandler: () => undefined,
+        getClass: () => undefined,
+      } as never)
+      .catch((error: { status: number }) => error.status);
+    return { said, asked };
+  };
+
+  it.each(['POST', 'PUT', 'PATCH'])(
+    'refuses %s until it is woken',
+    async (verb) => {
+      expect(await ask(verb)).toEqual({ said: 409, asked: [APP] });
+    },
+  );
+
+  it.each(['GET', 'HEAD', 'DELETE'])('lets %s through', async (verb) => {
+    expect(await ask(verb)).toEqual({ said: true, asked: [] });
+  });
+
+  it('says nothing about it to who may not touch it', async () => {
+    expect(await ask('POST', APP, true)).toEqual({ said: 403, asked: [] });
+  });
+
+  it('looks for no application under a name that is not an id', async () => {
+    expect(await ask('POST', 'web')).toEqual({ said: true, asked: [] });
+  });
+});
+
+describe('AppAccessGuard in front of the data of an application', () => {
+  const APP = '3f0c5a52-0000-4000-8000-000000000001';
+  const read = (door: boolean, user: object) =>
+    new AppAccessGuard(
+      {
+        getAllAndOverride: (key: string) =>
+          key === DATA_DOOR_KEY ? door : undefined,
+      } as never,
+      { findByIdLite: async () => ({ id: APP }) } as never,
+      {
+        assertCan: async () => undefined,
+        assertDataOpen: async () => {
+          throw new ConflictException('not ready');
+        },
+      } as never,
+    )
+      .canActivate({
+        switchToHttp: () => ({
+          getRequest: () => ({ user, params: { id: APP }, method: 'GET' }),
+        }),
+        getHandler: () => undefined,
+        getClass: () => undefined,
+      } as never)
+      .catch((error: { status: number }) => error.status);
+
+  it.each([[{ userId: 'u' }], [{ userId: 'u', isAdmin: true }]])(
+    'asks whether it may be read now, of %o too',
+    async (user) => {
+      expect(await read(true, user)).toBe(409);
+      expect(await read(false, user)).toBe(true);
+    },
+  );
 });

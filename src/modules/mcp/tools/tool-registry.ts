@@ -23,7 +23,11 @@ import { IAM_TOOLS } from './iam.tools';
 import { OPERATING_CONTEXT_TOOLS } from './operating-context.tools';
 import { SELF_SERVICE_TOOLS } from './self-service.tools';
 import { INFRASTRUCTURE_OPERATION_TOOLS } from './infrastructure-operations.tools';
+import { SERVER_ISOLATION_TOOLS } from './server-isolation.tools';
 import { SCALING_TOOLS } from './scaling.tools';
+import { STACK_COPY_TOOLS } from './stack-copy.tools';
+import { STACK_PREVIEW_TOOLS } from './stack-preview.tools';
+import { STACK_TOOLS } from './stack.tools';
 import { TOPOLOGY_TOOLS } from './topology.tools';
 import { PLATFORM_UPDATE_TOOLS } from './platform-update.tools';
 
@@ -44,10 +48,14 @@ export const ALL_TOOLS: ToolDef[] = [
   ...INFRASTRUCTURE_TOOLS,
   ...TOPOLOGY_TOOLS,
   ...INFRASTRUCTURE_OPERATION_TOOLS,
+  ...SERVER_ISOLATION_TOOLS,
   ...SCALING_TOOLS,
   ...PLATFORM_UPDATE_TOOLS,
   ...DNS_TOOLS,
   ...APPLICATION_TOOLS,
+  ...STACK_TOOLS,
+  ...STACK_COPY_TOOLS,
+  ...STACK_PREVIEW_TOOLS,
   ...OBSERVABILITY_TOOLS,
   ...SELF_SERVICE_TOOLS,
   ...REPO_TOOLS,

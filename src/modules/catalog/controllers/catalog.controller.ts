@@ -26,7 +26,17 @@ import {
 } from '@nestjs/swagger';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { Public } from '../../auth/decorators/public.decorator';
+import {
+  hasApplicationLimits,
+  instanceCeilingRefusal,
+  instanceCeilingWithholds,
+} from '../../auth/utils/credential-ceiling.util';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
+import {
+  SERVICES_SHOWN_QUERY,
+  servicesShown,
+  servicesOutcome,
+} from '../../applications/utils/services-taken.util';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
@@ -44,7 +54,10 @@ import { CatalogClientResponseDto } from '../dto/catalog-client-response.dto';
 import { ApplicationKind } from '../../applications/enums/application-kind.enum';
 import { CatalogDetailResponseDto } from '../dto/catalog-detail-response.dto';
 import { CatalogYamlResponseDto } from '../dto/catalog-yaml-response.dto';
-import { CatalogInstallResponseDto } from '../dto/catalog-install-response.dto';
+import {
+  CatalogInstallResponseDto,
+  CatalogUninstallResponseDto,
+} from '../dto/catalog-install-response.dto';
 import { CatalogClusterCapabilitiesDto } from '../dto/catalog-cluster-capabilities.dto';
 import { CatalogReusableInstanceDto } from '../dto/catalog-reusable-instance.dto';
 import {
@@ -280,6 +293,7 @@ export class CatalogController {
     if (!user) throw new ForbiddenException('Unauthenticated');
     const access = await this.applicationAccess.assertCanCreate(user, {
       clusterId: dto.clusterId,
+      placesApplication: false,
     });
     const definition = await this.catalogService.findPublishedBySlug(
       slug,
@@ -526,21 +540,36 @@ export class CatalogController {
     action: 'DELETE /catalog/installs/:id',
     bind: ['id'],
     sentence:
-      'uninstall install {id} for good — every application it owns, and the ' +
-      'data all of them hold',
+      'uninstall install {id} for good — every application it owns, the ' +
+      'databases created for them, and the data all of them hold',
   })
-  @ApiOperation({ summary: 'Uninstall a catalog install' })
+  @ApiOperation({
+    summary: 'Uninstall a catalog install',
+    description:
+      'Removes every application of the install and the databases created only ' +
+      'for it, with their data. The install reads UNINSTALLING until all of ' +
+      'them are gone; asking again returns the uninstall in progress.',
+  })
   @ApiParam({ name: 'id' })
+  @ApiQuery(SERVICES_SHOWN_QUERY)
   @HttpCode(HttpStatus.ACCEPTED)
-  @ApiResponse({ status: 202, type: CatalogInstallResponseDto })
+  @ApiResponse({ status: 202, type: CatalogUninstallResponseDto })
   async uninstall(
     @Param('id') id: string,
     @Req() req: Request,
-  ): Promise<CatalogInstallResponseDto> {
+    @Query('services') services?: string,
+  ): Promise<CatalogUninstallResponseDto> {
     const user = req.user as AuthenticatedUser | undefined;
     await this.assertMayUninstall(id, user);
-    const { install } = await this.installer.uninstall(id, user?.userId);
-    return this.toResponse(install);
+    const { install, operation } = await this.installer.uninstall(
+      id,
+      user?.userId,
+      { services: servicesShown(services) },
+    );
+    return {
+      ...(await this.toResponse(install)),
+      ...servicesOutcome(operation),
+    };
   }
 
   /**
@@ -559,6 +588,9 @@ export class CatalogController {
     if (!user) throw new ForbiddenException('Unauthenticated');
     const install = await this.installRepo.findById(installId);
     if (!install) throw new NotFoundException(`Install ${installId} not found`);
+    if (instanceCeilingWithholds(user, IAM_PERMISSION.APP_DELETE, install)) {
+      throw new ForbiddenException(instanceCeilingRefusal(install.slug));
+    }
     const apps = await this.applications.findByCatalogInstall(installId);
     if (!apps.length) {
       if (!user.isAdmin && install.userId && install.userId !== user.userId) {
@@ -595,6 +627,7 @@ export class CatalogController {
         IAM_PERMISSION.APP_WRITE,
         app,
       );
+      await this.applicationAccess.assertMayStart(app);
     }
   }
 
@@ -634,7 +667,6 @@ export class CatalogController {
     user: AuthenticatedUser,
     apps: ApplicationEntity[],
   ): Promise<ApplicationEntity[]> {
-    if (user.isAdmin) return apps;
     const allowed = await Promise.all(
       apps.map((app) =>
         this.applicationAccess.can(user, IAM_PERMISSION.APP_WRITE, app),
@@ -687,8 +719,11 @@ export class CatalogController {
     install: { userId?: string; applicationIds?: string[] },
   ): Promise<boolean> {
     if (!user) return false;
-    if (user.isAdmin || (install.userId && install.userId === user.userId))
-      return true;
+    const own = !!install.userId && install.userId === user.userId;
+    const mayWithoutAsking = hasApplicationLimits(user)
+      ? own && !install.applicationIds?.length
+      : own || user.isAdmin;
+    if (mayWithoutAsking) return true;
     for (const id of install.applicationIds ?? []) {
       const app = await this.applications.findById(id);
       if (

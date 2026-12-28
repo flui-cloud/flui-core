@@ -17,6 +17,8 @@ import {
 
 export const BACKUP_FAILED_ALERT = 'FluiBackupFailed';
 export const BACKUP_MISSED_ALERT = 'FluiBackupMissed';
+/** The disk of a database is filling with the changes its backup has not taken. */
+export const DATABASE_DISK_FILLING_ALERT = 'FluiDatabaseDiskFilling';
 export const PLATFORM_NOT_RECOVERABLE_ALERT = 'FluiPlatformNotRecoverable';
 
 function backupSummary(
@@ -56,14 +58,26 @@ export class BackupAlertService {
 
   async settled(jobId: string, status: BackupJobStatus): Promise<void> {
     const failed = status === BackupJobStatus.FAILED;
-    // A partial run is neither news nor a recovery: some of what it protects
-    // was not copied, so it can close nothing, and it is not a failure either.
-    if (!failed && status !== BackupJobStatus.COMPLETED) return;
+    const partial = status === BackupJobStatus.PARTIALLY_COMPLETED;
+    if (!failed && !partial && status !== BackupJobStatus.COMPLETED) return;
 
     try {
       const job = await this.jobs.findOne({ where: { id: jobId } });
       if (!job?.policyId) return;
-      await this.inTurn(job.policyId, () => this.settle(job, failed));
+      // A partial run is neither news nor a recovery: some of what it protects
+      // was not copied, so it can close nothing, and it is not a failure
+      // either. A continuous backup that saves no changes is one.
+      const unsaved = partial && !!job.metadata?.changesNotSaved;
+      const outcomes = [() => this.settleDisk(job, failed)];
+      if (!partial || unsaved) {
+        outcomes.unshift(() => this.settle(job, failed || unsaved));
+      }
+      const told = await Promise.allSettled(
+        outcomes.map((tell) => this.inTurn(job.policyId, tell)),
+      );
+      for (const one of told) {
+        if (one.status === 'rejected') throw one.reason;
+      }
     } catch (error) {
       this.logger.warn(
         `Backup alert for job ${jobId} not raised: ${(error as Error).message}`,
@@ -99,6 +113,7 @@ export class BackupAlertService {
       order: { startsAt: 'DESC' },
     });
     if (!failed && !open) return;
+    if (failed && policy.enabled === false) return;
 
     const platform = policy.engineClass === BackupEngineClass.PLATFORM;
     const incoming = {
@@ -121,6 +136,104 @@ export class BackupAlertService {
     };
 
     await this.raise(incoming, platform ? null : policy.userId);
+  }
+
+  /** Apart from how the run ended: a full disk stops the database while its backups succeed. */
+  private async settleDisk(
+    job: BackupJobEntity,
+    failed: boolean,
+  ): Promise<void> {
+    const notice = job.metadata?.notice as string | null | undefined;
+    if (notice === undefined || (failed && !notice)) return;
+    const policy = await this.policies.findOne({
+      where: { id: job.policyId as string },
+    });
+    if (!policy) return;
+    const fingerprint = `backup-disk:${policy.id}`;
+    const open = await this.events.findOne({
+      where: { fingerprint, status: 'firing' },
+      order: { startsAt: 'DESC' },
+    });
+    if (Boolean(notice) === Boolean(open)) return;
+    if (notice && policy.enabled === false) return;
+    await this.raise(
+      {
+        fingerprint,
+        status: notice ? 'firing' : 'resolved',
+        startsAt: open?.startsAt ?? new Date(),
+        endsAt: notice ? null : new Date(),
+        alertname: DATABASE_DISK_FILLING_ALERT,
+        severity: 'critical',
+        fluiKind: 'backup',
+        clusterId: policy.clusterId ?? null,
+        labels: {
+          alertname: DATABASE_DISK_FILLING_ALERT,
+          policy: policy.name,
+          engine: policy.engineClass,
+        },
+        annotations: {
+          summary:
+            notice || `The database of backup "${policy.name}" has room again`,
+        },
+      },
+      policy.userId,
+    );
+  }
+
+  async policyDeleted(policy: BackupPolicyEntity): Promise<void> {
+    await this.policyStopped(policy, 'was deleted');
+  }
+
+  /**
+   * Nothing would ever close its alerts: no run of a policy that is paused or
+   * deleted settles again. In turn, so that a run ending now is over first.
+   */
+  async policyStopped(policy: BackupPolicyEntity, why: string): Promise<void> {
+    await this.inTurn(policy.id, () => this.closeAll(policy, why));
+  }
+
+  private async closeAll(
+    policy: BackupPolicyEntity,
+    why: string,
+  ): Promise<void> {
+    const platform = policy.engineClass === BackupEngineClass.PLATFORM;
+    const episodes = [
+      [`backup:${policy.id}`, BACKUP_FAILED_ALERT],
+      [`backup-missed:${policy.id}`, BACKUP_MISSED_ALERT],
+      [`backup-disk:${policy.id}`, DATABASE_DISK_FILLING_ALERT],
+    ];
+    for (const [fingerprint, alertname] of episodes) {
+      try {
+        const open = await this.events.findOne({
+          where: { fingerprint, status: 'firing' },
+          order: { startsAt: 'DESC' },
+        });
+        if (!open) continue;
+        await this.raise(
+          {
+            fingerprint,
+            status: 'resolved',
+            startsAt: open.startsAt,
+            endsAt: new Date(),
+            alertname,
+            severity: platform ? 'critical' : 'warning',
+            fluiKind: 'backup',
+            clusterId: policy.clusterId ?? null,
+            labels: {
+              alertname,
+              policy: policy.name,
+              engine: policy.engineClass,
+            },
+            annotations: { summary: `Backup "${policy.name}" ${why}` },
+          },
+          platform ? null : policy.userId,
+        );
+      } catch (error) {
+        this.logger.warn(
+          `Alert ${fingerprint} not closed: ${(error as Error).message}`,
+        );
+      }
+    }
   }
 
   /**

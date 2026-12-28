@@ -55,14 +55,17 @@ function rdbHook(
     script: [
       'set -e',
       `R="${cli} -a $${passwordVar} --no-auth-warning"`,
-      // A save already running is one somebody else started; its result is
-      // still a consistent file, so wait for it rather than forking a second.
       String.raw`LAST=$($R INFO persistence | tr -d "\r" | grep ^rdb_last_save_time: | cut -d: -f2)`,
-      '$R BGSAVE >/dev/null',
-      'for i in $(seq 1 120); do',
-      String.raw`  P=$($R INFO persistence | tr -d "\r" | grep ^rdb_bgsave_in_progress: | cut -d: -f2)`,
-      '  [ "$P" = "0" ] && break',
-      '  sleep 1',
+      // Refused while the server writes for somebody else, and what it sends to
+      // a replica leaves no file: only a save it accepted counts. One wait for both.
+      'LEFT=120',
+      'until $R BGSAVE 2>&1 | grep -q started; do',
+      '  [ "$LEFT" -gt 0 ] || { echo "BGSAVE was not accepted within 120 seconds" >&2; exit 1; }',
+      '  LEFT=$((LEFT - 1)); sleep 1',
+      'done',
+      String.raw`until [ "$($R INFO persistence | tr -d "\r" | grep ^rdb_bgsave_in_progress: | cut -d: -f2)" = 0 ]; do`,
+      '  [ "$LEFT" -gt 0 ] || { echo "BGSAVE did not end within 120 seconds" >&2; exit 1; }',
+      '  LEFT=$((LEFT - 1)); sleep 1',
       'done',
       String.raw`S=$($R INFO persistence | tr -d "\r" | grep ^rdb_last_bgsave_status: | cut -d: -f2)`,
       String.raw`N=$($R INFO persistence | tr -d "\r" | grep ^rdb_last_save_time: | cut -d: -f2)`,

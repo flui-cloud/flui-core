@@ -11,6 +11,7 @@ import { ActionAttempt, ActionCycleService } from './action-cycle.service';
 import {
   ACTION_PROPOSAL_CODE,
   ACTION_PROPOSAL_DENIED_CODE,
+  bodyAsksEveryTime,
   stripApiPrefix,
 } from './action-cycle.core';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
@@ -176,6 +177,7 @@ export class ActionCycleGuard implements CanActivate {
     // would describe the deploy this call is not doing — and that sentence is
     // stored verbatim and copied onto whatever is conceded.
     if (isDryRun(decl, req.body)) return null;
+    if (decl.everyTime?.only && !bodyAsksEveryTime(decl, req.body)) return null;
 
     return {
       decl,

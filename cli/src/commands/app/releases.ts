@@ -6,6 +6,7 @@ import {
   ApplicationRelease,
 } from '../../lib/services/cli-app.service';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
+import { shortCommit, shortDigest } from '../../lib/release-artifacts';
 
 export default class AppReleases extends Command {
   static readonly description =
@@ -80,18 +81,22 @@ export default class AppReleases extends Command {
       console.log(chalk.cyan(`\n  Releases — ${app.name}\n`));
       console.log(
         chalk.dim(
-          `  ${'STATUS'.padEnd(12)} ${'IMAGE'.padEnd(48)} ${'STARTED'.padEnd(20)} REASON`,
+          `  ${'STATUS'.padEnd(12)} ${'IMAGE'.padEnd(48)} ${'COMMIT'.padEnd(8)} ${'DIGEST'.padEnd(12)} ${'STARTED'.padEnd(20)} REASON`,
         ),
       );
-      console.log(chalk.dim('  ' + '─'.repeat(110)));
+      console.log(chalk.dim('  ' + '─'.repeat(132)));
       for (const r of releases) {
         const status = colorStatus(r.status).padEnd(21);
         const image = (r.imageRef ?? '').padEnd(48);
+        const commit = shortCommit(r).padEnd(8);
+        const digest = shortDigest(r).padEnd(12);
         const started = new Date(r.startedAt).toLocaleString().padEnd(20);
         const reason = r.failureReason
           ? chalk.red(r.failureReason.slice(0, 60))
           : '';
-        console.log(`  ${status} ${image} ${started} ${reason}`);
+        console.log(
+          `  ${status} ${image} ${commit} ${digest} ${started} ${reason}`,
+        );
       }
       console.log('');
     } catch (error: any) {
@@ -115,6 +120,12 @@ function printRelease(
   console.log(`  ${chalk.bold('Operation:')}     ${r.operationId}`);
   if (r.imageRef)
     console.log(`  ${chalk.bold('Image:')}         ${r.imageRef}`);
+  if (r.digest !== undefined)
+    console.log(
+      `  ${chalk.bold('Digest:')}        ${r.digest ?? 'not known: which exact image ran could not be read'}`,
+    );
+  if (r.commitSha)
+    console.log(`  ${chalk.bold('Commit:')}        ${r.commitSha}`);
   if (r.previousImageRef)
     console.log(
       `  ${chalk.bold('Previous:')}      ${chalk.dim(r.previousImageRef)}`,

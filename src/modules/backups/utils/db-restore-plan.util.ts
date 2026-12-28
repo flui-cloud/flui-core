@@ -6,6 +6,18 @@ export interface DbRestorePlan {
   restoreSet?: string;
   /** Why a requested moment became "everything archived", when it did. */
   note?: string;
+  /** Of the last change saved, when the moment asked for is after it. */
+  savedUpTo?: Date;
+  /** The log said that it ends before the moment asked for. */
+  endsBeforeMoment?: boolean;
+  /** Nobody can say whether the changes saved reach the moment asked for. */
+  mayHaveLess?: boolean;
+  /** The original could not be asked; with when the last change in the storage was saved, if that is known. */
+  unasked?: { savedUpTo: Date | null };
+  /** The log the copy ends in is not in the storage, so it comes back alone. */
+  lostLog?: boolean;
+  /** Flui still has the original: it did not answer, and may have what is missing. */
+  originalStays?: boolean;
 }
 
 /**
@@ -39,10 +51,13 @@ export function planDbRestore(input: {
   const target = input.requestedTarget;
   if (target) {
     if (input.newestArchived && target >= input.newestArchived) {
-      return latest(
-        `nothing reached the repository after ${input.newestArchived.toISOString()}, ` +
-          `so ${target.toISOString()} is everything archived`,
-      );
+      return {
+        ...latest(
+          `nothing reached the repository after ${input.newestArchived.toISOString()}, ` +
+            `so ${target.toISOString()} is everything archived`,
+        ),
+        savedUpTo: input.newestArchived,
+      };
     }
     return { mode: 'point-in-time', recoveryTargetTime: target };
   }
