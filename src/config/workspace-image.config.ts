@@ -1,7 +1,8 @@
 const RELEASE = 'ghcr.io/flui-cloud/workspace:1.0.0';
 
-/** Written here once that release is published; until then there is none to run. */
-const DIGEST = '';
+/** What that release was published as, for x86 and ARM. */
+const DIGEST: string =
+  'sha256:19cc3de3e2392b1635c8c96c5812c4e89a277218dc413de78894453ede733ef4';
 
 /**
  * The environment of a personal Workspace (images/workspace), pinned by digest.
