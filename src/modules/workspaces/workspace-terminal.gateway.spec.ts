@@ -83,6 +83,15 @@ describe('WorkspaceTerminalGateway', () => {
     }
   });
 
+  it('asks a person signed in the older way to sign in again', async () => {
+    const b = made();
+    await b.gateway.open(b.socket({ user: ADA, olderSignIn: true }), {
+      workspaceId: WS,
+    });
+    expect(b.heard('refused')[0][1]).toMatchObject({ code: 'SIGN_IN_AGAIN' });
+    expect(b.workspaces.opened).not.toHaveBeenCalled();
+  });
+
   it.each([
     new NotFoundException('Workspace not found'),
     new ForbiddenException('No longer'),

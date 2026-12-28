@@ -90,7 +90,9 @@ export class WsAuthService implements OnModuleInit {
 
   async authenticate(socket: Socket): Promise<AuthenticatedUser> {
     const token =
-      this.extractToken(socket) ?? (await this.dashboardToken(socket));
+      this.extractToken(socket) ??
+      (await this.dashboardToken(socket)) ??
+      this.olderToken(socket);
     if (!token) {
       throw new UnauthorizedException('Missing authentication token');
     }
@@ -114,13 +116,21 @@ export class WsAuthService implements OnModuleInit {
     // Deliberately no `handshake.query.token` fallback. A bearer in the query
     // string is written to every proxy and access log between the browser and
     // here, and kept there for the log's retention. Every first-party client
-    // sends `auth.token`; the header and the session cookie are the other two
+    // sends `auth.token`; the header and the session cookies are the other
     // ways in.
-    const cookieHeader = socket.handshake.headers.cookie;
-    if (typeof cookieHeader === 'string' && cookieHeader) {
-      return this.extractSessionCookie(cookieHeader);
-    }
     return null;
+  }
+
+  /**
+   * The cookie of a sign-in made before the dashboard had sessions of its own.
+   * Read last, as it is for a request: a browser may still hold both.
+   */
+  private olderToken(socket: Socket): string | null {
+    const token = this.extractSessionCookie(
+      socket.handshake.headers.cookie ?? '',
+    );
+    if (token && !token.startsWith('flui_')) socket.data.olderSignIn = true;
+    return token;
   }
 
   /** The dashboard's own session, only for a page of the dashboard. */
@@ -129,6 +139,12 @@ export class WsAuthService implements OnModuleInit {
     const secret = readSessionCookie(headers.cookie);
     if (!secret || !isDashboardOrigin(headers.origin)) return null;
     const credential = await this.webSessions.credentialFor(secret);
+    if (
+      credential.state === 'ended' &&
+      this.extractSessionCookie(headers.cookie ?? '')
+    ) {
+      return null;
+    }
     if (credential.state !== 'live') {
       throw new UnauthorizedException(
         credential.state === 'ended'
