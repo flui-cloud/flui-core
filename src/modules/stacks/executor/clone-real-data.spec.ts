@@ -349,6 +349,9 @@ describe('data of the original that cannot be made ready in a permanent copy', (
       reachesOriginal: true,
       realData: { state: 'cleared', databases: [] },
     });
+    const next = await w.service.planDataAgain(ALICE, w.projectId, stackId, {});
+    // Nothing is in it any more.
+    expect(next.noted.map((n) => n.code)).not.toContain('data_replaced');
 
     await expect(
       w.service.retry(ALICE, w.projectId, stackId),
@@ -559,6 +562,9 @@ describe('asking for a permanent copy with data', () => {
       reachesOriginal: true,
       realData: { confirm: 'Shop', notAnonymized: ['umami-db'], refused: [] },
     });
+    expect(
+      [...plan.noted, ...plan.realData.noted].map((n) => n.code),
+    ).not.toContain('data_replaced');
     const notes = [...plan.notes, ...plan.realData.notes].join('\n');
     expect(notes).toContain('nothing separates their networks');
     expect(notes).toContain('it can send email, take payments');

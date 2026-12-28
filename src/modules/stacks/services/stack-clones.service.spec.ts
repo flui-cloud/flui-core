@@ -69,6 +69,24 @@ describe('a permanent copy, before it is asked for', () => {
     expect(far.notes.join('\n')).not.toMatch(/separate/);
   });
 
+  it('says which of its parts anybody could open from the internet', async () => {
+    const w = cloneWorld();
+    const opens = async () => {
+      const said = await plan(w);
+      return [
+        said.creates.filter((c) => c.opensToInternet).map((c) => c.name),
+        said.noted.filter((n) => n.code === 'public_address').length,
+      ];
+    };
+    expect(await opens()).toEqual([['api'], 1]);
+    w.tables.endpoints.push({
+      ...w.tables.endpoints[0],
+      id: id(79),
+      gatewayConfig: { allowIps: ['198.51.100.7/32'] },
+    } as never);
+    expect(await opens()).toEqual([[], 0]);
+  });
+
   it('names what is left empty, and what holds an address of the original', async () => {
     const said = await plan(cloneWorld());
     expect(said.needed.map((n) => `${n.component} ${n.variable}`)).toEqual(

@@ -43,6 +43,8 @@ export interface Foreseen {
   backedUp: boolean;
   /** Why not. Null when its stack is not set so. */
   because: string | null;
+  /** It is not removed until somebody chooses. Null when that is not known. */
+  stays: boolean | null;
 }
 
 /**
@@ -112,15 +114,22 @@ export class PreviewLeavingService {
     if (!instance || !isWanted(instance.state)) return null;
     const since = sinceWhen(instance, due);
     const whose = whoseBackup(instance, since, previews);
-    if (!whose) return { backedUp: false, because: null };
+    if (!whose) return { backedUp: false, because: null, stays: false };
     if (isLeftUntilChosen(instance, since)) return null;
     const plan = await this.plans.plan(instance, whose);
     const asked = askedOf(plan, whose, false);
-    if (!asked || asked === 'asleep') return { backedUp: true, because: null };
-    if ('without' in asked) return { backedUp: false, because: asked.without };
+    const kept = { backedUp: true, because: null, stays: false };
+    if (!asked || asked === 'asleep') return kept;
+    if ('without' in asked) {
+      return { backedUp: false, because: asked.without, stays: false };
+    }
     return asked.cannot
-      ? { backedUp: false, because: `${asked.cannot} ${UNTIL_CHOSEN}` }
-      : { backedUp: true, because: null };
+      ? {
+          backedUp: false,
+          because: `${asked.cannot} ${UNTIL_CHOSEN}`,
+          stays: true,
+        }
+      : kept;
   }
 
   /** For a person who asks for it by name, on one that could not be woken. */

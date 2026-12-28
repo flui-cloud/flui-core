@@ -484,7 +484,7 @@ describe('updating a temporary instance', () => {
       );
       return {
         refused: [{ component: 'api', field: 'image', reason: 'Arm only.' }],
-        notes: [],
+        noted: [],
       };
     };
     await expect(ask('d')).rejects.toThrow('Arm only.');

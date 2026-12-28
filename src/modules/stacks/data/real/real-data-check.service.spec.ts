@@ -19,6 +19,9 @@ import { RealCopyService } from './real-copy.service';
 import type { RealDataAsk } from './real-data-check.service';
 import { copiedIn } from './engines/engines.core';
 import { AskedKey, DataChoice } from './real-data.core';
+import { noteOf } from '../../core/copy-notes.core';
+import { codedWords } from '../../testing/copy-note-words';
+import { newData } from '../instance-data.core';
 
 const USER = { userId: REQUESTER };
 const SESSION = { component: 'api', variable: 'SESSION_SECRET' };
@@ -140,16 +143,48 @@ describe('asking for the data of the original', () => {
     expect(await reasons(again(SURE, user))).toContain(why);
   });
 
+  describe('into one that is there already', () => {
+    const replaced = async () =>
+      (await foreseen()).noted.filter((n) => n.code === 'data_replaced');
+
+    it('says that what is in it now goes, whatever is chosen for each', async () => {
+      expect(await replaced()).toEqual([
+        noteOf(
+          'data_replaced',
+          'What is in "postgres", "umami-db" of this copy now is removed first, and does not come back.',
+        ),
+      ]);
+    });
+
+    it('says nothing of it once what was copied is gone', async () => {
+      const real = { state: 'cleared', databases: [], checked: {} };
+      w.instance.data = { ...newData('restored'), real } as never;
+      expect(await replaced()).toEqual([]);
+    });
+  });
+
+  it('says which databases of the same server are not copied', async () => {
+    w.cluster.original.says += '\nFLUI_COPY_LEFT_OUT=old, test';
+    expect(codedWords((await foreseen()).noted).join('\n')).toContain(
+      'only the database "shop" is copied. These of the same server are not: old, test.',
+    );
+  });
+
   it('says what of a database will not be copied', async () => {
     const look = RealCopyService.prototype.look;
     const spied = jest
       .spyOn(RealCopyService.prototype, 'look')
       .mockImplementation(async function (...asked) {
-        return { ...(await look.apply(this, asked)), notes: ['left out'] };
+        return {
+          ...(await look.apply(this, asked)),
+          noted: [noteOf('left_out', 'these buckets are not copied')],
+        };
       });
     try {
-      const { notes } = await foreseen();
-      expect(notes).toContain('"umami-db": left out');
+      const { noted } = await foreseen();
+      expect(noted).toContainEqual(
+        noteOf('left_out', '"umami-db": these buckets are not copied'),
+      );
     } finally {
       spied.mockRestore();
     }
@@ -245,16 +280,20 @@ describe('asking for it in an instance that is there', () => {
 
 describe('the keys some of the data can only be read with', () => {
   it('are in the plan, new unless something else is chosen', async () => {
-    const { keys, notes } = await foreseen();
+    const { keys, noted } = await foreseen();
     expect(keys).toEqual([
       expect.objectContaining({ ...TWO_FACTOR, use: 'new' }),
     ]);
-    expect(notes.join(' ')).toContain('can no longer be read there');
+    expect(codedWords(noted).join(' ')).toContain(
+      'can no longer be read there',
+    );
   });
 
   it('are not all Flui can tell, so the other new secrets are named', async () => {
-    const { notes } = await foreseen();
-    const others = notes.filter((n) => n.includes('new in the copy too'));
+    const { noted } = await foreseen();
+    const others = codedWords(noted).filter((n) =>
+      n.includes('new in the copy too'),
+    );
     expect(others).toEqual([
       expect.stringContaining('SESSION_SECRET of "api"'),
     ]);
@@ -263,7 +302,9 @@ describe('the keys some of the data can only be read with', () => {
 
   it('come with a word on later commits when it runs a pull request', async () => {
     const about = async () =>
-      (await foreseen()).notes.filter((n) => n.includes('pull request'));
+      codedWords((await foreseen()).noted).filter((n) =>
+        n.includes('pull request'),
+      );
     expect(await about()).toEqual([]);
     w.instance.versions = [
       {
@@ -414,15 +455,19 @@ describe('choosing which data is copied', () => {
       origins: ['live'],
     });
     expect(left.notAnonymized).toEqual([]);
-    expect(left.notes.join('\n')).toMatch(
+    expect(codedWords(left.noted).join('\n')).toMatch(
       /"umami-db" starts empty unless you choose to copy it: it may hold work that waits/,
     );
     w.cluster.original.says +=
       '\nFLUI_COPY_NAME=redis\nFLUI_COPY_VERSION=8.12.0';
     const taken = await foresee([copy('umami-db')]);
     expect(taken.notAnonymized).toEqual(['umami-db']);
-    expect(taken.notes.join('\n')).toContain('may do it a second time');
-    expect(taken.notes.join('\n')).not.toContain('starts empty unless');
+    expect(codedWords(taken.noted).join('\n')).toContain(
+      'may do it a second time',
+    );
+    expect(codedWords(taken.noted).join('\n')).not.toContain(
+      'starts empty unless',
+    );
   });
 
   it('never says that a step makes Redis anonymous', async () => {
@@ -476,7 +521,9 @@ describe('choosing which data is copied', () => {
     });
   };
   const skipped = async (databases?: DataChoice[]) =>
-    (await foresee(databases)).notes.filter((n) => n.includes('will not run'));
+    codedWords((await foresee(databases)).noted).filter((n) =>
+      n.includes('will not run'),
+    );
 
   it('says which steps will not run because one database is copied and another is not, and why', async () => {
     reads('api', 'umami-db');
@@ -528,7 +575,9 @@ describe('choosing which data is copied', () => {
 
   it('says that a server may be added while it waits for room, where Flui does that', async () => {
     const adds = async () =>
-      (await foresee()).notes.join().includes('adds servers by itself');
+      codedWords((await foresee()).noted)
+        .join()
+        .includes('adds servers by itself');
     expect(await adds()).toBe(false);
     w.tables.clusters[0].autoscalingEnabled = true;
     expect(await adds()).toBe(true);
@@ -581,7 +630,7 @@ describe('choosing which data is copied', () => {
   });
 
   it('is said in the plan that the copy may have to wait for room', async () => {
-    expect((await foresee()).notes.join('\n')).toContain(
+    expect(codedWords((await foresee()).noted).join('\n')).toContain(
       'waits for up to 30 minutes',
     );
   });

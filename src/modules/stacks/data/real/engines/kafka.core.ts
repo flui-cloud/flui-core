@@ -25,6 +25,7 @@ import {
   byPython,
   whyStopped,
 } from './python-copy.core';
+import { noteOf } from '../../../core/copy-notes.core';
 
 const PORT = 9092;
 const MIB = 1024 ** 2;
@@ -179,22 +180,43 @@ async function look(source: EngineSource): Promise<EngineFacts> {
     bytes,
     major: null,
     leftOut: [],
-    notes: [
-      `it has up to ${counted(messages, 'message')} in ${counted(topics.length, 'topic')}, read once while the original runs, up to the last one there is when the copy begins. They keep their order, keys, headers, partitions and times. What a transaction took back is not copied, nor what comes after one that is still open by then.`,
-      'what reads them in the copy goes on from where it was in the original, so what waited there is done again: email is sent, charges are made and other services are called, wherever the copy can reach them.',
-      'the readers of the original keep their places, and nothing is written there. Its access rules are not copied, nor the connectors that write to it: those are made again, stopped.',
+    noted: [
+      noteOf(
+        'what_is_copied',
+        `it has up to ${counted(messages, 'message')} in ${counted(topics.length, 'topic')}, read once while the original runs, up to the last one there is when the copy begins. They keep their order, keys, headers, partitions and times. What a transaction took back is not copied, nor what comes after one that is still open by then.`,
+      ),
+      noteOf(
+        'work_done_again',
+        'what reads them in the copy goes on from where it was in the original, so what waited there is done again: email is sent, charges are made and other services are called, wherever the copy can reach them.',
+      ),
+      noteOf(
+        'left_out',
+        'the readers of the original keep their places, and nothing is written there. Its access rules are not copied, nor the connectors that write to it: those are made again, stopped.',
+      ),
       ...(arrival.length
         ? [
-            `these topics are made without their messages, because they give each one the time it arrives and those of the original would be lost: ${arrival.join(', ')}.`,
+            noteOf(
+              'messages_not_copied',
+              `these topics are made without their messages, because they give each one the time it arrives and those of the original would be lost: ${arrival.join(', ')}.`,
+            ),
           ]
         : []),
       ...(others.length
         ? [
-            `these topics are made without their messages, ${PASSWORDS}: ${others.join(', ')}.`,
+            noteOf(
+              'messages_not_copied',
+              `these topics are made without their messages, ${PASSWORDS}: ${others.join(', ')}.`,
+            ),
           ]
         : []),
-      'a compressed topic some messages were removed from may have to be left without the others, when a reader stopped right among them. The copy says which.',
-      'one with a single partition that keeps the last message of each key may be where a Kafka Connect keeps passwords. Flui looks at what is in it first, up to 16 MB and for a few seconds. When there is more than that, or it is compressed with zstd, which Flui cannot read, it is left without its messages, and the copy says which.',
+      noteOf(
+        'messages_not_copied',
+        'a compressed topic some messages were removed from may have to be left without the others, when a reader stopped right among them. The copy says which.',
+      ),
+      noteOf(
+        'messages_not_copied',
+        'one with a single partition that keeps the last message of each key may be where a Kafka Connect keeps passwords. Flui looks at what is in it first, up to 16 MB and for a few seconds. When there is more than that, or it is compressed with zstd, which Flui cannot read, it is left without its messages, and the copy says which.',
+      ),
     ],
     tells: { FLUI_LEFT: [...connect, ...others].join(' ') },
     memory: { requests: 64 * MIB, limits: 256 * MIB },

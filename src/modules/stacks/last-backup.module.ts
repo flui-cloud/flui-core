@@ -14,6 +14,7 @@ import { AskingPersonService } from './data/real/asking-person.service';
 import { FreshBackupsService } from './data/real/fresh-backups.service';
 import { ArchiveWayService } from './data/restored/archive-way.service';
 import { RestoredDataService } from './data/restored/restored-data.service';
+import { RestoredJobsService } from './data/restored/restored-jobs.service';
 import { InstanceSpaceModule } from './instance-space.module';
 import { LastBackupPlanService } from './last-backup/last-backup-plan.service';
 import { LastBackupRequestsService } from './last-backup/last-backup-requests.service';
@@ -43,6 +44,7 @@ import { FINAL_BACKUP_PORT } from './removal/removal-scope';
     AskingPersonService,
     FreshBackupsService,
     InstanceJobsService,
+    RestoredJobsService,
     RestoredDataService,
     LastBackupPlanService,
     LastBackupRequestsService,

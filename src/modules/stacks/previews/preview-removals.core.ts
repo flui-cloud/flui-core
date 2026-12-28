@@ -1,8 +1,8 @@
+import type { PreviewToRemoveDto } from '../dto/preview-settings.dto';
 import type {
   PreviewNoteDto,
   PreviewRemovedNowDto,
-  PreviewToRemoveDto,
-} from '../dto/stack-previews.dto';
+} from '../dto/stack-previews-plan.dto';
 import {
   STACK_PREVIEWS_REMOVE_MORE_CODE,
   stackConflict,
@@ -11,7 +11,7 @@ import { noteOf } from './preview-notes.core';
 
 type Going = Pick<
   PreviewRemovedNowDto,
-  'repository' | 'number' | 'backedUp'
+  'repository' | 'number' | 'backedUp' | 'stays'
 > & {
   /** Its own end came, whatever its pull request is. */
   ended?: boolean;
@@ -64,13 +64,44 @@ export function removalNotes(
 
 /** Of those that whoever reads this may look at, and nothing of the others. */
 function backupsOf(going: Going[]): string {
-  const without = going.filter((g) => g.backedUp === false);
   const kept = going.filter((g) => g.backedUp).length;
   const first = 'PostgreSQL and MariaDB databases are backed up first';
   if (kept === going.length) return ` Their ${first}, and the rest goes.`;
   const others = kept ? ` Of ${kept}, the ${first}, and the rest goes.` : '';
-  if (!without.length) return others;
-  return `${others} ${without.length} ${without.length === 1 ? 'goes' : 'go'} without a backup (${inWords(without)}): what is in them is lost at once, or they stay until somebody chooses, as the reason given with each says.`;
+  const said = (
+    stays: boolean | null,
+    one: string,
+    many: string,
+    end: string,
+  ) => {
+    const these = going.filter(
+      (g) => g.backedUp === false && g.stays === stays,
+    );
+    return these.length
+      ? ` ${these.length} ${these.length === 1 ? one : many} (${inWords(these)})${end}`
+      : '';
+  };
+  return [
+    others,
+    said(
+      false,
+      'goes without a backup',
+      'go without a backup',
+      ': what is in them is lost at once.',
+    ),
+    said(
+      true,
+      'cannot be backed up, and stays until somebody chooses',
+      'cannot be backed up, and stay until somebody chooses',
+      '.',
+    ),
+    said(
+      null,
+      'may go without a backup',
+      'may go without a backup',
+      ': Flui could not tell now.',
+    ),
+  ].join('');
 }
 
 /** Refuses to remove more than somebody agreed to. */

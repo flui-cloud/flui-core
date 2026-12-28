@@ -15,6 +15,7 @@ import {
   counted,
   saidIn,
 } from './engine-copy';
+import { noteOf } from '../../../core/copy-notes.core';
 
 const FILES = '/flui';
 const PORT = 6379;
@@ -417,10 +418,19 @@ async function look(
     bytes,
     major: version,
     leftOut: [],
-    notes: [
-      `it has ${counted(number('KEYS'), 'key')}, copied as they are at one moment. It holds ${sizeLabel(rss)} in memory${limit ? ` of the ${sizeLabel(limit)} it may have` : ''}, and may need up to as much again for the time it is read.`,
-      `it does not answer for a moment when the copy begins${fork ? `, as when it saves its data (${Math.max(Math.round(fork / 1000), 1)} ms the last time)` : ''}.`,
-      'work that waits in it is copied too, so the code of the copy may do it a second time, and its data stays as it is in the original.',
+    noted: [
+      noteOf(
+        'original_slowed',
+        `it has ${counted(number('KEYS'), 'key')}, copied as they are at one moment. It holds ${sizeLabel(rss)} in memory${limit ? ` of the ${sizeLabel(limit)} it may have` : ''}, and may need up to as much again for the time it is read.`,
+      ),
+      noteOf(
+        'original_slowed',
+        `it does not answer for a moment when the copy begins${fork ? `, as when it saves its data (${Math.max(Math.round(fork / 1000), 1)} ms the last time)` : ''}.`,
+      ),
+      noteOf(
+        'work_done_again',
+        'work that waits in it is copied too, so the code of the copy may do it a second time, and its data stays as it is in the original.',
+      ),
     ],
     tells: {
       FLUI_LIMIT_BYTES: String(limit),

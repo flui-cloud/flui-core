@@ -12,6 +12,7 @@ import {
   SettingsRequest,
   assertMadeSo,
 } from './instance-settings.service';
+import { codedWords } from '../testing/copy-note-words';
 
 const PERSON = { userId: 'u1' };
 const listed = (address: string, ...ports: number[]): InstanceNetwork => ({
@@ -55,10 +56,10 @@ const KEPT: Array<[string, Partial<SettingsRequest>, string]> = [
 describe('the settings of a new instance', () => {
   it('are nothing when nobody chose, so it is as it always was', async () => {
     const { resolve } = world();
-    expect(await resolve({})).toEqual({ notes: [] });
-    expect(await resolve({ signIn: true })).toEqual({ notes: [] });
+    expect(await resolve({})).toEqual({ noted: [] });
+    expect(await resolve({ signIn: true })).toEqual({ noted: [] });
     for (const only of [{ realData: true }, { fork: true }]) {
-      expect(await resolve({}, only)).toEqual({ notes: [] });
+      expect(await resolve({}, only)).toEqual({ noted: [] });
     }
   });
 
@@ -70,11 +71,11 @@ describe('the settings of a new instance', () => {
     };
     expect(await resolve({}, { defaults })).toEqual({
       settings: { network: listed('198.51.100.7/32'), signIn: false },
-      notes: [],
+      noted: [],
     });
     expect(
       await resolve({ network: { mode: 'open' }, signIn: true }, { defaults }),
-    ).toEqual({ settings: { network: { mode: 'open' } }, notes: [] });
+    ).toEqual({ settings: { network: { mode: 'open' } }, noted: [] });
   });
 
   describe('that shares applications with its stack', () => {
@@ -84,12 +85,12 @@ describe('the settings of a new instance', () => {
     it('ask for a sign-in though its stack opens the others, and say why', async () => {
       const { resolve } = world();
       for (const more of [{}, { via: 'mcp' as const }]) {
-        const { settings, notes } = await resolve(
+        const { settings, noted } = await resolve(
           {},
           { defaults, shares, ...more },
         );
         expect(settings).toBeUndefined();
-        expect(notes).toEqual([
+        expect(codedWords(noted)).toEqual([
           expect.stringMatching(/ask for a sign-in.*"mail" of the original/),
         ]);
       }
@@ -99,10 +100,16 @@ describe('the settings of a new instance', () => {
       const { resolve } = world();
       expect(await resolve({ signIn: false }, { shares })).toEqual({
         settings: { signIn: false, through: shares },
-        notes: ['Anybody who opens it uses "mail" of the original through it.'],
+        noted: [
+          {
+            code: 'used_by_anybody',
+            message:
+              'Anybody who opens it uses "mail" of the original through it.',
+          },
+        ],
       });
       expect(await resolve({ signIn: true }, { defaults, shares })).toEqual({
-        notes: [],
+        noted: [],
       });
     });
   });
@@ -133,27 +140,27 @@ describe('the settings of a new instance', () => {
     });
 
     it('are closed though its stack says otherwise, and it is said', async () => {
-      const { settings, notes } = await world().resolve(
+      const { settings, noted } = await world().resolve(
         {},
         { ...what, defaults: { network: { mode: 'open' }, signIn: false } },
       );
       expect(settings?.signIn).toBeUndefined();
       expect(settings?.network?.mode ?? 'closed').toBe('closed');
-      expect(notes).toHaveLength(2);
-      expect(notes.join()).toContain(reason);
+      expect(noted).toHaveLength(2);
+      expect(codedWords(noted).join()).toContain(reason);
     });
 
     it('may be asked closed', async () => {
       expect(
         await world().resolve({ network: { mode: 'closed' } }, what),
-      ).toEqual({ settings: { network: { mode: 'closed' } }, notes: [] });
+      ).toEqual({ settings: { network: { mode: 'closed' } }, noted: [] });
     });
   });
 
   it('close one that is given a key though nobody said anything of the network', async () => {
     expect(await world().resolve({}, { carriesKeys: true })).toEqual({
       settings: { network: { mode: 'closed' } },
-      notes: [],
+      noted: [],
     });
   });
 });
@@ -243,7 +250,7 @@ describe('addresses without a sign-in', () => {
       status: 403,
     });
     expect(await resolve({ signIn: true }, { defaults }, limited)).toEqual({
-      notes: [],
+      noted: [],
     });
   });
 
@@ -253,10 +260,10 @@ describe('addresses without a sign-in', () => {
     await expect(resolve({}, by)).rejects.toMatchObject({
       response: { code: 'STACK_INSTANCE_OPEN' },
     });
-    expect(await resolve({ signIn: true }, by)).toEqual({ notes: [] });
+    expect(await resolve({ signIn: true }, by)).toEqual({ noted: [] });
     expect(await resolve({ signIn: false }, by)).toEqual({
       settings: { signIn: false },
-      notes: [],
+      noted: [],
     });
   });
 });

@@ -41,6 +41,7 @@ import {
   volumeBytesOf,
   whyNoRoom,
 } from './real-data.core';
+import { type CopyNote, noteOf } from '../../core/copy-notes.core';
 
 /** Enough to choose from; an older one is asked for by its id or by a moment. */
 const OFFERED = 20;
@@ -88,7 +89,7 @@ export interface BackupFacts extends CopyFacts {
   isMeasured: boolean;
   /** Its size, or the version it goes into, is known only once it is loaded. */
   isUnchecked: boolean;
-  notes: string[];
+  noted: CopyNote[];
 }
 
 const ORIGINAL_UNREACHABLE: NoNewBackup = {
@@ -164,18 +165,31 @@ export class BackupDataService {
     const wrong = this.whyNotInto(artifact, versions, into);
     if (wrong) throw new CannotGoOnError(wrong, label);
     const held = contents?.database ?? database;
-    const notes = [
-      `its data comes from the backup taken on ${momentLabel(chosen.takenAt)}${chosen.at ? `, with the changes saved since then up to ${momentLabel(chosen.at)}` : ''}. What was written later is not in the copy.`,
+    const noted = [
+      noteOf(
+        'from_backup',
+        `its data comes from the backup taken on ${momentLabel(chosen.takenAt)}${chosen.at ? `, with the changes saved since then up to ${momentLabel(chosen.at)}` : ''}. What was written later is not in the copy.`,
+      ),
     ];
     const bytes = contents?.bytes ?? now?.bytes ?? 0;
-    notes.push(...this.opening(artifact.engine, into, bytes));
+    noted.push(...this.opening(artifact.engine, into, bytes));
     const about = contentsNote(summary);
-    if (about) notes.push(about);
+    if (about) {
+      noted.push(
+        noteOf(contents?.tables === 0 ? 'empty_backup' : 'left_out', about),
+      );
+    }
     if (!isMeasured) {
-      notes.push(
+      noted.push(
         now
-          ? 'how much it holds was not written down with this backup, so what the original takes now is shown.'
-          : 'how much it holds was not written down with this backup, and the original does not say what it takes now.',
+          ? noteOf(
+              'size_unknown',
+              'how much it holds was not written down with this backup, so what the original takes now is shown.',
+            )
+          : noteOf(
+              'size_unknown',
+              'how much it holds was not written down with this backup, and the original does not say what it takes now.',
+            ),
       );
     }
     return {
@@ -189,7 +203,7 @@ export class BackupDataService {
       isUnchecked: !isMeasured || !isCompared(versions),
       major: serverMajor(versions.taken)?.toString() ?? null,
       leftOut: [],
-      notes,
+      noted,
     };
   }
 
@@ -222,9 +236,15 @@ export class BackupDataService {
       destinationId,
       isMeasured: true,
       isUnchecked: !isCompared(versions),
-      notes: [
-        'a new backup of it is taken first, and its data comes from there. What is written after that is not in the copy.',
-        'the new backup stays among those of the original: it takes room in their storage, and the oldest may go for it as after any other.',
+      noted: [
+        noteOf(
+          'from_backup',
+          'a new backup of it is taken first, and its data comes from there. What is written after that is not in the copy.',
+        ),
+        noteOf(
+          'oldest_backup_may_go',
+          'the new backup stays among those of the original: it takes room in their storage, and the oldest may go for it as after any other.',
+        ),
         ...this.opening(policy.engine, into, now.bytes),
       ],
     };
@@ -235,10 +255,13 @@ export class BackupDataService {
     engine: string,
     { isAway }: FilledBy,
     bytes: number,
-  ): string[] {
+  ): CopyNote[] {
     if (this.engines.forEngine(engine).dumpReader) return [];
     return [
-      `this backup is opened ${isAway ? 'on the cluster of the copy' : 'next to the original'} before it is loaded, which takes ${bytes ? `at least ${sizeLabel(bytes)}` : 'as much as it holds'} on the disk of a server meanwhile.`,
+      noteOf(
+        'needs_room',
+        `this backup is opened ${isAway ? 'on the cluster of the copy' : 'next to the original'} before it is loaded, which takes ${bytes ? `at least ${sizeLabel(bytes)}` : 'as much as it holds'} on the disk of a server meanwhile.`,
+      ),
     ];
   }
 

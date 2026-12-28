@@ -5,67 +5,35 @@ import { ApplicationEntity } from '../../../applications/entities/application.en
 import { ApplicationStatus } from '../../../applications/enums/application-status.enum';
 import { ClusterEntity } from '../../../infrastructure/clusters/entities/cluster.entity';
 import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
-import { factsOf } from '../../core/data-keys.core';
 import type { CopyRemap } from '../../core/copy-remap.core';
 import type {
   SnapshotComponent,
   StackSnapshot,
 } from '../../core/stack-snapshot.core';
-import { addressOf, rowOf } from '../../executor/copy-components.service';
-import {
-  CannotGoOnError,
-  OutOfDateError,
-} from '../../executor/executor-errors';
-import { DataHolder, DataPlace, jobsOf, targetOf } from '../data-holder';
-import { DataWork, named } from '../data-work';
-import {
-  DataRun,
-  InstanceData,
-  StepPlan,
-  closeRun,
-  lastOf,
-} from '../instance-data.core';
-import { InstanceJobsService } from '../instance-jobs.service';
-import { InstancePauseService } from '../instance-pause.service';
-import { InstanceVolumesService } from '../instance-volumes.service';
+import { rowOf } from '../../executor/copy-components.service';
+import { CannotGoOnError } from '../../executor/executor-errors';
 import { newCopySpace } from '../../core/instance-space.manifest';
-import { isInside } from '../../core/real-data-held.core';
+import { DataPlace, targetOf } from '../data-holder';
+import { DataWork, named } from '../data-work';
+import { DataRun, StepPlan, closeRun, lastOf } from '../instance-data.core';
 import { StepRunnerService } from '../step-runner.service';
 import { untilGone } from '../still-there.core';
+import type { ChosenBackup } from '../restored/restored-data.service';
+import { CopiedSettingsService } from './copied-settings.service';
 import { AskingPersonService } from './asking-person.service';
 import { BackupDataService } from './backup-data.service';
 import { ONLY_BACKUPS_TRAVEL, asRecorded, takenIn } from './data-choice.core';
 import { anonymizedIn, copiesVolumes, uncovered } from './engines/engines.core';
 import { FreshBackupsService } from './fresh-backups.service';
-import { holdsOriginal, isWhole, isStopOpen } from './original-stop.core';
+import { isWhole } from './original-stop.core';
 import { OriginalStopService } from './original-stop.service';
 import { RealCopyService } from './real-copy.service';
-import type { ChosenBackup } from '../restored/restored-data.service';
 import {
   RealDataState,
   backupOf,
   isUnfinished,
   reencryptsFor,
 } from './real-data.core';
-
-const REMOVED: Record<DataHolder['kind'], string> = {
-  instance:
-    'What was copied of the original was removed, and nothing of this temporary instance runs. Ask for the data of the original again, create the data empty, or remove this temporary instance.',
-  clone:
-    'What was copied of the original was removed, and nothing of this copy runs. Try again to copy the data once more, or give the copy up.',
-};
-const MAYBE_LEFT: Record<DataHolder['kind'], string> = {
-  instance:
-    'What was copied of the original may still be in this temporary instance, where nothing runs and no address answers. Try again, or remove it.',
-  clone:
-    'What was copied of the original may still be in this copy, where nothing runs and nobody can open it. Try again, or give the copy up.',
-};
-
-/** What is written of it is read by the application as code. */
-const IN_ADDRESS = /^[A-Za-z0-9\-._~%/]*$/;
-
-const STILL_STOPPED =
-  'The original may still be stopped: Flui starts it again by itself once the cluster answers and its last programs have closed, and looks every ten minutes.';
 
 /** The data of the original in an instance, from the moment it may be copied to the one something may read it. */
 @Injectable()
@@ -78,13 +46,11 @@ export class RealDataService {
     private readonly person: AskingPersonService,
     private readonly copies: RealCopyService,
     private readonly runner: StepRunnerService,
-    private readonly jobs: InstanceJobsService,
-    private readonly pauses: InstancePauseService,
-    private readonly volumes: InstanceVolumesService,
     private readonly encryption: EncryptionService,
     private readonly backups: BackupDataService,
     private readonly fresh: FreshBackupsService,
     private readonly stops: OriginalStopService,
+    private readonly settings: CopiedSettingsService,
   ) {}
 
   /** The new backups that were asked for, while the copy is still as it was. What is waited for, or null. */
@@ -212,9 +178,9 @@ export class RealDataService {
         runs: [run],
       }));
       if (await untilGone(w, 'its last jobs to go', isThere)) return false;
-      await this.giveKeys(w, database);
-      await this.giveConnection(w, database);
-      await this.giveAddresses(w);
+      await this.settings.giveKeys(w, database);
+      await this.settings.giveConnection(w, database);
+      await this.settings.giveAddresses(w);
       closeRun(run);
       real.copied.push(id);
       real.at = new Date().toISOString();
@@ -228,7 +194,9 @@ export class RealDataService {
     const recorded = run?.state === 'starting' ? run : undefined;
     const from = {
       source,
-      ...(copiesVolumes(source) ? { parts: await this.partsOf(w) } : {}),
+      ...(copiesVolumes(source)
+        ? { parts: await this.settings.partsOf(w) }
+        : {}),
     };
     const own = data.runs.filter((r) => r === recorded || r.waits);
     const ids = own.map((r) => r.id);
@@ -290,117 +258,6 @@ export class RealDataService {
       'The new backup it was to come from is not known any more. Ask for its data again.',
       label,
     );
-  }
-
-  /** Its files say where the database of the original is, so it is told to go by its own. */
-  private async giveConnection(
-    w: DataWork,
-    component: SnapshotComponent,
-  ): Promise<void> {
-    const { connection } = factsOf(component, w.work.snapshot) ?? {};
-    if (!connection) return;
-    const app = rowOf(component, w.work);
-    const names = Object.entries(connection.variables);
-    const env = [
-      ...(app.env ?? []).filter((v) => !(v.name in connection.variables)),
-      ...names.flatMap(([name, own]) => {
-        const v = app.env?.find((e) => e.name === own);
-        return v ? [{ ...v, name }] : [];
-      }),
-    ];
-    await w.work.assertCurrent();
-    await this.applications.update(app.id, { env });
-    app.env = env;
-  }
-
-  /** What was copied says where the original answers, and would send people there to sign in. */
-  private async giveAddresses({ work }: DataWork): Promise<void> {
-    for (const component of work.snapshot.components) {
-      const { address } = factsOf(component, work.snapshot) ?? {};
-      const at = address && addressOf(component, work);
-      if (!at) continue;
-      const app = rowOf(component, work);
-      const { variable, settings, write, isIn } = address;
-      const own = app.env?.find((v) => v.name === variable);
-      const said = this.copies.valuesOf(app).get(variable) ?? '';
-      if (own?.externalSecretRef) continue;
-      const missing = settings.filter((setting) => !isIn(setting, said));
-      if (!missing.length) continue;
-      const path = at.path.replace(/(?<!\/)\/+$/, '');
-      const url = `https://${at.host}${IN_ADDRESS.test(path) ? path : ''}`;
-      // First, or what is there could end or comment out what follows it.
-      const value = [
-        missing.map((setting) => write(setting, url)).join(' '),
-        said,
-      ]
-        .filter(Boolean)
-        .join('\n');
-      const env = [
-        ...(app.env ?? []).filter((v) => v !== own),
-        own?.secret
-          ? {
-              name: variable,
-              value: this.encryption.encrypt(value),
-              secret: true,
-            }
-          : { name: variable, value },
-      ];
-      await work.assertCurrent();
-      await this.applications.update(app.id, { env });
-      app.env = env;
-    }
-  }
-
-  private partsOf({ work }: DataWork): Promise<ApplicationEntity[]> {
-    return this.applications.find({
-      where: {
-        id: In(work.snapshot.components.map((c) => c.applicationId)),
-      },
-    });
-  }
-
-  /** A key an application had of the original is another one in the copy: before it starts, it is given that. */
-  private async giveKeys(
-    w: DataWork,
-    database: SnapshotComponent,
-  ): Promise<void> {
-    const { components } = w.work.snapshot;
-    const sources = await this.partsOf(w);
-    const sourceOf = (c: SnapshotComponent) =>
-      sources.find((a) => a.id === c.applicationId);
-    if (!sourceOf(database)) return;
-    const changed = await this.copies.keysChanged(
-      w,
-      rowOf(database, w.work),
-      sourceOf(database),
-    );
-    if (!changed.size) return;
-    for (const component of components) {
-      const source = sourceOf(component);
-      if (!source || component === database) continue;
-      const app = rowOf(component, w.work);
-      const has = this.copies.valuesOf(app);
-      const env = [...(app.env ?? [])];
-      for (const [name, old] of this.copies.valuesOf(source)) {
-        const key = changed.get(old);
-        const at = env.findIndex((v) => v.name === name);
-        // What somebody gave it on purpose stays.
-        if (!key || (at >= 0 && !env[at].pending && has.get(name) !== old)) {
-          continue;
-        }
-        const value = this.encryption.encrypt(key);
-        const { pending: _, ...rest } = env[at] ?? { name };
-        env.splice(at < 0 ? env.length : at, 1, {
-          ...rest,
-          value,
-          secret: true,
-        });
-      }
-      if (env.every((v, i) => v === app.env?.[i])) continue;
-      await w.work.assertCurrent();
-      await this.applications.update(app.id, { env });
-      app.env = env;
-    }
   }
 
   /** What the steps of this version checked in the copied data, once they are over. Only what ran on it counts. */
@@ -523,117 +380,6 @@ export class RealDataService {
     });
     await this.person.assertMayCopy(realData, sources, targetOf(instance));
     return sources;
-  }
-
-  /**
-   * It cannot be made ready. Null when something of the original may be in it:
-   * that goes first, and only then it ends. Otherwise what to end with.
-   */
-  async giveUp(
-    held: DataHolder,
-    message: string,
-    what: string,
-  ): Promise<string | null> {
-    const data = await held.dataOf();
-    if (data?.real?.state === 'clearing') {
-      const still = holdsOriginal(data.real.stop) ? ` ${STILL_STOPPED}` : '';
-      return `${message} ${MAYBE_LEFT[held.kind]}${still}`;
-    }
-    if (!isUnfinished(data) || !isInside(data)) return message;
-    Object.assign(data.real, { state: 'clearing', failure: what });
-    await this.write(held, data);
-    return null;
-  }
-
-  /**
-   * Takes away what was copied into an instance that could not be made ready,
-   * by what is recorded of it and not by what it should be. Null when there is
-   * nothing to take away; throws why it was once it is gone.
-   */
-  async clear(
-    held: DataHolder,
-    instance: DataPlace,
-    assertCurrent: () => Promise<void>,
-  ): Promise<string | null> {
-    const data = await held.dataOf();
-    const { state } = data?.real ?? {};
-    if (state !== 'clearing' && state !== 'cleared') return null;
-    // Asked for again meanwhile: whatever is there is thrown away first.
-    const { again } = instance.dataWanted ?? {};
-    if (again && again.generation > (data.renewed ?? 0)) return null;
-    if (state === 'cleared') return this.endAsRemoved(held, data);
-    const { namespace } = instance;
-    const cluster = await this.clusters.findOne({
-      where: { id: instance.clusterId },
-    });
-    if (!cluster?.kubeconfigEncrypted) {
-      throw new Error('The cluster cannot be reached.');
-    }
-    const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted);
-    const apps = await this.applications.find({
-      where: { ...held.members, deletedAt: IsNull() },
-    });
-    const isOpen = isStopOpen(data.real.stop);
-    const copied = await this.copies.close(kubeconfig, namespace, data);
-    if (isOpen && !isStopOpen(data.real.stop)) await this.write(held, data);
-    const w = {
-      held,
-      data,
-      kubeconfig,
-      save: () => this.write(held, data),
-      assertCurrent,
-    };
-    const running = await this.pauses.stopAll(w, apps);
-    if (running.length)
-      return `${named(running.map((a) => a.componentName))} to stop`;
-    await assertCurrent();
-    const jobsAreGone =
-      copied && (await this.jobs.clear(kubeconfig, namespace, jobsOf(held)));
-    const jobs = await untilGone(w, 'its last jobs to go', !jobsAreGone);
-    if (jobs) return jobs;
-    let left = 0;
-    const place = { owns: held.owns, namespace, kubeconfig, assertCurrent };
-    for (const app of apps) left += await this.volumes.drop(place, app);
-    if (data.saving) left += await this.volumes.dropKept(place, data);
-    const last = await untilGone(w, 'the copied data to be removed', left > 0);
-    if (last) return last;
-    for (const run of data.runs) {
-      closeRun(run);
-      delete run.log;
-    }
-    Object.assign(data, {
-      applied: {},
-      linesFrom: new Date().toISOString(),
-      restoring: undefined,
-      saving: undefined,
-    });
-    Object.assign(data.real, { state: 'cleared', databases: [], copied: [] });
-    await this.write(held, data);
-    return this.endAsRemoved(held, data);
-  }
-
-  /** What it ends with, and what of the original is there all the same. */
-  private async endAsRemoved(
-    held: DataHolder,
-    { real, saved }: InstanceData,
-  ): Promise<never> {
-    const keys = await held.keysKept();
-    throw new CannotGoOnError(
-      [
-        `${real.failure} ${REMOVED[held.kind]}`,
-        saved?.real &&
-          'What was saved of an earlier copy is still in it, until it is removed.',
-        keys.length &&
-          `It also keeps in its settings the keys of the original it was given, until it is removed: ${keys.join(', ')}.`,
-      ]
-        .filter(Boolean)
-        .join(' '),
-    );
-  }
-
-  private async write(held: DataHolder, data: InstanceData): Promise<void> {
-    if (await held.writeData(data)) return;
-    throw new OutOfDateError('Something else is wanted of it now.');
   }
 
   private valueOf(

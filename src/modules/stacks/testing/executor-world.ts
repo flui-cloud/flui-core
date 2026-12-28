@@ -1,26 +1,14 @@
-/* eslint-disable sonarjs/function-return-type --
-   What they return is one union, told apart by whoever reads it. */
 import { ApplicationEntity } from '../../applications/entities/application.entity';
-import { ReleaseOvertakenError } from '../../applications/services/application-deploy.service';
 import { CatalogAppDefinitionEntity } from '../../catalog/entities/catalog-app-definition.entity';
 import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.entity';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import {
   InfrastructureOperationEntity,
-  OperationStatus,
-  OperationStep,
   OperationType,
 } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
-import {
-  MemoryRepository,
-  matches,
-} from '../../sandbox/testing/memory-repository';
+import { MemoryRepository } from '../../sandbox/testing/memory-repository';
 import type { CopyAnswers } from '../core/copy-remap.core';
-import {
-  StackInstanceState as S,
-  canMove,
-} from '../core/stack-instance-state.core';
-import type { InstanceData } from '../data/instance-data.core';
+import { StackInstanceState as S } from '../core/stack-instance-state.core';
 import {
   StackInstanceEntity,
   StackInstanceVersion,
@@ -28,153 +16,36 @@ import {
 import { CopyComponentsService } from '../executor/copy-components.service';
 import { CopyRowsService } from '../executor/copy-rows.service';
 import { InstanceAttemptsService } from '../executor/instance-attempts.service';
-import { InstanceExecutorService } from '../executor/instance-executor.service';
 import {
   InstanceAddressesPort,
   InstanceRemovalPort,
 } from '../executor/instance-ports';
 import { InstanceQueue } from '../executor/instance-queue.service';
 import { InstanceRoundsService } from '../executor/instance-rounds.service';
-import { StackInstancesService } from '../executor/stack-instances.service';
 import { LastBackupRequestsService } from '../last-backup/last-backup-requests.service';
 import { PreviewLeavingService } from '../last-backup/preview-leaving.service';
 import { InstanceWorkRepository } from '../repositories/instance-work.repository';
-import {
-  HeldInstance,
-  StackInstancesRepository,
-} from '../repositories/stack-instances.repository';
-import { InstanceSleepRepository } from '../sleep/instance-sleep.repository';
 import { InstanceSleepService } from '../sleep/instance-sleep.service';
 import { InstanceSleeperService } from '../sleep/instance-sleeper.service';
 import { InstanceVisitsService } from '../sleep/instance-visits.service';
 import { instanceLeaving } from '../stack-errors';
+import { ANSWERS, INSTANCE, instanceRow } from './executor-instance';
+import {
+  InstanceRows,
+  MemoryInstances,
+  MemorySleeps,
+} from './memory-instances';
+import { mortalWorld } from './mortal-world';
+import { memoryDatabase } from './memory-database';
+import { releasesWorld, type Op } from './executor-releases';
+import { workloadsWorld } from './executor-workloads';
+import { wireInstanceExecutor, wireStackInstances } from './wire-instances';
 import { dataServices } from './data-services';
 import { dataWorld } from './data-world';
 import { settingsWorld } from './settings-world';
-import { STACK_ID, copyWorld, id, seal, unseal } from './stack-copy-world';
+import { copyWorld, id, seal, unseal } from './stack-copy-world';
 
-export const INSTANCE = id(900);
-export const REQUESTER = id(901);
-export const ANSWERS: CopyAnswers = {
-  'umami-umami': { UMAMI_ADMIN_PASSWORD: { use: 'value', value: 'a new one' } },
-  api: {
-    STRIPE_KEY: { use: 'value', value: 'sk_test_of_the_copy' },
-    PARTNER_URL: { use: 'source' },
-    GATEWAY_KEY: { use: 'nothing' },
-  },
-};
-const HOUR = 3_600_000;
-
-type Op = InfrastructureOperationEntity & { metadata: Record<string, any> };
-
-class Died extends Error {}
-
-/** Written with the expressions the repositories use in place of values. */
-class InstanceRows extends MemoryRepository<StackInstanceEntity> {
-  update = async (where: never, set: object) => {
-    const found = this.rows.filter((row) => matches(row as never, where));
-    for (const row of found) {
-      for (const [key, value] of Object.entries(set)) {
-        if (key === 'asleep' && typeof value === 'function') {
-          const { forLastBackup: _, ...rest } = row.asleep ?? ({} as never);
-          row.asleep &&= rest as never;
-          continue;
-        }
-        const written =
-          typeof value !== 'function'
-            ? value
-            : value() === 'now()'
-              ? new Date()
-              : key === 'updatedAt'
-                ? row.updatedAt
-                : key === 'lockExpiresAt'
-                  ? row.lockExpiresAt > new Date()
-                    ? row.lockExpiresAt
-                    : null
-                  : row.generation + 1;
-        Object.assign(row, { [key]: written });
-      }
-    }
-    return { affected: found.length };
-  };
-  find = async (query: never) =>
-    (await super.find(query)) as StackInstanceEntity[];
-}
-
-/** The same conditions as the database's, over an array; the others are read from the real one. */
-class MemoryInstances extends StackInstancesRepository {
-  private tokens = 0;
-  constructor(
-    private readonly memory: InstanceRows,
-    private readonly apps: ApplicationEntity[],
-  ) {
-    super(memory as never);
-  }
-  async findById(instanceId: string) {
-    const row = await this.memory.findOne({ where: { id: instanceId } });
-    return row && { ...row };
-  }
-  // As from a database: what a worker changes and does not write is lost with it.
-  async dataOf(instanceId: string) {
-    return structuredClone(await super.dataOf(instanceId));
-  }
-  writeData(
-    held: HeldInstance,
-    data: InstanceData,
-    versions?: StackInstanceVersion[],
-  ) {
-    return super.writeData(held, structuredClone(data), versions);
-  }
-  async hold(instanceId: string, ttl: number) {
-    const [row] = this.memory.rows.filter((r) => r.id === instanceId);
-    if (!row || row.state === S.REMOVED) return null;
-    if (row.lockExpiresAt && row.lockExpiresAt > new Date()) return null;
-    row.lockToken = `token-${++this.tokens}`;
-    row.lockExpiresAt = new Date(Date.now() + ttl);
-    return { id: row.id, token: row.lockToken, generation: row.generation };
-  }
-  async release({ id: instanceId, token }: HeldInstance) {
-    await this.memory.update({ id: instanceId, lockToken: token } as never, {
-      lockToken: null,
-      lockExpiresAt: null,
-    });
-  }
-  async move(
-    held: HeldInstance,
-    to: S,
-    facts: { lastError?: string; dataWanted?: object } = {},
-  ) {
-    const [row] = this.memory.rows.filter(
-      (r) =>
-        r.id === held.id &&
-        r.lockToken === held.token &&
-        r.generation === held.generation &&
-        canMove(r.state, to),
-    );
-    const waits = this.apps.some(
-      (a) => a.stackInstanceId === held.id && a.status === 'waiting_for_room',
-    );
-    if (!row || (to === S.READY && waits)) return false;
-    Object.assign(row, {
-      state: to,
-      lastError: facts.lastError ?? null,
-      ...(facts.dataWanted ? { dataWanted: facts.dataWanted } : {}),
-      ...(to === S.READY ? { asleep: null } : {}),
-    });
-    return true;
-  }
-}
-
-class MemorySleeps extends InstanceSleepRepository {
-  constructor(private readonly memory: InstanceRows) {
-    super(memory as never);
-  }
-  async notDown() {
-    return this.memory.rows.filter(
-      (r) => r.state === S.ASLEEP && !r.asleep?.down,
-    );
-  }
-}
+export { ANSWERS, INSTANCE, REQUESTER } from './executor-instance';
 
 /** The executor over the stack of `copyWorld`, with releases that end when told to. */
 export async function executorWorld(
@@ -188,35 +59,7 @@ export async function executorWorld(
   const w = copyWorld();
   given.original?.(w);
   const { tables, repositories } = w;
-  tables.instances.push({
-    id: INSTANCE,
-    code: 'c0d3x1',
-    stackId: STACK_ID,
-    projectId: w.instance().projectId,
-    clusterId: 'c1',
-    namespace: 'i-shop-c0d3x1',
-    state: S.REQUESTED,
-    generation: 1,
-    originKey: 'c0d3x1',
-    origin: { via: 'dashboard' },
-    requestedBy: REQUESTER,
-    versions: given.versions ?? [],
-    dependencyChoices: [],
-    reserved: { cpuMillicores: 100, memoryMi: 128 },
-    ceiling: { cpuMillicores: 4000, memoryMi: 4096, storageMi: 20480 },
-    snapshotSealed: w.service.seal(await w.service.photograph(STACK_ID)),
-    answersSealed: seal(JSON.stringify(given.answers ?? ANSWERS)),
-    dataCheckedAt: null,
-    expiresAt: new Date(Date.now() + 72 * HOUR),
-    lockToken: null,
-    lockExpiresAt: null,
-    cleaningSince: null,
-    remains: [],
-    removedAt: null,
-    lastError: null,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  } as unknown as StackInstanceEntity);
+  tables.instances.push(await instanceRow(w, given));
   const [instance] = tables.instances;
   const instanceRows = new InstanceRows(tables.instances);
   repositories.set(StackInstanceEntity, instanceRows);
@@ -226,58 +69,8 @@ export async function executorWorld(
   );
   (tables.clusters[0] as ClusterEntity).kubeconfigEncrypted = seal('kc');
 
-  const life = { dead: false, calls: 0, dieAt: 0, silent: false };
-  const calls: string[] = [];
-  /** Every call to something that keeps or does anything: where a worker can die. */
-  const mortal = <T extends object>(name: string, target: T): T =>
-    new Proxy(target, {
-      get(on, key) {
-        const value = Reflect.get(on, key, on);
-        if (typeof value !== 'function' || key === 'create') return value;
-        return async (...args: unknown[]) => {
-          const die = (when: string) => {
-            if (life.dead) throw new Died(`${name}.${String(key)}`);
-            if (++life.calls !== life.dieAt) return;
-            life.dead = true;
-            throw new Died(`${when} ${name}.${String(key)}`);
-          };
-          die('before');
-          calls.push(`${name}.${String(key)}`);
-          const answer = await value.apply(on, args);
-          die('after');
-          return answer;
-        };
-      },
-    });
-
-  const repository = <T extends object>(entity: unknown) =>
-    repositories.get(entity) as unknown as MemoryRepository<T>;
-  const manager = {
-    find: (e: unknown, q: never) => repository(e).find(q),
-    findOne: (e: unknown, q: never) => repository(e).findOne(q),
-    save: async (e: unknown, rows: object[]) => {
-      for (const row of rows) {
-        const table = repository<object>(e);
-        await table.save({ status: undefined, ...table.create(row) });
-      }
-    },
-  };
-  const db = {
-    manager,
-    transaction: async (work: (m: unknown) => Promise<void>) => {
-      const before = [...repositories.values()].map(
-        (r) => [r.rows, [...r.rows]] as const,
-      );
-      try {
-        await work(manager);
-      } catch (error) {
-        for (const [rows, were] of before) {
-          rows.splice(0, rows.length, ...were);
-        }
-        throw error;
-      }
-    },
-  };
+  const { life, calls, mortal } = mortalWorld();
+  const { repository, db } = memoryDatabase(repositories);
 
   let clock = Date.now();
   const ops = new MemoryRepository<Op>([], () => new Date(++clock));
@@ -285,34 +78,7 @@ export async function executorWorld(
   const instances = new MemoryInstances(instanceRows, tables.apps);
   const own = () => tables.apps.filter((a) => a.stackInstanceId === INSTANCE);
   const appOf = (name: string) => own().find((a) => a.componentName === name);
-  const released: string[] = [];
-  const pods = new Map<string, object[]>();
 
-  const deploys = {
-    setDesiredImage: async (
-      appId: string,
-      image: string,
-      by: { expectedGeneration: number },
-    ) => {
-      const app = own().find((a) => a.id === appId);
-      if (by.expectedGeneration !== (app.desiredImageGeneration ?? 0)) {
-        throw new ReleaseOvertakenError();
-      }
-      app.desiredImageGeneration = by.expectedGeneration + 1;
-      Object.assign(app, { imageRef: image, status: 'updating' });
-      released.push(app.componentName);
-      cluster.happened.push(
-        `release ${app.componentName}${app.replicas > 1 ? ` x${app.replicas}` : ''}`,
-      );
-      const op = ops.create({
-        operationType: OperationType.DEPLOY_APPLICATION,
-        status: OperationStatus.PENDING,
-        resourceId: appId,
-        metadata: { imageRef: image, generation: app.desiredImageGeneration },
-      });
-      return ops.save(op);
-    },
-  };
   const removals: string[] = [];
   const removal: InstanceRemovalPort = {
     advance: async (instanceId) => {
@@ -344,6 +110,21 @@ export async function executorWorld(
     isIsolated: async () => space.isolated,
   };
   const cluster = dataWorld(life);
+  const { released, deploys, settleReleases, failRelease } = releasesWorld(
+    ops,
+    own,
+    cluster,
+  );
+  const {
+    pods,
+    changed,
+    management,
+    standing,
+    standingSince,
+    strangers,
+    scaled,
+    k8s,
+  } = workloadsWorld(life, own, cluster);
   const disk = {
     hold: async (): Promise<string | null> => null,
     check: async () => new Map<string, string | null>(),
@@ -373,119 +154,11 @@ export async function executorWorld(
   const attempts = new InstanceAttemptsService(
     mortal('operations', ops) as never,
   );
-  /** What was changed of each workload, as the cluster counts it. */
-  const changes = new Map<string, number>();
-  const changed = (appId: string) =>
-    void changes.set(appId, (changes.get(appId) ?? 1) + 1);
-  const management = {
-    stop: async (appId: string) => {
-      const app = own().find((a) => a.id === appId);
-      changed(appId);
-      Object.assign(app, { replicas: 0, status: 'stopped' });
-      if (cluster.staying.has(appId))
-        pods.set(appId, cluster.staying.get(appId));
-      else pods.delete(appId);
-      cluster.happened.push(`stop ${app.componentName}`);
-    },
-    start: async (appId: string) => {
-      const app = own().find((a) => a.id === appId);
-      changed(appId);
-      Object.assign(app, { replicas: app.replicas || 1, status: 'running' });
-      cluster.happened.push(`start ${app.componentName}`);
-    },
-    applyReplicas: async (appId: string, replicas: number) => {
-      changed(appId);
-      Object.assign(
-        own().find((a) => a.id === appId),
-        { replicas },
-      );
-    },
-  };
   const autoscaled: string[] = [];
-  /** What a look at the whole space finds: a copy of what runs, ready unless said otherwise. */
-  const standing = new Map<
-    string,
-    'starting' | 'no_room' | 'stopping' | 'given_back'
-  >();
-  const standingSince = new Map<string, Date>();
-  /** In its space, and of nothing Flui knows. */
-  const strangers: object[] = [];
-  const podsNow = () =>
-    own()
-      .filter(
-        (a) =>
-          a.replicas > 0 ||
-          ['stopping', 'given_back'].includes(standing.get(a.id)),
-      )
-      .map(({ id: appId }) => ({
-        metadata: {
-          labels: { 'flui-app-id': appId },
-          creationTimestamp: standingSince.get(appId) ?? new Date(),
-          ...(standing.get(appId) === 'stopping'
-            ? { deletionTimestamp: new Date() }
-            : {}),
-        },
-        status: {
-          phase: 'Running',
-          conditions: [
-            {
-              type: 'PodScheduled',
-              status: standing.get(appId) === 'no_room' ? 'False' : 'True',
-            },
-            { type: 'Ready', status: standing.has(appId) ? 'False' : 'True' },
-          ],
-        },
-      }));
-  const { suspended } = cluster;
-  const scaled: string[] = [];
-  const k8s = {
-    ...cluster.k8s,
-    getResource: async (k: string, kind: string, name: string) => {
-      const of = ['Deployment', 'StatefulSet'].includes(kind)
-        ? own().find((a) => a.slug === name)
-        : undefined;
-      if (!of || life.silent) return cluster.k8s.getResource(k, kind, name);
-      return {
-        metadata: { uid: `uid-${of.id}`, generation: changes.get(of.id) ?? 1 },
-      };
-    },
-    deletePodAsSeen: async (
-      _k: string,
-      _n: string,
-      { name }: { name: string },
-    ) => {
-      if (cluster.stuck.has(name)) return false;
-      for (const of of [pods, cluster.staying]) {
-        for (const [appId, there] of of) {
-          of.set(
-            appId,
-            there.filter(
-              (p) =>
-                (p as { metadata: { name: string } }).metadata.name !== name,
-            ),
-          );
-        }
-      }
-      return cluster.k8s.deletePodAsSeen();
-    },
-    scaleWorkload: async (
-      _k: string,
-      _kind: string,
-      _n: string,
-      name: string,
-      copies: number,
-    ) => void scaled.push(`${name} ${copies}`),
-    listPodsByLabel: async (_k: string, space: string, label: string) => {
-      if (life.silent) throw new Error('connect ETIMEDOUT');
-      if (!label) return [...podsNow(), ...strangers];
-      const [key, value] = label.split('=');
-      return key === 'flui-app-id'
-        ? (pods.get(value) ?? [])
-        : cluster.podsOf(label, space);
-    },
-  };
   const images = mortal('images', {
-    copy: async (copy: object) => void copied.push(copy),
+    copy: async (copy: object) => {
+      copied.push(copy);
+    },
   });
   const components = new CopyComponentsService(
     mortal('applications', repository(ApplicationEntity)) as never,
@@ -542,8 +215,9 @@ export async function executorWorld(
     w.service,
     mortal('management', management) as never,
     {
-      reconcile: async (app: ApplicationEntity) =>
-        void autoscaled.push(app.componentName),
+      reconcile: async (app: ApplicationEntity) => {
+        autoscaled.push(app.componentName);
+      },
     } as never,
     mortal('k8s', k8s) as never,
     encryption as never,
@@ -579,7 +253,7 @@ export async function executorWorld(
     } as never,
     mortal('sleeps', sleeps),
   );
-  const executor = new InstanceExecutorService(
+  const executor = wireInstanceExecutor(
     mortal('instances', instances),
     attempts,
     w.service,
@@ -623,7 +297,7 @@ export async function executorWorld(
     },
   };
   const chosen = settingsWorld();
-  const service = new StackInstancesService(
+  const service = wireStackInstances(
     instances,
     work,
     admission as never,
@@ -668,26 +342,15 @@ export async function executorWorld(
     leaving,
     queue,
     disk as never,
-    { tell: async (all: object[]) => void told.push(all.length) } as never,
+    {
+      tell: async (all: object[]) => {
+        told.push(all.length);
+      },
+    } as never,
     attempts,
     removal,
   );
 
-  const open = () =>
-    ops.rows.filter(
-      (o) =>
-        o.operationType === OperationType.DEPLOY_APPLICATION && !o.completedAt,
-    );
-  const end = (op: Op, status: OperationStatus, more: Partial<Op> = {}) => {
-    const app = own().find((a) => a.id === op.resourceId);
-    Object.assign(op, { status, completedAt: new Date(), ...more });
-    const newest = op.metadata.generation === app?.desiredImageGeneration;
-    if (app && newest) {
-      app.status = (
-        status === OperationStatus.COMPLETED ? 'running' : 'failed'
-      ) as never;
-    }
-  };
   return {
     ...w,
     copies: w.service,
@@ -704,7 +367,7 @@ export async function executorWorld(
     standing,
     standingSince,
     strangers,
-    suspended,
+    suspended: cluster.suspended,
     scaled,
     rounds,
     instances,
@@ -712,6 +375,8 @@ export async function executorWorld(
     life,
     calls,
     released,
+    settleReleases,
+    failRelease,
     removals,
     spaces,
     copied,
@@ -778,23 +443,6 @@ export async function executorWorld(
       pods.set(appId, [
         { metadata: { name: `${name}-late` }, status: { phase: 'Running' } },
       ]);
-    },
-    /** Every release that is going ends well. */
-    settleReleases: () => {
-      for (const op of open()) {
-        end(op, OperationStatus.COMPLETED);
-        cluster.volumeOf(own().find((a) => a.id === op.resourceId));
-      }
-      cluster.endJobs();
-    },
-    failRelease: (
-      name: string,
-      errorMessage = 'exit code 1',
-      currentStep: OperationStep | null = OperationStep.APP_DEPLOY_WAIT_READY,
-    ) => {
-      const op = open().find((o) => o.resourceId === appOf(name).id);
-      end(op, OperationStatus.FAILED, { errorMessage, currentStep } as never);
-      return op;
     },
     /** The process comes back, and the lock of the dead worker has run out. */
     revive: () => {

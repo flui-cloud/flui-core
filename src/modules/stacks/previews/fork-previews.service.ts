@@ -24,7 +24,7 @@ import {
 import {
   PreviewWorkflowChangeDto,
   PreviewWorkflowDoneDto,
-} from '../dto/stack-previews.dto';
+} from '../dto/stack-previews-plan.dto';
 import { StackPullRequestEntity } from '../entities/stack-pull-request.entity';
 import { StackEntity } from '../entities/stack.entity';
 import { FluiRegistryPublisherService } from '../../flui-registry/services/flui-registry-publisher.service';
@@ -35,11 +35,8 @@ import {
 import { StacksService } from '../services/stacks.service';
 import { stackNotFound } from '../stack-errors';
 import { PreviewPlaceService } from './preview-place.service';
-import {
-  Component,
-  StackPreviewSettingsService,
-  notSetUp,
-} from './stack-preview-settings.service';
+import { Component, notSetUp } from './preview-settings.core';
+import { StackPreviewSettingsService } from './stack-preview-settings.service';
 import type { ForkPreviewSettings } from './stack-previews.core';
 
 const NAMES_SHOWN = 5;

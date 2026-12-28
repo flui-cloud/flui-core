@@ -8,6 +8,7 @@ import {
   type NoNewBackup,
   type OfferedBackup,
 } from './real-data.core';
+import { type CopyNote, noteOf } from '../../core/copy-notes.core';
 
 /** What whoever asks may know of the backups of one part. */
 export interface Offered {
@@ -74,12 +75,17 @@ const UNLESS_ASKED: Record<Held | 'data', string> = {
 export function emptyNotes(
   choices: SettledChoice[],
   isAway: boolean,
-): string[] {
+): CopyNote[] {
   const empty = choices.filter((c) => c.use === 'empty');
   if (!isAway) {
     return empty.flatMap(({ component, because, holds }) =>
       because
-        ? [`"${component.label}" ${UNLESS_ASKED[holds ?? 'data']}: ${because}.`]
+        ? [
+            noteOf(
+              'starts_empty',
+              `"${component.label}" ${UNLESS_ASKED[holds ?? 'data']}: ${because}.`,
+            ),
+          ]
         : [],
     );
   }
@@ -94,6 +100,9 @@ export function emptyNotes(
     const reason = why
       ? ` unless you choose to copy ${isOne ? 'it' : 'them'}: ${why}`
       : ': to another cluster only PostgreSQL and MariaDB go, from a backup';
-    return `${names.join(', ')} ${isOne ? 'starts' : 'start'} empty${reason}.`;
+    return noteOf(
+      'starts_empty',
+      `${names.join(', ')} ${isOne ? 'starts' : 'start'} empty${reason}.`,
+    );
   });
 }

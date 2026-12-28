@@ -22,6 +22,7 @@ import {
 import type { CopyRemap, PlannedComponent } from '../core/copy-remap.core';
 import type { CopyRefusal, StackSnapshot } from '../core/stack-snapshot.core';
 import { StackCopyReader } from './stack-copy-reader.service';
+import { type CopyNote, noteOf } from '../core/copy-notes.core';
 
 type Planned = Pick<PlannedComponent, 'source' | 'version'>;
 
@@ -55,12 +56,12 @@ export class CopyImagesService {
     requestedBy: string | null,
     /** The copy is of whoever asks for it on the same cluster too. */
     changesHands = false,
-  ): Promise<{ refused: CopyRefusal[]; notes: string[] }> {
+  ): Promise<{ refused: CopyRefusal[]; noted: CopyNote[] }> {
     const { clusterId, name } = snapshot.source;
     if (destination.clusterId === clusterId) {
       return {
         refused: changesHands ? await this.denied(components, requestedBy) : [],
-        notes: [],
+        noted: [],
       };
     }
     const [here, there] = await Promise.all([
@@ -87,7 +88,7 @@ export class CopyImagesService {
                 : 'Flui could not tell which kind of servers the other cluster has, so it cannot make sure that the images run there. Try again when it answers.',
           },
         ],
-        notes: [],
+        noted: [],
       };
     }
     const original = [...(here?.values() ?? [])];
@@ -115,27 +116,34 @@ export class CopyImagesService {
         });
         return reason ? [{ component, field: 'image', reason }] : [];
       }),
-      notes: [
-        ...new Set(
-          asked.flatMap(({ component, image, found }) => [
-            ...(isExact(image)
-              ? []
-              : [
+      noted: eachOnce(
+        asked.flatMap(({ component, image, found }) => [
+          ...(isExact(image)
+            ? []
+            : [
+                noteOf(
+                  'image_by_name',
                   `Flui knows an image of "${component}" only by its name, ${image.ref}. The other cluster downloads what that name means then, which may be another version than the original runs.`,
-                ]),
-            ...(found.state === 'not-asked'
-              ? [
+                ),
+              ]),
+          ...(found.state === 'not-asked'
+            ? [
+                noteOf(
+                  'image_must_be_public',
                   `Flui does not ask ${found.registry} about its images. The other cluster downloads that of "${component}" without an account, so make sure it is public.`,
-                ]
-              : []),
-            ...(found.state === 'found' && !found.architectures.length
-              ? [
+                ),
+              ]
+            : []),
+          ...(found.state === 'found' && !found.architectures.length
+            ? [
+                noteOf(
+                  'image_servers_unknown',
                   `The image ${image.ref} of "${component}" does not say which servers it runs on. Both clusters have the same kind, so it should run there too.`,
-                ]
-              : []),
-          ]),
-        ),
-      ],
+                ),
+              ]
+            : []),
+        ]),
+      ),
     };
   }
 
@@ -212,3 +220,8 @@ function registryOf({ source }: Planned, ref: string): string | null {
     ? registryHost
     : fluiHostOf(ref, source.applicationId);
 }
+
+/** Two images of one component may have the same thing to say. */
+const eachOnce = (noted: CopyNote[]): CopyNote[] => [
+  ...new Map(noted.map((note) => [note.message, note])).values(),
+];

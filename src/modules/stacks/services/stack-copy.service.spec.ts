@@ -17,6 +17,8 @@ import {
   id,
   unseal,
 } from '../testing/stack-copy-world';
+import { noteOf, wordsOf } from '../core/copy-notes.core';
+import { coded } from '../testing/copy-note-words';
 
 const ADDRESSES = {
   'shop.example.com': 'shop-c0d3x1.preview.example.org',
@@ -283,7 +285,7 @@ describe('a copy of a stack', () => {
     });
     expect(carried.env('api').STRIPE_KEY).toBe(SECRETS.stripe);
     expect(carried.remap.carriesSourceKeys).toBe(true);
-    expect(carried.remap.notes).toContain(
+    expect(wordsOf(carried.remap.noted)).toContain(
       'Taken from the original with the value it has when the copy is made, not the one it has now: STRIPE_KEY of "api".',
     );
     expect((await copy(w, w.instance())).remap.carriesSourceKeys).toBe(false);
@@ -524,7 +526,9 @@ describe('a copy of a stack', () => {
       volumes: [],
       scheduledJobs: ['nightly'],
       addresses: ['shop-c0d3x1.preview.example.org'],
+      opensToInternet: false,
     });
+    expect(coded(plan).noted).toHaveLength(3);
     expect(plan.copiedAsIs).toEqual([
       { component: 'api', variable: 'LOG_LEVEL' },
     ]);
@@ -622,7 +626,7 @@ describe('where a copy goes', () => {
     w.place.addressesFor = async () => ({
       addresses: ADDRESSES,
       refused: [],
-      notes: ['a limit of the authority'],
+      noted: [noteOf('certificate_limits', 'a limit of the authority')],
     });
   });
 
@@ -640,7 +644,7 @@ describe('where a copy goes', () => {
 
   it('gives an instance its addresses before its settings are written', async () => {
     const { snapshot, remap } = await at(w.instance());
-    expect(remap.notes).toContain('a limit of the authority');
+    expect(wordsOf(remap.noted)).toContain('a limit of the authority');
     const { components } = await w.service.settle(snapshot, remap);
     const api = components.find((c) => c.component.source.label === 'api');
     expect(api.application.env.find((v) => v.name === 'PUBLIC_URL').value).toBe(
@@ -650,7 +654,7 @@ describe('where a copy goes', () => {
 
   it('refuses what the place cannot do, and asks nothing for a permanent copy', async () => {
     const refusal = { component: 'api', field: 'image', reason: 'Not there.' };
-    w.place.check = async () => ({ refused: [refusal], notes: [] });
+    w.place.check = async () => ({ refused: [refusal], noted: [] });
     expect((await at(w.instance())).remap.refused).toContainEqual(refusal);
     expect((await at(w.clone())).remap.refused).toEqual([]);
   });

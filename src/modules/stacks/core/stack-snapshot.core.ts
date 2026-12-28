@@ -1,216 +1,60 @@
 import { createHash } from 'node:crypto';
-import type { AppEndpointEntity } from '../../dns/entities/app-endpoint.entity';
 import type { AppRevisionEntity } from '../../applications/entities/app-revision.entity';
 import type { ApplicationEntity } from '../../applications/entities/application.entity';
-import type { ScheduledJobEntity } from '../../applications/entities/scheduled-job.entity';
 import { ApplicationCategory } from '../../applications/enums/application-category.enum';
 import { ApplicationSourceType } from '../../applications/enums/application-source-type.enum';
 import { ApplicationStatus } from '../../applications/enums/application-status.enum';
-import type { GitBuildSourceConfig } from '../../applications/interfaces/source-config.interface';
 import { installIdOf } from '../../applications/services/application-grouping.core';
-import {
-  RestoredInstall,
-  asCopied,
-  restoredManifest,
-} from '../../catalog/utils/restored-manifest.util';
-import { configurationOf } from '../../applications/services/revision-configuration.core';
-import {
-  DEPLOY_OVERRIDES_METADATA_KEY,
-  readStoredOverrides,
-} from '../../applications/utils/deploy-overrides.util';
-import {
-  ContainerImage,
-  digestIn,
-  sameTag,
-} from '../../applications/utils/image-digest.util';
-import {
-  ENDPOINT_SPEC_METADATA_KEY,
-  wantsNoAddress,
-} from '../../applications/utils/endpoint-spec.util';
-import { isPlatformLabel } from '../../applications/utils/platform-keys.util';
-import type { ApplicationServiceEntity } from '../../attached-services/entities/application-service.entity';
+import { asCopied } from '../../catalog/utils/restored-manifest.util';
+import { digestIn, sameTag } from '../../applications/utils/image-digest.util';
 import type { CatalogInstallEntity } from '../../catalog/entities/catalog-install.entity';
 import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
-import type {
-  CatalogEnvVar,
-  CatalogManifest,
-} from '../../catalog/interfaces/catalog-manifest.interface';
-import type { StackInstanceEntity } from '../entities/stack-instance.entity';
-import type {
-  SharedDependencyOnCopy,
-  StackEntity,
-} from '../entities/stack.entity';
-import { objectNames } from './copy-objects.core';
+import type { CatalogEnvVar } from '../../catalog/interfaces/catalog-manifest.interface';
+import {
+  type CopyRefusal,
+  type SnapshotJob,
+  type SnapshotComponent,
+  type StackSnapshot,
+  type SnapshotRows,
+} from './snapshot-shape.core';
+import {
+  configurationFor,
+  manifestOf,
+  withoutLogin,
+  withoutWrittenSecrets,
+} from './snapshot-configuration.core';
+import { namesOfRows } from './snapshot-names.core';
+import { MOVE_IT, withoutLeaks } from './snapshot-leaks.core';
 import {
   CopyText,
-  CopyTree,
-  KnownSecret,
   compileText,
   compileTree,
-  isStrong,
   textsIn,
   wordsOf,
 } from './copy-text.core';
 import {
-  CopyVariable,
   OpenVariable,
   VariableOwner,
   copyVariables,
 } from './copy-variables.core';
 import { writesOutside } from './copy-outside.core';
 import { hasLiteralSecret } from './copy-secrets.core';
-import { NamedApp, SourceNames } from './source-names.core';
 import { partOf } from './stack-instance-names.core';
 
-/** One thing that cannot be copied, in words for whoever asked. Never a value. */
-export interface CopyRefusal {
-  component: string;
-  /** Where it is: `variable DATABASE_URL`, `start command`. Null: the component itself. */
-  field: string | null;
-  reason: string;
-}
+export type {
+  CopyRefusal,
+  SnapshotAddress,
+  SnapshotComponent,
+  SnapshotInstall,
+  SnapshotJob,
+  SnapshotRows,
+  SnapshotShared,
+  StackSnapshot,
+} from './snapshot-shape.core';
+export { hostOf, namesOfRows } from './snapshot-names.core';
 
 /** Where the settings of a public address are said to be. */
 export const GATEWAY = 'address settings';
-
-export interface SnapshotJob {
-  name: string;
-  schedule: string;
-  command: CopyText;
-  timezone: string | null;
-  concurrencyPolicy: string;
-  enabled: boolean;
-  origin: string;
-}
-
-export interface SnapshotAddress {
-  host: string;
-  path: string;
-  type: string;
-  certChallenge: string;
-  hostnameMode: string;
-  port: number;
-  gateway: CopyTree;
-}
-
-/** One application of the stack; a composed install has one for each part. */
-export interface SnapshotComponent {
-  applicationId: string;
-  /** Its name in every copy; the copy's slug is made of it. */
-  name: string;
-  /** What the stack calls it. */
-  label: string;
-  /** Its display name. */
-  title: string;
-  slug: string;
-  namespace: string;
-  clusterId: string;
-  install: string | null;
-  part: string | null;
-  attachedTo: { applicationId: string; service: string } | null;
-  image: {
-    ref: string | null;
-    /** Null: not known, so it cannot be run again as it is. */
-    digest: string | null;
-    containers: ContainerImage[];
-    buildId: string | null;
-    commitSha: string | null;
-    registryHost: string | null;
-  };
-  /** `RevisionConfiguration`, without its variables and what only fits the source. */
-  configuration: CopyTree;
-  variables: CopyVariable[];
-  jobs: SnapshotJob[];
-  addresses: SnapshotAddress[];
-  /** Commands and files that hold an address outside the stack, as `settingAt` calls them. */
-  outside: string[];
-  pooler: { mode: string; replicas: number } | null;
-  /** True when the source keeps several copies of this database in step. */
-  highlyAvailable: boolean;
-  /** True when it scaled on a queue, which only the source is connected to. */
-  scaledOnQueue: boolean;
-}
-
-export interface SnapshotInstall {
-  id: string;
-  name: string;
-  label: string;
-  title: string;
-  slug: string;
-  definition: {
-    id: string;
-    slug: string;
-    version: string;
-    /** Of a database restored alone, only its part. What somebody wrote in it as a secret is left out. */
-    manifest: CopyTree;
-  };
-  /** What it takes of the definition, when it was made to receive a backup. */
-  restored?: RestoredInstall;
-  options: Record<string, boolean>;
-  authMode: string | null;
-  exposure: string | null;
-  /** Names of what was asked when it was installed; the answers are variables. */
-  inputs: string[];
-  applicationIds: string[];
-}
-
-export interface SnapshotShared {
-  name: string;
-  onCopy: SharedDependencyOnCopy;
-  address: string | null;
-  application: {
-    id: string;
-    name: string;
-    slug: string;
-    namespace: string;
-    clusterId: string;
-    /** Its own first; none when it serves none. */
-    ports: number[];
-    /** True for one that goes away by itself. */
-    temporary: boolean;
-  } | null;
-}
-
-const manifestOf = (install: CatalogInstallEntity) =>
-  install.definition
-    ? restoredManifest(install.definition.manifest, install.restored)
-    : undefined;
-
-/** All it takes to make a stack again somewhere else, without one of its secrets. */
-export interface StackSnapshot {
-  version: 1;
-  takenAt: string;
-  source: {
-    stackId: string;
-    name: string;
-    slug: string;
-    projectId: string;
-    clusterId: string;
-    instanceId: string | null;
-  };
-  components: SnapshotComponent[];
-  installs: SnapshotInstall[];
-  shared: SnapshotShared[];
-  refused: CopyRefusal[];
-  /** Every way the source can be named, what cannot be copied included. */
-  names: SourceNames;
-  /** The same for two snapshots of the same thing. */
-  fingerprint: string;
-}
-
-export interface SnapshotRows {
-  stack: StackEntity;
-  instance: StackInstanceEntity | null;
-  apps: ApplicationEntity[];
-  /** With their definition. */
-  installs: CatalogInstallEntity[];
-  attached: ApplicationServiceEntity[];
-  /** The current revision of each application. */
-  revisions: AppRevisionEntity[];
-  jobs: ScheduledJobEntity[];
-  endpoints: AppEndpointEntity[];
-  sharedApps: ApplicationEntity[];
-}
 
 const MOVING = new Set([
   ApplicationStatus.PROVISIONING,
@@ -238,9 +82,6 @@ function digestFor(
   if (!settled) return null;
   return digestIn(app.imageRef) ?? revision.imageDigest ?? null;
 }
-
-const MOVE_IT =
-  'It has a password or key written in it, which a copy must not take. Put it in a variable marked as secret.';
 
 function whyNot(
   app: ApplicationEntity,
@@ -279,99 +120,6 @@ const partName = (app: ApplicationEntity): string | null =>
   app.labels?.['flui.cloud/composed-component'] ??
   null;
 
-function withoutLogin(url: string | undefined): string | undefined {
-  return url?.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@]*@/i, '$1');
-}
-
-function sourceOf(app: ApplicationEntity): Record<string, unknown> {
-  const source = app.sourceConfig;
-  if (source?.type !== 'git_build') {
-    const { type, pullPolicy } = source as {
-      type: string;
-      pullPolicy?: string;
-    };
-    return { type, ...(pullPolicy ? { pullPolicy } : {}) };
-  }
-  const kept: Partial<GitBuildSourceConfig> = {
-    type: source.type,
-    repositoryId: source.repositoryId,
-    branch: source.branch,
-    gitUrl: withoutLogin(source.gitUrl),
-    commitSha: source.commitSha,
-    framework: source.framework,
-    buildMode: source.buildMode,
-    dockerfile: source.dockerfile,
-    subPath: source.subPath,
-  };
-  return Object.fromEntries(
-    Object.entries(kept).filter(([, value]) => value !== undefined),
-  );
-}
-
-const KEPT_METADATA = [
-  'catalogDefinitionId',
-  'catalogVersion',
-  'composedComponent',
-  'entrypointPath',
-];
-/** Labels that say whose it is; the copy gets its own. */
-const TIES = new Set([
-  'flui.cloud/catalog-install',
-  'flui.cloud/attached-to',
-  'flui.cloud/attached-as',
-]);
-
-const pick = (
-  values: Record<string, string> | null | undefined,
-  keep: (key: string) => boolean,
-): Record<string, string> =>
-  Object.fromEntries(Object.entries(values ?? {}).filter(([key]) => keep(key)));
-
-/** Chosen over what the manifest says. Without it the next release could make a private copy public. */
-function exposureChosen(app: ApplicationEntity): Record<string, string> {
-  const exposure = readStoredOverrides(app.metadata)?.exposure;
-  return exposure
-    ? { [DEPLOY_OVERRIDES_METADATA_KEY]: JSON.stringify({ exposure }) }
-    : {};
-}
-
-/** Only that it has no address of its own accord: the name of one is the original's. */
-const noAddress = (app: ApplicationEntity): Record<string, string> =>
-  wantsNoAddress(app.metadata)
-    ? { [ENDPOINT_SPEC_METADATA_KEY]: JSON.stringify({ auto: false }) }
-    : {};
-
-function configurationFor(app: ApplicationEntity): Record<string, unknown> {
-  const { env, pooler, databaseHa, ...rest } = configurationOf(app);
-  const scaling = app.scaling ? { ...app.scaling } : null;
-  if (scaling) delete scaling.queue;
-  return {
-    ...rest,
-    sourceConfig: sourceOf(app),
-    scaling: app.scaling?.queue ? { ...scaling, enabled: false } : scaling,
-    volumes: (app.volumes ?? []).map(
-      ({ name, mountPath, size, storageClass }) => ({
-        name,
-        mountPath,
-        ...(size ? { size } : {}),
-        ...(storageClass ? { storageClass } : {}),
-      }),
-    ),
-    labels: pick(
-      app.labels,
-      (key) =>
-        !TIES.has(key) &&
-        (!isPlatformLabel(key) || key.startsWith('flui.cloud/')),
-    ),
-    metadata: {
-      ...pick(app.metadata, (key) => KEPT_METADATA.includes(key)),
-      ...exposureChosen(app),
-      ...noAddress(app),
-    },
-    allowMasterPlacement: !!app.allowMasterPlacement,
-  };
-}
-
 /** Settings that make a component connect somewhere. */
 const CONNECTING = new Set([
   'configFiles',
@@ -408,101 +156,6 @@ export function settingAt(
     default:
       return field;
   }
-}
-
-function withoutWrittenSecrets(manifest: CatalogManifest): CatalogManifest {
-  const visit = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(visit);
-    if (typeof value === 'string') return hasLiteralSecret(value) ? '' : value;
-    if (value === null || typeof value !== 'object') return value;
-    const entry = value as Record<string, unknown>;
-    const holds =
-      typeof entry.value === 'string' &&
-      entry.secret === true &&
-      !entry.value.includes('{{');
-    const asked = entry.sensitive === true && 'default' in entry;
-    return Object.fromEntries(
-      Object.entries(entry)
-        .filter(
-          ([key]) =>
-            !(holds && key === 'value') && !(asked && key === 'default'),
-        )
-        .map(([key, v]) => [key, visit(v)]),
-    );
-  };
-  return visit(manifest) as CatalogManifest;
-}
-
-/** The host of an address written with or without its scheme; null when it cannot be read. */
-export function hostOf(address: string): string | null {
-  const written = address.trim();
-  try {
-    const url = new URL(
-      written.includes('://') ? written : `http://${written}`,
-    );
-    return url.hostname.toLowerCase() || null;
-  } catch {
-    return null;
-  }
-}
-
-/** The names by which the source and what it shares can be written somewhere. */
-export function namesOfRows(
-  rows: SnapshotRows,
-  labelOf: (app: ApplicationEntity) => string,
-): SourceNames {
-  const named = (app: ApplicationEntity): NamedApp => ({
-    id: app.id,
-    label: labelOf(app),
-    name: app.name,
-    slug: app.slug,
-    namespace: app.k8sNamespace,
-    objects: objectNames(
-      { ...app, pooled: !!app.pooler },
-      rows.jobs
-        .filter((j) => j.applicationId === app.id)
-        .map((j) => j.resourceName),
-    ).map((o) => o.name),
-  });
-  const hosts = new Map<string, SourceNames['hosts'][number]>();
-  const addHost = (host: string | null | undefined, app: ApplicationEntity) => {
-    const lower = host?.toLowerCase();
-    if (lower && !hosts.has(lower)) {
-      hosts.set(lower, { host: lower, app: app.id, label: labelOf(app) });
-    }
-  };
-  for (const app of rows.apps) {
-    const own = rows.endpoints.filter((e) => e.applicationId === app.id);
-    for (const e of own) {
-      addHost(e.fqdn, app);
-      addHost(e.syncedDomain, app);
-    }
-  }
-  for (const install of rows.installs) {
-    const app = rows.apps.find((a) => installIdOf(a) === install.id);
-    if (!app) continue;
-    addHost(install.resolvedFqdn, app);
-    addHost(install.requestedDomain, app);
-  }
-  return {
-    apps: rows.apps.map(named),
-    installs: rows.installs.map((i) => ({
-      id: i.id,
-      label: i.componentName ?? i.displayName,
-      slug: i.slug,
-    })),
-    hosts: [...hosts.values()],
-    shared: rows.stack.sharedDependencies.flatMap((d) => {
-      const app = rows.sharedApps.find((a) => a.id === d.applicationId);
-      return app
-        ? [{ ...named(app), label: d.name, objects: [], dependency: d.name }]
-        : [];
-    }),
-    sharedHosts: rows.stack.sharedDependencies.flatMap((d) => {
-      const host = d.address && hostOf(d.address);
-      return host ? [{ host, dependency: d.name }] : [];
-    }),
-  };
 }
 
 /**
@@ -763,46 +416,3 @@ function installName(
 
 const digestOf = (body: object): string =>
   createHash('sha256').update(JSON.stringify(body)).digest('hex');
-
-/** The last look: a secret Flui knows, still readable anywhere, is a component less and not a secret more. */
-function withoutLeaks(
-  snapshot: StackSnapshot,
-  secrets: KnownSecret[],
-): StackSnapshot {
-  const values = secrets.map((s) => s.value).filter(isStrong);
-  const holds = (part: unknown) => {
-    const written = JSON.stringify(part);
-    return values.some((v) => written.includes(JSON.stringify(v).slice(1, -1)));
-  };
-  const leaking = snapshot.components.filter(holds);
-  const installs = snapshot.installs.map((i) =>
-    holds(i.definition.manifest)
-      ? {
-          ...i,
-          definition: {
-            ...i.definition,
-            manifest: withoutValues(i.definition.manifest, values),
-          },
-        }
-      : i,
-  );
-  return {
-    ...snapshot,
-    installs,
-    components: snapshot.components.filter((c) => !leaking.includes(c)),
-    refused: [
-      ...snapshot.refused,
-      ...leaking.map((c) => ({
-        component: c.label,
-        field: null,
-        reason: MOVE_IT,
-      })),
-    ],
-  };
-}
-
-function withoutValues(tree: CopyTree, values: string[]): CopyTree {
-  return compileTree(tree, (text) =>
-    values.some((v) => text.includes(v)) ? '' : text,
-  );
-}

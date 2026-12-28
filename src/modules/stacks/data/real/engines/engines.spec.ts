@@ -18,6 +18,7 @@ import {
 } from './engines.core';
 import { GARAGE_COPY } from './garage.core';
 import { REDIS_COPY } from './redis.core';
+import { codedWords } from '../../../testing/copy-note-words';
 
 const part = (
   label: string,
@@ -223,7 +224,7 @@ describe('Redis and Valkey', () => {
         FLUI_FROM_RSS: String(90 * 1024 ** 2),
       },
     });
-    const notes = facts.notes.join('\n');
+    const notes = codedWords(facts.noted).join('\n');
     expect(notes).toContain('52,310 keys');
     expect(notes).toContain('90 MB in memory of the 512 MB it may have');
     expect(notes).toContain('(8 ms the last time)');
@@ -468,8 +469,12 @@ describe('Garage', () => {
       FLUI_LEFT: 'private',
     });
     expect(facts.bytes).toBe(2000 + 6 * 4096);
-    expect(facts.notes.join('\n')).toMatch(/cannot read them: private\./);
-    expect(facts.notes.join('\n')).toContain('6 objects in 2 buckets');
+    expect(codedWords(facts.noted).join('\n')).toMatch(
+      /cannot read them: private\./,
+    );
+    expect(codedWords(facts.noted).join('\n')).toContain(
+      '6 objects in 2 buckets',
+    );
     expect(new Set(asked.map((c) => c[2]))).toEqual(
       new Set(['ListBuckets', 'GetBucketInfo']),
     );

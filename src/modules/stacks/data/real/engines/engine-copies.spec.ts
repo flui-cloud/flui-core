@@ -18,6 +18,7 @@ import {
 import { SECRETS, seal, unseal } from '../../../testing/stack-copy-world';
 import { engineOf } from '../../step-scripts.core';
 import { RealCopyService } from '../real-copy.service';
+import { wireRealCopy } from '../../../testing/wire-copies';
 
 const ID = '6062abda-a5aa-4414-ac91-ecd7944c0f8d';
 const keyOf = (master: string) =>
@@ -33,7 +34,7 @@ const search = (engine: string, master: string) =>
   }) as never;
 
 describe('the keys of a copied Meilisearch', () => {
-  const copies = new RealCopyService(
+  const copies = wireRealCopy(
     { execInPod: async () => `${ID}\n` } as never,
     { decrypt: unseal } as never,
     {} as never,
@@ -125,7 +126,7 @@ it('knows ClickHouse from the catalog, which declares no engine', () => {
 
 it('says so of a ClickHouse whose own protocol has no port', async () => {
   const listResourcesByLabel = jest.fn(async () => []);
-  const copies = new RealCopyService(
+  const copies = wireRealCopy(
     { listResourcesByLabel } as never,
     { decrypt: unseal } as never,
     {} as never,

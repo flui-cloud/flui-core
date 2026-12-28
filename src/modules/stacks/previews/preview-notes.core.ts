@@ -1,6 +1,6 @@
 import type { CopyRemap } from '../core/copy-remap.core';
 import { inWords } from '../core/instance-settings.core';
-import type { PreviewNoteDto } from '../dto/stack-previews.dto';
+import type { PreviewNoteDto } from '../dto/stack-previews-plan.dto';
 import type { StackEntity } from '../entities/stack.entity';
 import { type StackPreviewSettings, isOn } from './stack-previews.core';
 

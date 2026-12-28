@@ -1187,7 +1187,11 @@ describe('flui stack instance promote', () => {
     };
     previews = {
       web: answer('web', 'aa', 'bb', {
-        warnings: ['Tried with another api.', 'web has one copy.'],
+        warnings: ['web has one copy.', 'Tried with another api.'],
+        noted: [
+          { code: 'SAME_IMAGE', message: 'web has one copy.' },
+          { code: 'OTHERS_NOT_RELEASED', message: 'Tried with another api.' },
+        ],
         alsoToRelease: [
           { fromApplicationId: 'api-i', applicationId: 'api', name: 'api' },
         ],

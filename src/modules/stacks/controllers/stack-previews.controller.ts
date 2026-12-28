@@ -25,11 +25,15 @@ import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import {
   AskPreviewDto,
-  PreviewPullRequestDto,
-  SavedStackPreviewsDto,
   SetStackPreviewsDto,
-  StackPreviewsDto,
+} from '../dto/preview-settings.dto';
+import {
+  SavedStackPreviewsDto,
   StackPreviewsPlanDto,
+} from '../dto/stack-previews-plan.dto';
+import {
+  PreviewPullRequestDto,
+  StackPreviewsDto,
 } from '../dto/stack-previews.dto';
 import { StackPreviewSettingsService } from '../previews/stack-preview-settings.service';
 import {

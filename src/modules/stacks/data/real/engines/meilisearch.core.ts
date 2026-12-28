@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import { FILES } from '../../step-scripts.core';
 import { CopyEngine, byScripts, notOlder, waitFor } from './copy-engine.core';
+import { noteOf } from '../../../core/copy-notes.core';
 
 /** What one answer of the original may hold: it is put together there in memory. */
 const AT_A_TIME = 32_000_000;
@@ -158,9 +159,15 @@ export const MEILISEARCH: CopyEngine = {
     const password = first('MEILI_MASTER_KEY');
     return password ? { user: '', database: 'meilisearch', password } : null;
   },
-  notes: [
-    `Of Meilisearch, up to ${MOST}, the indexes are copied with their settings, their documents and what each key may do. The keys themselves are new, and an application that had one of them is given the new one. Expired keys, webhooks and chat settings are not copied.`,
-    'Each index is as it was at one moment; one of more than about 30 MB has to be left alone while it is read, or the copy ends. What is written to the original meanwhile may take longer than usual.',
+  noted: [
+    noteOf(
+      'what_is_copied',
+      `Of Meilisearch, up to ${MOST}, the indexes are copied with their settings, their documents and what each key may do. The keys themselves are new, and an application that had one of them is given the new one. Expired keys, webhooks and chat settings are not copied.`,
+    ),
+    noteOf(
+      'original_slowed',
+      'Each index is as it was at one moment; one of more than about 30 MB has to be left alone while it is read, or the copy ends. What is written to the original meanwhile may take longer than usual.',
+    ),
   ],
 };
 

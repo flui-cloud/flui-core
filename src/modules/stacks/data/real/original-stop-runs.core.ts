@@ -1,6 +1,7 @@
 import { CronExpressionParser } from 'cron-parser';
 import { formatUtcMoment } from '../../../backups/utils/backup-cron.util';
 import { MOST_STOPPED_MINUTES } from './original-stop.core';
+import { type CopyNote, noteOf } from '../../core/copy-notes.core';
 
 /** A schedule of the original, which is stopped with the rest. */
 export interface Schedule {
@@ -98,10 +99,13 @@ export const whyLost = ({ lost, from }: RunsMeanwhile): string =>
 export const whyUnknown = ({ unknown }: RunsMeanwhile): string =>
   `Flui cannot tell when ${unknown.map((s) => `${called(s)} ("${s.cron}")`).join(', ')} runs, so a run of it could be skipped while the original is stopped, and nobody would know. Turn it off first, or copy it as it is now.`;
 
-export const saidOfRuns = ({ often }: RunsMeanwhile): string[] => [
+export const saidOfRuns = ({ often }: RunsMeanwhile): CopyNote[] => [
   ...(often.length
     ? [
-        `A run of ${often.map(called).join(', ')} that falls while the original is stopped is skipped: the next one comes within the hour.`,
+        noteOf(
+          'jobs_skipped',
+          `A run of ${often.map(called).join(', ')} that falls while the original is stopped is skipped: the next one comes within the hour.`,
+        ),
       ]
     : []),
 ];

@@ -28,7 +28,10 @@ export function connectsByFile(): void {
 }
 
 /** Its database says where it answers, and `EXTRA` wins over that. */
+const LINKS = 'links written in its pages still lead to the original.';
+
 export function saysItsAddress(): void {
+  COMPONENT_DATA_FACTS[WITH_FILES].copied = LINKS;
   COMPONENT_DATA_FACTS[WITH_FILES].address = {
     variable: 'EXTRA',
     settings: ['HOME', 'SITE'],
@@ -42,6 +45,7 @@ export function asKnown(): void {
   delete facts.store;
   delete facts.connection;
   delete facts.address;
+  delete facts.copied;
   Object.assign(facts, KNOWN);
 }
 

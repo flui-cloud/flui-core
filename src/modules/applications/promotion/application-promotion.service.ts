@@ -64,9 +64,9 @@ import {
   tagIn,
   warningsOf,
 } from './promotion.core';
+import { differentVariables, sameRepositoryId } from './promotion-sides.core';
 import { ReleaseCandidate } from './release-candidate.core';
 import { ReleaseCandidateService } from './release-candidate.service';
-import { byCodeUnit } from '../../../common/utils/by-code-unit.util';
 
 interface Plan {
   sides: PromotionSides;
@@ -112,6 +112,12 @@ export class ApplicationPromotionService {
     const { source, target, revision, digest } = plan.sides;
     const now = await this.runningOn(target);
     const variables = differentVariables(source, target);
+    const noted = plan.facts
+      ? warningsOf(plan.sides, plan.facts, {
+          digest: now?.digest ?? null,
+          missingVariables: variables.variablesOnlyOnSource,
+        })
+      : [];
     return {
       possible: plan.refusals.length === 0,
       from: {
@@ -126,12 +132,8 @@ export class ApplicationPromotionService {
       to: { id: target.id, name: target.name, version: now },
       refusals: plan.refusals,
       confirmation: plan.confirmation,
-      warnings: plan.facts
-        ? warningsOf(plan.sides, plan.facts, {
-            digest: now?.digest ?? null,
-            missingVariables: variables.variablesOnlyOnSource,
-          })
-        : [],
+      warnings: noted.map(({ message }) => message),
+      noted,
       keeps: KEPT_BY_AN_IMAGE,
       differences: {
         ...variables,
@@ -482,26 +484,6 @@ export class ApplicationPromotionService {
   }
 }
 
-function sameRepositoryId(a: ApplicationEntity, b: ApplicationEntity): boolean {
-  const idOf = ({ sourceConfig }: ApplicationEntity) =>
-    (sourceConfig as GitBuildSourceConfig | undefined)?.repositoryId;
-  return !!idOf(a) && idOf(a) === idOf(b);
-}
-
 function noSuchApplication(id: string): NotFoundException {
   return new NotFoundException(`Application ${id} not found`);
-}
-
-function differentVariables(
-  source: ApplicationEntity,
-  target: ApplicationEntity,
-): { variablesOnlyOnSource: string[]; variablesOnlyHere: string[] } {
-  const names = (app: ApplicationEntity) => (app.env ?? []).map((e) => e.name);
-  const without = (a: string[], b: string[]) =>
-    [...new Set(a.filter((name) => !b.includes(name)))].sort(byCodeUnit);
-  const [there, here] = [names(source), names(target)];
-  return {
-    variablesOnlyOnSource: without(there, here),
-    variablesOnlyHere: without(here, there),
-  };
 }

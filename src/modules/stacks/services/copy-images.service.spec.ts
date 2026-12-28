@@ -9,6 +9,7 @@ import type { InspectedImage } from '../../applications/promotion/image-inspecti
 import { fluiImageName } from '../../flui-registry/registry-image';
 import { imagesOf, manifestOf } from '../core/copy-images.core';
 import { CopyImagesService } from './copy-images.service';
+import { codedWords } from '../testing/copy-note-words';
 
 const digest = (letter: string) => `sha256:${letter.repeat(64)}`;
 
@@ -54,7 +55,7 @@ function world() {
     { applications: async () => [] } as never,
   );
   const check = async (clusterId = 'c2') => {
-    const { refused, notes } = await service.check(
+    const { refused, noted } = await service.check(
       { source: { name: 'Shop', clusterId: 'c1' } } as never,
       {
         components: [{ source, version: null }] as never,
@@ -62,7 +63,7 @@ function world() {
       },
       'ann',
     );
-    return { refused, reasons: refused.map((r) => r.reason), notes };
+    return { refused, reasons: refused.map((r) => r.reason), noted };
   };
   return { check, source, node, nodes, image, asked };
 }
@@ -74,7 +75,7 @@ describe('the images of a copy on another cluster', () => {
   });
 
   it('are asked for with the access of whoever asks for the copy, not of the owner', async () => {
-    expect(await w.check()).toEqual({ refused: [], reasons: [], notes: [] });
+    expect(await w.check()).toEqual({ refused: [], reasons: [], noted: [] });
     expect(w.asked).toEqual([
       [
         { sourceType: 'git_build', userId: 'ann' },
@@ -146,7 +147,7 @@ describe('the images of a copy on another cluster', () => {
       w.image.now = state;
       const same = await w.check();
       expect(same.reasons).toEqual([]);
-      expect(same.notes).toEqual([expect.stringMatching(note)]);
+      expect(codedWords(same.noted)).toEqual([expect.stringMatching(note)]);
       w.nodes.c2 = [w.node('arm')];
       expect((await w.check()).reasons).toHaveLength(1);
       w.nodes = Object.assign(w.nodes, { c1: null, c2: [w.node('x86')] });
@@ -164,11 +165,27 @@ describe('the images of a copy on another cluster', () => {
     w.source.image.containers = [
       { container: 'wait', init: true, imageRef: 'busybox:1.36', digest: null },
     ];
-    const { reasons, notes } = await w.check();
+    const { reasons, noted } = await w.check();
     expect(reasons).toEqual([]);
     expect(w.asked[1].slice(1)).toEqual(['busybox:1.36', '1.36']);
-    expect(notes).toEqual([
+    expect(codedWords(noted)).toEqual([
       expect.stringMatching(/"api" only by its name, busybox:1.36/),
+    ]);
+  });
+
+  it('are told about once, however many of one application come from there', async () => {
+    w.source.image.containers = [
+      {
+        container: 'beside',
+        imageRef: 'quay.io/acme/beside:1',
+        digest: digest('b'),
+      },
+    ];
+    w.image.now = { state: 'not-asked', registry: 'quay.io' } as InspectedImage;
+    const { noted } = await w.check();
+    expect(w.asked).toHaveLength(2);
+    expect(codedWords(noted)).toEqual([
+      expect.stringMatching(/does not ask quay\.io .* of "api"/),
     ]);
   });
 

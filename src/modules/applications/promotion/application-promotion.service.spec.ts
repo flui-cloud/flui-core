@@ -677,6 +677,7 @@ describe('what the preview says', () => {
         'staging has variables that shop does not: FEATURE_X. They are not copied.',
         'shop releases every push to its branch, so the next one replaces this version.',
       ],
+      noted: [{ code: 'VARIABLES_MISSING' }, { code: 'REPLACED_ON_PUSH' }],
     });
     expect(preview.keeps).toEqual(
       expect.arrayContaining(['variables', 'volumes', 'configuration files']),
@@ -696,7 +697,16 @@ describe('what the preview says', () => {
     );
     t.outside.image = { state: 'not-asked', registry: 'quay.io' };
     t.outside.servers = null;
-    const { warnings } = await t.service.preview(USER, 'shop', 'staging');
+    const { warnings, noted } = await t.service.preview(
+      USER,
+      'shop',
+      'staging',
+    );
+    expect(noted.map(({ code }) => code)).toEqual([
+      'PORT_UNKNOWN',
+      'DOWNLOAD_NOT_CHECKED',
+      'SERVERS_NOT_COMPARED',
+    ]);
     expect(warnings).toEqual([
       'Flui does not know the port of both applications, so it could not compare them.',
       'Flui did not ask quay.io whether shop can download this image.',
@@ -885,6 +895,8 @@ describe('a version tried in a temporary instance', () => {
     expect(preview.alsoToRelease).toEqual([
       { fromApplicationId: 'api-i', applicationId: 'api', name: 'api' },
     ]);
+    expect(preview.noted.map((n) => n.message)).toEqual(preview.warnings);
+    expect(preview.noted[0].code).toBe('OTHERS_NOT_RELEASED');
     expect(preview.warnings[0]).toMatch(
       /tried with other versions of api .* releases shop only/,
     );

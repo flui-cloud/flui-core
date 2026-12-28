@@ -461,3 +461,39 @@ describe('stack copy tools', () => {
     expect(text).toBe('null');
   });
 });
+
+const NOTE = 'What is in it now is removed first.';
+const PLANS = STACK_COPY_TOOLS.filter((t) => /_plan/.test(t.name)).map(
+  (t) => t.name,
+);
+
+it('has the plans of copies', () => {
+  expect(PLANS.length).toBeGreaterThanOrEqual(6);
+});
+
+it.each(PLANS)(
+  'says each note once in %s, with its code, also inside what it holds',
+  async (name) => {
+    const both = {
+      notes: [NOTE],
+      noted: [{ code: 'data_replaced', message: NOTE }],
+    };
+    const { text } = await call(
+      name,
+      { projectId: P, stackId: S, instanceId: I, name: 'Shop two' },
+      { possible: true, ...both, realData: { ...both, stop: both } },
+    );
+    expect(text.split(NOTE)).toHaveLength(4);
+    expect(text.split('data_replaced')).toHaveLength(4);
+    expect(text).not.toContain('"notes"');
+  },
+);
+
+it('keeps the notes that have no codes beside them', async () => {
+  const { text } = await call(
+    'stack_instance_get',
+    { projectId: P, instanceId: I },
+    { data: { notes: ['A step was left out.'] } },
+  );
+  expect(text).toContain('A step was left out.');
+});

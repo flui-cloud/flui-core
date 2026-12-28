@@ -16,6 +16,7 @@ import { anonymizedIn, engineCopyOf, uncovered } from './engines.core';
 import { FERRETDB } from './ferretdb.core';
 import { MEILISEARCH, keysInCopy } from './meilisearch.core';
 import { OPENSEARCH } from './opensearch.core';
+import { codedWords } from '../../../testing/copy-note-words';
 
 const ENGINES: [string, CopyEngine][] = [
   ['FerretDB', FERRETDB],
@@ -61,7 +62,7 @@ describe.each(ENGINES)('what copies %s', (_name, engine) => {
   });
 
   it('says beforehand what is left out', () => {
-    expect(engine.notes.join(' ')).toMatch(/not/);
+    expect(codedWords(engine.noted).join(' ')).toMatch(/not/);
   });
 });
 
@@ -156,8 +157,10 @@ describe('why it stopped', () => {
 
 it('says what the look found that will not be copied, and nothing else it printed', () => {
   expect(
-    notesIn(
-      'FLUI_COPY_NOTE=dotted .orders, .people\nFLUI_COPY_NOTE=else x\nFLUI_COPY_TABLES=1',
+    codedWords(
+      notesIn(
+        'FLUI_COPY_NOTE=dotted .orders, .people\nFLUI_COPY_NOTE=else x\nFLUI_COPY_TABLES=1',
+      ),
     ),
   ).toEqual([expect.stringMatching(/^\.orders, \.people is not copied/)]);
   expect(notesIn('FLUI_COPY_TABLES=1')).toEqual([]);

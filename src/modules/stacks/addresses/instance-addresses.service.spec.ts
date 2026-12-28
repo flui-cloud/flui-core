@@ -11,6 +11,7 @@ import { Logger } from '@nestjs/common';
 import { TroubleError } from '../executor/executor-errors';
 import { StackInstanceState as S } from '../core/stack-instance-state.core';
 import { ZONE, addressesWorld } from '../testing/addresses-world';
+import { codedWords } from '../testing/copy-note-words';
 
 const MINUTE = 60_000;
 
@@ -56,7 +57,7 @@ describe('the addresses of a temporary instance', () => {
     it('on a cluster without a zone, names its server', async () => {
       const w = addressesWorld();
       w.zones.splice(0, 1);
-      const { addresses, notes } = await w.service.foresee(
+      const { addresses, noted } = await w.service.foresee(
         'c1',
         w.instance,
         w.snapshot,
@@ -64,7 +65,7 @@ describe('the addresses of a temporary instance', () => {
       expect(addresses['shop.example.com']).toMatch(
         /^web-[0-9a-f]{8}\.203-0-113-7\.nip\.io$/,
       );
-      expect(notes[0]).toContain('limited number');
+      expect(noted[0].message).toContain('limited number');
     });
 
     it('says before it starts that nothing there can check who may open it', async () => {
@@ -95,7 +96,9 @@ describe('the addresses of a temporary instance', () => {
     it('says when every instance would spend a certificate of its own', async () => {
       const w = addressesWorld();
       const notes = async () =>
-        (await w.service.foresee('c1', w.instance, w.snapshot)).notes;
+        codedWords(
+          (await w.service.foresee('c1', w.instance, w.snapshot)).noted,
+        );
       expect(await notes()).toEqual([]);
       w.outside.wildcard = false;
       expect(await notes()).toEqual([

@@ -15,7 +15,8 @@ import { CatalogSecretGeneratorService } from '../../catalog/services/catalog-se
 import { DbPoolerService } from '../../catalog/services/db-pooler.service';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
-import { CopyManifests, detectReferences } from '../core/copy-detector.core';
+import type { CopyManifests } from '../core/copy-detector.core';
+import { referencesLeft } from '../core/copy-references.core';
 import {
   CopyAnswers,
   CopyDestination,
@@ -34,7 +35,6 @@ import { ChosenVersion, chooseVersions } from '../core/copy-versions.core';
 import {
   CopyRefusal,
   StackSnapshot,
-  hostOf,
   movingIn,
   photograph,
   snapshotFrom,
@@ -45,7 +45,6 @@ import type {
   StackInstanceDependencyChoice,
   StackInstanceVersion,
 } from '../entities/stack-instance.entity';
-import { SharedDependencyOnCopy } from '../entities/stack.entity';
 import {
   STACK_NOT_SAVED_CODE,
   stackChanging,
@@ -152,7 +151,7 @@ export class StackCopyService {
     if (destination.kind !== 'instance' || !this.place) {
       return this.remap(snapshot, request);
     }
-    const { addresses, refused, notes } = await this.place.addressesFor(
+    const { addresses, refused, noted } = await this.place.addressesFor(
       snapshot,
       destination,
       originKey,
@@ -165,7 +164,7 @@ export class StackCopyService {
     return {
       ...remap,
       refused: [...refused, ...found.refused, ...remap.refused],
-      notes: [...remap.notes, ...notes, ...found.notes],
+      noted: [...remap.noted, ...noted, ...found.noted],
     };
   }
 
@@ -250,47 +249,21 @@ export class StackCopyService {
     /** Other applications are named only to whoever may read them. */
     user?: AuthenticatedUser,
   ): Promise<CopyRefusal[]> {
-    const { destination } = remap;
     const [others, servers] = await Promise.all([
       this.reader.others(snapshot, [
         snapshot.source.clusterId,
-        destination.clusterId,
+        remap.destination.clusterId,
       ]),
       this.reader.servers(),
     ]);
-    const slugs = [...remap.components, ...remap.installs].map((c) => c.slug);
     const readable = new Set(
       user
         ? (await this.access.filterReadable(user, others)).map((a) => a.id)
         : [],
     );
-    return detectReferences(manifests, {
-      source: snapshot.names,
-      others: others
-        .filter((a) => !slugs.includes(a.slug))
-        .map(({ id, name, slug, k8sNamespace }) => ({
-          id,
-          label: name,
-          name,
-          slug,
-          namespace: k8sNamespace,
-          readable: readable.has(id),
-        })),
-      own: { namespace: destination.namespace, slugs },
-      shared: [
-        ...remap.shared,
-        ...snapshot.shared.filter(
-          (d) =>
-            d.onCopy === SharedDependencyOnCopy.SHARE &&
-            d.application?.clusterId === destination.clusterId,
-        ),
-      ].flatMap(({ name, application }) =>
-        application ? [{ name, ...pick(application) }] : [],
-      ),
-      sharedHosts: remap.shared.flatMap(({ address }) => {
-        const host = address && hostOf(address);
-        return host ? [host] : [];
-      }),
+    return referencesLeft(snapshot, remap, manifests, {
+      others,
+      readable,
       servers,
     });
   }
@@ -525,13 +498,3 @@ export function assertPossible(remap: CopyRemap): void {
     );
   }
 }
-
-const pick = ({
-  slug,
-  namespace,
-  ports,
-}: {
-  slug: string;
-  namespace: string;
-  ports: number[];
-}) => ({ slug, namespace, ports });

@@ -10,6 +10,7 @@ import {
   remapStack,
 } from './copy-remap.core';
 import { chooseVersions } from './copy-versions.core';
+import { codedWords } from '../testing/copy-note-words';
 
 const DIGEST = `sha256:${'a'.repeat(64)}`;
 const app = (id: string, more: object = {}) => ({
@@ -123,7 +124,7 @@ describe('from a stack to its copy', () => {
   });
 
   it('says what a copy does not take over', () => {
-    const { notes, refused } = remap(
+    const { noted, refused } = remap(
       snap(
         [
           app('db', { databaseHa: { cluster: 'x' } }),
@@ -152,7 +153,7 @@ describe('from a stack to its copy', () => {
       ),
     );
     expect(refused).toEqual([]);
-    expect(notes).toEqual([
+    expect(codedWords(noted)).toEqual([
       expect.stringContaining('starts as a single database'),
       'The scheduled jobs of "db" are copied switched off: a, b. Turn them on one by one.',
       expect.stringContaining('until it is connected to a queue'),
@@ -171,21 +172,21 @@ describe('from a stack to its copy', () => {
     const snapshot = snap([repo('api', { name: 'Shop API' })]);
     const permanent = remap(snapshot, clone);
     expect(permanent.components[0].title).toBe('Shop API-c1on3e');
-    expect(permanent.notes).toEqual([
+    expect(codedWords(permanent.noted)).toEqual([
       expect.stringMatching(
         /^A push does not release "api" in the copy.*--name "Shop API-c1on3e"/,
       ),
     ]);
     const temporary = remap(snapshot);
     expect(temporary.components[0].title).toBe('Shop API');
-    expect(temporary.notes).toEqual([]);
+    expect(codedWords(temporary.noted)).toEqual([]);
     const long = snap([repo('api', { name: 'n'.repeat(255) })]);
     expect(remap(long, clone).components[0].title).toHaveLength(255);
   });
 
   it('says that backups stay with the original', () => {
     const notes = (volumes: object[]) =>
-      remap(snap([app('db', { volumes })])).notes;
+      codedWords(remap(snap([app('db', { volumes })])).noted);
     expect(notes([{ name: 'data', mountPath: '/data' }])).toEqual([
       expect.stringMatching(
         /^Backups are not copied.*before each release.*how long/,

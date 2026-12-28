@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ForbiddenException } from '@nestjs/common';
 import { familyOf } from '../step-scripts.core';
-import { RestoredDataService } from './restored-data.service';
+import { wireRestoredData } from '../../testing/wire-copies';
 import {
   baseFiles,
   dumpEnv,
@@ -134,7 +134,7 @@ function build(given: Given = {}) {
     info: jest.fn().mockRejectedValue(new Error('not running')),
     ...given.engine,
   };
-  const service = new RestoredDataService(
+  const service = wireRestoredData(
     k8s as never,
     jobs as never,
     person as never,

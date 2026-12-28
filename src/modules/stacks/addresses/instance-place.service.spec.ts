@@ -9,6 +9,8 @@ import type { CopyRemap } from '../core/copy-remap.core';
 import type { StackSnapshot } from '../core/stack-snapshot.core';
 import { isOlder, lastSteps, versionOf } from './instance-place.core';
 import { InstancePlaceService } from './instance-place.service';
+import { type CopyNote, noteOf, wordsOf } from '../core/copy-notes.core';
+import { codedWords } from '../testing/copy-note-words';
 
 const node = (architecture = 'amd64', kubeletVersion = 'v1.33.4+k3s1') => ({
   status: { nodeInfo: { architecture, kubeletVersion } },
@@ -42,7 +44,7 @@ function world() {
     ] as object[] | Error,
   };
   const isolated = { now: true };
-  const images = { refused: [] as object[], notes: [] as string[] };
+  const images = { refused: [] as object[], noted: [] as CopyNote[] };
   const asked: string[] = [];
   const answer = <T>(value: T | Error): T => {
     if (value instanceof Error) throw value;
@@ -72,7 +74,7 @@ function world() {
     { decrypt: (sealed: string) => sealed } as never,
   );
   const check = async (clusterId = 'c2') => {
-    const { refused, notes } = await service.check(
+    const { refused, noted } = await service.check(
       snapshot as unknown as StackSnapshot,
       {
         destination: { clusterId },
@@ -80,7 +82,7 @@ function world() {
       } as unknown as CopyRemap,
       'ann',
     );
-    return { reasons: refused.map((r) => r.reason), refused, notes };
+    return { reasons: refused.map((r) => r.reason), refused, noted };
   };
   return { check, snapshot, nodes, classes, isolated, images, asked };
 }
@@ -92,12 +94,12 @@ describe('an instance on another cluster', () => {
   });
 
   it('is allowed where everything it needs was seen', async () => {
-    expect(await w.check()).toEqual({ reasons: [], refused: [], notes: [] });
+    expect(await w.check()).toEqual({ reasons: [], refused: [], noted: [] });
     expect(w.asked).toEqual(['ann']);
     w.images.refused.push({ component: 'api', field: 'image', reason: 'No.' });
-    w.images.notes.push('about an image');
-    const { reasons, notes } = await w.check();
-    expect([reasons, notes]).toEqual([['No.'], ['about an image']]);
+    w.images.noted.push(noteOf('image_by_name', 'about an image'));
+    const { reasons, noted } = await w.check();
+    expect([reasons, wordsOf(noted)]).toEqual([['No.'], ['about an image']]);
   });
 
   it('asks nothing on the cluster the stack is on already', async () => {
@@ -183,7 +185,7 @@ describe('the last steps of what comes from the catalog', () => {
       name: 'proxy',
       exec: { command: ['set', 'https://{{install.resolvedFqdn}}'] },
     };
-    expect(of('native', [inside, address])).toEqual({ refused: [], notes: [] });
+    expect(of('native', [inside, address])).toEqual({ refused: [], noted: [] });
   });
 
   it('are refused when they need a sign-in of its own or call its public address', () => {
@@ -201,8 +203,10 @@ describe('the last steps of what comes from the catalog', () => {
   });
 
   it('are said to lose their own sign-in when nothing else is needed', () => {
-    const { refused, notes } = of('oidc', [inside]);
+    const { refused, noted } = of('oidc', [inside]);
     expect(refused).toEqual([]);
-    expect(notes[0]).toMatch(/does not work in a temporary instance/);
+    expect(codedWords(noted)[0]).toMatch(
+      /does not work in a temporary instance/,
+    );
   });
 });

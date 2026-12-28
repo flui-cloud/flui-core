@@ -15,7 +15,7 @@ import { CatalogAppDefinitionEntity } from '../../catalog/entities/catalog-app-d
 import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
 import { resolveInstallOptions } from '../../catalog/utils/catalog-options.util';
 import { StackCatalogSourceService } from '../services/stack-catalog-source.service';
-import { StackManifestService } from '../services/stack-manifest.service';
+import { wireStackManifest } from './wire-stack-manifest';
 import { StackRepositorySourceService } from '../services/stack-repository-source.service';
 import { BOB, PROJECT_A, stackWorld } from './stack-world';
 
@@ -232,7 +232,7 @@ export function stackImportWorld(bindings: object[] = []) {
     }
   };
 
-  const files$ = new StackManifestService(
+  const files$ = wireStackManifest(
     {
       manager: w.manager,
       createQueryRunner: () => ({

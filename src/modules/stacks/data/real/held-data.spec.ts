@@ -22,6 +22,7 @@ import { NATS_COPY } from './engines/nats.core';
 import { OPENBAO_COPY } from './engines/openbao.core';
 import type { RealDataAsk } from './real-data-check.service';
 import type { DataChoice } from './real-data.core';
+import { codedWords } from '../../testing/copy-note-words';
 
 const USER = { userId: REQUESTER };
 const PART = 'umami-db';
@@ -42,7 +43,7 @@ const FACTS: Awaited<ReturnType<EngineCopy['look']>> = {
   bytes: 1000,
   major: null,
   leftOut: [],
-  notes: ['it has 5 messages'],
+  noted: [{ code: 'what_is_copied', message: 'it has 5 messages' }],
   tells: {},
   memory: { requests: 1, limits: 1 },
   disk: { requests: 1, limits: 1 },
@@ -117,7 +118,7 @@ describe.each([
 
   it('stays behind unless it is asked for, and the plan says how to', async () => {
     const look = looked(copy);
-    const { choices, databases, notes } = await foreseen();
+    const { choices, databases, noted } = await foreseen();
     expect(choices).toContainEqual({
       component: PART,
       engine,
@@ -135,7 +136,7 @@ describe.each([
       },
     });
     expect(databases.map((d) => d.name)).toEqual(['postgres']);
-    expect(notes.join('\n')).toMatch(
+    expect(codedWords(noted).join('\n')).toMatch(
       new RegExp(`"${PART}" has no ${held}.* unless you choose to copy them`),
     );
     expect(look).not.toHaveBeenCalled();
@@ -243,9 +244,9 @@ describe.each([
 
 it('says why the messages of RabbitMQ stay behind, and takes no choice for them', async () => {
   await world('rabbitmq');
-  const { choices, notes } = await foreseen();
+  const { choices, noted } = await foreseen();
   expect(choices.map((c) => c.component)).toEqual(['postgres']);
-  expect(notes.join('\n')).toMatch(
+  expect(codedWords(noted).join('\n')).toMatch(
     new RegExp(`messages of "${PART}" cannot be copied: Reading a queue takes`),
   );
   await expect(again(sure(chosen('messages')))).rejects.toThrow(

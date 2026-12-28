@@ -11,11 +11,17 @@ import { PreviewBuildEntity } from './entities/preview-build.entity';
 import { PreviewWorkflowEntity } from './entities/preview-workflow.entity';
 import { PreviewReportsController } from './preview-reports.controller';
 import { ForkBuildsService } from './services/fork-builds.service';
+import { PreviewBuildProgressService } from './services/preview-build-progress.service';
+import { PreviewBuildRowsService } from './services/preview-build-rows.service';
+import { PreviewBuildTargetsService } from './services/preview-build-targets.service';
 import { PreviewBuildsService } from './services/preview-builds.service';
 import { PreviewGithubService } from './services/preview-github.service';
 import { PreviewImagesService } from './services/preview-images.service';
 import { PreviewPullRequestsService } from './services/preview-pull-requests.service';
+import { PreviewWorkflowFilesService } from './services/preview-workflow-files.service';
+import { PreviewWorkflowRemovalService } from './services/preview-workflow-removal.service';
 import { PreviewWorkflowsService } from './services/preview-workflows.service';
+import { PreviewedApplicationsService } from './services/previewed-applications.service';
 
 @Module({
   imports: [
@@ -39,6 +45,12 @@ import { PreviewWorkflowsService } from './services/preview-workflows.service';
     PreviewGithubService,
     PreviewImagesService,
     PreviewPullRequestsService,
+    PreviewBuildProgressService,
+    PreviewBuildRowsService,
+    PreviewBuildTargetsService,
+    PreviewWorkflowFilesService,
+    PreviewWorkflowRemovalService,
+    PreviewedApplicationsService,
   ],
   exports: [
     PreviewBuildsService,

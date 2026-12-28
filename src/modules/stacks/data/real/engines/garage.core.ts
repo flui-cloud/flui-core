@@ -14,6 +14,7 @@ import {
   counted,
   saidIn,
 } from './engine-copy';
+import { noteOf } from '../../../core/copy-notes.core';
 
 const FILES = '/flui';
 const PORT = 3900;
@@ -230,12 +231,21 @@ async function look(source: EngineSource): Promise<EngineFacts> {
     bytes: sum('bytes') + objects * PER_OBJECT_BYTES,
     major: null,
     leftOut: [],
-    notes: [
-      `it has ${counted(objects, 'object')} in ${counted(names.length, 'bucket')}${names.length ? ` (${names.join(', ')})` : ''}, read one after the other while the original runs. What is added, changed or deleted meanwhile may be in the copy or not, and may not match what a database says of it.`,
-      'the copy has an access key of its own. The other access keys of the original, the rules, limits, websites and further names of its buckets, and empty folders are not copied.',
+    noted: [
+      noteOf(
+        'not_one_moment',
+        `it has ${counted(objects, 'object')} in ${counted(names.length, 'bucket')}${names.length ? ` (${names.join(', ')})` : ''}, read one after the other while the original runs. What is added, changed or deleted meanwhile may be in the copy or not, and may not match what a database says of it.`,
+      ),
+      noteOf(
+        'left_out',
+        'the copy has an access key of its own. The other access keys of the original, the rules, limits, websites and further names of its buckets, and empty folders are not copied.',
+      ),
       ...(left.length
         ? [
-            `these buckets are not copied, because the access key Flui knows cannot read them: ${left.join(', ')}.`,
+            noteOf(
+              'left_out',
+              `these buckets are not copied, because the access key Flui knows cannot read them: ${left.join(', ')}.`,
+            ),
           ]
         : []),
     ],

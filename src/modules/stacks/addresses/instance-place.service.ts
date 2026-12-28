@@ -21,12 +21,13 @@ import {
   lastSteps,
   versionOf,
 } from './instance-place.core';
+import { type CopyNote } from '../core/copy-notes.core';
 
 const DEFAULT_CLASS = 'storageclass.kubernetes.io/is-default-class';
 
 interface Found {
   refused: CopyRefusal[];
-  notes: string[];
+  noted: CopyNote[];
 }
 
 /**
@@ -80,7 +81,7 @@ export class InstancePlaceService {
     const there = await this.elsewhere(snapshot, remap, requestedBy);
     return {
       refused: [...found.refused, ...there.refused],
-      notes: [...found.notes, ...there.notes],
+      noted: [...found.noted, ...there.noted],
     };
   }
 
@@ -102,7 +103,7 @@ export class InstancePlaceService {
     );
     if (!to) {
       refuse('The cluster chosen for the copy does not exist.');
-      return { refused, notes: [] };
+      return { refused, noted: [] };
     }
     const [here, there] = await Promise.all([
       this.versionOn(from),
@@ -113,7 +114,7 @@ export class InstancePlaceService {
       refuse(
         `The cluster ${silent?.name ?? 'of the original'} did not answer, so Flui could not make sure that the copy can run on ${to.name}. Try again when it does.`,
       );
-      return { refused, notes: [] };
+      return { refused, noted: [] };
     }
     if (!here.version || !there.version) {
       refuse(`Flui could not tell which version ${to.name} runs.`);
@@ -133,7 +134,7 @@ export class InstancePlaceService {
     }
     await this.checkStorage(snapshot, to, kubeconfig, refuse);
     const images = await this.images.check(snapshot, remap, requestedBy);
-    return { refused: [...refused, ...images.refused], notes: images.notes };
+    return { refused: [...refused, ...images.refused], noted: images.noted };
   }
 
   private async checkStorage(

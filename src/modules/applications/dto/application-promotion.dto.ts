@@ -2,6 +2,10 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsInt, IsOptional, Matches, Min } from 'class-validator';
 import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
+import {
+  PROMOTION_WARNING_CODES,
+  PromotionWarningCode,
+} from '../promotion/promotion.core';
 
 const VERSION =
   'Version of the source application to promote, by its revision number. The one in use when left out.';
@@ -52,6 +56,21 @@ export class PromotionNoticeDto {
   code: string;
 
   @ApiProperty({ description: 'The reason, in words to show as they are.' })
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  message: string;
+}
+
+export class PromotionWarningDto {
+  @ApiProperty({
+    enum: PROMOTION_WARNING_CODES,
+    enumName: 'PromotionWarningCode',
+    description:
+      'What it is about, whatever its words. `OTHERS_NOT_RELEASED`: it was tried with versions of other components this release leaves behind. `RELEASE_IN_PROGRESS`: this one would take the place of another. `SAME_IMAGE`: the destination runs it already. `VARIABLES_MISSING`: the source has variables the destination does not. `REPLACED_ON_PUSH`: the next push replaces this version. `FAILED_THERE`: it did not start correctly on the source. `PORT_UNKNOWN`: the ports could not be compared. `DOWNLOAD_NOT_CHECKED`: nobody asked whether the destination can download the image. `OTHER_IMAGE_NAME`: the destination runs an image of another name. `SERVERS_NOT_COMPARED`: what the image runs on is not known to suit the servers. `SOME_SERVERS_CANNOT`: some servers cannot run it.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  code: PromotionWarningCode;
+
+  @ApiProperty({ description: 'The same words as in `warnings`.' })
   @Sensitivity(Sensitivity.ARBITRARY_TEXT)
   message: string;
 }
@@ -203,6 +222,13 @@ export class PromotionPreviewDto {
   @ApiProperty({ type: [String] })
   @Sensitivity(Sensitivity.ARBITRARY_TEXT)
   warnings: string[];
+
+  @ApiProperty({
+    type: [PromotionWarningDto],
+    description: 'The warnings again, each with what it is about.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  noted: PromotionWarningDto[];
 
   @ApiProperty({
     type: [String],

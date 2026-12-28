@@ -15,7 +15,6 @@ import {
 import { StackInstanceState as S } from '../core/stack-instance-state.core';
 import { StackPullRequestEntity } from '../entities/stack-pull-request.entity';
 import { StackInstanceEntity } from '../entities/stack-instance.entity';
-import { StackInstancesService } from '../executor/stack-instances.service';
 import { InstanceWorkRepository } from '../repositories/instance-work.repository';
 import { StackInstancesRepository } from '../repositories/stack-instances.repository';
 import { InstanceSleepService } from '../sleep/instance-sleep.service';
@@ -30,8 +29,10 @@ import {
   grant,
   stackWorld,
 } from '../testing/stack-world';
+import { wireInstanceRequests } from '../testing/wire-instance-requests';
+import { wireStackInstances } from '../testing/wire-instances';
 import { CopyImagesService } from './copy-images.service';
-import { StackInstanceRequestsService } from './stack-instance-requests.service';
+import { codes } from '../testing/copy-note-words';
 
 const USER = { userId: REQUESTER } as never;
 const HOUR = 3_600_000;
@@ -92,7 +93,7 @@ async function world(pullRequests: object = AS_ASKED) {
   const published = new Map<string, object[]>();
   const instances = w.repositories.get(StackInstanceEntity) as never;
   const copied: string[] = [];
-  const api = new StackInstanceRequestsService(
+  const api = wireInstanceRequests(
     w.service,
     new InstanceWorkRepository(instances),
     { get: async () => w.view } as never,
@@ -145,6 +146,7 @@ async function world(pullRequests: object = AS_ASKED) {
     w.planned as never,
     w.leaving,
   );
+  codes(api, 'plan', 'planWithData', 'planDataAgain');
   return {
     ...w,
     api,
@@ -518,6 +520,29 @@ describe('one that shares an application with its stack', () => {
     expect(await get()).toMatchObject({ usedByAnybody: [MAIL] });
     instance.realData = { by: 'u', generation: 1 } as never;
     expect(await get()).toMatchObject({ signIn: true, usedByAnybody: [] });
+  });
+
+  it('is told what that means only while it reaches the application', async () => {
+    const { api, projectId, view } = await world();
+    const told = (plan: { noted: { code: string }[] }) =>
+      plan.noted
+        .map((n) => n.code)
+        .filter((c) => /^(shares_with|used_by)/.test(c));
+    const plan = (dto: object) => api.plan(USER, projectId, STACK_ID, dto);
+    expect(told(await plan({}))).toEqual(['shares_with_original']);
+    Object.assign(view, { instanceDefaults: { signIn: false } });
+    expect(told(await plan({}))).toEqual([
+      'used_by_who_signs_in',
+      'shares_with_original',
+    ]);
+    const withData = await api.planWithData(USER, projectId, STACK_ID, {});
+    expect(told(withData)).toEqual([]);
+    expect(withData.noted.map((n) => n.code)).toContain('no_backups');
+    expect(withData.notes).toEqual(withData.noted.map((n) => n.message));
+    expect(withData.notes.join()).not.toContain('together with the original');
+    expect(withData.realData.notes.join()).toContain(
+      'for as long as it exists, the copy reaches neither the internet nor what the stack shares',
+    );
   });
 });
 
@@ -1060,7 +1085,7 @@ describe('who may do what with an instance', () => {
       limitsOf: async () => DEFAULT_INSTANCE_LIMITS,
     } as never;
     const work = new InstanceWorkRepository(w.instances as never);
-    const instances = new StackInstancesService(
+    const instances = wireStackInstances(
       repository,
       work,
       admission,
@@ -1076,7 +1101,7 @@ describe('who may do what with an instance', () => {
       {} as never,
       { removeWith: reached('delete') } as never,
     );
-    const api = new StackInstanceRequestsService(
+    const api = wireInstanceRequests(
       instances,
       work,
       w.service,

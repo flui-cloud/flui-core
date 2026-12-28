@@ -19,6 +19,7 @@ import {
 import { seal } from '../../testing/stack-copy-world';
 import type { InstanceData } from '../instance-data.core';
 import type { DataChoice } from '../real/real-data.core';
+import { codedWords } from '../../testing/copy-note-words';
 
 const USER = { userId: REQUESTER } as never;
 const BACKUP = '0b0c0d0e-0000-4000-8000-000000000001';
@@ -482,14 +483,14 @@ describe('what is seen before data goes to another cluster', () => {
   it('says what the job may reach, without calling it only the storage', async () => {
     const seen = await foresee([FROM_BACKUP, EMPTY]);
     expect(seen.refused).toEqual([]);
-    const notes = seen.notes.join('\n');
+    const notes = codedWords(seen.noted).join('\n');
     expect(notes).toContain('it is read from s3.example.com by a job');
     expect(notes).toContain('every address on the internet on port 443');
     expect(notes).toContain('never get that way out');
     w.backups.answers = ['10.1.2.3'];
-    expect((await foresee([FROM_BACKUP, EMPTY])).notes.join('\n')).toContain(
-      'that storage and nothing else outside',
-    );
+    expect(
+      codedWords((await foresee([FROM_BACKUP, EMPTY])).noted).join('\n'),
+    ).toContain('that storage and nothing else outside');
   });
 
   it('says that the job goes past the rule of the cluster on what applications reach', async () => {
@@ -498,7 +499,7 @@ describe('what is seen before data goes to another cluster', () => {
       here.egressPolicy = ports && {
         ports: ports.map((port) => ({ port, protocol: 'TCP' as const })),
       };
-      return (await foresee([FROM_BACKUP, EMPTY])).notes.join('\n');
+      return codedWords((await foresee([FROM_BACKUP, EMPTY])).noted).join('\n');
     };
     const past = 'does not let its applications out on port 443. This job uses';
     expect(await said([])).toContain(past);
@@ -587,7 +588,7 @@ describe('a new backup of an original on another cluster', () => {
     const seen = await foresee([FRESH, EMPTY]);
     expect(seen.refused).toEqual([]);
     expect(seen.choices[0]).toMatchObject({ origins: ['backup'], fresh: true });
-    const notes = seen.notes.join('\n');
+    const notes = codedWords(seen.noted).join('\n');
     expect(notes).toContain('a new backup of it is taken first');
     expect(notes).toContain('by a job on the cluster of the copy');
     expect([...w.through]).toContain('kc of the original');

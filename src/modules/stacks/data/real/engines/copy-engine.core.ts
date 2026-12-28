@@ -7,6 +7,7 @@ import {
 } from '../copy-scripts.core';
 import { roomNeeded, sizeLabel } from '../real-data.core';
 import { CopyRefused, EngineCopy } from './engine-copy';
+import { type CopyNote, noteOf } from '../../../core/copy-notes.core';
 
 /** What a datastore that is not dumped is copied with, by the tools its own image has. */
 export interface CopyEngine {
@@ -29,7 +30,7 @@ export interface CopyEngine {
     first: (...names: string[]) => string | undefined,
   ): Pick<CopyInto, 'user' | 'database' | 'password'> | null;
   /** What the person is told before asking for it. */
-  notes: string[];
+  noted: CopyNote[];
 }
 
 export const REFUSE = 'refuse() { echo "FLUI_COPY_REFUSED=$1"; exit 4; }';
@@ -115,17 +116,26 @@ const REASONS: Record<string, (rest: string) => string> = {
     'The original, or the database of the copy, stopped answering while the data was copied.',
 };
 
-const NOTES: Record<string, (rest: string) => string> = {
+const NOTES: Record<string, (rest: string) => CopyNote> = {
   dotted: (rest) =>
-    `${rest} is not copied: a name that begins with a dot is kept for what OpenSearch makes itself.`,
+    noteOf(
+      'left_out',
+      `${rest} is not copied: a name that begins with a dot is kept for what OpenSearch makes itself.`,
+    ),
   models: (rest) =>
-    `models are not copied, and these pipelines use one: ${rest}. What goes through them fails in the copy until they are given a model there.`,
+    noteOf(
+      'pipelines_without_model',
+      `models are not copied, and these pipelines use one: ${rest}. What goes through them fails in the copy until they are given a model there.`,
+    ),
   unmeasured: (rest) =>
-    `How long ${rest} takes to read could not be estimated this time. If it turns out to be too long, the copy stops by itself and nothing of it is kept.`,
+    noteOf(
+      'copy_may_stop',
+      `How long ${rest} takes to read could not be estimated this time. If it turns out to be too long, the copy stops by itself and nothing of it is kept.`,
+    ),
 };
 
 /** What the look found that the copy leaves out, or could not tell, for the person to know before asking. */
-export const notesIn = (log: string): string[] =>
+export const notesIn = (log: string): CopyNote[] =>
   [...log.matchAll(/^FLUI_COPY_NOTE=(\S+) (.*)$/gm)].flatMap(
     ([, what, rest]) => NOTES[what]?.(rest.trim()) ?? [],
   );
@@ -167,7 +177,7 @@ export const byScripts = (engine: CopyEngine): EngineCopy => ({
     if (!facts?.major) throw new Error(answer.slice(-500));
     return {
       ...facts,
-      notes: [...engine.notes, ...notesIn(answer)],
+      noted: [...engine.noted, ...notesIn(answer)],
       tells: {},
       memory: MEMORY,
       disk: DISK,

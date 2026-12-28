@@ -16,7 +16,7 @@ import { OpenStopsService } from '../data/real/open-stops.service';
 import { StackInstanceEntity } from '../entities/stack-instance.entity';
 import { StackLinksService } from '../services/stack-links.service';
 import { StackMembershipService } from '../services/stack-membership.service';
-import { StacksService } from '../services/stacks.service';
+import { wireStacks } from './wire-stacks';
 import { byCodeUnit } from '../../../common/utils/by-code-unit.util';
 
 export const PROJECT_A = '11111111-1111-4111-8111-111111111111';
@@ -186,7 +186,7 @@ export function stackWorld(bindings: object[] = []) {
       },
     } as never),
   );
-  const service = new StacksService(
+  const service = wireStacks(
     Object.assign(stacks, { manager }) as never,
     apps as never,
     installs as never,

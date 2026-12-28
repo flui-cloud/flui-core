@@ -1,5 +1,6 @@
 import { FILES } from '../../step-scripts.core';
 import { CopyEngine, notOlder, waitFor } from './copy-engine.core';
+import { noteOf } from '../../../core/copy-notes.core';
 
 /**
  * With half a processor for the copy, 9 GB as they are before compression, in
@@ -196,7 +197,10 @@ export const CLICKHOUSE: CopyEngine = {
       ? { user, database: first('CLICKHOUSE_DB') ?? 'default', password }
       : null;
   },
-  notes: [
-    `Of ClickHouse, every database is copied with its tables and views, up to ${MOST}. Each table is as it was when it was read, not all at the same moment. Users, roles and their grants are not copied: the copy is signed in to with its own.`,
+  noted: [
+    noteOf(
+      'not_one_moment',
+      `Of ClickHouse, every database is copied with its tables and views, up to ${MOST}. Each table is as it was when it was read, not all at the same moment. Users, roles and their grants are not copied: the copy is signed in to with its own.`,
+    ),
   ],
 };

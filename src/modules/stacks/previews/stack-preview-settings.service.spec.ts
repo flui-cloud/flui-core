@@ -15,11 +15,11 @@ import {
   SHOP,
   previewsWorld,
 } from '../testing/previews-world';
-import type { SavedStackPreviewsDto } from '../dto/stack-previews.dto';
+import { wirePreviewSettings } from '../testing/wire-previews';
+import type { SavedStackPreviewsDto } from '../dto/stack-previews-plan.dto';
 import { STACK_CHANGING_CODE, stackConflict } from '../stack-errors';
 import { PREVIEW_NOTE_CODES } from './preview-notes.core';
 import { PreviewPlaceService } from './preview-place.service';
-import { StackPreviewSettingsService } from './stack-preview-settings.service';
 import { StackPreviewSettings, previewKey } from './stack-previews.core';
 
 type Said = 'notes' | 'noted';
@@ -68,7 +68,7 @@ function world(settings: Partial<StackPreviewSettings> | null = null) {
     w.workflows.rows.some((r) => r.applicationId === id);
   const asked: object[] = [];
   const foreseen: Array<{ id: string; due: Date; previews: any }> = [];
-  const service = new StackPreviewSettingsService(
+  const service = wirePreviewSettings(
     w.stacks as never,
     w.rows as never,
     w.instances as never,
@@ -169,7 +169,7 @@ function world(settings: Partial<StackPreviewSettings> | null = null) {
         const { lastBackup } = previews as StackPreviewSettings;
         return id in facts.foreseen
           ? facts.foreseen[id]
-          : { backedUp: !!lastBackup, because: null };
+          : { backedUp: !!lastBackup, because: null, stays: false };
       },
     } as never,
   );
@@ -801,12 +801,19 @@ describe('a wait before what is closed is removed', () => {
         name: `${w.stack.name} (${code})`,
         backedUp: false,
         notBackedUpBecause: null,
+        stays: false,
       })),
     );
     going[0].clusterId = 'far';
     w.facts.unread = 'far';
     expect((await w.plan(ON)).removesNow).toEqual([
-      { ...removesNow[0], instanceId: null, name: null, backedUp: null },
+      {
+        ...removesNow[0],
+        instanceId: null,
+        name: null,
+        backedUp: null,
+        stays: null,
+      },
       removesNow[1],
     ]);
     w.facts.unread = '';
@@ -840,7 +847,7 @@ describe('a wait before what is closed is removed', () => {
     const w = await three({});
     const [one, two] = w.live();
     const because = 'It runs code of another repository.';
-    w.facts.foreseen = { [two.id]: { backedUp: false, because } };
+    w.facts.foreseen = { [two.id]: { backedUp: false, because, stays: false } };
     const dto = { ...ON, lastBackup: true };
     const plan = await w.plan(dto);
     expect(plan.removesNow).toMatchObject([
@@ -865,6 +872,7 @@ describe('a wait before what is closed is removed', () => {
       name: null,
       backedUp: null,
       notBackedUpBecause: null,
+      stays: null,
     });
     w.facts.foreseen = {};
     w.facts.unread = '';
@@ -880,13 +888,38 @@ describe('a wait before what is closed is removed', () => {
     expect(unknown).not.toContain('with the data inside');
   });
 
+  it.each([
+    [false, /1 goes without a backup \(#2 of acme\/shop\): .* lost at once\./],
+    [true, /1 cannot be backed up, and stays until .* \(#2 of acme\/shop\)\./],
+    [null, /1 may go without a backup \(#2 of acme\/shop\): Flui could not/],
+  ])('says whether one without a backup stays (%s)', async (stays, words) => {
+    const w = await three({});
+    const [, two] = w.live();
+    const because = 'So it is.';
+    w.facts.foreseen = { [two.id]: { backedUp: false, because, stays } };
+    const { removesNow, notes } = await w.plan({ ...ON, lastBackup: true });
+    expect(removesNow).toMatchObject([
+      { number: 1, stays: false },
+      { number: 2, stays },
+    ]);
+    const said = notes.join();
+    expect(said).toMatch(words);
+    expect(said.match(/#2 of/g)).toHaveLength(2);
+  });
+
   it.each([true, false])(
     'says nothing of the backup of one that whoever asks may not read, whatever it is (%s)',
     async (backedUp) => {
       const w = await three({});
       const [one, two] = w.live();
-      const none = { backedUp: false, because: 'It never became ready.' };
-      w.facts.foreseen = { [two.id]: { backedUp, because: null } };
+      const none = {
+        backedUp: false,
+        because: 'It never became ready.',
+        stays: false,
+      };
+      w.facts.foreseen = {
+        [two.id]: { backedUp, because: null, stays: false },
+      };
       two.clusterId = 'far';
       w.facts.unread = 'far';
       const dto = { ...ON, lastBackup: true };
@@ -913,7 +946,9 @@ describe('a wait before what is closed is removed', () => {
         expect(said).not.toMatch(/backup|backed up|data inside| {2}|undefined/);
       }
       // What they are is not said by what is, with last backups off either.
-      w.facts.foreseen = { [two.id]: { backedUp, because: null } };
+      w.facts.foreseen = {
+        [two.id]: { backedUp, because: null, stays: false },
+      };
       const off = (await w.plan(ON)).notes[0];
       expect(off).toMatch(/at once, with the data inside/);
       expect(off).not.toMatch(/backed up/);
@@ -924,7 +959,11 @@ describe('a wait before what is closed is removed', () => {
     const w = await three({});
     const [one, two, open] = w.live();
     Object.assign(open, { expiresAt: new Date(Date.now() - 60_000) });
-    const none = { backedUp: false, because: 'It never became ready.' };
+    const none = {
+      backedUp: false,
+      because: 'It never became ready.',
+      stays: false,
+    };
     w.facts.foreseen = { [one.id]: none, [two.id]: none };
     const dto = { ...ON, lastBackup: true };
     const lost = /2 go without a backup \(#1 of acme\/shop, #2 of acme\/shop\)/;
@@ -933,7 +972,9 @@ describe('a wait before what is closed is removed', () => {
     expect(plan.notes.join()).toMatch(lost);
     await expect(w.set({ ...dto, removes: [] })).rejects.toThrow(lost);
     // One a person was told goes with a backup, whatever the settings say.
-    w.facts.foreseen = { [one.id]: { backedUp: true, because: null } };
+    w.facts.foreseen = {
+      [one.id]: { backedUp: true, because: null, stays: false },
+    };
     await expect(w.set({ ...ON, removes: [] })).rejects.toThrow(
       /1 goes without a backup \(#2 of acme\/shop\)/,
     );

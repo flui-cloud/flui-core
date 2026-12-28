@@ -37,6 +37,7 @@ import {
 } from '../../dto/stack-real-data.dto';
 import type { InstanceData } from '../instance-data.core';
 import type { DataChoice } from './real-data.core';
+import { codedWords } from '../../testing/copy-note-words';
 
 const USER = { userId: REQUESTER } as never;
 const APP = 'umami-umami';
@@ -516,7 +517,7 @@ describe('the plan of a copy with files', () => {
 
   it('offers them, empty, and says what has to be said to have them', async () => {
     await world();
-    const { choices, startsEmpty, notes } = await foresee();
+    const { choices, startsEmpty, noted } = await foresee();
     expect(choices).toContainEqual({
       component: APP,
       engine: 'files',
@@ -533,12 +534,14 @@ describe('the plan of a copy with files', () => {
       },
     });
     expect(startsEmpty).toContain(APP);
-    expect(notes.join('\n')).toMatch(/"umami-umami" starts without the files/);
+    expect(codedWords(noted).join('\n')).toMatch(
+      /"umami-umami" starts without the files/,
+    );
   });
 
   it('says that they are not of one moment, and how much there is', async () => {
     await world();
-    const { databases, notes, refused, notAnonymized } = await foresee([
+    const { databases, noted, refused, notAnonymized } = await foresee([
       ...REST,
       FILES,
     ]);
@@ -548,13 +551,13 @@ describe('the plan of a copy with files', () => {
       bytes: 300 * 1024 ** 2,
     });
     expect(notAnonymized).toContain(APP);
-    expect(notes.join('\n')).toMatch(
+    expect(codedWords(noted).join('\n')).toMatch(
       /cannot look in its files for all the passwords .* WEBHOOK_TOKEN of "api" has no value/,
     );
-    expect(notes.join('\n')).toContain(
+    expect(codedWords(noted).join('\n')).toContain(
       'one after the other while it goes on using them',
     );
-    expect(notes.join('\n')).toContain(
+    expect(codedWords(noted).join('\n')).toContain(
       'may be in the copy twice, under both names',
     );
   });
@@ -587,7 +590,7 @@ describe('the plan of a copy with files', () => {
     });
     expect(stop.minutes).toBeGreaterThan(1);
     expect(stop.minutes).toBeLessThanOrEqual(10);
-    const notes = stop.notes.join(' ');
+    const notes = codedWords(stop.noted).join(' ');
     expect(notes).toContain(`for about ${stop.minutes} minutes`);
     expect(notes).toMatch(
       /not after 15 minutes, they start again all the same/,
@@ -602,7 +605,7 @@ describe('the plan of a copy with files', () => {
     expect((await foresee(REST)).stop).toMatchObject({
       possible: false,
       reason: expect.stringContaining('No files are copied'),
-      notes: [],
+      noted: [],
     });
   });
 
@@ -643,7 +646,7 @@ describe('the plan of a copy with files', () => {
       expect(await planned()).toMatchObject({
         possible: false,
         reason: expect.stringMatching(why),
-        notes: [],
+        noted: [],
       });
       const said = await refusal(asks({ stopOriginal: 15 }));
       expect(JSON.stringify(said).replaceAll('\\"', '"')).toMatch(why);
@@ -714,9 +717,11 @@ describe('the plan of a copy with files', () => {
 
     it('only says that a run is lost when the next one comes within the hour', async () => {
       original.schedule('pings', '*/5 * * * *');
-      const { possible, notes } = await planned();
+      const { possible, noted } = await planned();
       expect(possible).toBe(true);
-      expect(notes.join(' ')).toMatch(/A run of "pings" of "api" .* skipped/);
+      expect(codedWords(noted).join(' ')).toMatch(
+        /A run of "pings" of "api" .* skipped/,
+      );
     });
 
     describe('while another copy of the same stack is made with it', () => {

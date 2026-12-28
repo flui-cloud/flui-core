@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MCP_SCOPE } from '../constants/mcp-scopes';
 import { defineTool, ToolDef } from './mcp-tool.util';
+import { notedOnce } from './noted-once';
 import { untrustedDeep } from './untrusted-text';
 
 /** A whole workflow file fits: the user is shown what goes into their repository. */
@@ -119,7 +120,7 @@ const TOOLS: ToolDef[] = [
     name: 'stack_preview_plan',
     routes: ['POST /projects/:projectId/stacks/:stackId/previews/plan'],
     description:
-      'See what saving preview settings would do, without saving them. Show the user the files and secrets added to or taken out of each repository (adds, takesAway), the variables whoever opens a pull request will be able to read (copiedAsIs), those the instances go without (toConfirm, needed), what blocks it, what else to know (noted, each with a code), and removesNow, the instances saving it would remove: backedUp says whether the PostgreSQL and MariaDB databases of each are backed up first (null when the user may not read that instance), notBackedUpBecause why not and whether it then stays until somebody chooses, and everything else in it is lost. Null means GitHub did not say which.',
+      'See what saving preview settings would do, without saving them. Show the user the files and secrets added to or taken out of each repository (adds, takesAway), the variables whoever opens a pull request will be able to read (copiedAsIs), those the instances go without (toConfirm, needed), what blocks it, what else to know (noted, each with a code), and removesNow, the instances saving it would remove: backedUp says whether the PostgreSQL and MariaDB databases of each are backed up first (null when the user may not read that instance), notBackedUpBecause why not, stays that it is not removed until somebody chooses, and everything else in one that goes is lost. Null means GitHub did not say which.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: settings,
     run: ({ projectId, stackId, ...body }, ctx) =>
@@ -210,12 +211,6 @@ const TOOLS: ToolDef[] = [
       ),
   }),
 ];
-
-/** `noted` holds the words of `notes` too. */
-function notedOnce(data: unknown): unknown {
-  if (!data || typeof data !== 'object' || !('noted' in data)) return data;
-  return { ...data, notes: undefined };
-}
 
 /** Instances of pull requests. What stopped one can be in the words of a build. */
 export const STACK_PREVIEW_TOOLS: ToolDef[] = TOOLS.map((tool) => ({

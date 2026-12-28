@@ -324,5 +324,9 @@ describe('the files of the original in a permanent copy', () => {
     expect(realData.notes.join('\n')).toContain(
       'signs in to the original. As soon as the copy has an address, and before anybody uses it, put this in EXTRA, ahead of anything it holds already: HOME=https://<its address>; SITE=https://<its address>;',
     );
+    expect(realData.noted).toContainEqual({
+      code: 'links_to_original',
+      message: expect.stringContaining('still lead to the original'),
+    });
   });
 });

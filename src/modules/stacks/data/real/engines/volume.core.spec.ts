@@ -10,6 +10,7 @@ import {
   leadsBack,
   needlesFile,
 } from './volume.core';
+import { codedWords } from '../../../testing/copy-note-words';
 
 const said = (more: object) =>
   Object.entries({ FILES: 3, BYTES: 2_000_000, ...more })
@@ -80,11 +81,13 @@ describe('what an application keeps on its volumes', () => {
   });
 
   it('say that more is there than could be counted', async () => {
-    const { notes } = await look(said({ MOST: 1, HIDDEN: 2 }));
-    expect(notes.join(' ')).toContain('cannot read 2 folders of it');
-    expect((await look(said({ MOST: 1 }))).notes.join(' ')).not.toContain(
-      'cannot read',
+    const { noted } = await look(said({ MOST: 1, HIDDEN: 2 }));
+    expect(codedWords(noted).join(' ')).toContain(
+      'cannot read 2 folders of it',
     );
+    expect(
+      codedWords((await look(said({ MOST: 1 }))).noted).join(' '),
+    ).not.toContain('cannot read');
   });
 
   it('are given the time it takes to search what their databases hold', async () => {

@@ -25,6 +25,8 @@ export interface PromotionPreview {
   /** What a person has to accept first; null when nothing. */
   confirmation: PromotionNotice | null;
   warnings: string[];
+  /** The warnings again, by what they are about. */
+  noted?: PromotionNotice[];
   keeps: string[];
   differences: {
     variablesOnlyOnSource: string[];

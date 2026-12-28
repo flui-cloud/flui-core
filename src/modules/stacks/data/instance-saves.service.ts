@@ -1,50 +1,47 @@
 import { Injectable } from '@nestjs/common';
-import type { SnapshotComponent } from '../core/stack-snapshot.core';
 import {
   CopyComponentsService,
   rowOf,
 } from '../executor/copy-components.service';
 import { CannotGoOnError } from '../executor/executor-errors';
+import { isOver } from '../executor/pass';
+import {
+  WholeVolumesService,
+  componentOf,
+  cpuOf,
+  placeOf,
+} from './whole-volumes.service';
 import { DataWork, named } from './data-work';
 import {
   DataRun,
   SavedData,
   closeRun,
   holdsData,
-  lastOf,
   savingWords,
 } from './instance-data.core';
 import { statusOf } from './instance-jobs.service';
 import { InstancePauseService } from './instance-pause.service';
-import { InstanceVolumesService, Place } from './instance-volumes.service';
+import { InstanceVolumesService } from './instance-volumes.service';
 import { StepRunnerService } from './step-runner.service';
 import { NotStoppedError, untilGone, waitedSince } from './still-there.core';
 import {
-  FROM,
   SAVED_LABEL,
   SavedVolume,
-  TO,
   VolumeFacts,
   STARTED_MEANWHILE,
-  expected,
-  isFolder,
   isSame,
   keptSize,
-  lookFiles,
   minutesStopped,
-  restoreFiles,
-  saveFiles,
   takenBy,
   whyNoDisk,
   whyNotBackWithin,
   whyNotWithin,
   whyTooLong,
 } from './volume-copies.core';
-import { isOver } from '../executor/pass';
+
+export { placeOf } from './whole-volumes.service';
 
 type Asked = NonNullable<DataWork['wanted']['save']>;
-type At = { kind: 'look' | 'save' | 'restore'; app: string; claim: string };
-type Whole = NonNullable<Parameters<StepRunnerService['begin']>[2]>['whole'];
 
 const NOT_SAVED = 'The data could not be saved, so nothing was changed.';
 
@@ -60,6 +57,7 @@ export class InstanceSavesService {
     private readonly runner: StepRunnerService,
     private readonly pauses: InstancePauseService,
     private readonly volumes: InstanceVolumesService,
+    private readonly whole: WholeVolumesService,
   ) {}
 
   /** Null once everything is saved. Nothing is stopped before it is known to fit. */
@@ -83,7 +81,12 @@ export class InstanceSavesService {
     if (moving.length) return named(moving);
     if (!data.saving) await this.begin(w);
     const { saving } = data;
-    const looked = await this.each(w, saving.volumes, 'look', (v) => v.claim);
+    const looked = await this.whole.each(
+      w,
+      saving.volumes,
+      'look',
+      (v) => v.claim,
+    );
     if (looked.failed) return this.fail(w, looked.failed.reason);
     if (looked.waits) return 'its data to be measured';
     if (!saving.hasRoom) {
@@ -104,12 +107,17 @@ export class InstanceSavesService {
     if (before instanceof Error) return this.fail(w, before.message);
     if (before.anew) return this.anew(w);
     if (before.waits) return before.waits;
-    const saved = await this.each(w, saving.volumes, 'save', (v) => v.claim);
+    const saved = await this.whole.each(
+      w,
+      saving.volumes,
+      'save',
+      (v) => v.claim,
+    );
     if (saved.waits) return savingWords(data);
     // Read once more from where it is kept, as it would be put back.
     const again = saved.failed
       ? saved
-      : await this.each(w, saving.volumes, 'look', (v) => v.kept);
+      : await this.whole.each(w, saving.volumes, 'look', (v) => v.kept);
     if (again.waits) return 'what was saved to be looked at';
     const after = await this.pauses.undisturbed(
       w,
@@ -181,7 +189,12 @@ export class InstanceSavesService {
         this.labelOf(w, app),
       );
     }
-    const looked = await this.each(w, saved.volumes, 'look', (v) => v.kept);
+    const looked = await this.whole.each(
+      w,
+      saved.volumes,
+      'look',
+      (v) => v.kept,
+    );
     if (looked.failed) {
       throw new CannotGoOnError(
         `What was saved could not be read. ${looked.failed.reason}`,
@@ -240,7 +253,7 @@ export class InstanceSavesService {
       const { claim: name, size, labels } = volume;
       await this.volumes.make(place, volume, { name, size, labels });
     }
-    const back = await this.each(w, volumes, 'restore', (v) => v.claim);
+    const back = await this.whole.each(w, volumes, 'restore', (v) => v.claim);
     if (back.waits || back.failed) return 'the saved data to be put back';
     if ((await undisturbed(true)).anew) return anew();
     delete data.restoring;
@@ -351,7 +364,8 @@ export class InstanceSavesService {
     run?: DataRun,
   ): Promise<string> {
     const { saving } = w.data;
-    saving.failed = `${NOT_SAVED} ${run ? `"${run.label}": ` : ''}${reason}`;
+    const of = run ? `"${run.label}": ` : '';
+    saving.failed = `${NOT_SAVED} ${of}${reason}`;
     await w.save();
     return (await this.undo(w)) ?? this.failed(saving.failed);
   }
@@ -359,8 +373,8 @@ export class InstanceSavesService {
   /** Something ran while it was copied, so what was copied is not of one moment. */
   private async anew(w: DataWork): Promise<string> {
     if (!this.pauses.mayBeginAnew(w)) return this.fail(w, STARTED_MEANWHILE);
-    const kept = w.data.saving.volumes.map((v) => v.kept);
-    this.forget(w, (r) => r.kind === 'save' || kept.includes(r.step));
+    const kept = new Set(w.data.saving.volumes.map((v) => v.kept));
+    this.forget(w, (r) => r.kind === 'save' || kept.has(r.step));
     await w.save();
     return 'all of it to stop once more';
   }
@@ -405,129 +419,7 @@ export class InstanceSavesService {
     return !(await this.volumes.dropKept(placeOf(w), w.data)) && jobsAreGone;
   }
 
-  /**
-   * One at a time, in order: the jobs of one kind over these volumes. `waits`
-   * while one goes on; `failed` is one that did not come about for what is
-   * wanted now.
-   */
-  private async each(
-    w: DataWork,
-    volumes: SavedVolume[],
-    kind: At['kind'],
-    nameOf: (volume: SavedVolume) => string,
-  ): Promise<{ runs: DataRun[]; waits?: true; failed?: DataRun }> {
-    const runs: DataRun[] = [];
-    for (const volume of volumes) {
-      const step = nameOf(volume);
-      const last = lastOf(w.data, { kind, component: volume.app }, step);
-      // What was seen for an earlier request says nothing of now.
-      const isOld =
-        kind === 'look' && last && last.generation !== w.held.generation;
-      const run = isOld ? undefined : last;
-      if (isOld) w.data.runs = w.data.runs.filter((r) => r !== last);
-      if (run?.state === 'done') {
-        runs.push(run);
-        continue;
-      }
-      if (run?.state === 'failed' && run.generation === w.held.generation) {
-        return { runs, failed: run };
-      }
-      const whole = await this.wholeFor(w, kind, volume, step);
-      if (run?.state === 'starting')
-        await this.runner.resume(w, run, { whole });
-      else {
-        await this.runner.begin(
-          w,
-          {
-            kind,
-            component: volume.app,
-            step,
-            on: null,
-            digest: null,
-            ...(kind === 'restore' ? { repeatable: true } : {}),
-          },
-          { whole },
-        );
-      }
-      return { runs, waits: true };
-    }
-    return { runs };
-  }
-
-  private async wholeFor(
-    w: DataWork,
-    kind: At['kind'],
-    volume: SavedVolume,
-    step: string,
-  ): Promise<Whole> {
-    const { claim, kept } = volume;
-    const env = { FLUI_FOLDER: isFolder(volume) ? 'yes' : 'no' };
-    // Nothing of it runs meanwhile, so it may take what that had.
-    const cpu = `${cpuOf(w)}m`;
-    const read = (name: string) => ({ claim: name, at: FROM, readOnly: true });
-    if (kind === 'save') {
-      return {
-        files: saveFiles(),
-        env,
-        cpu,
-        mounts: [read(claim), { claim: kept, at: TO }],
-      };
-    }
-    if (kind === 'restore') {
-      return {
-        files: restoreFiles(),
-        env: { ...env, FLUI_EXPECTED: expected(volume), FLUI_SUM: volume.sum },
-        cpu,
-        mounts: [read(kept), { claim, at: TO }],
-      };
-    }
-    const looks = { files: lookFiles(), env };
-    if (step === claim) {
-      return {
-        ...looks,
-        mounts: [read(claim)],
-        on: await this.pauses.serverOf(
-          w,
-          rowOf(this.componentOf(w, volume.app), w.work),
-        ),
-      };
-    }
-    // What goes to make room for it, where both can be seen from one place.
-    const place = placeOf(w);
-    const [of, now] = [
-      await this.volumes.serverOf(place, kept),
-      await this.volumes.serverOf(place, claim),
-    ];
-    const isBeside = now.isThere && !!now.server && now.server === of.server;
-    return {
-      ...looks,
-      env: { ...env, FLUI_WHOLE: 'yes' },
-      // While it is saved all of it is stopped. Before it is put back it is not.
-      ...(w.data.saving?.generation ? { cpu } : {}),
-      mounts: [
-        read(kept),
-        ...(isBeside && isFolder(volume)
-          ? [{ claim, at: TO, readOnly: true }]
-          : []),
-      ],
-    };
-  }
-
-  private componentOf(w: DataWork, id: string): SnapshotComponent {
-    return w.work.snapshot.components.find((c) => rowOf(c, w.work).id === id);
-  }
-
   private labelOf(w: DataWork, id: string): string {
-    return this.componentOf(w, id).label;
+    return componentOf(w, id).label;
   }
 }
-
-const cpuOf = ({ instance }: DataWork): number =>
-  Math.min(1000, instance.ceiling?.cpuMillicores ?? 1000);
-
-export const placeOf = (w: DataWork): Place => ({
-  owns: w.held.owns,
-  namespace: w.namespace,
-  kubeconfig: w.kubeconfig,
-  assertCurrent: w.work.assertCurrent,
-});

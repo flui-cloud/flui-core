@@ -18,6 +18,7 @@ import {
 } from '../../testing/executor-world';
 import type { InstanceData } from '../instance-data.core';
 import { DataChoice, realDataView } from './real-data.core';
+import { codedWords } from '../../testing/copy-note-words';
 
 const USER = { userId: REQUESTER } as never;
 const VERIFY = "like '%@acme.com'";
@@ -426,10 +427,12 @@ describe('what of a backup is seen before it is asked for', () => {
         { artifactId: OLD },
       ],
     });
-    expect(seen.notes.join('\n')).toContain(
+    expect(codedWords(seen.noted).join('\n')).toContain(
       'the backup taken on 2026-12-21 10:00:00 UTC',
     );
-    expect(seen.notes.join('\n')).not.toContain('is read in one go');
+    expect(codedWords(seen.noted).join('\n')).not.toContain(
+      'is read in one go',
+    );
   });
 
   it('starts the rest empty, and says so when now and then are put together', async () => {
@@ -439,14 +442,16 @@ describe('what of a backup is seen before it is asked for', () => {
     ];
     expect(one.choices[1]).toMatchObject({ use: 'empty' });
     expect(one.startsEmpty).toContain('umami-db');
-    expect(one.notes.join('\n')).toMatch(
+    expect(codedWords(one.noted).join('\n')).toMatch(
       /"umami-db" starts empty unless .* may not match it/,
     );
-    expect(other.notes.join('\n')).toContain(
+    expect(codedWords(other.noted).join('\n')).toContain(
       '"postgres" is as it was on 2026-12-21 10:00:00 UTC, "umami-db" is as it is now',
     );
     const both = await foresee([from('postgres'), from('umami-db')]);
-    expect(both.notes.join('\n')).toContain('not all of one moment');
+    expect(codedWords(both.noted).join('\n')).toContain(
+      'not all of one moment',
+    );
   });
 
   it('is the last one before a moment, brought to it only where its engine can', async () => {
@@ -462,8 +467,10 @@ describe('what of a backup is seen before it is asked for', () => {
       takenAt: '2026-12-20T10:00:00.000Z',
       dataAt: '2026-12-20T12:00:00.000Z',
     });
-    expect(moved.notes.join('\n')).toMatch(/takes at least 300 MB on the disk/);
-    expect(moved.notes.join('\n')).toContain('has to change them');
+    expect(codedWords(moved.noted).join('\n')).toMatch(
+      /takes at least 300 MB on the disk/,
+    );
+    expect(codedWords(moved.noted).join('\n')).toContain('has to change them');
   });
 
   it('says when a size is only that of today, and refuses one that does not fit', async () => {
@@ -477,7 +484,9 @@ describe('what of a backup is seen before it is asked for', () => {
     );
     const guessed = await foresee([from('postgres')]);
     expect(guessed.refused).toEqual([]);
-    expect(guessed.notes.join('\n')).toContain('what the original takes now');
+    expect(codedWords(guessed.noted).join('\n')).toContain(
+      'what the original takes now',
+    );
     w.backups.kept.push(
       backup(
         '0b0c0d0e-0000-4000-8000-000000000005',
@@ -530,9 +539,12 @@ describe('what of a backup is seen before it is asked for', () => {
     const seen = await foresee([from('postgres')]);
     expect(seen.refused).toEqual([]);
     expect(seen.uncheckedBackups).toEqual(['postgres']);
-    expect(seen.notes.join('\n')).toMatch(
+    expect(codedWords(seen.noted).join('\n')).toMatch(
       /"postgres": .*nobody can tell whether it fits.*what is in this copy now is removed first, and does not come back/,
     );
+    const replaced = seen.noted.filter((n) => n.code === 'data_replaced');
+    expect(replaced).toHaveLength(2);
+    expect(replaced[1].message).toContain('What is in "umami-db" of this');
     const { artifactId } = seen.choices[0];
     expect(await why(askFor(artifactId))).toMatch(
       /cannot be told before it is loaded.*uncheckedBackups/,
@@ -547,8 +559,55 @@ describe('what of a backup is seen before it is asked for', () => {
     expect(env).toContainEqual({ name: 'FLUI_BYTES', value: '' });
   });
 
+  it('says of a new copy that nothing in it goes, and what may be left without data', async () => {
+    w.backups.kept.push(unmeasured(23));
+    w.cluster.original.down.add(idOf('postgres'));
+    const { noted } = await w.realData.foresee(
+      USER,
+      {
+        snapshot: w.copies.unseal(w.instance.snapshotSealed),
+        versions: [],
+        projectId: w.instance.projectId,
+        clusterId: 'c1',
+      },
+      { databases: [from('postgres')] },
+    );
+    const codes = noted.map((n) => n.code);
+    expect(codes).toContain('unchecked_backup');
+    expect(codes).not.toContain('data_replaced');
+  });
+
+  it.each([
+    ['empty_backup', { tables: 0 }, 'held no tables'],
+    ['left_out', { leftOut: ['old'] }, 'Not included: old.'],
+  ])('says it of a backup that is not all: %s', async (code, of, words) => {
+    const contents = {
+      database: 'postgres-q1w2e3',
+      tables: 9,
+      bytes: 9,
+      ...of,
+    };
+    w.backups.kept.push(
+      backup(
+        '0b0c0d0e-0000-4000-8000-000000000008',
+        '2026-12-24T10:00:00Z',
+        'postgres',
+        contents,
+      ),
+    );
+    expect((await foresee([from('postgres')])).noted).toContainEqual({
+      code,
+      message: expect.stringContaining(words),
+    });
+  });
+
   it('needs no such word when its size is known', async () => {
-    expect((await foresee([from('postgres')])).uncheckedBackups).toEqual([]);
+    const { uncheckedBackups, noted } = await foresee([from('postgres')]);
+    expect(uncheckedBackups).toEqual([]);
+    expect(noted).toContainEqual({
+      code: 'data_replaced',
+      message: expect.stringContaining('What is in "postgres", "umami-db"'),
+    });
   });
 
   it('is refused by a copy that runs an older version', async () => {
@@ -660,7 +719,9 @@ describe('what of a backup is seen before it is asked for', () => {
         { artifactId: OLD, moments: true },
       ],
     });
-    expect(seen.notes.join('\n')).toContain('2026-12-21 10:00:00.250 UTC');
+    expect(codedWords(seen.noted).join('\n')).toContain(
+      '2026-12-21 10:00:00.250 UTC',
+    );
   });
 
   it('is never one that is offered and then refused', async () => {

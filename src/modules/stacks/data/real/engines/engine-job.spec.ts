@@ -4,7 +4,7 @@ import type { ApplicationEntity } from '../../../../applications/entities/applic
 import type { DataWork } from '../../data-work';
 import type { DataRun } from '../../instance-data.core';
 import { stepObjects } from '../../step-job.core';
-import { RealCopyService } from '../real-copy.service';
+import { wireRealCopy } from '../../../testing/wire-copies';
 import { CLICKHOUSE } from './clickhouse.core';
 import { FERRETDB } from './ferretdb.core';
 import { MEILISEARCH } from './meilisearch.core';
@@ -92,7 +92,7 @@ function world(answer = ANSWER) {
     },
     applyManifest: async (_k: string, yaml: string) => void made.push(yaml),
   };
-  const service = new RealCopyService(
+  const service = wireRealCopy(
     k8s as never,
     { decrypt: (value: string) => value } as never,
     {} as never,

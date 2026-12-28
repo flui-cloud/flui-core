@@ -8,7 +8,7 @@ import { PreviewBuildStatus as S } from '../core/preview-build.core';
 import { PreviewBuildEntity } from '../entities/preview-build.entity';
 import { FakeGithub } from '../testing/fake-github';
 import { ForkBuildsService } from './fork-builds.service';
-import { PreviewBuildsService } from './preview-builds.service';
+import { wirePreviewBuilds } from '../testing/wire-preview-builds';
 import { PreviewGithubService } from './preview-github.service';
 
 const APP = '3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31';
@@ -62,7 +62,7 @@ function world() {
     versions: [] as Array<{ digest: string; tags: string[] }>,
     deleted: [] as string[],
   };
-  const service = new PreviewBuildsService(
+  const service = wirePreviewBuilds(
     builds as never,
     { findOne: async () => ({ imageRef: 'x/y:1', imageDigest: 'd' }) } as never,
     { subject: async () => subject } as never,

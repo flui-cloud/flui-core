@@ -205,6 +205,7 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
           args.revisionNumber ? `?revisionNumber=${args.revisionNumber}` : ''
         }`,
       ),
+    forModel: warningsOnce,
   }),
 
   defineTool({
@@ -609,3 +610,10 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
     },
   }),
 ];
+
+/** `noted` says in codes what `warnings` says in words. */
+function warningsOnce(data: unknown): unknown {
+  return data && typeof data === 'object'
+    ? { ...data, noted: undefined }
+    : data;
+}

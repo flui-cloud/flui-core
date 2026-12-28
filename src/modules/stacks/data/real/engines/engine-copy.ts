@@ -2,6 +2,7 @@ import type { StackSnapshot } from '../../../core/stack-snapshot.core';
 import type { CopyFacts } from '../copy-scripts.core';
 import type { Held } from '../real-data.core';
 import type { StepFiles } from '../../step-scripts.core';
+import { type CopyNote } from '../../../core/copy-notes.core';
 
 /** The running original, asked by its own tools and with its own variables. */
 export interface EngineSource {
@@ -32,7 +33,7 @@ export interface EngineNeighbours {
 /** What the original said of itself, and what its copy needs because of it. */
 export interface EngineFacts extends CopyFacts {
   /** For whoever asks for the copy, each about this original. */
-  notes: string[];
+  noted: CopyNote[];
   /** Variables of the job, besides where both sides are. */
   tells: Record<string, string>;
   /** What the job is expected to hold in memory, and the most it may. */

@@ -2,12 +2,12 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsUUID } from 'class-validator';
 import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 import { CopyBlockedDto } from './stack-instance-response.dto';
+import { DELIVERIES } from './preview-settings.dto';
 import {
-  DELIVERIES,
   PreviewWorkflowChangeDto,
   PreviewWorkflowDoneDto,
-  StackPreviewsDto,
-} from './stack-previews.dto';
+} from './stack-previews-plan.dto';
+import { StackPreviewsDto } from './stack-previews.dto';
 
 export class RemoveForkPreviewsDto {
   @ApiPropertyOptional({

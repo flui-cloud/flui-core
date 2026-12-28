@@ -6,60 +6,17 @@ import {
   COPY_SPACE_LABEL,
   DATA_JOB_LABEL,
 } from '../../infrastructure/egress/egress-policy.core';
+import {
+  COPIED,
+  Obj,
+  carries,
+  podOfJob,
+  ruleSaid,
+  sentWith,
+} from './cluster-objects';
+import { repositoryFiles } from './repository-files';
 
-type Obj = {
-  kind: string;
-  metadata: {
-    name: string;
-    namespace?: string;
-    labels?: Record<string, string>;
-    uid?: string;
-    ownerReferences?: Array<{ uid: string }>;
-    deletionTimestamp?: string;
-  };
-  [key: string]: any;
-};
-
-const ruleSaid = ({ metadata }: Obj): string =>
-  metadata.name === 'flui-copy'
-    ? 'way out'
-    : /^flui-(copy-steps|copy-poolers|copied-data)-/.test(metadata.name)
-      ? 'fence'
-      : 'way in';
-
-/** As the cluster reads `key` and `key=value`. */
-const carries = ({ metadata }: Obj, selector: string): boolean => {
-  return selector.split(',').every((one) => {
-    const [key, value] = one.split('=');
-    const has = metadata.labels?.[key];
-    return value === undefined ? !!has : has === value;
-  });
-};
-
-/** What the job that sends the files of an original says once all of them are there. */
-export const sentWith = (more: Record<string, number>): string =>
-  Object.entries({
-    FILES: 3,
-    BYTES: 2_000_000,
-    SQLITE: 1,
-    DAMAGED: 0,
-    CHANGED: 0,
-    ADDRESSES: 0,
-    PASSWORDS: 0,
-    SEVERAL: 0,
-    UNVERIFIED: 0,
-    UNSEARCHED: 0,
-    ATTRIBUTES: 0,
-    ...more,
-    DONE: 'yes',
-  })
-    .map(([name, value]) => `FLUI_COPY_${name}=${value}`)
-    .join('\n');
-
-/** What the job that copies an engine by its own tools says, whichever it is. */
-const COPIED = ['DATABASE=0', 'KEYS=5', 'OBJECTS=5', 'BYTES=1000', 'DONE=yes']
-  .map((l) => `FLUI_COPY_${l}`)
-  .join('\n');
+export { sentWith } from './cluster-objects';
 
 /** The part of a cluster and of a repository that the data of an instance needs. */
 export function dataWorld(life: { silent: boolean }) {
@@ -181,7 +138,7 @@ export function dataWorld(life: { silent: boolean }) {
     };
     const wanted = envOf(job, 'FLUI_SUM');
     if (wanted && wanted !== says.sum) return 'FLUI_VOLUME no=other';
-    const line = Object.entries(says).map(([k, v]) => `${k}=${v}`);
+    const line = Object.entries<string>(says).map(([k, v]) => `${k}=${v}`);
     return `FLUI_VOLUME ${line.join(' ')}`;
   };
   /** The volumes a job reads and writes whole. */
@@ -250,7 +207,9 @@ export function dataWorld(life: { silent: boolean }) {
     mergePatchObject: async (
       _k: string,
       { metadata, spec }: { metadata: { name: string }; spec: any },
-    ) => void suspended.set(metadata.name, spec.suspend),
+    ) => {
+      suspended.set(metadata.name, spec.suspend);
+    },
     applyManifest: async (_k: string, yaml: string) => {
       for (const doc of loadAll(yaml) as Obj[]) {
         if (doc.kind === 'NetworkPolicy') happened.push(ruleSaid(doc));
@@ -380,7 +339,7 @@ export function dataWorld(life: { silent: boolean }) {
       const job = objects.get(key('Job', pod));
       if (said.noLogs) throw new Error('connect ETIMEDOUT');
       if (job && sends(job)) return said.noPod ? '' : said.sent;
-      if (/^flui-copy-/.test(pod)) {
+      if (pod.startsWith('flui-copy-')) {
         if (said.noPod || said.saysNothing === 'copy') return '';
         return said.log === 'done' ? COPIED : `${said.log}\n${COPIED}`;
       }
@@ -392,31 +351,6 @@ export function dataWorld(life: { silent: boolean }) {
       if (!said.placedMeanwhile) return true;
       said.place = null;
       return false;
-    },
-  };
-
-  const notFound = () => Object.assign(new Error('Not Found'), { status: 404 });
-  const octokit = {
-    repos: {
-      getCommit: async ({ ref }: { ref: string }) => ({
-        data: {
-          sha: ref.padEnd(40, '0'),
-          commit: { tree: { sha: 'tree' } },
-        },
-      }),
-      getContent: async ({ path }: { path: string }) => {
-        if (life.silent) throw new Error('connect ETIMEDOUT');
-        if (!(path in files)) throw notFound();
-        const content = Buffer.from(files[path]).toString('base64');
-        return { data: { encoding: 'base64', content } };
-      },
-    },
-    git: {
-      getTree: async () => ({
-        data: {
-          tree: Object.keys(files).map((path) => ({ type: 'blob', path })),
-        },
-      }),
     },
   };
 
@@ -439,7 +373,7 @@ export function dataWorld(life: { silent: boolean }) {
     waits,
     sends,
     k8s,
-    octokit,
+    octokit: repositoryFiles(files, life),
     jobs: () => [...objects.values()].filter((o) => o.kind === 'Job'),
     podsOf: (selector = DATA_JOB_LABEL, space?: string) =>
       [...objects.values()]
@@ -450,44 +384,9 @@ export function dataWorld(life: { silent: boolean }) {
             (!space || o.metadata.namespace === space),
         )
         .filter(() => said.place !== 'refused')
-        .map((o) => {
-          const { name } = o.metadata;
-          if (said.place === 'waiting') {
-            return {
-              metadata: { name, creationTimestamp: HOURS_AGO },
-              spec: {},
-              status: { phase: 'Pending' },
-            };
-          }
-          if (said.place === 'no image') {
-            const { image } = o.spec.template.spec.containers[0];
-            const waiting = { reason: 'ImagePullBackOff' };
-            return {
-              metadata: { name, creationTimestamp: HOURS_AGO },
-              spec: { nodeName: 'n1' },
-              status: {
-                phase: 'Pending',
-                containerStatuses: [
-                  { name: 'step', image, state: { waiting } },
-                ],
-              },
-            };
-          }
-          const end = ended.get(name);
-          return {
-            metadata: { name, creationTimestamp: HOURS_AGO },
-            spec: { nodeName: 'n1' },
-            status: {
-              phase: end ? (end.exitCode ? 'Failed' : 'Succeeded') : 'Running',
-              containerStatuses: [
-                {
-                  name: 'step',
-                  state: end ? { terminated: end } : { running: {} },
-                },
-              ],
-            },
-          };
-        }),
+        .map((o) =>
+          podOfJob(o, HOURS_AGO, said.place, ended.get(o.metadata.name)),
+        ),
     endJobs() {
       if (said.place === 'waiting' || said.place === 'no image') return;
       for (const name of going) {

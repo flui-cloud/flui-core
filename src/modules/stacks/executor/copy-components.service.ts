@@ -23,21 +23,22 @@ import {
 } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
-import type { CopyDestination } from '../core/copy-remap.core';
 import {
   inOrder,
   needsOf,
   ownImage,
   revisionOf,
 } from '../core/copy-settle.core';
-import { ChosenVersion, chooseVersions } from '../core/copy-versions.core';
-import type {
-  SnapshotComponent,
-  StackSnapshot,
-} from '../core/stack-snapshot.core';
+import { ChosenVersion } from '../core/copy-versions.core';
+import type { SnapshotComponent } from '../core/stack-snapshot.core';
 import { usesData } from '../data/instance-data.core';
-import type { StackInstanceVersion } from '../entities/stack-instance.entity';
-import type { CopyRows } from './copy-rows.service';
+import {
+  type CopyProgress,
+  type CopyWork,
+  hostsAmong,
+  rowOf,
+  versionsOf,
+} from './copy-work';
 import {
   CannotGoOnError,
   OutOfDateError,
@@ -55,75 +56,12 @@ import {
   nextStep,
 } from './release-step.core';
 
-/** A copy whose rows are recorded, brought to the versions wanted of it. */
-export interface CopyWork {
-  kind: CopyDestination['kind'];
-  snapshot: StackSnapshot;
-  versions: StackInstanceVersion[];
-  rows: CopyRows;
-  /** The copy's address for each public one of the source, in lower case. */
-  addresses?: Record<string, string>;
-  /** When this attempt began. */
-  since: Date;
-  dataCheckedAt?: Date | null;
-  /** Nothing has worked for so long that what is still starting is taken for stuck. */
-  outOfTime?: boolean;
-  /** Aborted as soon as something else is wanted, for what takes long. */
-  stop?: AbortSignal;
-  requestedBy: string | null;
-  /** Makes the place it runs in, or brings it up to date. Once in a run, right before the first release. */
-  beforeRelease: () => Promise<void>;
-  /** Until everything runs again, nobody gets to it from outside. */
-  closeAddresses?: () => Promise<void>;
-  /** Throws once something else is wanted. */
-  assertCurrent: () => Promise<void>;
-  /** What is done to the data around each release. Only a temporary instance has it. */
-  data?: CopyData;
-}
-
-export interface CopyData {
-  /** Flui stopped it for a step, and it starts again whatever it ran. */
-  paused(
-    app: ApplicationEntity,
-    latest: InfrastructureOperationEntity,
-  ): boolean;
-  /** A step changed its data for the version it is released with. */
-  changed(app: ApplicationEntity): boolean;
-  /**
-   * It has steps to run before an update, and all it misses was stopped for
-   * them: what it needs starts again only after they are over.
-   */
-  preparesWithout(component: SnapshotComponent, missing: string[]): boolean;
-  /** All of it runs and still nobody may be let in. */
-  heldBack(): boolean;
-  /** All of it runs on its data: what starts by itself may too, and what nothing needs any more goes. Null once it did. */
-  over(): Promise<string | null>;
-  /** False while something has still to happen before its release. */
-  before(
-    component: SnapshotComponent,
-    app: ApplicationEntity,
-    latest: InfrastructureOperationEntity | null,
-  ): Promise<boolean>;
-  /** It runs. False while something has still to happen before others count on it. */
-  running(
-    component: SnapshotComponent,
-    app: ApplicationEntity,
-  ): Promise<boolean>;
-}
-
-export interface CopyProgress {
-  total: number;
-  running: number;
-  /** Being released now, or started and waiting for a server with room. */
-  moving: number;
-  /** Everything that does not run yet, what waits for others included. */
-  waitingFor: string[];
-  /** Released and not running: it may recover, but not for ever. */
-  unwell: string[];
-}
+export { addressOf, rowOf, versionsOf } from './copy-work';
+export type { CopyData, CopyProgress, CopyWork } from './copy-work';
 
 /** What may be done for a component in this pass, besides looking at it. */
 type May = 'look' | 'prepare' | 'start';
+
 type Outcome = 'running' | 'moving' | 'held' | 'unwell';
 
 const RELEASES = [
@@ -178,21 +116,10 @@ export class CopyComponentsService {
 
     for (const [index, component] of ordered.entries()) {
       const version = versions.get(component.applicationId);
-      const missing = needsOf({ source: component }).filter(
-        (need) =>
-          !running.has(need) &&
-          ordered.slice(0, index).some((c) => c.applicationId === need),
-      );
+      const missing = missingOf(component, ordered.slice(0, index), running);
       let outcome: Outcome = 'held';
       try {
-        // After one could not go on the others are still looked at, and nothing new is started.
-        const may: May = errors.length
-          ? 'look'
-          : !missing.length
-            ? 'start'
-            : work.data?.preparesWithout(component, missing)
-              ? 'prepare'
-              : 'look';
+        const may = mayDo(work, component, missing, errors.length > 0);
         outcome = await this.advanceOne(work, component, version, may, place);
       } catch (error) {
         const known = ofComponent(error, component.label);
@@ -200,19 +127,9 @@ export class CopyComponentsService {
         errors.push(known);
       }
       if (outcome === 'running') running.add(component.applicationId);
-      else {
-        progress.waitingFor.push(component.label);
-        if (outcome === 'moving') progress.moving++;
-        if (outcome === 'unwell') progress.unwell.push(component.label);
-      }
+      else addWaiting(progress, component, outcome);
     }
-    if (errors.length) {
-      throw (
-        errors.find((e) => e instanceof UncertainDataError) ??
-        errors.find((e) => e instanceof CannotGoOnError) ??
-        errors[0]
-      );
-    }
+    if (errors.length) throw worstOf(errors);
     progress.running = running.size;
     await this.finishInstalls(work, running);
     return progress;
@@ -319,19 +236,10 @@ export class CopyComponentsService {
     );
     switch (step.do) {
       case 'done':
-        return !work.data || (await work.data.running(component, app))
-          ? 'running'
-          : 'moving';
+        return this.released(work, component, app);
       case 'failed': {
         this.logger.warn(`${app.slug} was not released: ${step.reason}`);
-        const reason = becauseOf(app, whyNotReleased(step.reason));
-        if (work.data?.changed(app)) {
-          throw new StepFailedError(
-            component.label,
-            `Its data was prepared for this version, and then it did not start. ${reason} The version before is not started again on data that changed. Try again and confirm that the data is good, create the data again, or remove this temporary instance.`,
-          );
-        }
-        throw new CannotGoOnError(reason, component.label);
+        throw notReleased(work, component, app, step.reason);
       }
       case 'release': {
         if (may === 'look') return 'held';
@@ -355,6 +263,14 @@ export class CopyComponentsService {
       default:
         return isUnwell(app, latest) ? 'unwell' : 'moving';
     }
+  }
+
+  private async released(
+    { data }: CopyWork,
+    component: SnapshotComponent,
+    app: ApplicationEntity,
+  ): Promise<Outcome> {
+    return !data || (await data.running(component, app)) ? 'running' : 'moving';
   }
 
   private async release(
@@ -467,59 +383,59 @@ export class CopyComponentsService {
   }
 }
 
+const missingOf = (
+  component: SnapshotComponent,
+  before: SnapshotComponent[],
+  running: Set<string>,
+): string[] =>
+  needsOf({ source: component }).filter(
+    (need) =>
+      !running.has(need) && before.some((c) => c.applicationId === need),
+  );
+
+/** After one could not go on the others are still looked at, and nothing new is started. */
+function mayDo(
+  { data }: CopyWork,
+  component: SnapshotComponent,
+  missing: string[],
+  isStuck: boolean,
+): May {
+  if (isStuck) return 'look';
+  if (!missing.length) return 'start';
+  return data?.preparesWithout(component, missing) ? 'prepare' : 'look';
+}
+
+function addWaiting(
+  progress: CopyProgress,
+  { label }: SnapshotComponent,
+  outcome: Outcome,
+): void {
+  progress.waitingFor.push(label);
+  if (outcome === 'moving') progress.moving++;
+  if (outcome === 'unwell') progress.unwell.push(label);
+}
+
+const worstOf = (errors: unknown[]): unknown =>
+  errors.find((e) => e instanceof UncertainDataError) ??
+  errors.find((e) => e instanceof CannotGoOnError) ??
+  errors[0];
+
+function notReleased(
+  { data }: CopyWork,
+  { label }: SnapshotComponent,
+  app: ApplicationEntity,
+  why: string,
+): Error {
+  const reason = becauseOf(app, whyNotReleased(why));
+  if (!data?.changed(app)) return new CannotGoOnError(reason, label);
+  return new StepFailedError(
+    label,
+    `Its data was prepared for this version, and then it did not start. ${reason} The version before is not started again on data that changed. Try again and confirm that the data is good, create the data again, or remove this temporary instance.`,
+  );
+}
+
 const isInFlight = ({ status }: InfrastructureOperationEntity): boolean =>
   status === OperationStatus.PENDING || status === OperationStatus.IN_PROGRESS;
-
-export function versionsOf({
-  snapshot,
-  versions,
-}: CopyWork): Map<string, ChosenVersion> {
-  const chosen = chooseVersions(snapshot, versions);
-  const [refused] = chosen.refused;
-  if (refused) throw new CannotGoOnError(refused.reason, refused.component);
-  const unbuilt = chosen.versions.find((v) => !v.image);
-  if (unbuilt) {
-    throw new CannotGoOnError('Its version is not built.', unbuilt.component);
-  }
-  return new Map(chosen.versions.map((v) => [v.applicationId, v]));
-}
-
-/** Where each of them will answer: at the root of its host, when it is there. */
-function hostsAmong(
-  parts: SnapshotComponent[],
-  work: CopyWork,
-): Record<string, string> {
-  const hosts = parts.flatMap((part) => {
-    const at = addressOf(part, work);
-    return at ? [[rowOf(part, work).id, at.host]] : [];
-  });
-  return Object.fromEntries(hosts);
-}
-
-/** The one nearest to the root of its host. Null for what has none, or none yet. */
-export function addressOf(
-  { addresses }: SnapshotComponent,
-  work: Pick<CopyWork, 'addresses'>,
-): { host: string; path: string } | null {
-  const [first] = [...addresses].sort((a, b) => a.path.length - b.path.length);
-  const host = first && work.addresses?.[first.host.toLowerCase()];
-  return host ? { host, path: first.path } : null;
-}
-
-export function rowOf(
-  { name, label }: SnapshotComponent,
-  { kind, rows }: CopyWork,
-): ApplicationEntity {
-  const called = kind === 'instance' ? name : label;
-  const row = rows.applications.find((a) => a.componentName === called);
-  if (!row) {
-    throw new CannotGoOnError(
-      'It was removed from this copy. Make another one to have it again.',
-      label,
-    );
-  }
-  return row;
-}
 
 /** With the likely reason, when nobody said what to put where the source has a secret of its own. */
 function becauseOf({ env }: ApplicationEntity, reason: string): string {

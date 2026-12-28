@@ -11,10 +11,8 @@ import { InfrastructureOperationEntity } from '../../infrastructure/servers/enti
 import { MemoryRepository } from '../../sandbox/testing/memory-repository';
 import { ComponentRepositoryService } from '../data/component-repository.service';
 import { DefinitionsService } from '../data/definitions/definitions.service';
-import { InstanceDataService } from '../data/instance-data.service';
 import { InstanceJobsService } from '../data/instance-jobs.service';
 import { InstancePauseService } from '../data/instance-pause.service';
-import { InstanceSavesService } from '../data/instance-saves.service';
 import { InstanceSchedulesService } from '../data/instance-schedules.service';
 import { InstanceVolumesService } from '../data/instance-volumes.service';
 import { AskingPersonService } from '../data/real/asking-person.service';
@@ -23,16 +21,15 @@ import { FreshBackupsService } from '../data/real/fresh-backups.service';
 import { OpenStopsService } from '../data/real/open-stops.service';
 import { OriginalStopCheckService } from '../data/real/original-stop-check.service';
 import { OriginalStopService } from '../data/real/original-stop.service';
-import { RealCopyService } from '../data/real/real-copy.service';
-import { RealDataCheckService } from '../data/real/real-data-check.service';
-import { RealDataService } from '../data/real/real-data.service';
 import { ArchiveWayService } from '../data/restored/archive-way.service';
-import { RestoredDataService } from '../data/restored/restored-data.service';
 import { StepPlansService } from '../data/step-plans.service';
-import { StepRunnerService } from '../data/step-runner.service';
 import { CopyComponentsService } from '../executor/copy-components.service';
 import { STACK_ID } from './stack-copy-world';
+import { wireRealDataCheck } from './wire-real-data-check';
 import type { StackCopyReader } from '../services/stack-copy-reader.service';
+import { wireRealCopy, wireRestoredData } from './wire-copies';
+import { wireInstanceData, wireStepRunner } from './wire-data';
+import { codes } from './copy-note-words';
 
 /** What works on the data of a copy, temporary or not, over the parts of a test's world. */
 export function dataServices({
@@ -167,7 +164,7 @@ export function dataServices({
     } as never,
   );
   Object.assign(archives, { addressesOf: async () => backups.answers });
-  const restored = new RestoredDataService(
+  const restored = wireRestoredData(
     mortal('k8s', k8s) as never,
     stepJobs,
     person,
@@ -280,7 +277,7 @@ export function dataServices({
     mortal('k8s', k8s) as never,
     stopCheck,
   );
-  const copier = new RealCopyService(
+  const copier = wireRealCopy(
     mortal('k8s', k8s) as never,
     encryption as never,
     {
@@ -302,7 +299,7 @@ export function dataServices({
     engines as never,
     fresh,
   );
-  const runner = new StepRunnerService(
+  const runner = wireStepRunner(
     stepJobs,
     copier,
     new ComponentRepositoryService(
@@ -371,36 +368,25 @@ export function dataServices({
     }),
     encryption as never,
   );
-  const data = new InstanceDataService(
-    mortal('installs', repository(CatalogInstallEntity)) as never,
-    repository(ClusterEntity) as never,
+  const data = wireInstanceData({
+    installs: mortal('installs', repository(CatalogInstallEntity)) as never,
+    applications: repository(ApplicationEntity) as never,
+    clusters: repository(ClusterEntity) as never,
     components,
     plans,
     runner,
-    stepJobs,
+    jobs: stepJobs,
     pauses,
     volumes,
-    new InstanceSavesService(components, runner, pauses, volumes),
-    new RealDataService(
-      repository(ApplicationEntity) as never,
-      repository(ClusterEntity) as never,
-      person,
-      copier,
-      runner,
-      stepJobs,
-      pauses,
-      volumes,
-      encryption as never,
-      fromBackups,
-      fresh,
-      stops,
-    ),
-    copier,
-    encryption as never,
+    person,
+    copies: copier,
+    encryption: encryption as never,
+    backups: fromBackups,
+    fresh,
     definitions,
     stops,
-  );
-  const realData = new RealDataCheckService(
+  });
+  const realData = wireRealDataCheck(
     repository(ApplicationEntity) as never,
     repository(ClusterEntity) as never,
     {
@@ -437,6 +423,7 @@ export function dataServices({
     fromBackups,
     stopCheck,
   );
+  codes(realData, 'foresee');
   return {
     data,
     realData,

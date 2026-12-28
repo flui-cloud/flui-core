@@ -1,34 +1,16 @@
-import { randomBytes } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
-import { repositoryOf } from '../../../../common/utils/image-repository';
 import type { ApplicationEntity } from '../../../applications/entities/application.entity';
 import type { BackupArtifactEntity } from '../../../backups/entities/backup-artifact.entity';
-import type { BackupDestinationEntity } from '../../../backups/entities/backup-destination.entity';
-import { ArtifactLocationState } from '../../../backups/enums/artifact-location-state.enum';
-import type { BackupOrigin } from '../../../backups/services/backup-origin.service';
-import { BackupEngineClass } from '../../../backups/enums/backup-engine-class.enum';
 import { BackupArtifactRepository } from '../../../backups/repositories/backup-artifact.repository';
 import { BackupDestinationRepository } from '../../../backups/repositories/backup-destination.repository';
-import { ContinuousBackupEngineRegistry } from '../../../backups/services/continuous-backup-engine.registry';
 import type { ContinuousBackupEngine } from '../../../backups/services/continuous-backup-engine.interface';
-import {
-  DumpTarget,
-  dumpTargetOf,
-} from '../../../backups/services/dump-target.util';
-import { DumpFamily } from '../../../backups/services/logical-dump.util';
-import { contentsOf } from '../../../backups/utils/backup-contents.util';
+import { dumpTargetOf } from '../../../backups/services/dump-target.util';
 import {
   assertTargetFitsArtifact,
   parseNewestArchived,
 } from '../../../backups/utils/db-restore-checks.util';
-import {
-  imageServerVersion,
-  serverMajor,
-} from '../../../backups/utils/engine-version.util';
-import { isBehindFerretDb } from '../../../backups/utils/restore-entry.util';
 import { DATA_JOB_LABEL } from '../../../infrastructure/egress/egress-policy.core';
 import { KubernetesService } from '../../../infrastructure/shared/services/kubernetes.service';
-import { resolveRestoreIdentities } from '../../../backups/utils/db-restore-identities.util';
 import {
   buildCopyWayIn,
   copyWayInName,
@@ -37,81 +19,37 @@ import {
 import { CannotGoOnError } from '../../executor/executor-errors';
 import { InstanceJobsService, statusOf } from '../instance-jobs.service';
 import { AskingPersonService } from '../real/asking-person.service';
-import type { CopyJob } from '../real/copy-scripts.core';
 import { assertSpaceOf, removeCopy } from '../real/copy-traces';
-import { giveToJob, makeCopySpace } from './copy-space';
-import type { RealDataRequest } from '../real/real-data.core';
 import { saidIn } from '../real/engines/engine-copy';
-import { volumeBytesOf } from '../real/real-data.core';
 import { jobName } from '../step-job.core';
 import { engineOf, familyOf } from '../step-scripts.core';
-import { ArchiveWay, ArchiveWayService } from './archive-way.service';
-import { RestoredJob, restoredObjects } from './restored-job.core';
 import {
-  DumpFacts,
+  type BringBackup,
+  type ChosenBackup,
+  STORAGE_GONE,
+  isAvailable,
+  isStored,
+  ownerOf,
+  placeOf,
+} from './chosen-backup.core';
+import { RestoredJobsService } from './restored-jobs.service';
+import { giveToJob, makeCopySpace } from './copy-space';
+import { ArchiveWay, ArchiveWayService } from './archive-way.service';
+import { restoredObjects } from './restored-job.core';
+import {
   ENDED_UNSEEN,
   NOTHING_AFTER,
   UNKNOWN_AFTER,
-  baseEnv,
-  baseFiles,
-  dumpEnv,
-  dumpFetches,
-  dumpFiles,
-  layDown,
   whyNotRestored,
 } from './restored-scripts.core';
 
-const STORAGE_GONE = 'The storage of this backup was removed.';
+export { imageFrom, isStored } from './chosen-backup.core';
+export type { BringBackup, ChosenBackup } from './chosen-backup.core';
 
 type Named = { name: string };
 
-const GIB = 1024 ** 3;
-/** Set aside for a backup whose size nobody knows: as much as any container may take. */
-const MOST_UNMEASURED = 8 * GIB;
 /** A job stays for a day once it is over, so one that is missing after this was there. */
 const ENDED_KEPT_MS = 20 * 3600 * 1000;
-/** Where a highly available PostgreSQL keeps its data, which has no volume of the application. */
-const POSTGRES_VOLUME = '/var/lib/postgresql/data';
-
-/** Which backup, once and for all: it is written down before anything is read. */
-export interface ChosenBackup {
-  artifactId: string;
-  destinationId: string;
-  /** When it was taken. */
-  takenAt: string;
-  /** The moment it is brought forward to; without one, the data is as it was saved. */
-  at?: string;
-}
-
-export interface BringBackup {
-  /** Of the cluster of the copy, which is where it is loaded from. */
-  kubeconfig: string;
-  /**
-   * Written down before the first call, with the time it was: the same one
-   * picks up what an API that died left going.
-   */
-  run: {
-    id: string;
-    since: string;
-    /** The space it runs in: the one of the original, or for one on another cluster a space of its own. */
-    place?: string;
-  };
-  chosen: ChosenBackup;
-  source: ApplicationEntity;
-  asked: Pick<RealDataRequest, 'by' | 'keyId'>;
-  to: {
-    projectId: string;
-    clusterId: string;
-    namespace: string;
-    /** The database of the instance: it takes what its label finds, on its own port. */
-    app: ApplicationEntity;
-    into: CopyJob['into'];
-    mostBytes: number;
-    own?: CopyJob['own'];
-  };
-  /** Asked before anything is written, so that a worker that was overtaken starts nothing. */
-  assertCurrent: () => Promise<void>;
-}
 
 /**
  * Brings what a backup holds into the database of a copy. The job runs next to
@@ -128,8 +66,8 @@ export class RestoredDataService {
     private readonly person: AskingPersonService,
     private readonly artifacts: BackupArtifactRepository,
     private readonly destinations: BackupDestinationRepository,
-    private readonly engines: ContinuousBackupEngineRegistry,
     private readonly archives: ArchiveWayService,
+    private readonly made: RestoredJobsService,
   ) {}
 
   /** Every backup of this database that can still be read, the newest first: what can be chosen, and nothing else. */
@@ -171,10 +109,11 @@ export class RestoredDataService {
       : // As they are shown, which is without the last digits the database has of their time.
         (await this.backupsOf(source.id)).find((a) => !at || a.createdAt <= at);
     if (!artifact || ownerOf(artifact) !== source.id) {
+      const until = at ? ' from before the moment you chose' : '';
       throw new CannotGoOnError(
         artifactId
           ? 'There is no such backup of this database.'
-          : `There is no backup of this database${at ? ' from before the moment you chose' : ''} that can still be read.`,
+          : `There is no backup of this database${until} that can still be read.`,
       );
     }
     if (!isStored(artifact)) {
@@ -183,7 +122,7 @@ export class RestoredDataService {
       );
     }
     const { destinationId } = artifact.locations.find(isAvailable);
-    const engine = this.engineFor(artifact, source);
+    const engine = this.made.engineFor(artifact, source);
     try {
       assertTargetFitsArtifact(artifact, at ?? null, engine.pointInTime);
     } catch (error) {
@@ -267,7 +206,7 @@ export class RestoredDataService {
   private async start(ask: BringBackup): Promise<void> {
     const { kubeconfig, run, to } = ask;
     await this.assertMayCopy(ask);
-    const { secret, job } = restoredObjects(await this.jobFor(ask));
+    const { secret, job } = restoredObjects(await this.made.jobFor(ask));
     if (isCopySpace(placeOf(ask))) await this.openSpace(ask);
     await ask.assertCurrent();
     await this.k8s.applyManifest(
@@ -327,7 +266,7 @@ export class RestoredDataService {
     );
     if (there) return;
     await this.assertMayCopy(ask);
-    const { secret } = restoredObjects(await this.jobFor(ask));
+    const { secret } = restoredObjects(await this.made.jobFor(ask));
     await ask.assertCurrent();
     if (isCopySpace(placeOf(ask))) {
       await assertSpaceOf(this.k8s, kubeconfig, placeOf(ask), run.id);
@@ -337,188 +276,6 @@ export class RestoredDataService {
       namespace: placeOf(ask),
       secret,
     });
-  }
-
-  private async jobFor(ask: BringBackup): Promise<RestoredJob> {
-    const { kubeconfig, run, chosen, source, to } = ask;
-    const artifact = await this.artifacts.findArtifact(chosen.artifactId);
-    const destination = await this.destinations.findById(chosen.destinationId);
-    if (!artifact?.engineRef || ownerOf(artifact) !== source.id) {
-      throw new CannotGoOnError(
-        'The backup that was chosen is no longer there. Choose another one.',
-      );
-    }
-    if (!destination) {
-      throw new CannotGoOnError(STORAGE_GONE);
-    }
-    const engine = this.engineFor(artifact, source);
-    const family = familyOf(engineOf(source));
-    if (!family) {
-      throw new CannotGoOnError('Flui cannot load the backups of this engine.');
-    }
-    const copy: CopyJob = {
-      id: run.id,
-      into: to.into,
-      mostBytes: to.mostBytes,
-      own: to.own,
-      ha: !!source.databaseHa,
-    };
-    const namespace = placeOf(ask);
-    const isAway = isCopySpace(namespace);
-    // Away from the original nothing is asked of it: it may be stopped, or its cluster off.
-    const beside = isAway ? to.app : source;
-    const installed = installedImage(beside);
-    if (!installed) {
-      throw new CannotGoOnError(
-        'Flui does not know which image the original was installed with, so it cannot open this backup.',
-      );
-    }
-    const running = await dumpTargetOf(
-      this.k8s,
-      kubeconfig,
-      beside,
-      family,
-    ).catch(() => null);
-    const facts = factsOf(artifact, source, family);
-    const common = {
-      run: run.id,
-      namespace,
-      // The servers of a highly available one run an image that opens no backup.
-      image: imageFrom(
-        // A dump is read by the tools of the server it goes into; only the files of a server need one like it.
-        isAway && !engine.dumpReader && artifact,
-        (!beside.databaseHa && running?.image) || installed,
-      ),
-      imagePullSecrets: running?.imagePullSecrets ?? [],
-      tolerations: running?.tolerations ?? [],
-    };
-    if (engine.dumpReader) {
-      const reader = await engine.dumpReader({
-        sourceAppId: source.id,
-        engineRef: artifact.engineRef,
-        destination,
-      });
-      const hasDescription = !!reader.FLUI_REMOTE_DATABASE;
-      const held = { ...facts, hasDescription };
-      return {
-        ...common,
-        fetches: dumpFetches(family, held),
-        files: dumpFiles(family, copy, held),
-        env: dumpEnv(copy, facts),
-        reader,
-      };
-    }
-    const { needs, asks } = await this.roomToOpen(
-      source,
-      isAway ? null : running,
-      facts.bytes ?? 0,
-      artifact.manifestSummary?.origin,
-    );
-    return {
-      ...common,
-      ...this.opened(family, common.image),
-      files: baseFiles(family, copy),
-      env: {
-        ...baseEnv(family, copy, facts, randomBytes(18).toString('hex')),
-        FLUI_SCRATCH_KB: String(Math.ceil(needs / 1024)),
-      },
-      reader: this.baseReader(engine, artifact, destination, source.id, chosen),
-      scratch: {
-        asks,
-        most: Math.max(needs, volumeBytesOf(source.volumes)) * 2 + GIB,
-      },
-    };
-  }
-
-  /**
-   * What the original takes, now or when the backup was taken, and the changes
-   * replayed on it. All of its volume when nobody measured it: that much is
-   * looked for on the server, but no server is asked to set it aside.
-   */
-  private async roomToOpen(
-    source: ApplicationEntity,
-    running: DumpTarget | null,
-    bytes: number,
-    was: BackupOrigin = {},
-  ): Promise<{ needs: number; asks: number }> {
-    const folders = (source.volumes ?? [])
-      .map((v) => v.mountPath)
-      .filter(Boolean);
-    const used = running
-      ? await this.k8s
-          .execInPod(
-            running.kubeconfig,
-            running.namespace,
-            running.labelSelector,
-            running.container,
-            [
-              'sh',
-              '-c',
-              'du -skc "$@" 2>/dev/null | tail -n 1 | cut -f 1',
-              'sh',
-              ...(folders.length ? folders : [POSTGRES_VOLUME]),
-            ],
-          )
-          .then((out) => Number.parseInt(out, 10) * 1024 || 0)
-          .catch(() => 0)
-      : 0;
-    const measured = used || was.usedBytes || 0;
-    const known =
-      measured || was.volumeBytes || volumeBytesOf(source.volumes) || 10 * GIB;
-    const needs = Math.max(known, bytes) + GIB;
-    return { needs, asks: measured ? needs : Math.min(needs, MOST_UNMEASURED) };
-  }
-
-  /** What lays the files of a base down: the image of the database itself, or its companion. */
-  private opened(family: DumpFamily, image: string) {
-    return family.name === 'postgres'
-      ? { before: { image, command: layDown('flui-entrypoint.sh true') } }
-      : {
-          before: {
-            image: process.env.MARIADB_SHIPPER_IMAGE?.trim(),
-            command: layDown('/usr/local/bin/restore.sh'),
-          },
-        };
-  }
-
-  private baseReader(
-    engine: ContinuousBackupEngine,
-    artifact: BackupArtifactEntity,
-    destination: BackupDestinationEntity,
-    sourceId: string,
-    { at }: ChosenBackup,
-  ): Record<string, string> {
-    const summary = artifact.manifestSummary ?? {};
-    return engine.buildRestoreEnv(
-      sourceId,
-      destination,
-      at ? new Date(at) : undefined,
-      at ? undefined : artifact.engineRef,
-      summary.generation as string | undefined,
-      summary,
-    );
-  }
-
-  private engineFor(
-    artifact: BackupArtifactEntity,
-    source: ApplicationEntity,
-  ): ContinuousBackupEngine {
-    if (isBehindFerretDb(installedImage(source))) {
-      throw new CannotGoOnError(
-        'Flui cannot load a backup of the PostgreSQL behind FerretDB into another one.',
-      );
-    }
-    // Those from before the engine was written down are all of PostgreSQL.
-    const family = familyOf(engineOf(source))?.name;
-    if (!(artifact.engine ?? 'postgres').startsWith(`${family}`)) {
-      throw new CannotGoOnError(
-        'This backup is of another kind of database than the original is now.',
-      );
-    }
-    const engine = this.engines.forEngine(artifact.engine);
-    const problem = engine.restoreProblem?.();
-    if (problem) throw new CannotGoOnError(problem);
-    return engine;
   }
 
   /**
@@ -580,79 +337,4 @@ export class RestoredDataService {
       .getPodLogs(kubeconfig, pod.metadata.name, placeOf(ask), container, 200)
       .catch(() => '');
   }
-}
-
-const placeOf = ({
-  run,
-  source,
-}: Pick<BringBackup, 'run' | 'source'>): string =>
-  run.place ?? source.k8sNamespace;
-
-const isAvailable = ({ state }: { state: string }): boolean =>
-  state === ArtifactLocationState.AVAILABLE;
-
-/** Whether it can still be read, there or anywhere. */
-export const isStored = (
-  { locations, metadata }: BackupArtifactEntity,
-  destinationId?: string,
-): boolean =>
-  !metadata?.plaintextRetiredAt &&
-  !!locations?.some(
-    (l) =>
-      isAvailable(l) && (!destinationId || l.destinationId === destinationId),
-  );
-
-const installedImage = ({
-  imageRef,
-  sourceConfig,
-}: ApplicationEntity): string | undefined =>
-  imageRef ||
-  (sourceConfig?.type === 'docker_image' ? sourceConfig.imageRef : undefined);
-
-/**
- * What opens it: the image its server ran, when the copy runs one of the same
- * repository and so can download it, and otherwise that of the copy.
- */
-export const imageFrom = (
-  artifact: Pick<BackupArtifactEntity, 'manifestSummary'> | false,
-  beside: string,
-): string => {
-  const { image } = (artifact && artifact.manifestSummary?.origin) || {};
-  return image && repositoryOf(image) === repositoryOf(beside) ? image : beside;
-};
-
-const ownerOf = (artifact: BackupArtifactEntity): unknown =>
-  artifact.engineClass === BackupEngineClass.DATABASE
-    ? artifact.manifestSummary?.applicationId
-    : undefined;
-
-function factsOf(
-  artifact: BackupArtifactEntity,
-  source: ApplicationEntity,
-  family: DumpFamily,
-): DumpFacts {
-  const summary = artifact.manifestSummary ?? {};
-  const { user, database } = resolveRestoreIdentities(
-    source,
-    summary,
-    source.id,
-  );
-  const contents = contentsOf(summary);
-  const declared =
-    source.env?.find((e) =>
-      (family.name === 'postgres'
-        ? ['POSTGRES_DB']
-        : ['MARIADB_DATABASE', 'MYSQL_DATABASE']
-      ).includes(e.name),
-    )?.value ?? database;
-  return {
-    user,
-    declared,
-    database: contents?.database ?? database,
-    bytes: contents?.bytes ?? null,
-    major:
-      serverMajor(
-        artifact.engineVersion ?? imageServerVersion(installedImage(source)),
-      )?.toString() ?? null,
-  };
 }

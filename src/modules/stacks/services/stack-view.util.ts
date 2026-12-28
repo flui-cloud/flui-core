@@ -1,6 +1,8 @@
-import { EntityManager, In, IsNull } from 'typeorm';
+import { EntityManager, In, IsNull, Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
+import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { installIdOf } from '../../applications/services/application-grouping.core';
+import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.entity';
 import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
 import {
@@ -52,6 +54,22 @@ export async function stacksHolding(
       return stack ? [[app.id, stack] as const] : [];
     }),
   );
+}
+
+/** The permanent applications somebody may read that go by this name, or by this short name. */
+export async function readableCalled(
+  apps: Repository<ApplicationEntity>,
+  access: ApplicationAccessService,
+  user: AuthenticatedUser,
+  ref: string,
+): Promise<ApplicationEntity[]> {
+  const found = await apps.find({
+    where: [
+      { name: ref, stackInstanceId: IsNull(), deletedAt: IsNull() },
+      { slug: ref, stackInstanceId: IsNull(), deletedAt: IsNull() },
+    ],
+  });
+  return access.filterReadable(user, found);
 }
 
 function componentDto(

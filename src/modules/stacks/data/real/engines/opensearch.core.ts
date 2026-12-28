@@ -1,5 +1,6 @@
 import { FILES } from '../../step-scripts.core';
 import type { CopyEngine } from './copy-engine.core';
+import { noteOf } from '../../../core/copy-notes.core';
 
 /**
  * Read and written again document by document. With half a processor for the
@@ -396,9 +397,18 @@ export const OPENSEARCH: CopyEngine = {
       ? { user: 'admin', database: 'opensearch', password }
       : null;
   },
-  notes: [
-    `Of OpenSearch, up to ${MOST}, the indexes are copied with their mappings, aliases and documents, together with its stored scripts, pipelines and templates. Its users, roles, dashboards and policies are not. What was written but not yet searchable when the copy began is left out.`,
-    'Scripts, pipelines and templates are copied as they are written, so a password or a key somebody typed into one is in the copy too.',
-    'Documents of more than 250 KB are read slowly, 1 to 2 MB a second, so that the original keeps memory for everybody else. It can still refuse a request now and then while they are read.',
+  noted: [
+    noteOf(
+      'what_is_copied',
+      `Of OpenSearch, up to ${MOST}, the indexes are copied with their mappings, aliases and documents, together with its stored scripts, pipelines and templates. Its users, roles, dashboards and policies are not. What was written but not yet searchable when the copy began is left out.`,
+    ),
+    noteOf(
+      'secrets_in_copy',
+      'Scripts, pipelines and templates are copied as they are written, so a password or a key somebody typed into one is in the copy too.',
+    ),
+    noteOf(
+      'original_slowed',
+      'Documents of more than 250 KB are read slowly, 1 to 2 MB a second, so that the original keeps memory for everybody else. It can still refuse a request now and then while they are read.',
+    ),
   ],
 };

@@ -12,6 +12,7 @@ import { KAFKA_SCRIPT } from './kafka-script.core';
 import { NATS_COPY } from './nats.core';
 import { NATS_SCRIPT } from './nats-script.core';
 import { OPENBAO_COPY } from './openbao.core';
+import { codedWords } from '../../../testing/copy-note-words';
 
 const GIB = 1024 ** 3;
 const STACK = { components: [], installs: [] };
@@ -543,7 +544,7 @@ print(json.dumps(fetched(Source(), [Reading(('t', 0), 0, 9, [])], 0)['t', 0][0].
         '100\t__consumer_offsets-0/\n2048\torders-0/\n999\taudit-0/\n7\tconnect-configs-0/',
       );
       expect(facts.bytes).toBe(2 * 1024 ** 2);
-      const said = facts.notes.join('\n');
+      const said = codedWords(facts.noted).join('\n');
       expect(said).toContain('up to 1,200 messages in 1 topic,');
       expect(said).toMatch(/email is sent, charges are made/);
       expect(said).toMatch(/time it arrives.*: audit\./);
@@ -819,14 +820,14 @@ describe('how NATS is looked at', () => {
     });
 
   it('says how much there is and what stays behind', async () => {
-    const { notes, bytes } = await look([
+    const { noted, bytes } = await look([
       stream('orders'),
       stream('ticks', { storage: 'memory' }),
     ]);
     expect(bytes).toBe(1000);
-    expect(notes.join('\n')).toMatch(/5 messages in 1 stream,/);
-    expect(notes.join('\n')).toMatch(/in memory only: ticks\./);
-    expect(notes.join('\n')).toMatch(/1 stream of other accounts/);
+    expect(codedWords(noted).join('\n')).toMatch(/5 messages in 1 stream,/);
+    expect(codedWords(noted).join('\n')).toMatch(/in memory only: ticks\./);
+    expect(codedWords(noted).join('\n')).toMatch(/1 stream of other accounts/);
   });
 
   it.each([
@@ -905,6 +906,7 @@ describe('how OpenBao is copied', () => {
     const kept = new Map<string, Array<{ data?: string; gone?: true }>>();
     const rules = new Map<string, string>();
     const reached = new Map<string, number>();
+    const inner: string[] = [];
     const detailed = { on: true, denied: '' };
     const reachedBy = (name: string) =>
       reached.get(name) ?? kept.get(name)?.length ?? 0;
@@ -929,6 +931,7 @@ describe('how OpenBao is copied', () => {
           return end(200, JSON.stringify({ sealed, initialized: true }));
         if (req.headers['x-vault-token'] !== token) return end(403);
         if (path === 'sys/mounts') return data(mounts);
+        if (path === 'sys/namespaces') return data({ keys: inner });
         if (path === 'sys/policies/acl')
           return data({ keys: [...rules.keys()] });
         const [, rule] = /^sys\/policies\/acl\/(.+)$/.exec(path) ?? [];
@@ -1000,7 +1003,7 @@ describe('how OpenBao is copied', () => {
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     open.push(server);
     const { port } = server.address() as AddressInfo;
-    return { port, kept, rules, asked, reached, detailed };
+    return { port, kept, rules, asked, reached, inner, detailed };
   };
   const open: Server[] = [];
   afterEach(() => open.splice(0).forEach((s) => s.close()));
@@ -1093,15 +1096,19 @@ describe('how OpenBao is copied', () => {
 
   it('is looked at without asking for any secret, and says what stays behind', async () => {
     const from = await original();
-    const { notes, bytes, tells } = await look(from.port);
+    const { noted, bytes, tells } = await look(from.port);
     expect(bytes).toBe(2 * 1024 ** 2);
     expect(from.asked.join('\n')).not.toMatch(/secret\/data/);
-    expect(notes.join('\n')).toMatch(/1 secret of the original/);
-    expect(notes.join('\n')).toMatch(
+    expect(codedWords(noted).join('\n')).toMatch(/1 secret of the original/);
+    expect(codedWords(noted).join('\n')).toMatch(
       /in other systems.*: database \(database\)/,
     );
-    expect(notes.join('\n')).not.toMatch(/exact/i);
+    expect(codedWords(noted).join('\n')).not.toMatch(/exact/i);
     expect(JSON.stringify(tells)).not.toContain('old');
+    from.inner.push('team-a/');
+    expect(codedWords((await look(from.port)).noted).pop()).toBe(
+      'it has 1 namespace inside, and what is in it is not copied.',
+    );
   });
 
   it.each([true, false])(

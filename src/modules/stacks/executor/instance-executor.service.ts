@@ -1,28 +1,13 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
-import { EntityManager, In } from 'typeorm';
-import { ApplicationStatus } from '../../applications/enums/application-status.enum';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { SILENT_WORKER_MS, waitsForRoom } from '../core/instance-room.core';
-import {
-  CopyAnswers,
-  CopyDestination,
-  sharedServices,
-} from '../core/copy-remap.core';
+import { CopyAnswers } from '../core/copy-remap.core';
 import {
   StackInstanceState,
-  WANTED_STATES,
   isWanted,
 } from '../core/stack-instance-state.core';
-import {
-  chosenNetwork,
-  opensToAnybody,
-  realDataNeverCame,
-} from '../core/instance-settings.core';
 import type { StackSnapshot } from '../core/stack-snapshot.core';
-import {
-  StackInstanceEntity,
-  StackInstanceOrigin,
-} from '../entities/stack-instance.entity';
+import { StackInstanceEntity } from '../entities/stack-instance.entity';
 import {
   HeldInstance,
   StackInstancesRepository,
@@ -30,18 +15,18 @@ import {
 import { DataHolder, holderOfInstance } from '../data/data-holder';
 import { InstanceDataService } from '../data/instance-data.service';
 import { InstanceDiskService } from '../services/instance-disk.service';
-import { InstanceSpaceService } from '../services/instance-space.service';
 import { StackCopyService } from '../services/stack-copy.service';
 import { hasSleepWork } from '../sleep/instance-sleep.core';
 import { isToldToGo } from '../last-backup/last-backup.core';
 import { PreviewLeavingService } from '../last-backup/preview-leaving.service';
 import { InstanceSleeperService } from '../sleep/instance-sleeper.service';
+import { InstanceMakingService } from './instance-making.service';
 import {
   CopyComponentsService,
   CopyProgress,
   CopyWork,
 } from './copy-components.service';
-import { CopyRows, CopyRowsService } from './copy-rows.service';
+import { CopyRowsService } from './copy-rows.service';
 import {
   CannotGoOnError,
   OutOfDateError,
@@ -86,9 +71,9 @@ export class InstanceExecutorService {
     private readonly attempts: InstanceAttemptsService,
     private readonly copies: StackCopyService,
     private readonly rows: CopyRowsService,
+    private readonly making: InstanceMakingService,
     private readonly components: CopyComponentsService,
     private readonly data: InstanceDataService,
-    private readonly space: InstanceSpaceService,
     private readonly disk: InstanceDiskService,
     private readonly encryption: EncryptionService,
     private readonly sleeper: InstanceSleeperService,
@@ -204,7 +189,7 @@ export class InstanceExecutorService {
     attempt: Attempt,
     stop: AbortSignal,
   ): Promise<PassOutcome> {
-    const rows = await this.recorded(held, instance, snapshot, answers);
+    const rows = await this.making.recorded(held, instance, snapshot, answers);
     let placed: Promise<void> | null = null;
     const work: CopyWork = {
       kind: 'instance',
@@ -219,7 +204,7 @@ export class InstanceExecutorService {
       requestedBy: instance.requestedBy,
       closeAddresses: () => this.addresses?.close(instance),
       beforeRelease: () =>
-        (placed ??= this.place(held, instance, snapshot, answers)),
+        (placed ??= this.making.place(held, instance, snapshot, answers)),
       assertCurrent: () => this.assertCurrent(held),
     };
     // Whatever it throws ends the pass here, before anything has an address.
@@ -266,123 +251,6 @@ export class InstanceExecutorService {
     await this.move(held, StackInstanceState.READY);
     await this.attempts.close(attempt);
     return done(StackInstanceState.READY);
-  }
-
-  /** What it is made of: recorded in one go the first time, and from then on only read. */
-  private async recorded(
-    held: HeldInstance,
-    instance: StackInstanceEntity,
-    snapshot: StackSnapshot,
-    answers: CopyAnswers,
-  ): Promise<CopyRows> {
-    const known = await this.rows.of({ stackInstanceId: held.id });
-    if (known.applications.length || (await this.rows.wereSaved(held.id))) {
-      assertWhole(snapshot, known);
-      return known;
-    }
-    const destination = await this.destinationOf(instance, snapshot);
-    const remap = await this.copies.remap(snapshot, {
-      destination,
-      versions: instance.versions,
-      answers,
-    });
-    if (instance.realData && remap.carriesSourceKeys) {
-      await this.data.assertMayCarry(instance, snapshot, remap);
-    }
-    const copied = await this.copies.settle(snapshot, remap);
-    await this.copies.assertClean(
-      snapshot,
-      remap,
-      copied.components.map((c) => this.copies.manifestsOf(c)),
-    );
-    await this.rows.save(
-      snapshot,
-      copied,
-      destination,
-      {
-        stackInstanceId: held.id,
-        userId: instance.requestedBy,
-        diskMustHold: instance.ceiling?.diskMustHold,
-      },
-      (manager) => this.claim(manager, held),
-    );
-    return this.rows.of({ stackInstanceId: held.id });
-  }
-
-  /** Whoever still holds it, and only while its generation is the one wanted, may add to it. */
-  private async claim(
-    manager: EntityManager,
-    { id, token, generation }: HeldInstance,
-  ): Promise<void> {
-    const row = await manager.findOne(StackInstanceEntity, {
-      where: { id, lockToken: token, generation, state: In(WANTED_STATES) },
-      lock: { mode: 'pessimistic_write' },
-    });
-    if (!row) throw new OutOfDateError('It is not this worker that makes it.');
-  }
-
-  private async place(
-    held: HeldInstance,
-    instance: StackInstanceEntity,
-    snapshot: StackSnapshot,
-    answers: CopyAnswers,
-  ): Promise<void> {
-    const { shared, carriesSourceKeys, refused } = await this.copies.remap(
-      snapshot,
-      {
-        destination: await this.destinationOf(instance, snapshot),
-        versions: instance.versions,
-        answers,
-      },
-    );
-    const [lost] = refused;
-    if (lost) throw new CannotGoOnError(lost.reason, lost.component);
-    if (
-      carriesSourceKeys &&
-      (opensToAnybody(instance) ||
-        ['open', 'listed'].includes(chosenNetwork(instance)?.mode))
-    ) {
-      throw new CannotGoOnError(
-        'It is given a key of the original, so it is not made with an open network or open addresses.',
-      );
-    }
-    // What the stack shares is real, and it would be read with data that is too.
-    const { realData } = instance;
-    const real =
-      !!realData &&
-      !realDataNeverCame(realData, await this.instances.dataOf(instance.id));
-    const { untrusted } = await this.space.prepare(instance.id, {
-      shared: real ? [] : sharedServices(snapshot, shared),
-      untrusted:
-        real ||
-        carriesSourceKeys ||
-        instance.versions.some((v) => v.from === 'pull_request'),
-    });
-    const { origin } = instance;
-    const found: Pick<StackInstanceOrigin, 'keptClosed' | 'carriesKeys'> = {
-      ...(untrusted && !chosenNetwork(instance) ? { keptClosed: true } : {}),
-      ...(carriesSourceKeys ? { carriesKeys: true } : {}),
-    };
-    if (
-      Object.keys(found).some((what) => !origin[what as keyof typeof found])
-    ) {
-      await this.instances.writeOrigin(held, { ...origin, ...found });
-    }
-  }
-
-  private async destinationOf(
-    instance: StackInstanceEntity,
-    snapshot: StackSnapshot,
-  ): Promise<CopyDestination> {
-    return {
-      kind: 'instance',
-      code: instance.code,
-      namespace: instance.namespace,
-      clusterId: instance.clusterId,
-      projectId: instance.projectId,
-      dependencyChoices: instance.dependencyChoices,
-      addresses: await this.addresses?.reserve(instance, snapshot),
-    };
   }
 
   private async wait(
@@ -439,9 +307,9 @@ export class InstanceExecutorService {
         state: StackInstanceState.PREPARING,
         againInMs: AFTER_TROUBLE_MS,
       };
-    } catch (second) {
-      if (second instanceof OutOfDateError) return again();
-      throw second;
+    } catch (error_) {
+      if (error_ instanceof OutOfDateError) return again();
+      throw error_;
     }
   }
 
@@ -513,24 +381,6 @@ export class InstanceExecutorService {
     if (await this.instances.keep(held, HOLD_MS)) return;
     throw new OutOfDateError('Something else is wanted of it now.');
   }
-}
-
-/** Before anything is stopped, released or thrown away for a copy that can never be whole again. */
-function assertWhole(
-  { components }: StackSnapshot,
-  { applications }: CopyRows,
-): void {
-  const there = new Set(
-    applications
-      .filter((a) => a.status !== ApplicationStatus.DELETING)
-      .map((a) => a.componentName),
-  );
-  const gone = components.filter((c) => !there.has(c.name));
-  if (!gone.length) return;
-  const [were, them] = gone.length > 1 ? ['were', 'them'] : ['was', 'it'];
-  throw new CannotGoOnError(
-    `${named(gone.map((c) => c.label))} ${were} deleted from this temporary instance. Make a new one to have ${them} back.`,
-  );
 }
 
 const isBeingMade = (state: StackInstanceState): boolean =>

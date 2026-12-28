@@ -50,6 +50,7 @@ import {
   STACK_INSTANCE_OPEN_CODE,
   stackConflict,
 } from '../stack-errors';
+import { type CopyNote, noteOf } from '../core/copy-notes.core';
 
 export interface AskedSettings {
   network?: InstanceNetwork;
@@ -118,7 +119,7 @@ export class InstanceSettingsService {
   async resolve(
     user: AuthenticatedUser,
     { asked, defaults, via, clusterId, shares, ...what }: SettingsRequest,
-  ): Promise<{ settings?: InstanceSettings; notes: string[] }> {
+  ): Promise<{ settings?: InstanceSettings; noted: CopyNote[] }> {
     const why = keptIn(what);
     if (why) return this.closedBecause(why, asked, defaults, what);
     const open =
@@ -150,11 +151,16 @@ export class InstanceSettingsService {
     const kept = !open && asked.signIn == null && defaults?.signIn === false;
     return {
       ...(Object.keys(settings).length ? { settings } : {}),
-      notes: [
-        ...(open && shares.length ? [usedThrough(shares)] : []),
+      noted: [
+        ...(open && shares.length
+          ? [noteOf('used_by_anybody', usedThrough(shares))]
+          : []),
         ...(kept
           ? [
-              `Its addresses ask for a sign-in, unlike those of the others of this stack: whoever signs in and opens it uses ${inWords(shares)} through it. To have it open all the same, ask for it with \`signIn\` false.`,
+              noteOf(
+                'used_by_who_signs_in',
+                `Its addresses ask for a sign-in, unlike those of the others of this stack: whoever signs in and opens it uses ${inWords(shares)} through it. To have it open all the same, ask for it with \`signIn\` false.`,
+              ),
             ]
           : []),
       ],
@@ -219,7 +225,7 @@ export class InstanceSettingsService {
     { network, signIn }: AskedSettings,
     defaults: InstanceDefaults | null,
     { realData, fork }: { realData: boolean; fork: boolean },
-  ): { settings?: InstanceSettings; notes: string[] } {
+  ): { settings?: InstanceSettings; noted: CopyNote[] } {
     if (network && network.mode !== 'closed') {
       throw refused(
         `Because ${why}, this temporary instance is only made with its network closed. Ask for it closed, or leave the network out.`,
@@ -237,15 +243,21 @@ export class InstanceSettingsService {
       ...(network || (!realData && !fork)
         ? { settings: { network: { mode: 'closed' as const } } }
         : {}),
-      notes: [
+      noted: [
         ...(!network && usual && usual.mode !== 'closed'
           ? [
-              `Because ${why}, its network is closed, and not as this stack has it for the others.`,
+              noteOf(
+                'network_closed',
+                `Because ${why}, its network is closed, and not as this stack has it for the others.`,
+              ),
             ]
           : []),
         ...(signIn == null && defaults?.signIn === false
           ? [
-              `Because ${why}, its addresses ask for a sign-in, unlike those of the others of this stack.`,
+              noteOf(
+                'asks_sign_in',
+                `Because ${why}, its addresses ask for a sign-in, unlike those of the others of this stack.`,
+              ),
             ]
           : []),
       ],

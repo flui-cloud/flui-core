@@ -29,10 +29,14 @@ import { ClusterInstancesController } from './controllers/cluster-instances.cont
 import { InstanceAddressesRemoval } from './removal/instance-addresses.removal';
 import { InstanceBelongingsRemoval } from './removal/instance-belongings.removal';
 import { InstanceBuildsRemoval } from './removal/instance-builds.removal';
+import { EngineCopyService } from './data/real/engine-copy.service';
 import { OpenStopsService } from './data/real/open-stops.service';
+import { OriginalLookService } from './data/real/original-look.service';
+import { OriginalSecretsService } from './data/real/original-secrets.service';
 import { OriginalStopCheckService } from './data/real/original-stop-check.service';
 import { OriginalStopService } from './data/real/original-stop.service';
 import { RealCopyService } from './data/real/real-copy.service';
+import { VolumeCopyService } from './data/real/volume-copy.service';
 import { InstanceCopiesRemoval } from './removal/instance-copies.removal';
 import { InstanceCredentialsRemoval } from './removal/instance-credentials.removal';
 import { InstanceDnsCopies } from './removal/instance-dns-copies';
@@ -92,6 +96,10 @@ import { InstanceSpaceModule } from './instance-space.module';
     OpenStopsService,
     OriginalStopCheckService,
     OriginalStopService,
+    OriginalSecretsService,
+    OriginalLookService,
+    VolumeCopyService,
+    EngineCopyService,
     RealCopyService,
     InstanceRemovalService,
     InstanceRemovalPreviewService,

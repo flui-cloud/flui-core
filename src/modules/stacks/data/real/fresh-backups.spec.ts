@@ -15,6 +15,7 @@ import {
 } from '../../testing/executor-world';
 import type { InstanceData } from '../instance-data.core';
 import { DataChoice, realDataView } from './real-data.core';
+import { codedWords } from '../../testing/copy-note-words';
 
 const USER = { userId: REQUESTER } as never;
 const NEW: DataChoice = {
@@ -92,7 +93,7 @@ describe('a new backup, before it is asked for', () => {
       bytes: 300 * 1024 ** 2,
       backup: null,
     });
-    const notes = seen.notes.join('\n');
+    const notes = codedWords(seen.noted).join('\n');
     expect(notes).toMatch(/"postgres": a new backup of it is taken first/);
     expect(notes).toContain('stays among those of the original');
     expect(notes).not.toContain('is read in one go');

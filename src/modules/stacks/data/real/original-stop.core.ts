@@ -1,4 +1,5 @@
 import type { PausedWorkload } from '../../../applications/services/volume-pause-lease.service';
+import { type CopyNote, noteOf } from '../../core/copy-notes.core';
 
 export const NOT_KEPT = 'It runs again, and what was copied is not kept.';
 /** Past this the original starts again, and what was copied is thrown away. */
@@ -52,7 +53,7 @@ export interface ForeseenStop {
   /** Why it cannot be asked for. */
   reason: string | null;
   /** What whoever asks for it has to know before they do. */
-  notes: string[];
+  noted: CopyNote[];
 }
 
 /** What keeps the original from being stopped now. */
@@ -66,7 +67,7 @@ export interface StopCheck {
   inTheWay: InTheWay | null;
   /** What its slowest program may take to close. */
   closingSeconds: number;
-  notes: string[];
+  noted: CopyNote[];
 }
 
 /** Whether any of it may be stopped, or about to be. */
@@ -92,10 +93,10 @@ export function stopFor(
   applications: string[],
   copied: ReadonlyArray<{ bytes: number; again?: number }>,
   fromBackup: string[] = [],
-  { inTheWay, closingSeconds, notes }: StopCheck = {
+  { inTheWay, closingSeconds, noted }: StopCheck = {
     inTheWay: null,
     closingSeconds: USUAL_CLOSING_SECONDS,
-    notes: [],
+    noted: [],
   },
 ): ForeseenStop {
   const seconds = copied.reduce(
@@ -117,20 +118,38 @@ export function stopFor(
     mostMinutes: MOST_STOPPED_MINUTES,
     applications,
     reason,
-    notes: reason ? [] : [...notesOf(applications, minutes), ...notes],
+    noted: reason ? [] : [...notesOf(applications, minutes), ...noted],
   };
 }
 
 const listed = (names: string[]) => names.map((n) => `"${n}"`).join(', ');
 
-const notesOf = (applications: string[], minutes: number): string[] => [
-  `The files and the databases of the copy are then of one moment, because the original is stopped while the last of them is copied: ${listed(applications)} and their scheduled jobs, for about ${minutes} minutes. Whoever uses them finds them not answering. It begins only once everything else is ready.`,
-  `They start again, as they were, as soon as that is over. When it is not after ${MOST_STOPPED_MINUTES} minutes, they start again all the same, and the copy is thrown away.`,
+const notesOf = (applications: string[], minutes: number): CopyNote[] => [
+  noteOf(
+    'original_stopped',
+    `The files and the databases of the copy are then of one moment, because the original is stopped while the last of them is copied: ${listed(applications)} and their scheduled jobs, for about ${minutes} minutes. Whoever uses them finds them not answering. It begins only once everything else is ready.`,
+  ),
+  noteOf(
+    'starts_again',
+    `They start again, as they were, as soon as that is over. When it is not after ${MOST_STOPPED_MINUTES} minutes, they start again all the same, and the copy is thrown away.`,
+  ),
   LONGER,
-  'A scheduled job that would run while they are stopped is skipped, and does not run later by itself.',
-  'While they are stopped, their place on the servers is free, and no application of this copy starts in it. When anything else does, they start again once there is room.',
-  'Nothing is written in the original. Whatever else writes in its databases, outside of this stack, is not stopped, and what it writes meanwhile may be in one part of the copy and not in another.',
+  noteOf(
+    'jobs_skipped',
+    'A scheduled job that would run while they are stopped is skipped, and does not run later by itself.',
+  ),
+  noteOf(
+    'place_not_kept',
+    'While they are stopped, their place on the servers is free, and no application of this copy starts in it. When anything else does, they start again once there is room.',
+  ),
+  noteOf(
+    'written_from_outside',
+    'Nothing is written in the original. Whatever else writes in its databases, outside of this stack, is not stopped, and what it writes meanwhile may be in one part of the copy and not in another.',
+  ),
 ];
 
 /** What can keep the original stopped past the time that was said. */
-const LONGER = `Two things can make it longer than ${MOST_STOPPED_MINUTES} minutes. If Flui itself stops meanwhile, the original stays down until Flui is back. And an application that keeps files starts again only once its last program has closed, because two at once could damage them: if that one does not close, or its server stops answering, it may take up to an hour.`;
+const LONGER = noteOf(
+  'may_last_longer',
+  `Two things can make it longer than ${MOST_STOPPED_MINUTES} minutes. If Flui itself stops meanwhile, the original stays down until Flui is back. And an application that keeps files starts again only once its last program has closed, because two at once could damage them: if that one does not close, or its server stops answering, it may take up to an hour.`,
+);

@@ -89,7 +89,7 @@ it('imports the repository of an application into another project beside it, not
     },
     { factsFor: async () => ({ read: false, reason: 'not-found' }) },
   );
-  (w.files as any).repositories.deploys = real;
+  (w.files as any).planner.repositories.deploys = real;
 
   const input = { manifest: file, clusterId: 'c1' };
   const plan = await w.files.import(ADMIN, PROJECT_B, {

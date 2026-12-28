@@ -1,5 +1,6 @@
 import { FILES } from '../../step-scripts.core';
 import { CopyEngine, notOlder, waitFor } from './copy-engine.core';
+import { noteOf } from '../../../core/copy-notes.core';
 
 const FLAGS = '-X -q -tA -v ON_ERROR_STOP=1 -v VERBOSITY=terse';
 const AS_TEXT = '-c documentdb_core.bsonUseEJson=on';
@@ -188,8 +189,14 @@ export const FERRETDB: CopyEngine = {
       ? { user, database: first('POSTGRES_DB') ?? user, password }
       : null;
   },
-  notes: [
-    `Its databases, collections, documents and indexes are copied, up to ${MOST}. The users somebody made in it are not: the copy is signed in to with its own.`,
-    'All of it is read as it was at one moment. Until that is over, which can take up to 30 minutes, the original keeps the old versions of what is changed or deleted in it, so it can grow for a while.',
+  noted: [
+    noteOf(
+      'what_is_copied',
+      `Its databases, collections, documents and indexes are copied, up to ${MOST}. The users somebody made in it are not: the copy is signed in to with its own.`,
+    ),
+    noteOf(
+      'original_slowed',
+      'All of it is read as it was at one moment. Until that is over, which can take up to 30 minutes, the original keeps the old versions of what is changed or deleted in it, so it can grow for a while.',
+    ),
   ],
 };

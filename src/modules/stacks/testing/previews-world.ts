@@ -2,13 +2,10 @@ import { ApplicationEntity } from '../../applications/entities/application.entit
 import { USER_KIND, UserEntity } from '../../auth/entities/user.entity';
 import { PreviewBuildStatus } from '../../preview-builds/core/preview-build.core';
 import { PreviewBuildEntity } from '../../preview-builds/entities/preview-build.entity';
-import { PreviewWorkflowEntity } from '../../preview-builds/entities/preview-workflow.entity';
-import { PreviewBuildsService } from '../../preview-builds/services/preview-builds.service';
 import { ForkBuildsService } from '../../preview-builds/services/fork-builds.service';
-import { PreviewGithubService } from '../../preview-builds/services/preview-github.service';
 import { PreviewPullRequestsService } from '../../preview-builds/services/preview-pull-requests.service';
-import { FakeGithub, shaOf } from '../../preview-builds/testing/fake-github';
-import { workflowMissing } from '../../preview-builds/preview-errors';
+import { shaOf } from '../../preview-builds/testing/fake-github';
+import { wirePreviewBuilds } from '../../preview-builds/testing/wire-preview-builds';
 import {
   MemoryRepository,
   matches,
@@ -25,78 +22,17 @@ import {
   PREVIEWS_OFF,
   StackPreviewSettings,
 } from '../previews/stack-previews.core';
-import { StackPreviewsService } from '../previews/stack-previews.service';
 import { InstanceWorkRepository } from '../repositories/instance-work.repository';
 import { instanceLeaving, stackConflict } from '../stack-errors';
+import { LockableRepository } from './lockable-repository';
+import { SHOP, previewsGithub } from './previews-github-world';
+import { wireStackPreviews } from './wire-previews';
+
+export { SHOP } from './previews-github-world';
 
 export const ANNA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 export const BRUNO = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-export const SHOP = 'stack-shop';
 export const CLUSTER = 'c1';
-
-/** What the row services ask of a query builder: an insert that gives way, and an update of what is free. */
-class LockableRepository<
-  T extends { id: string; lockToken?: string; lockExpiresAt?: Date },
-> extends MemoryRepository<T> {
-  constructor(private readonly unique: (row: Partial<T>) => object) {
-    super();
-  }
-
-  // What was read stays as it was, as with a database.
-  override findOne = async (query: any): Promise<T | null> => {
-    const found = (await this.find(query))[0];
-    return found ? { ...found } : null;
-  };
-
-  createQueryBuilder = () => ({
-    insert: () => ({
-      values: (row: Partial<T>) => ({
-        orIgnore: () => ({
-          execute: async () => {
-            const same = this.unique(row) as Record<string, unknown>;
-            if (!this.rows.some((r) => matches(r, same)))
-              await this.save(this.create(row));
-          },
-        }),
-      }),
-    }),
-    update: () => ({
-      set: (set: Partial<T>) => ({
-        where: (_: string, { id, token }: { id: string; token?: string }) => {
-          const run = (free: (r: T) => boolean) => async () => {
-            const row = this.rows.find((r) => r.id === id && free(r));
-            if (row) Object.assign(row, set);
-            return { affected: row ? 1 : 0 };
-          };
-          return {
-            andWhere: () => ({
-              execute: run(
-                (r) => !r.lockExpiresAt || r.lockExpiresAt < new Date(),
-              ),
-            }),
-            execute: run((r) => r.lockToken === token),
-          };
-        },
-      }),
-    }),
-  });
-}
-
-const fluiYaml = (name: string, preview: Record<string, string>) =>
-  [
-    'apiVersion: flui.cloud/v1beta1',
-    'kind: Application',
-    'metadata:',
-    `  name: ${name}`,
-    'deploy:',
-    '  port: 3000',
-    '  env:',
-    '    LOG_LEVEL: info',
-    'environments:',
-    '  preview:',
-    '    env:',
-    ...Object.entries(preview).map(([k, v]) => `      ${k}: "${v}"`),
-  ].join('\n');
 
 /**
  * A stack of three applications: two folders of `acme/shop`, and one of
@@ -105,145 +41,28 @@ const fluiYaml = (name: string, preview: Record<string, string>) =>
  * test moves, since what makes them has tests of its own.
  */
 export function previewsWorld(settings: Partial<StackPreviewSettings> | null) {
-  const github = {
-    shop: new FakeGithub(42, 'acme/shop'),
-    site: new FakeGithub(43, 'acme/site'),
-  };
-  const app = (id: string, repo: string, subPath?: string, stackId = SHOP) => ({
-    id,
-    name: id,
-    componentName: id,
-    slug: id,
-    stackId,
-    repo,
-    sourceConfig: { type: 'git_build', subPath },
-  });
-  const apps = new MemoryRepository<ReturnType<typeof app>>([
-    app('api', 'shop', 'api'),
-    app('web', 'shop', 'web'),
-    app('site', 'site'),
-  ]);
-  const workflows = new MemoryRepository<Partial<PreviewWorkflowEntity>>(
-    apps.rows.map((a) => ({
-      applicationId: a.id,
-      githubRepositoryId: String(github[a.repo as 'shop'].id),
-      registryHost: 'registry.example.test',
-      forks: false,
-    })),
-  );
-  const subject = async (id: string) => {
-    const found = apps.rows.find((a) => a.id === id);
-    if (!workflows.rows.some((w) => w.applicationId === id)) {
-      throw workflowMissing(id, 'its repository has no preview workflow.');
-    }
-    const { fullName, id: githubId } = github[found.repo as 'shop'];
-    const [owner, repositoryName] = fullName.split('/');
-    return {
-      app: found,
-      repository: {
-        userId: 'u',
-        owner,
-        repositoryName,
-        repositoryFullName: fullName,
-        githubId: String(githubId),
-      },
-      workflow: {
-        ...workflows.rows.find((w) => w.applicationId === id),
-        branch: 'main',
-        imageName: `registry.example.test/apps/${found.id}-previews`,
-        automatic: false,
-      },
-    };
-  };
-  const githubService = new PreviewGithubService({
-    getOctokit: async () => {
-      // Each call says which repository it is about.
-      const kits = {
-        shop: github.shop.octokit(),
-        site: github.site.octokit(),
-      };
-      const route = (group: string) =>
-        new Proxy(
-          {},
-          {
-            get: (_, name: string) => (asked: { repo: string }) =>
-              (kits as any)[asked.repo][group][name](asked),
-          },
-        );
-      return Object.fromEntries(
-        ['repos', 'pulls', 'git', 'actions', 'issues'].map((g) => [
-          g,
-          route(g),
-        ]),
-      );
-    },
-  } as never);
-  /** The flui.yaml of an application, at every commit or at one of its own. */
-  const says = (
-    id: string,
-    preview: Record<string, string>,
-    { commit, text }: { commit?: string; text?: string } = {},
-  ) => {
-    const { repo, sourceConfig } = apps.rows.find((a) => a.id === id);
-    const path = [sourceConfig.subPath, 'flui.yaml'].filter(Boolean).join('/');
-    const files = {
-      [path]: text ?? fluiYaml(id, preview),
-    };
-    const { files: all, filesAt } = github[repo as 'shop'];
-    if (commit) filesAt.set(commit, files);
-    else Object.assign(all, files);
-  };
-  const linkedAs = async (id: string, githubId: string) => {
-    const { repo } = apps.rows.find((a) => a.id === id);
-    const { fullName, id: is } = github[repo as 'shop'];
-    const [owner, repositoryName] = fullName.split('/');
-    return String(is) === githubId
-      ? { userId: 'u', owner, repositoryName, repositoryFullName: fullName }
-      : null;
-  };
+  const { github, apps, workflows, subject, linkedAs, githubService, says } =
+    previewsGithub();
   const pullRequests = new PreviewPullRequestsService(
     workflows as never,
     { subject, linkedAs } as never,
     githubService,
   );
-  const LIVE = [
+  const unfinished = new Set([
     PreviewBuildStatus.REQUESTED,
     PreviewBuildStatus.BUILDING,
     PreviewBuildStatus.READY,
-  ];
+  ]);
   const buildRows = new LockableRepository<PreviewBuildEntity>(
-    ({ applicationId, commitSha }) => ({ applicationId, commitSha }),
+    (held, row) =>
+      held.applicationId === row.applicationId &&
+      held.commitSha === row.commitSha &&
+      held.fork === row.fork &&
+      unfinished.has(held.status),
+    { attempts: 0 },
   );
-  const buildOnce = buildRows.createQueryBuilder;
-  Object.assign(buildRows, {
-    createQueryBuilder: () => {
-      const { insert, ...rest } = buildOnce();
-      return {
-        ...rest,
-        insert: () => ({
-          values: (row: Partial<PreviewBuildEntity>) => ({
-            orIgnore: () => ({
-              execute: async () => {
-                const taken = buildRows.rows.some(
-                  (b) =>
-                    b.applicationId === row.applicationId &&
-                    b.commitSha === row.commitSha &&
-                    b.fork === row.fork &&
-                    LIVE.includes(b.status),
-                );
-                if (!taken)
-                  await buildRows.save(
-                    buildRows.create({ attempts: 0, ...row }),
-                  );
-              },
-            }),
-          }),
-        }),
-      };
-    },
-  });
   const releases = new MemoryRepository<object>();
-  const builds = new PreviewBuildsService(
+  const builds = wirePreviewBuilds(
     buildRows as never,
     releases as never,
     { subject } as never,
@@ -334,13 +153,13 @@ export function previewsWorld(settings: Partial<StackPreviewSettings> | null) {
       ) {
         throw stackConflict('STACK_INSTANCE_DATA_UNCERTAIN', 'half changed');
       }
-      const changed = v.map((x: any) => x.component);
+      const changed = new Set(v.map((x: any) => x.component));
       Object.assign(instance, {
         ...(startsOver ? { dataWanted: { again: { from: 'empty' } } } : {}),
         generation: instance.generation + 1,
         state: StackInstanceState.PREPARING,
         versions: [
-          ...instance.versions.filter((x) => !changed.includes(x.component)),
+          ...instance.versions.filter((x) => !changed.has(x.component)),
           ...v,
         ],
       });
@@ -373,11 +192,8 @@ export function previewsWorld(settings: Partial<StackPreviewSettings> | null) {
   } as unknown as StackEntity;
   const stacks = new MemoryRepository<StackEntity>([stack]);
   const rows = new LockableRepository<StackPullRequestEntity>(
-    ({ stackId, githubRepositoryId, number }) => ({
-      stackId,
-      githubRepositoryId,
-      number,
-    }),
+    (held, { stackId, githubRepositoryId, number }) =>
+      matches(held, { stackId, githubRepositoryId, number }),
   );
   const people = new ActingPersonService(users as never);
   const copies = new PreviewCopiesService(
@@ -449,7 +265,7 @@ export function previewsWorld(settings: Partial<StackPreviewSettings> | null) {
       githubService,
       apps as never,
     );
-    const previews = new StackPreviewsService(
+    const previews = wireStackPreviews(
       rows as never,
       apps as never,
       instances as never,

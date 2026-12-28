@@ -6,7 +6,7 @@ jest.mock('@kubernetes/client-node', () => ({}));
 import { ConfigService } from '@nestjs/config';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { PreviewWorkflowEntity } from '../entities/preview-workflow.entity';
-import { PreviewWorkflowsService } from './preview-workflows.service';
+import { wirePreviewWorkflows } from '../testing/wire-preview-builds';
 
 const APP = '3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31';
 const STACK = '11111111-1111-4111-8111-111111111111';
@@ -81,7 +81,7 @@ function harness({ host = null }: { host?: string | null } = {}) {
     connected: true,
     file: true,
   };
-  const service = new PreviewWorkflowsService(
+  const service = wirePreviewWorkflows(
     workflows as never,
     { find: async () => images } as never,
     {

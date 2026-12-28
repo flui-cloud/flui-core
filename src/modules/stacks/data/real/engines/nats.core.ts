@@ -16,6 +16,7 @@ import {
   byPython,
   whyStopped,
 } from './python-copy.core';
+import { noteOf } from '../../../core/copy-notes.core';
 
 const PORT = 4222;
 const MIB = 1024 ** 2;
@@ -103,18 +104,33 @@ async function look({ ask }: EngineSource): Promise<EngineFacts> {
     bytes,
     major: null,
     leftOut: [],
-    notes: [
-      `it has ${counted(sum('messages'), 'message')} in ${counted(kept.length, 'stream')}, read once while the original runs, each stream as it is when its turn comes. They keep their order, numbers, names, headers and times.`,
-      'what reads them in the copy goes on from where it was in the original, so what waited there is done again: email is sent, charges are made and other services are called, wherever the copy can reach them.',
-      'the readers of the original keep their places, and nothing is written there. Its accounts are not copied.',
+    noted: [
+      noteOf(
+        'not_one_moment',
+        `it has ${counted(sum('messages'), 'message')} in ${counted(kept.length, 'stream')}, read once while the original runs, each stream as it is when its turn comes. They keep their order, numbers, names, headers and times.`,
+      ),
+      noteOf(
+        'work_done_again',
+        'what reads them in the copy goes on from where it was in the original, so what waited there is done again: email is sent, charges are made and other services are called, wherever the copy can reach them.',
+      ),
+      noteOf(
+        'left_out',
+        'the readers of the original keep their places, and nothing is written there. Its accounts are not copied.',
+      ),
       ...(inMemory.length
         ? [
-            `these streams are made without their messages, because the original keeps them in memory only: ${inMemory.join(', ')}.`,
+            noteOf(
+              'messages_not_copied',
+              `these streams are made without their messages, because the original keeps them in memory only: ${inMemory.join(', ')}.`,
+            ),
           ]
         : []),
       ...(elsewhere
         ? [
-            `${counted(elsewhere, 'stream')} of other accounts are not copied, nor made.`,
+            noteOf(
+              'left_out',
+              `${counted(elsewhere, 'stream')} of other accounts are not copied, nor made.`,
+            ),
           ]
         : []),
     ],

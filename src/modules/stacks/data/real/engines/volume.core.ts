@@ -9,6 +9,7 @@ import {
 import { sizeLabel } from '../real-data.core';
 import { MOST_MINUTES, ROOM, byPython, whyStopped } from './python-copy.core';
 import { RECEIVE_VOLUMES, SEND_VOLUMES } from './volume-scripts.core';
+import { noteOf } from '../../../core/copy-notes.core';
 
 /** Where the job that writes in the copy waits for the one beside the original. */
 export const VOLUMES_PORT = 7070;
@@ -139,13 +140,25 @@ async function look({ ask, folders = [] }: EngineSource) {
         searched,
       ),
     ),
-    notes: [
-      `its ${counted(files, 'file')} are copied one after the other while it goes on using them. What changes meanwhile may be in the copy or not, one that is being written may be half old and half new, and they may not match what its database says. One that is renamed or moved meanwhile may be in the copy twice, under both names.`,
-      'each SQLite database among them is copied as it is at one moment, and checked. Unless it keeps a write-ahead log, it is read a little at a time: a write may have to wait for a moment, and is refused if the application does not wait at all. One that is written all the time cannot be copied.',
-      'they are searched, with their names, for the addresses of the other parts of the original and for their passwords: whatever is marked as secret, and what databases are signed in to with. A password in an ordinary variable is not looked for, so mark it as secret first. Nor is one looked for in what is compressed or encrypted.',
+    noted: [
+      noteOf(
+        'not_one_moment',
+        `its ${counted(files, 'file')} are copied one after the other while it goes on using them. What changes meanwhile may be in the copy or not, one that is being written may be half old and half new, and they may not match what its database says. One that is renamed or moved meanwhile may be in the copy twice, under both names.`,
+      ),
+      noteOf(
+        'original_slowed',
+        'each SQLite database among them is copied as it is at one moment, and checked. Unless it keeps a write-ahead log, it is read a little at a time: a write may have to wait for a moment, and is refused if the application does not wait at all. One that is written all the time cannot be copied.',
+      ),
+      noteOf(
+        'passwords_may_remain',
+        'they are searched, with their names, for the addresses of the other parts of the original and for their passwords: whatever is marked as secret, and what databases are signed in to with. A password in an ordinary variable is not looked for, so mark it as secret first. Nor is one looked for in what is compressed or encrypted.',
+      ),
       ...(hidden
         ? [
-            `the application cannot read ${counted(hidden, 'folder')} of it, so there is more than Flui could count. It is copied all the same, and may take longer and need more room than is said here.`,
+            noteOf(
+              'size_unknown',
+              `the application cannot read ${counted(hidden, 'folder')} of it, so there is more than Flui could count. It is copied all the same, and may take longer and need more room than is said here.`,
+            ),
           ]
         : []),
     ],

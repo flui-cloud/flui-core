@@ -4,7 +4,9 @@ jest.mock('jose', () => ({}));
 import { familyOf } from '../step-scripts.core';
 import { runCopyScript } from '../../testing/copy-script-run';
 import { CopyJob, copyEnv, copyFiles, whyNotCopied } from './copy-scripts.core';
+import { wireRealCopy } from '../../testing/wire-copies';
 import { RealCopyService } from './real-copy.service';
+import { codedWords } from '../../testing/copy-note-words';
 
 const SAID = [
   'PROBED',
@@ -82,7 +84,7 @@ const world = (
         : WITHOUT_PASSWORD;
     },
   };
-  const copies = new RealCopyService(
+  const copies = wireRealCopy(
     k8s as never,
     { decrypt: (v: string) => v } as never,
     {} as never,
@@ -120,13 +122,15 @@ const world = (
 describe('a highly available PostgreSQL as the original of a copy', () => {
   it('is looked at from inside its primary, which has no variables of the application', async () => {
     const { look, ran } = world('active');
-    const { database, notes } = await look();
+    const { database, noted } = await look();
     expect(database).toBe('shop');
     expect(ran[0]).toContain(`POSTGRES_DB='sh'\\''op'`);
     expect(ran[0]).not.toContain('hunter22');
-    expect(notes.join('\n')).toMatch(/takes the writes.*at most 30 minutes/);
-    expect(notes.join('\n')).toMatch(/No write waits for the copy/);
-    expect(notes.join('\n')).toMatch(/another server takes over/);
+    expect(codedWords(noted).join('\n')).toMatch(
+      /takes the writes.*at most 30 minutes/,
+    );
+    expect(codedWords(noted).join('\n')).toMatch(/No write waits for the copy/);
+    expect(codedWords(noted).join('\n')).toMatch(/another server takes over/);
   });
 
   it('is not read while it moves, as either side may have the data', async () => {
@@ -137,9 +141,9 @@ describe('a highly available PostgreSQL as the original of a copy', () => {
 
   it('is read from its single server when the move failed and that one serves', async () => {
     const { look, asked, ran } = world('failed');
-    const { database, notes } = await look();
+    const { database, noted } = await look();
     expect(database).toBe('shop');
-    expect(notes).toBeUndefined();
+    expect(noted).toBeUndefined();
     expect(asked).toEqual(['flui-app-id=a1,!cnpg.io/cluster orders-db']);
     expect(ran[0]).toContain('FLUI_DB_HOST=127.0.0.1');
   });

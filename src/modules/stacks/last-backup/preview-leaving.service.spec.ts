@@ -89,19 +89,30 @@ describe('an instance whose end came', () => {
 
   const because = 'So it is.';
   it.each<[string, { kind: string } | null, object | null, S]>([
-    ['off', null, { backedUp: false, because: null }, S.REMOVING],
-    ['on', null, { backedUp: true, because: null }, S.REMOVING],
-    ['on', { kind: 'unwanted' }, { backedUp: false, because }, S.REMOVING],
+    ['off', null, { backedUp: false, because: null, stays: false }, S.REMOVING],
+    ['on', null, { backedUp: true, because: null, stays: false }, S.REMOVING],
+    [
+      'on',
+      { kind: 'unwanted' },
+      { backedUp: false, because, stays: false },
+      S.REMOVING,
+    ],
     [
       'on',
       { kind: 'other' },
       {
         backedUp: false,
         because: `${because} It is not removed until somebody chooses.`,
+        stays: true,
       },
       S.REMOVING,
     ],
-    ['on', { kind: 'busy' }, { backedUp: true, because: null }, S.READY],
+    [
+      'on',
+      { kind: 'busy' },
+      { backedUp: true, because: null, stays: false },
+      S.READY,
+    ],
   ])(
     'is foreseen as it then goes, with last backups %s and %j',
     async (setting, whyNot, foreseen, state) => {

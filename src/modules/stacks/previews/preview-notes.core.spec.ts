@@ -1,4 +1,4 @@
-import type { PreviewNoteDto } from '../dto/stack-previews.dto';
+import type { PreviewNoteDto } from '../dto/stack-previews-plan.dto';
 import {
   PREVIEW_NOTE_CODES,
   leftBehindNote,
@@ -11,7 +11,9 @@ import {
 import { LAST_BACKUPS_MEAN, removalNotes } from './preview-removals.core';
 import { PREVIEWS_OFF } from './stack-previews.core';
 
-const GOING = [{ repository: 'acme/shop', number: 1, backedUp: false }];
+const GOING = [
+  { repository: 'acme/shop', number: 1, backedUp: false, stays: false },
+];
 const FORKS = { forkPreviews: { clusterId: 'c2' } };
 const planned = (over: object = {}): PreviewNoteDto[] =>
   planNotes({

@@ -20,6 +20,7 @@ import {
   StopAsked,
   holdsOriginal,
 } from './original-stop.core';
+import { type CopyNote } from '../../core/copy-notes.core';
 
 /** A moment as it is written for people. */
 export const momentLabel = (at: string): string =>
@@ -206,7 +207,7 @@ export interface ForeseenRealData {
   /** The original stopped meanwhile, so that files and databases are of one moment. Null when it is not known. */
   stop: ForeseenStop | null;
   refused: CopyRefusal[];
-  notes: string[];
+  noted: CopyNote[];
 }
 
 /**

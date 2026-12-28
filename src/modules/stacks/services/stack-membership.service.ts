@@ -9,17 +9,11 @@ import {
   QueryFailedError,
 } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
-import { ApplicationCategory } from '../../applications/enums/application-category.enum';
-import { ApplicationStatus } from '../../applications/enums/application-status.enum';
 import { installIdOf } from '../../applications/services/application-grouping.core';
-import { projectNamespace } from '../../applications/utils/k8s-namespace.util';
-import { ApplicationServiceEntity } from '../../attached-services/entities/application-service.entity';
 import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.entity';
-import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
 import { advisoryKey } from '../../common/leadership/advisory-lock';
 import { ProjectEntity } from '../../projects/entities/project.entity';
 import {
-  ComponentUnit,
   nameComponents,
   toComponentName,
   unitsOf,
@@ -40,86 +34,34 @@ import {
 } from '../repositories/standing-instances';
 import {
   STACK_CHANGED_CODE,
-  STACK_COMPONENT_ELSEWHERE_CODE,
-  STACK_COMPONENT_IN_ANOTHER_STACK_CODE,
-  STACK_COMPONENT_NOT_READY_CODE,
-  STACK_DEPENDENCY_IS_COMPONENT_CODE,
   STACK_NAME_TAKEN_CODE,
-  applicationNotInProject,
   cloneDataIsUnready,
   componentNameTaken,
-  projectNotFound,
   stackCloning,
   stackConflict,
-  stackNameTaken,
-  stackNotFound,
 } from '../stack-errors';
-import { stacksHolding } from './stack-view.util';
+import { stacksHolding, type StackUnit } from './stack-view.util';
+import {
+  type Allowed,
+  type ComponentRequest,
+  type NewStack,
+  type ProjectRef,
+  type StackChange,
+  arrivingIn,
+  assertAssignable,
+  inProject,
+  lockUnits,
+  withTheirServices,
+} from './stack-units';
+import { assertNameFree, called, holdProject, lockStack } from './stack-rows';
 
-export interface ComponentRequest {
-  /** Any application of the component: an install is always taken whole. */
-  applicationId: string;
-  name?: string;
-}
-
-type ProjectRef = Pick<ProjectEntity, 'id' | 'slug'>;
-
-interface NewStack {
-  project: ProjectRef;
-  clusterId: string;
-  name: string;
-  origin: StackOrigin;
-  createdBy: string | null;
-  components: ComponentRequest[];
-  sharedDependencies?: StackSharedDependency[];
-  /** Names in `components` are only a preference. */
-  flexibleNames?: boolean;
-}
-
-interface StackChange {
-  stackId: string;
-  project: ProjectRef;
-  components: ComponentRequest[];
-  /** Left as they are when not given. */
-  sharedDependencies?: StackSharedDependency[];
-  flexibleNames?: boolean;
-  allowed?: Allowed;
-}
-
-/** The applications the caller was found to be allowed to change. */
-type Allowed = ReadonlySet<string>;
-
-type StackUnit = ComponentUnit<ApplicationEntity, CatalogInstallEntity>;
-
-const INSTALL_ARRIVING: CatalogInstallStatus[] = [
-  CatalogInstallStatus.PENDING,
-  CatalogInstallStatus.INSTALLING,
-];
-const INSTALL_IN_MOTION: CatalogInstallStatus[] = [
-  ...INSTALL_ARRIVING,
-  CatalogInstallStatus.UNINSTALLING,
-];
+export { inProject } from './stack-units';
+export type { ComponentRequest } from './stack-units';
 
 const UNIQUE_VIOLATION = '23505';
 
 /** Held for as long as a file is being imported in the project. */
 export const importLock = (projectId: string) => `stack-import:${projectId}`;
-
-/**
- * Applications of a project, those from before projects included: they run in
- * its space. One made for a temporary instance is a copy, and in no stack.
- */
-export function inProject(project: ProjectRef) {
-  const permanent = { stackInstanceId: IsNull(), deletedAt: IsNull() };
-  return [
-    { projectId: project.id, ...permanent },
-    {
-      projectId: IsNull(),
-      k8sNamespace: projectNamespace(project.slug),
-      ...permanent,
-    },
-  ];
-}
 
 /**
  * The only writer of `stackId` and `componentName`. An install and every
@@ -149,9 +91,9 @@ export class StackMembershipService {
     allowed?: Allowed,
   ): Promise<StackEntity> {
     return this.write(projectId, async (manager) => {
-      const stack = await this.lock(manager, stackId, projectId);
+      const stack = await lockStack(manager, stackId, projectId);
       await this.assertNoneAppeared(manager, stack, allowed);
-      await this.assertNameFree(manager, projectId, name, stack.id);
+      await assertNameFree(manager, projectId, name, stack.id);
       stack.name = name;
       return manager.save(stack);
     });
@@ -170,7 +112,7 @@ export class StackMembershipService {
     leave?: (stack: StackEntity) => Promise<void>,
   ): Promise<void> {
     return this.write(projectId, async (manager) => {
-      const stack = await this.lock(manager, stackId, projectId);
+      const stack = await lockStack(manager, stackId, projectId);
       if (stack.cloning && isWorkedOn(stack.cloning)) {
         throw stackCloning(stack.name);
       }
@@ -207,8 +149,8 @@ export class StackMembershipService {
       | 'cloning'
     >,
   ): Promise<void> {
-    await this.holdProject(manager, input.projectId);
-    await this.assertNameFree(manager, input.projectId, input.name);
+    await holdProject(manager, input.projectId);
+    await assertNameFree(manager, input.projectId, input.name);
     await manager.save(
       manager.create(StackEntity, {
         ...input,
@@ -223,7 +165,7 @@ export class StackMembershipService {
     projectId: string,
     name: string,
   ): Promise<StackEntity | null> {
-    const [stack] = await this.called(this.db.manager, projectId, name);
+    const [stack] = await called(this.db.manager, projectId, name);
     return stack ?? null;
   }
 
@@ -236,7 +178,7 @@ export class StackMembershipService {
     allowed?: Allowed;
   }): Promise<StackEntity> {
     return this.write(input.project.id, async (manager) => {
-      const stack = await this.lock(manager, input.stackId, input.project.id);
+      const stack = await lockStack(manager, input.stackId, input.project.id);
       const added = input.sharedDependencies ?? [];
       return this.addIn(manager, stack, {
         project: input.project,
@@ -323,7 +265,7 @@ export class StackMembershipService {
       if (created.some((a) => a.projectId !== project.id)) return null;
       const apps = created.filter((a) => a.clusterId === input.clusterId);
       if (apps.length === 0) return null;
-      const requests = await this.withTheirServices(manager, apps, project);
+      const requests = await withTheirServices(manager, apps, project);
       const holding = await stacksHolding(manager, requests.apps);
       const [stack, another] = new Map(
         [...holding.values()].map((s) => [s.id, s]),
@@ -414,7 +356,7 @@ export class StackMembershipService {
     manager: EntityManager,
     input: NewStack,
   ): Promise<StackEntity> {
-    await this.assertNameFree(manager, input.project.id, input.name);
+    await assertNameFree(manager, input.project.id, input.name);
     const stack = await manager.save(
       manager.create(StackEntity, {
         projectId: input.project.id,
@@ -440,7 +382,7 @@ export class StackMembershipService {
     manager: EntityManager,
     input: StackChange,
   ): Promise<StackEntity> {
-    const stack = await this.lock(manager, input.stackId, input.project.id);
+    const stack = await lockStack(manager, input.stackId, input.project.id);
     if (stack.cloning) throw stackCloning(stack.name);
     const stays = new Set(input.components.map((c) => c.applicationId));
     const members = await this.membersOf(manager, stack);
@@ -484,7 +426,7 @@ export class StackMembershipService {
     projectId: string,
     name: string,
   ): Promise<boolean> {
-    const [stack] = await this.called(manager, projectId, name);
+    const [stack] = await called(manager, projectId, name);
     if (!stack) return true;
     if (stack.origin !== StackOrigin.MANIFEST) return false;
     const where = { stackId: stack.id, deletedAt: IsNull() };
@@ -503,44 +445,6 @@ export class StackMembershipService {
     return true;
   }
 
-  private async withTheirServices(
-    manager: EntityManager,
-    apps: ApplicationEntity[],
-    project: ProjectRef,
-  ): Promise<{ apps: ApplicationEntity[]; components: ComponentRequest[] }> {
-    const attached = await manager.find(ApplicationServiceEntity, {
-      where: { applicationId: In(apps.map((a) => a.id)), deletedAt: IsNull() },
-      order: { name: 'ASC' },
-    });
-    const ids = attached
-      .map((s) => s.bbApplicationId)
-      .filter((id): id is string => !!id);
-    const services = ids.length
-      ? await manager.find(ApplicationEntity, {
-          where: {
-            id: In(ids),
-            projectId: project.id,
-            clusterId: apps[0].clusterId,
-            deletedAt: IsNull(),
-          },
-        })
-      : [];
-    return {
-      apps: [...apps, ...services],
-      components: [
-        ...apps.map((app) => ({ applicationId: app.id })),
-        ...services.map((service) => {
-          const row = attached.find((s) => s.bbApplicationId === service.id)!;
-          const owner = apps.find((a) => a.id === row.applicationId)!;
-          return {
-            applicationId: service.id,
-            name: toComponentName(`${owner.name}-${row.name}`),
-          };
-        }),
-      ],
-    };
-  }
-
   private async assign(
     manager: EntityManager,
     stack: StackEntity,
@@ -549,15 +453,15 @@ export class StackMembershipService {
     flexibleNames = false,
     allowed?: Allowed,
   ): Promise<void> {
-    const units = await this.lockUnits(manager, stack, project, requests);
+    const units = await lockUnits(manager, project, requests);
     await this.assertNoneAppeared(
       manager,
       stack,
       allowed,
       units.flatMap((u) => u.apps),
     );
-    await this.assertAssignable(manager, stack, units);
-    const arriving = await this.arrivingIn(manager, stack, units);
+    await assertAssignable(manager, stack, units);
+    const arriving = await arrivingIn(manager, stack, units);
 
     const wanted = new Map(requests.map((r) => [r.applicationId, r.name]));
     const kept = (unit: StackUnit) =>
@@ -598,126 +502,6 @@ export class StackMembershipService {
     }
   }
 
-  /** Installs with a place in the stack and no application yet: no list could name them. */
-  private async arrivingIn(
-    manager: EntityManager,
-    stack: StackEntity,
-    units: StackUnit[],
-  ): Promise<CatalogInstallEntity[]> {
-    const installs = await manager.find(CatalogInstallEntity, {
-      where: {
-        stackId: stack.id,
-        status: In(INSTALL_ARRIVING),
-        deletedAt: IsNull(),
-      },
-    });
-    return installs.filter(
-      (i) => !!i.componentName && !units.some((u) => u.install?.id === i.id),
-    );
-  }
-
-  /** Every row the write touches, held until it commits: two groups cannot take one application. */
-  private async lockUnits(
-    manager: EntityManager,
-    stack: StackEntity,
-    project: ProjectRef,
-    requests: ComponentRequest[],
-  ): Promise<StackUnit[]> {
-    const all = await manager.find(ApplicationEntity, {
-      where: inProject(project),
-    });
-    const byId = new Map(all.map((a) => [a.id, a]));
-    const requested = requests.map((r) => {
-      const app = byId.get(r.applicationId);
-      if (!app) throw applicationNotInProject(r.applicationId);
-      return app;
-    });
-    const installIds = [
-      ...new Set(requested.map(installIdOf).filter((id): id is string => !!id)),
-    ];
-    const lock = { mode: 'pessimistic_write' } as const;
-    const installs = installIds.length
-      ? await manager.find(CatalogInstallEntity, {
-          where: { id: In(installIds), deletedAt: IsNull() },
-          order: { id: 'ASC' },
-          lock,
-        })
-      : [];
-    const installById = new Map(installs.map((i) => [i.id, i]));
-    const ids = new Set([
-      ...requested.map((a) => a.id),
-      ...all
-        .filter((a) => installById.has(installIdOf(a) ?? ''))
-        .map((a) => a.id),
-    ]);
-    const locked = await manager.find(ApplicationEntity, {
-      where: { id: In([...ids]), deletedAt: IsNull() },
-      order: { id: 'ASC' },
-      lock,
-    });
-    const fresh = new Map(locked.map((a) => [a.id, a]));
-    const gone = requested.find((a) => !fresh.has(a.id));
-    if (gone) throw applicationNotInProject(gone.id);
-    // In the order they were asked for, each install once with all it holds.
-    const ordered = [...ids].map((id) => fresh.get(id)).filter((a) => !!a);
-    return unitsOf(ordered, installById);
-  }
-
-  private async assertAssignable(
-    manager: EntityManager,
-    stack: StackEntity,
-    units: StackUnit[],
-  ): Promise<void> {
-    const apps = units.flatMap((u) => u.apps);
-    const elsewhere = apps.find((a) => a.clusterId !== stack.clusterId);
-    if (elsewhere) {
-      throw stackConflict(
-        STACK_COMPONENT_ELSEWHERE_CODE,
-        `"${elsewhere.name}" runs on another cluster. All the components of a stack run on one cluster; add it as a shared dependency instead.`,
-      );
-    }
-    const platform = apps.find(
-      (a) => a.category === ApplicationCategory.SYSTEM || a.systemProtected,
-    );
-    if (platform) {
-      throw stackConflict(
-        STACK_COMPONENT_NOT_READY_CODE,
-        `"${platform.name}" is part of Flui itself and cannot be in a stack.`,
-      );
-    }
-    const moving = units.find(
-      (u) =>
-        (u.install && INSTALL_IN_MOTION.includes(u.install.status)) ||
-        u.apps.some((a) => a.status === ApplicationStatus.DELETING),
-    );
-    if (moving) {
-      throw stackConflict(
-        STACK_COMPONENT_NOT_READY_CODE,
-        `"${moving.install?.displayName ?? moving.apps[0].name}" is still being installed or removed. Try again when that is over.`,
-      );
-    }
-    const shared = new Set(
-      stack.sharedDependencies.map((d) => d.applicationId),
-    );
-    const both = apps.find((a) => shared.has(a.id));
-    if (both) {
-      throw stackConflict(
-        STACK_DEPENDENCY_IS_COMPONENT_CODE,
-        `"${both.name}" cannot be both a component and a shared dependency of the same stack.`,
-      );
-    }
-    const holding = await stacksHolding(manager, apps);
-    const taken = apps.find(
-      (a) => (holding.get(a.id)?.id ?? stack.id) !== stack.id,
-    );
-    if (taken) {
-      throw stackConflict(
-        STACK_COMPONENT_IN_ANOTHER_STACK_CODE,
-        `"${taken.name}" is already in the stack "${holding.get(taken.id)!.name}". An application can be in one stack only.`,
-      );
-    }
-  }
-
   private async release(
     manager: EntityManager,
     stackId: string,
@@ -733,54 +517,6 @@ export class StackMembershipService {
     await manager.update(ApplicationEntity, { stackId }, member(null, null));
   }
 
-  private async lock(
-    manager: EntityManager,
-    id: string,
-    projectId: string,
-  ): Promise<StackEntity> {
-    const stack = await manager.findOne(StackEntity, {
-      where: { id, projectId, deletedAt: IsNull() },
-      lock: { mode: 'pessimistic_write' },
-    });
-    if (!stack) throw stackNotFound();
-    return stack;
-  }
-
-  private async assertNameFree(
-    manager: EntityManager,
-    projectId: string,
-    name: string,
-    except?: string,
-  ): Promise<void> {
-    const taken = await this.called(manager, projectId, name);
-    if (taken.some((s) => s.id !== except)) throw stackNameTaken(name);
-  }
-
-  private async called(
-    manager: EntityManager,
-    projectId: string,
-    name: string,
-  ): Promise<StackEntity[]> {
-    const slug = toComponentName(name);
-    const live = await manager.find(StackEntity, {
-      where: { projectId, deletedAt: IsNull() },
-    });
-    return live.filter(
-      (s) => s.slug === slug || toComponentName(s.name) === slug,
-    );
-  }
-
-  private async holdProject(
-    manager: EntityManager,
-    projectId: string,
-  ): Promise<void> {
-    const project = await manager.findOne(ProjectEntity, {
-      where: { id: projectId },
-      lock: { mode: 'for_no_key_update' },
-    });
-    if (!project) throw projectNotFound(projectId);
-  }
-
   /**
    * One write at a time in a project. Leaving a stack touches applications the
    * request does not name, so locking those it names is not enough: two writes
@@ -792,7 +528,7 @@ export class StackMembershipService {
   ): Promise<T> {
     try {
       return await this.db.transaction(async (manager) => {
-        await this.holdProject(manager, projectId);
+        await holdProject(manager, projectId);
         return work(manager);
       });
     } catch (error) {

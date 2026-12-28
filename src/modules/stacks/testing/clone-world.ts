@@ -27,11 +27,8 @@ import { CopyComponentsService } from '../executor/copy-components.service';
 import { CopyRowsService } from '../executor/copy-rows.service';
 import { InstanceAttemptsService } from '../executor/instance-attempts.service';
 import { StackCloningRepository } from '../repositories/stack-cloning.repository';
-import { CloneAccessService } from '../services/clone-access.service';
-import { CopyImagesService } from '../services/copy-images.service';
-import { StackClonesService } from '../services/stack-clones.service';
 import { StackMembershipService } from '../services/stack-membership.service';
-import { stackNotFound } from '../stack-errors';
+import { cloneService } from './clone-service';
 import { dataServices } from './data-services';
 import { dataWorld } from './data-world';
 import { STACK_ID, copyWorld, id, seal, unseal } from './stack-copy-world';
@@ -72,12 +69,6 @@ export function cloneWorld(
     { id: id(90), userId: BOB, repositoryFullName: 'acme/shop' },
     { id: id(91), userId: ALICE.userId, repositoryFullName: 'Acme/Shop' },
   ];
-  /** Who can neither read the repository nor download a private image today. */
-  const shutOut = new Set<string>();
-  const registry = { asked: [] as Array<string | null>, isPrivate: false };
-  const signIn = {
-    address: 'https://flui.example/authz' as string | undefined,
-  };
   let clock = Date.now();
   const tick = () => new Date(++clock);
   const ops = new MemoryRepository<Op>([], tick);
@@ -223,7 +214,9 @@ export function cloneWorld(
   const membership = new StackMembershipService(db as never);
   const rows = new CopyRowsService(db as never);
   const copier = {
-    copy: async (copy: { from: string; to: string }) => void images.push(copy),
+    copy: async (copy: { from: string; to: string }) => {
+      images.push(copy);
+    },
   };
   const operations = mortal('operations', ops) as never;
   const management = {
@@ -324,117 +317,26 @@ export function cloneWorld(
   const jobs: string[] = [];
   const queue = new CloneQueue(
     {
-      add: async (_n: string, data: { stackId: string }) =>
-        void jobs.push(data.stackId),
+      add: async (_n: string, data: { stackId: string }) => {
+        jobs.push(data.stackId);
+      },
     } as never,
     clones,
     new CloneAttemptsService(ops as never, repository(StackEntity) as never),
   );
 
-  /** What the caller may not do: a permission, or one and where. */
-  const refuses = new Set<string>();
-  const forbid = (what: string) => {
-    if (refuses.has(what)) throw new Error(`Not allowed to ${what}`);
-  };
-  const access = {
-    assertCanInProject: async (
-      _u: unknown,
-      permission: string,
-      target: { projectId: string },
-    ) => forbid(`${permission} in ${target.projectId}`),
-    assertCanCreate: async () => forbid('create'),
-    assertCan: async (_u: unknown, permission: string) => forbid(permission),
-    can: async (_u: unknown, permission: string) => !refuses.has(permission),
-  };
-  const stacks = {
-    get: async (_u: unknown, inProject: string, stackId: string) => {
-      const row = tables.stacks.find(
-        (s) => s.id === stackId && !s.deletedAt && s.projectId === inProject,
-      );
-      if (!row) throw stackNotFound();
-      return {
-        id: row.id,
-        name: row.name,
-        clusterId: row.clusterId,
-        projectId: row.projectId,
-        saved: true,
-        partial: false,
-        components: tables.apps
-          .filter((a) => a.stackId === row.id && !a.deletedAt)
-          .map((a) => ({ name: a.componentName, applications: [a] })),
-      };
-    },
-  };
-  const elsewhere = { refused: [] as object[], notes: [] as string[] };
-  const imagesThere = new CopyImagesService(
-    {
-      asPulledBy: async ({ userId }: ApplicationEntity) => {
-        registry.asked.push(userId ?? null);
-        return registry.isPrivate && (!userId || shutOut.has(userId))
-          ? { state: 'denied' }
-          : { state: 'found', architectures: [] };
-      },
-      onFluiRegistry: async () => ({ state: 'found', architectures: [] }),
-    } as never,
-    {
-      liveNodeFacts: async () =>
-        new Map([['server-1', { takesNewApps: true, architecture: 'x86' }]]),
-    } as never,
-    w.reader,
-  );
-  const room: Record<string, any> = {
-    canDeploy: true,
-    reason: 'available',
-    available: { cpu: '1', memory: '1Gi' },
-  };
-  const service = new StackClonesService(
-    db as never,
-    stacks as never,
-    w.service,
-    {
-      check: async (...asked: Parameters<CopyImagesService['check']>) => {
-        const { refused, notes } = await imagesThere.check(...asked);
-        return {
-          refused: [...elsewhere.refused, ...refused],
-          notes: [...elsewhere.notes, ...notes],
-        };
-      },
-    } as never,
-    access as never,
+  const asked = cloneService({
+    world: w,
+    db,
+    connections,
     membership,
     rows,
     clones,
-    {
-      checkResourceAvailability: async () => {
-        if (room.silent) throw new Error('ETIMEDOUT');
-        return room;
-      },
-    } as never,
     queue,
-    new CloneAccessService(
-      w.reader,
-      {
-        findById: async (key: string) => connections.find((c) => c.id === key),
-        findByUserId: async (userId: string) =>
-          connections.filter((c) => c.userId === userId),
-      } as never,
-      {
-        getOctokit: async (userId: string) => ({
-          repos: {
-            get: async () => {
-              if (shutOut.has(userId)) {
-                throw Object.assign(new Error('Not Found'), { status: 404 });
-              }
-            },
-          },
-        }),
-      } as never,
-    ),
-    { resolveGatewayForwardAuthAddress: async () => signIn.address } as never,
     realData,
     definitions,
-  );
-
+  });
+  const { service } = asked;
   const open = () =>
     ops.rows.filter(
       (o) =>
@@ -470,13 +372,10 @@ export function cloneWorld(
     servers,
     podOf,
     connections,
-    shutOut,
-    registry,
-    signIn,
+    ...asked,
     copies: w.service,
     projectId,
     source,
-    service,
     executor,
     clones,
     membership,
@@ -488,9 +387,6 @@ export function cloneWorld(
     images,
     pods,
     jobs,
-    refuses,
-    elsewhere,
-    room,
     deploys,
     guests,
     cloneRow: cloneRow as () => StackEntity,

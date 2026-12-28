@@ -40,12 +40,13 @@ import {
   routesOf,
 } from './instance-addresses.core';
 import { InstanceRoutesService } from './instance-routes.service';
+import { type CopyNote, noteOf } from '../core/copy-notes.core';
 
 export interface ForeseenAddresses {
   /** The address of the instance for each public host of the stack. */
   addresses: Record<string, string>;
   refused: CopyRefusal[];
-  notes: string[];
+  noted: CopyNote[];
 }
 
 /** One look at the name servers: what is not there yet is looked at again at the next pass. */
@@ -89,7 +90,7 @@ export class InstanceAddressesService implements InstanceAddressesPort {
     const foreseen: ForeseenAddresses = {
       addresses: {},
       refused: [],
-      notes: [],
+      noted: [],
     };
     if (!hosts.length) return foreseen;
     const cluster = await this.clusterOf(clusterId);
@@ -126,8 +127,11 @@ export class InstanceAddressesService implements InstanceAddressesPort {
       );
     }
     if (!(await this.sharesCertificate(clusterId, !!zone))) {
-      foreseen.notes.push(
-        `Each address asks for a certificate of its own on ${cluster.name}. The certificate authority issues a limited number of them every week, so many temporary instances may have to wait. Set up the certificate for the whole DNS zone on the cluster to avoid it.`,
+      foreseen.noted.push(
+        noteOf(
+          'certificate_limits',
+          `Each address asks for a certificate of its own on ${cluster.name}. The certificate authority issues a limited number of them every week, so many temporary instances may have to wait. Set up the certificate for the whole DNS zone on the cluster to avoid it.`,
+        ),
       );
     }
     return foreseen;

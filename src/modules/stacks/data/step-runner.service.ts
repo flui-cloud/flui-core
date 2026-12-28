@@ -1,79 +1,40 @@
 import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { load } from 'js-yaml';
-import { TAR_IMAGE } from '../../../config/platform-images.config';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
-import { ApplicationSourceType } from '../../applications/enums/application-source-type.enum';
-import {
-  claimNameForVolume,
-  ApplicationManifestGeneratorService,
-  GeneratedManifest,
-} from '../../applications/services/application-manifest-generator.service';
-import { GhcrSecretRefreshService } from '../../applications/services/ghcr-secret-refresh.service';
-import { applyAppManifest } from '../../applications/utils/app-manifest-scope';
 import type { InitStep } from '../../applications/utils/application-init.util';
-import { withInstanceRuntime } from '../../applications/utils/runtime-rules';
-import type { DumpFamily } from '../../backups/services/logical-dump.util';
-import { RegistryImageCopyService } from '../../flui-registry/services/registry-image-copy.service';
-import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
-import { ownImage } from '../core/copy-settle.core';
 import type { SnapshotComponent } from '../core/stack-snapshot.core';
 import { rowOf } from '../executor/copy-components.service';
 import { CannotGoOnError } from '../executor/executor-errors';
-import { InstanceSpaceService } from '../services/instance-space.service';
+import { StepTargetsService, type Target } from './step-targets.service';
 import { ComponentRepositoryService } from './component-repository.service';
 import { jobsOf } from './data-holder';
 import type { DataWork } from './data-work';
 import {
   factsOfVolume,
-  isFolder,
   toldOfVolume,
   whyNotCopiedWhole,
 } from './volume-copies.core';
-import {
-  cpuMillicoresOf,
-  formatCpu,
-  formatMemory,
-  memoryMiOf,
-} from '../../shared/utils/resource-quantity.util';
 import { DataRun, databaseCalled, withRun } from './instance-data.core';
-import { InstanceJobsService } from './instance-jobs.service';
+import { InstanceJobsService, type JobState } from './instance-jobs.service';
 import { saidIn } from './real/engines/engine-copy';
 import { copiesVolumes } from './real/engines/engines.core';
-import type { Receiving } from './real/engines/volume-jobs.core';
 import { RealCopyService } from './real/real-copy.service';
 import { isUnfinished } from './real/real-data.core';
-import { PodSpec, StepJob, aboutNetwork, secretForms } from './step-job.core';
+import { StepJob, aboutNetwork, secretForms } from './step-job.core';
 import {
   StepFiles,
-  engineOf,
-  familyOf,
   loadFiles,
   runFiles,
   sqlFiles,
   verifyFiles,
 } from './step-scripts.core';
 
-const WORKLOADS = ['Deployment', 'StatefulSet'];
-const CLAIM = 'PersistentVolumeClaim';
-const BEFORE_IT = ['ConfigMap', 'Secret', CLAIM];
-const RECEIVES = { cpu: 500, memory: 512 };
-
-interface Resources {
-  requests?: Record<string, string | number>;
-}
-interface Workload {
-  spec: {
-    template: { spec: PodSpec };
-    volumeClaimTemplates?: Array<{ metadata: { name: string }; spec: object }>;
-  };
-}
-
 type NewRun = Omit<
   DataRun,
   'id' | 'state' | 'generation' | 'startedAt' | 'label'
 >;
+
 /** What it is made from, besides what is recorded of it. */
 interface From {
   step?: InitStep;
@@ -84,8 +45,6 @@ interface From {
   /** The volumes it reads and writes whole. */
   whole?: Pick<StepJob, 'files' | 'mounts' | 'on' | 'env' | 'cpu'>;
 }
-type Target = Pick<StepJob, 'pod' | 'container' | 'image'> &
-  Partial<Pick<StepJob, 'env' | 'small'>>;
 
 /** Turns what has to be done to the data into one job, and what became of the job into what is recorded. */
 @Injectable()
@@ -94,17 +53,9 @@ export class StepRunnerService {
     private readonly jobs: InstanceJobsService,
     private readonly copies: RealCopyService,
     private readonly repository: ComponentRepositoryService,
-    private readonly space: InstanceSpaceService,
-    private readonly generator: ApplicationManifestGeneratorService,
-    private readonly pullSecrets: GhcrSecretRefreshService,
-    private readonly images: RegistryImageCopyService,
-    private readonly k8s: KubernetesService,
+    private readonly targets: StepTargetsService,
     private readonly encryption: EncryptionService,
   ) {}
-
-  familyOf(app: ApplicationEntity): DumpFamily | null {
-    return familyOf(engineOf(app));
-  }
 
   /** Everything that may refuse comes before the run is recorded, and the record before the job. */
   async begin(w: DataWork, wanted: NewRun, from: From = {}): Promise<void> {
@@ -153,16 +104,8 @@ export class StepRunnerService {
     const state = await this.jobs.stateOf(w.kubeconfig, place, run, secrets, {
       mustAnswer: isWhole(run) || isCopy,
     });
-    if (state.is === 'missing') {
-      if (run.state === 'starting') return false;
-      run.reason = 'It is not on the cluster any more: how it ended is lost.';
-    } else if (isWhole(run)) {
-      if (state.is === 'done') this.readWhole(run, state.raw);
-    } else {
-      run.log = isCopy
-        ? this.copies.howMuch(app, state.raw, secrets)
-        : state.log;
-    }
+    if (state.is === 'missing' && run.state === 'starting') return false;
+    this.noteOutput(run, app, state, secrets);
     if (state.is === 'going') {
       if (
         run.state === 'starting' &&
@@ -176,21 +119,7 @@ export class StepRunnerService {
       await w.save();
       return true;
     }
-    if (state.is === 'failed') {
-      const { steps = [] } = w.data.plans[run.component] ?? {};
-      const command =
-        run.kind === 'step' && steps.find((s) => s.name === run.step)?.run;
-      if (run.kind === 'copy') {
-        run.reason = this.copies.whyNot(app, state.log, state.reason);
-      } else if (isWhole(run)) {
-        run.reason = whyNotCopiedWhole(state.raw, state.reason);
-      } else {
-        run.reason = command
-          ? aboutNetwork(state.log, state.reason)
-          : state.reason;
-      }
-      if (state.untouched) run.untouched = true;
-    }
+    if (state.is === 'failed') this.noteFailure(w, run, app, state);
     run.reason = run.reason?.replace('this temporary instance', w.held.called);
     const unwanted =
       state.is === 'done' && isCopy
@@ -207,6 +136,45 @@ export class StepRunnerService {
       .forgetFiles(w.kubeconfig, place, run)
       .catch(() => undefined);
     return false;
+  }
+
+  private noteOutput(
+    run: DataRun,
+    app: ApplicationEntity,
+    state: JobState,
+    secrets: string[],
+  ): void {
+    if (state.is === 'missing') {
+      run.reason = 'It is not on the cluster any more: how it ended is lost.';
+    } else if (isWhole(run)) {
+      if (state.is === 'done') this.readWhole(run, state.raw);
+    } else {
+      run.log =
+        run.kind === 'copy'
+          ? this.copies.howMuch(app, state.raw, secrets)
+          : state.log;
+    }
+  }
+
+  private noteFailure(
+    w: DataWork,
+    run: DataRun,
+    app: ApplicationEntity,
+    state: Extract<JobState, { is: 'failed' }>,
+  ): void {
+    const { steps = [] } = w.data.plans[run.component] ?? {};
+    const command =
+      run.kind === 'step' && steps.find((s) => s.name === run.step)?.run;
+    if (run.kind === 'copy') {
+      run.reason = this.copies.whyNot(app, state.log, state.reason);
+    } else if (isWhole(run)) {
+      run.reason = whyNotCopiedWhole(state.raw, state.reason);
+    } else {
+      run.reason = command
+        ? aboutNetwork(state.log, state.reason)
+        : state.reason;
+    }
+    if (state.untouched) run.untouched = true;
   }
 
   private readWhole(run: DataRun, said: string): void {
@@ -245,12 +213,12 @@ export class StepRunnerService {
     const component = this.componentOf(w, run.component);
     if (run.kind === 'copy') {
       const volumes = copiesVolumes(source)
-        ? { parts, receiving: () => this.receiving(w, component) }
+        ? { parts, receiving: () => this.targets.receiving(w, component) }
         : undefined;
       return this.copies.jobFor(w, run, component, source, volumes);
     }
     if (whole) {
-      const target = await this.besideIt(w, component);
+      const target = await this.targets.besideIt(w, component);
       return { run, namespace: w.namespace, ...target, ...whole };
     }
     const { files, target } = await this.whatFor(w, run, component, step);
@@ -283,7 +251,7 @@ export class StepRunnerService {
           step.run,
           run.on === 'restored' ? await w.originals(component) : {},
         ),
-        target: await this.asItself(w, component),
+        target: await this.targets.asItself(w, component),
       };
     }
     const file = run.kind === 'step' ? (step.sql ?? step.load) : null;
@@ -295,7 +263,11 @@ export class StepRunnerService {
         component.label,
       );
     }
-    const { target, family } = await this.onDatabase(w, database, step.name);
+    const { target, family } = await this.targets.onDatabase(
+      w,
+      database,
+      step.name,
+    );
     if (!file) return { files: verifyFiles(family, step.verify), target };
     const content = await this.repository.file(
       app,
@@ -307,197 +279,6 @@ export class StepRunnerService {
       files: (step.sql ? sqlFiles : loadFiles)(family, content),
       target,
     };
-  }
-
-  /** A tool of Flui's own, which reads every file whoever it is of, placed as the application is. */
-  private async besideIt(
-    w: DataWork,
-    component: SnapshotComponent,
-  ): Promise<Target> {
-    const rendered = await this.rendered(w, rowOf(component, w.work));
-    const {
-      securityContext: _,
-      initContainers: __,
-      volumes: ___,
-      ...pod
-    } = podOf(rendered.find((m) => WORKLOADS.includes(m.kind)));
-    return {
-      pod: {
-        ...pod,
-        automountServiceAccountToken: false,
-        enableServiceLinks: false,
-        securityContext: {
-          runAsUser: 0,
-          runAsGroup: 0,
-          seccompProfile: { type: 'RuntimeDefault' },
-        },
-        containers: [
-          {
-            name: 'step',
-            securityContext: {
-              allowPrivilegeEscalation: false,
-              capabilities: {
-                drop: ['ALL'],
-                add: ['CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID'],
-              },
-            },
-          },
-        ],
-      },
-      container: 'step',
-      image: TAR_IMAGE,
-      small: true,
-    };
-  }
-
-  /**
-   * What writes on the volumes of an application before it ever starts. They
-   * are made now, on the server that takes it: it asks for as much as the
-   * application will, so that this one has room there too.
-   */
-  private async receiving(
-    w: DataWork,
-    component: SnapshotComponent,
-  ): Promise<Receiving> {
-    const app = rowOf(component, w.work);
-    const rendered = await this.rendered(w, app);
-    const workload = load(
-      rendered.find((m) => WORKLOADS.includes(m.kind)).yaml,
-    ) as Workload;
-    for (const { kind, yaml } of rendered) {
-      if (kind !== CLAIM) continue;
-      await w.work.assertCurrent();
-      await applyAppManifest(this.k8s, w.kubeconfig, yaml, w.namespace);
-    }
-    const volumes = app.volumes ?? [];
-    const claims = volumes.map((v) => claimNameForVolume(app, v));
-    for (const { metadata, spec } of workload.spec.volumeClaimTemplates ?? []) {
-      const at = volumes.findIndex((v) => v.name === metadata.name);
-      await w.work.assertCurrent();
-      await this.jobs.once(() =>
-        this.k8s.createObject(w.kubeconfig, {
-          apiVersion: 'v1',
-          kind: CLAIM,
-          metadata: {
-            name: claims[at],
-            namespace: w.namespace,
-            labels: {
-              'app.kubernetes.io/managed-by': 'flui',
-              'flui-app-id': app.id,
-            },
-          },
-          spec,
-        }),
-      );
-    }
-    const [claim] = claims;
-    const made = await this.k8s.getResource(
-      w.kubeconfig,
-      CLAIM,
-      claim,
-      w.namespace,
-    );
-    const { pod, container } = await this.besideIt(w, component);
-    const [main] = pod.containers;
-    const own = podOfWorkload(workload).containers.find(
-      (c) => c.name === app.slug,
-    )?.resources as Resources | undefined;
-    return {
-      pod: {
-        ...pod,
-        containers: [{ ...main, resources: roomToReceive(own?.requests) }],
-      },
-      container,
-      claims,
-      folder: isFolder({ storageClass: made?.spec?.storageClassName }),
-    };
-  }
-
-  /** The image that is released, exactly as the application will run it. */
-  private async asItself(
-    w: DataWork,
-    component: SnapshotComponent,
-  ): Promise<Target> {
-    const app = rowOf(component, w.work);
-    const version = w.versions.get(component.applicationId);
-    const own = ownImage({ source: component, version }, app.id);
-    if (own) await this.images.copy(own.copy, w.work.stop);
-    const image = own?.ref ?? version.image.ref;
-    const rendered = await this.rendered(w, {
-      ...app,
-      imageRef: image,
-    } as ApplicationEntity);
-    const workload = rendered.find((m) => WORKLOADS.includes(m.kind));
-    if (workload.kind === 'StatefulSet' && app.volumes?.length) {
-      throw new CannotGoOnError(
-        'A command cannot be run on the volume of this component before it starts. Use `sql` or `load`.',
-        component.label,
-      );
-    }
-    for (const { kind, yaml } of rendered) {
-      if (!BEFORE_IT.includes(kind)) continue;
-      await w.work.assertCurrent();
-      await applyAppManifest(this.k8s, w.kubeconfig, yaml, w.namespace);
-    }
-    return { pod: podOf(workload), container: app.slug, image };
-  }
-
-  /** The tools of the database itself, with its own credentials, over the network of the instance. */
-  private async onDatabase(
-    w: DataWork,
-    database: SnapshotComponent,
-    step?: string,
-  ): Promise<{ target: Target; family: DumpFamily }> {
-    const app = rowOf(database, w.work);
-    const family = this.familyOf(app);
-    if (!family) {
-      throw new CannotGoOnError(
-        `${step ? `The step "${step}" works` : 'Flui cannot work'} on it, and only PostgreSQL and MariaDB databases are supported.`,
-        database.label,
-      );
-    }
-    const rendered = await this.rendered(w, app);
-    return {
-      family,
-      target: {
-        pod: podOf(rendered.find((m) => WORKLOADS.includes(m.kind))),
-        container: app.slug,
-        image: app.imageRef,
-        small: true,
-        env: {
-          FLUI_DB_HOST: `${app.slug}-svc`,
-          FLUI_DB_PORT: String(app.port || family.defaultPort),
-        },
-      },
-    };
-  }
-
-  private async rendered(
-    w: DataWork,
-    app: ApplicationEntity,
-  ): Promise<GeneratedManifest[]> {
-    const pullSecret =
-      app.sourceType === ApplicationSourceType.GIT_BUILD && app.userId
-        ? await this.pullSecrets.ensureSecretForApp(w.kubeconfig, app)
-        : undefined;
-    return this.generator.generateForDockerImage(
-      await this.asItRuns(w, app),
-      pullSecret,
-      app.imageRef,
-    );
-  }
-
-  private async asItRuns(
-    w: DataWork,
-    app: ApplicationEntity,
-  ): Promise<ApplicationEntity> {
-    if (w.held.kind === 'clone') return app;
-    const { runtime } = await this.space.confirm(
-      w.kubeconfig,
-      w.namespace,
-      w.held.id,
-    );
-    return withInstanceRuntime(app, runtime);
   }
 
   private componentOf(w: DataWork, id: string): SnapshotComponent {
@@ -526,23 +307,3 @@ const isWhole = ({ kind }: DataRun): boolean =>
 
 const serviceOf = (step: InitStep): string =>
   (step.sql ?? step.load)?.service ?? '';
-
-/** A limit under what is asked for is not taken by the cluster. */
-const roomToReceive = (requests: Resources['requests'] = {}) => {
-  const { cpu = 0, memory = 0 } = requests;
-  return {
-    requests,
-    limits: {
-      cpu: formatCpu(
-        Math.max(RECEIVES.cpu, cpu ? cpuMillicoresOf(String(cpu)) : 0),
-      ),
-      memory: formatMemory(
-        Math.max(RECEIVES.memory, memory ? memoryMiOf(String(memory)) : 0),
-      ),
-    },
-  };
-};
-
-const podOfWorkload = ({ spec }: Workload): PodSpec => spec.template.spec;
-const podOf = ({ yaml }: GeneratedManifest): PodSpec =>
-  podOfWorkload(load(yaml) as Workload);

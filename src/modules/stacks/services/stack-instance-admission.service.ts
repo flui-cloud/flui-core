@@ -23,7 +23,21 @@ import {
   SandboxTenantState,
 } from '../../sandbox/entities/sandbox-tenant.entity';
 import {
-  DEFAULT_INSTANCE_HOURS,
+  type Bounds,
+  type InstanceForecast,
+  type Counted,
+  assertLifetime,
+  assertLifetimeOf,
+  assertMayOpen,
+  assertPlace,
+  assertSize,
+  clusterSilent,
+  defaultExpiry,
+  diskOnOneServer,
+  isOfFork,
+  noRoom,
+} from '../core/instance-admission.core';
+import {
   InstanceLimits,
   forkLimits,
   forkShare,
@@ -37,13 +51,9 @@ import {
   hasRoom,
   needOf,
   outstanding,
-  tooLarge,
 } from '../core/instance-room.core';
 import { StackInstanceState } from '../core/stack-instance-state.core';
-import {
-  StackInstanceEntity,
-  StackInstanceOrigin,
-} from '../entities/stack-instance.entity';
+import { StackInstanceEntity } from '../entities/stack-instance.entity';
 import { StackEntity } from '../entities/stack.entity';
 import {
   NewStackInstance,
@@ -53,11 +63,6 @@ import {
   STACK_INSTANCE_CLUSTER_CODE,
   STACK_INSTANCE_DISK_CODE,
   STACK_INSTANCE_GUEST_AREA_CODE,
-  STACK_INSTANCE_LIMIT_CODE,
-  STACK_INSTANCE_NO_ROOM_CODE,
-  STACK_INSTANCE_OPEN_CODE,
-  STACK_INSTANCE_TOO_LARGE_CODE,
-  STACK_INSTANCE_TOO_LONG_CODE,
   instanceLeaving,
   instanceNotFound,
   stackConflict,
@@ -65,6 +70,13 @@ import {
 } from '../stack-errors';
 import { InstanceDiskService } from './instance-disk.service';
 import { StackInstanceSettingsService } from './stack-instance-settings.service';
+
+export type { InstanceForecast } from '../core/instance-admission.core';
+export {
+  assertDefaultHours,
+  assertMayOpen,
+  isOfFork,
+} from '../core/instance-admission.core';
 
 export interface InstanceRequest
   extends Omit<NewStackInstance, 'expiresAt' | 'reserved' | 'ceiling'> {
@@ -74,32 +86,7 @@ export interface InstanceRequest
   components?: NeedMember[];
 }
 
-/** What asking for an instance now would be answered. */
-export interface InstanceForecast {
-  limits: InstanceLimits;
-  /** The instances there are already, which the limits count. */
-  counted: { stack: number; project: number; installation: number };
-  need: InstanceNeed;
-  /** Null when it was not looked for, because the cluster takes nothing. */
-  room: 'now' | 'new_server' | 'none' | null;
-  expiresAt: Date;
-  /** The refusals, all of them and not only the first. */
-  blocked: Array<{ code: string; message: string }>;
-}
-
 type Placement = 'fits' | 'grows';
-
-/** The limits in force, and whose each one is. */
-interface Bounds {
-  limits: InstanceLimits;
-  of: (key: 'maxHours' | 'openAddresses') => string;
-}
-
-interface Counted {
-  of: string;
-  open: number;
-  most: number;
-}
 
 interface Weighed {
   stack: StackEntity;
@@ -108,9 +95,9 @@ interface Weighed {
   disk: boolean;
 }
 
-const HOUR = 3_600_000;
 /** One at a time in the whole installation: one of the limits is its own. */
 const ADMISSION_LOCK = 'stack-instance-admission';
+
 /** What an abandoned instance left is on record, and holds no place in the count. */
 const NOT_COUNTED = [StackInstanceState.REMOVED, StackInstanceState.ABANDONED];
 
@@ -506,102 +493,4 @@ export class StackInstanceAdmissionService {
       why: `The room there was has just been promised to another one. ${free}`,
     };
   }
-}
-
-export const isOfFork = (origin: StackInstanceOrigin | undefined): boolean =>
-  !!origin?.pullRequest?.fork;
-
-function assertLifetime(
-  { limits: { maxHours }, of }: Bounds,
-  from: Date,
-  until: Date,
-): void {
-  if (until.getTime() <= Date.now()) {
-    throw stackConflict(
-      STACK_INSTANCE_TOO_LONG_CODE,
-      'The end of a temporary instance has to be in the future.',
-    );
-  }
-  if (until.getTime() <= from.getTime() + maxHours * HOUR) return;
-  throw stackConflict(
-    STACK_INSTANCE_TOO_LONG_CODE,
-    `A temporary instance lives at most ${maxHours} hours from when it is made: it is the limit of ${of('maxHours')}. Choose an earlier end.`,
-  );
-}
-
-/** What is asked for, or what its stack says. Those of forks are cut to a day, whatever the stack says of its own. */
-function assertLifetimeOf(
-  bounds: Bounds,
-  { instanceDefaults }: StackEntity,
-  expiresAt: Date | undefined,
-  fork = false,
-): void {
-  if (expiresAt) {
-    assertLifetime(bounds, new Date(), expiresAt);
-    return;
-  }
-  if (!fork) assertDefaultHours(bounds, instanceDefaults?.hours);
-}
-
-export function assertDefaultHours(
-  { limits: { maxHours }, of }: Bounds,
-  hours: number | undefined,
-): void {
-  if (!hours || hours <= maxHours) return;
-  throw stackConflict(
-    STACK_INSTANCE_TOO_LONG_CODE,
-    `The temporary instances of this stack last ${hours} hours when nobody says otherwise, and ${maxHours} is the limit of ${of('maxHours')}. Ask for an earlier end, or change what the stack says.`,
-  );
-}
-
-export function assertMayOpen({ limits, of }: Bounds): void {
-  if (limits.openAddresses) return;
-  throw stackConflict(
-    STACK_INSTANCE_OPEN_CODE,
-    `A temporary instance is not opened without a sign-in here: ${of('openAddresses')} does not allow it. Ask for it with a sign-in, or ask an administrator to allow it.`,
-  );
-}
-
-const defaultExpiry = (
-  { maxHours }: InstanceLimits,
-  { instanceDefaults }: StackEntity,
-): Date => {
-  const usual = instanceDefaults?.hours ?? DEFAULT_INSTANCE_HOURS;
-  return new Date(Date.now() + Math.min(usual, maxHours) * HOUR);
-};
-
-const diskOnOneServer = () =>
-  stackConflict(
-    STACK_INSTANCE_DISK_CODE,
-    'There is no room on this cluster for this temporary instance as it is, and another server would end the disk limit it must have: each server only counts what is on its own disk. Free some room, or choose another cluster.',
-  );
-
-const clusterSilent = () =>
-  stackConflict(
-    STACK_INSTANCE_CLUSTER_CODE,
-    'The cluster does not answer, so Flui cannot tell whether there is room on it. Try again once it does.',
-  );
-
-const noRoom = (need: InstanceNeed, why: string) =>
-  stackConflict(
-    STACK_INSTANCE_NO_ROOM_CODE,
-    `There is no room on this cluster for this temporary instance: it needs about ${need.cpuMillicores}m of CPU and up to ${need.peakMemoryMi}Mi of memory. ${why}`,
-  );
-
-function assertSize(need: InstanceNeed, limits: InstanceLimits): void {
-  const large = tooLarge(need, limits);
-  if (!large) return;
-  throw stackConflict(
-    STACK_INSTANCE_TOO_LARGE_CODE,
-    `This temporary instance is too large: ${large}.`,
-  );
-}
-
-function assertPlace(counts: Counted[]): void {
-  const full = counts.find(({ open, most }) => open >= most);
-  if (!full) return;
-  throw stackConflict(
-    STACK_INSTANCE_LIMIT_CODE,
-    `${full.of} has ${full.open} temporary instances, and the limit is ${full.most}. Remove one, or ask an administrator to raise the limit.`,
-  );
 }

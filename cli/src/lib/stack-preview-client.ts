@@ -6,11 +6,15 @@ import type {
 } from '../../../src/modules/stacks/dto/fork-previews.dto';
 import type {
   AskPreviewDto,
-  PreviewPullRequestDto,
-  SavedStackPreviewsDto,
   SetStackPreviewsDto,
-  StackPreviewsDto,
+} from '../../../src/modules/stacks/dto/preview-settings.dto';
+import type {
+  SavedStackPreviewsDto,
   StackPreviewsPlanDto,
+} from '../../../src/modules/stacks/dto/stack-previews-plan.dto';
+import type {
+  PreviewPullRequestDto,
+  StackPreviewsDto,
 } from '../../../src/modules/stacks/dto/stack-previews.dto';
 import type { ApiClient } from './api-client';
 import { StackClient, known } from './stack-client';

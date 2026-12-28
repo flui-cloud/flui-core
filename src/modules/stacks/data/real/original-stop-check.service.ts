@@ -77,7 +77,7 @@ export class OriginalStopCheckService {
           why: 'Flui could not look at what of the original runs now, because its cluster did not answer. Try again in a few minutes.',
         },
         closingSeconds: USUAL_CLOSING_SECONDS,
-        notes: [],
+        noted: [],
       };
     }
   }
@@ -110,7 +110,7 @@ export class OriginalStopCheckService {
     return {
       inTheWay,
       closingSeconds: Math.max(USUAL_CLOSING_SECONDS, ...pods.map(closesIn)),
-      notes: saidOfRuns(runs),
+      noted: saidOfRuns(runs),
     };
   }
 

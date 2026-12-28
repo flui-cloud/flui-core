@@ -6,6 +6,9 @@ import type { CopyRemap, PlannedComponent } from '../core/copy-remap.core';
 import type { StackSnapshot } from '../core/stack-snapshot.core';
 import { Withheld, startsWith } from '../data/definitions/definitions.core';
 import type { ForeseenRealData, Held } from '../data/real/real-data.core';
+import { CopyNoteDto, NOTED } from './copy-note.dto';
+import { saidIn } from '../core/copy-notes.core';
+import { type CloneAddress } from '../core/clone-address.core';
 
 const WHY: Record<Exclude<HeldBack, 'address'>, string> = {
   secret: 'A password or key of the original, which is not copied.',
@@ -89,6 +92,13 @@ export class CopyPlanComponentDto {
   })
   @Sensitivity(Sensitivity.NETWORK_IDENTIFIER, { screenOnly: true })
   addresses: string[];
+
+  @ApiProperty({
+    description:
+      'True when a permanent copy of it gets a public address of its own, with the access rules of the original if it has any. Always false in a temporary instance, whose addresses are in `addresses`.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  opensToInternet: boolean;
 }
 
 export class CopyPlanSharedDto {
@@ -255,6 +265,10 @@ export class StackCopyPlanDto {
   @Sensitivity(Sensitivity.ARBITRARY_TEXT)
   notes: string[];
 
+  @ApiProperty({ type: [CopyNoteDto], description: NOTED })
+  @Sensitivity(Sensitivity.PUBLIC)
+  noted: CopyNoteDto[];
+
   @ApiProperty({
     description:
       'True when the copy is given a key of the original, and so may not reach the internet.',
@@ -275,6 +289,8 @@ export function copyPlanDto(
   remap: CopyRemap,
   /** The components of which something of the original would come along, and why it does not. Left out for a copy without any of it. */
   withheld?: ReadonlyMap<string, Withheld | null>,
+  /** Where each answers in a permanent copy, by application of the original. */
+  addresses?: ReadonlyMap<string, CloneAddress>,
 ): StackCopyPlanDto {
   return {
     possible:
@@ -284,9 +300,10 @@ export function copyPlanDto(
     kind: remap.destination.kind,
     takenAt: snapshot.takenAt,
     fingerprint: snapshot.fingerprint,
-    creates: remap.components.map((c) =>
-      componentDto(c, remap.destination.kind === 'clone', withheld),
-    ),
+    creates: remap.components.map((c) => ({
+      ...componentDto(c, remap.destination.kind === 'clone', withheld),
+      opensToInternet: addresses?.get(c.source.applicationId)?.kind === 'new',
+    })),
     shares: remap.shared.map((s) => ({
       name: s.name,
       uses: s.application?.name ?? s.address ?? '',
@@ -298,7 +315,7 @@ export function copyPlanDto(
     afterAddress: remap.afterAddress,
     refused: remap.refused,
     taken: remap.clashes,
-    notes: remap.notes,
+    ...saidIn(remap.noted),
     closedNetwork: remap.carriesSourceKeys,
   };
 }
@@ -307,7 +324,7 @@ function componentDto(
   { source, slug, title, version, jobs, addresses }: PlannedComponent,
   permanent: boolean,
   withheld?: ReadonlyMap<string, Withheld | null>,
-): CopyPlanComponentDto {
+): Omit<CopyPlanComponentDto, 'opensToInternet'> {
   const { volumes } = source.configuration as { volumes?: { name: string }[] };
   return {
     name: source.label,

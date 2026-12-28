@@ -20,7 +20,7 @@ import { PreviewBuildEntity } from '../entities/preview-build.entity';
 import { repositoryChanged } from '../preview-errors';
 import { ImageLook } from './preview-images.service';
 import { forkRefused } from '../preview-errors';
-import { PreviewBuildsService } from './preview-builds.service';
+import { wirePreviewBuilds } from '../testing/wire-preview-builds';
 
 const APP = '3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31';
 const OTHER_APP = '4a6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b32';
@@ -152,7 +152,7 @@ function harness({ automatic = false }: { automatic?: boolean } = {}) {
     ),
     accountOf: jest.fn(async () => 'u'),
   };
-  const service = new PreviewBuildsService(
+  const service = wirePreviewBuilds(
     builds as never,
     releases as never,
     workflows as never,

@@ -18,6 +18,7 @@ import {
   byPython,
   whyStopped,
 } from './python-copy.core';
+import { noteOf } from '../../../core/copy-notes.core';
 
 const PORT = 8200;
 const MIB = 1024 ** 2;
@@ -191,19 +192,37 @@ async function look({
     bytes,
     major: null,
     leftOut: [],
-    notes: [
-      `the copy is given ${counted(secrets, 'secret')} of the original as they are, with all their versions, and its access policies. Whoever may use the copy can read them, and what they open is opened from the copy too.`,
-      'it is opened with keys of its own. The keys, access tokens, sessions and ways to sign in of the original are not copied, so nothing that opens the original opens the copy.',
-      'a version that was deleted stays deleted, and its content is not copied. The dates are those of the copy, so a version that is to expire has its whole time again.',
-      'if the original keeps an audit log, it notes that its secrets were read.',
+    noted: [
+      noteOf(
+        'secrets_in_copy',
+        `the copy is given ${counted(secrets, 'secret')} of the original as they are, with all their versions, and its access policies. Whoever may use the copy can read them, and what they open is opened from the copy too.`,
+      ),
+      noteOf(
+        'left_out',
+        'it is opened with keys of its own. The keys, access tokens, sessions and ways to sign in of the original are not copied, so nothing that opens the original opens the copy.',
+      ),
+      noteOf(
+        'what_is_copied',
+        'a version that was deleted stays deleted, and its content is not copied. The dates are those of the copy, so a version that is to expire has its whole time again.',
+      ),
+      noteOf(
+        'read_is_logged',
+        'if the original keeps an audit log, it notes that its secrets were read.',
+      ),
       ...(others.length
         ? [
-            `these are not copied, because they make passwords and certificates in other systems, and a copy of them would change or remove those of the original: ${others.join(', ')}.`,
+            noteOf(
+              'left_out',
+              `these are not copied, because they make passwords and certificates in other systems, and a copy of them would change or remove those of the original: ${others.join(', ')}.`,
+            ),
           ]
         : []),
       ...(namespaces
         ? [
-            `it has ${counted(namespaces, 'namespace')} inside, and what is in ${namespaces === 1 ? 'it' : 'them'} is not copied.`,
+            noteOf(
+              'left_out',
+              `it has ${counted(namespaces, 'namespace')} inside, and what is in ${namespaces === 1 ? 'it' : 'them'} is not copied.`,
+            ),
           ]
         : []),
     ],

@@ -179,6 +179,12 @@ function renderPlaceholders(
   return out + template.slice(from);
 }
 
+const LOST_DATABASE =
+  'Flui lost its own database while it was installing this. Try again.';
+/** Ten minutes in all. */
+const WRITE_TRIES = 120;
+const WRITE_AGAIN_MS = 5_000;
+
 const REMOVED_MEANWHILE =
   'This app was removed before its install finished. What was already set up is being removed too.';
 
@@ -558,19 +564,37 @@ export class CatalogInstallProcessor {
       const cause = err instanceof Error ? err.message : String(err);
       const message = removed ? REMOVED_MEANWHILE : cause;
       this.logger.error(`Catalog install ${installId} failed: ${cause}`);
-      await this.installRepo.updateStatus(
-        installId,
-        CatalogInstallStatus.FAILED,
-        message,
-      );
-      await this.updateOperation(
-        operationId,
-        OperationStatus.FAILED,
-        undefined,
-        undefined,
-        message,
-      );
+      await this.writeDownFailure(async (lost) => {
+        const said = lost ? LOST_DATABASE : message;
+        await this.installRepo.updateStatus(
+          installId,
+          CatalogInstallStatus.FAILED,
+          said,
+        );
+        await this.updateOperation(
+          operationId,
+          OperationStatus.FAILED,
+          undefined,
+          undefined,
+          said,
+        );
+      });
       throw err;
+    }
+  }
+
+  /** Whoever waits for an install waits in vain when it broke off with the database of Flui, and that was never written. */
+  private async writeDownFailure(
+    write: (lost: boolean) => Promise<void>,
+  ): Promise<void> {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await write(tries > 1);
+      } catch (error) {
+        if (tries >= WRITE_TRIES) throw error;
+        this.logger.warn(`Failure not written yet: ${error.message}`);
+        await this.sleep(WRITE_AGAIN_MS);
+      }
     }
   }
 

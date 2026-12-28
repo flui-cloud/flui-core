@@ -142,9 +142,13 @@ export default class StackInstancePromote extends Command {
     for (const { preview } of releases) {
       const rest = preview.alsoToRelease ?? [];
       const complete = rest.every((r) => together.has(r.applicationId));
-      // The first warning is about the ones left behind: here none is.
+      const { noted } = preview;
       const warnings =
-        rest.length && complete ? preview.warnings.slice(1) : preview.warnings;
+        noted && complete
+          ? noted
+              .filter(({ code }) => code !== 'OTHERS_NOT_RELEASED')
+              .map(({ message }) => message)
+          : preview.warnings;
       for (const line of previewLines({ ...preview, warnings })) this.log(line);
       if (preview.confirmation) {
         this.log(chalk.yellow(`  ${preview.confirmation.message}\n`));

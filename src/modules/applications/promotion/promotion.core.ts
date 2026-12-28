@@ -345,41 +345,69 @@ const RELEASING: readonly ApplicationStatus[] = [
   ApplicationStatus.ROLLING_BACK,
 ];
 
+export const PROMOTION_WARNING_CODES = [
+  'OTHERS_NOT_RELEASED',
+  'RELEASE_IN_PROGRESS',
+  'SAME_IMAGE',
+  'VARIABLES_MISSING',
+  'REPLACED_ON_PUSH',
+  'FAILED_THERE',
+  'PORT_UNKNOWN',
+  'DOWNLOAD_NOT_CHECKED',
+  'OTHER_IMAGE_NAME',
+  'SERVERS_NOT_COMPARED',
+  'SOME_SERVERS_CANNOT',
+] as const;
+export type PromotionWarningCode = (typeof PROMOTION_WARNING_CODES)[number];
+
+export interface PromotionWarning {
+  code: PromotionWarningCode;
+  message: string;
+}
+
 export function warningsOf(
   { source, target, revision, digest, sourcePort, candidate }: PromotionSides,
   { image, servers }: PromotionFacts,
   now: { digest: string | null; missingVariables: string[] },
-): string[] {
-  const found: string[] = [];
-  const say = (when: unknown, text: string) => when && found.push(text);
+): PromotionWarning[] {
+  const found: PromotionWarning[] = [];
+  const say = (when: unknown, code: PromotionWarningCode, message: string) =>
+    when && found.push({ code, message });
   const others = candidate && othersToRelease(candidate, target.name);
-  say(others, others);
+  say(others, 'OTHERS_NOT_RELEASED', others);
   say(
     RELEASING.includes(target.status),
+    'RELEASE_IN_PROGRESS',
     `A release of ${target.name} is in progress: this one would take its place.`,
   );
   say(
     now.digest === digest,
+    'SAME_IMAGE',
     `${target.name} already runs this exact image: it would be released again.`,
   );
   say(
     now.missingVariables.length,
+    'VARIABLES_MISSING',
     `${source.name} has variables that ${target.name} does not: ${now.missingVariables.join(', ')}. They are not copied.`,
   );
   say(
     builtFromRepository(target) && target.deployOnPush,
+    'REPLACED_ON_PUSH',
     `${target.name} releases every push to its branch, so the next one replaces this version.`,
   );
   say(
     revision.status === ApplicationStatus.FAILED,
+    'FAILED_THERE',
     `Version ${revision.revisionNumber} of ${source.name} did not start correctly there.`,
   );
   say(
     !sourcePort || !target.port,
+    'PORT_UNKNOWN',
     `Flui does not know the port of both applications, so it could not compare them.`,
   );
   say(
     image.state === 'not-asked',
+    'DOWNLOAD_NOT_CHECKED',
     `Flui did not ask ${image.state === 'not-asked' ? image.registry : ''} whether ${target.name} can download this image.`,
   );
   const running = target.imageRef && repositoryOf(target.imageRef);
@@ -388,16 +416,20 @@ export function warningsOf(
       running &&
       !isFluiImageRef(revision.imageRef, source.imageRegistryHost) &&
       running !== repositoryOf(revision.imageRef),
+    'OTHER_IMAGE_NAME',
     `${target.name} runs ${running} now, and this image is ${repositoryOf(revision.imageRef)}.`,
   );
   if (runsOnNone(image, servers)) return found;
   if (!servers || image.state !== 'found' || !image.architectures.length) {
-    found.push(
+    say(
+      true,
+      'SERVERS_NOT_COMPARED',
       `Flui could not compare what the image runs on with the servers of ${target.name}.`,
     );
   } else {
     say(
       servers.some((s) => s && !image.architectures.includes(s)),
+      'SOME_SERVERS_CANNOT',
       `Some servers of ${target.name} cannot run this image, which is made for ${wordsOf(image)}.`,
     );
   }

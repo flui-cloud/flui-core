@@ -11,6 +11,7 @@ import { FILES } from '../../step-scripts.core';
 import { FERRETDB } from './ferretdb.core';
 import { LIST_KEYS, MEILISEARCH, MEILISEARCH_COPY } from './meilisearch.core';
 import { OPENSEARCH } from './opensearch.core';
+import { codedWords } from '../../../testing/copy-note-words';
 
 const run = (
   program: string,
@@ -306,7 +307,7 @@ print(refused)`,
   it('says which indexes it could not measure', () => {
     const large = index({ size: 50e6, docs: 700, length: 3_000_000 });
     const short = look({ used: 80, indexes: { b: large, a: large } }).said;
-    expect(notesIn(short)).toEqual([
+    expect(codedWords(notesIn(short))).toEqual([
       expect.stringContaining('How long a, b takes to read could not be'),
     ]);
     expect(notesIn(look({}).said)).toEqual([]);
@@ -509,7 +510,7 @@ print(ended, stopped)`,
         },
       ],
     };
-    const [note, ...others] = notesIn(look({ answers }).said);
+    const [note, ...others] = codedWords(notesIn(look({ answers }).said));
     expect(note).toContain('models are not copied');
     expect(note).toContain('ask, embed.');
     expect(others).toEqual([]);
