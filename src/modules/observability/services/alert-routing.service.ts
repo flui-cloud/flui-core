@@ -20,7 +20,8 @@ import {
   permissionsToHear,
 } from './alert-audience.service';
 import { AlertMailService } from './alert-mail.service';
-import { alertDashboardLink } from './alert-mail.template';
+import { alertInWords } from '../utils/alert-words';
+import { alertDashboardLink, alertDashboardPath } from './alert-mail.template';
 import { meetsFloor, signAlertWebhook } from './alert-routing.util';
 
 export type AlertDeliveryKind = 'fired' | 'resolved';
@@ -149,12 +150,15 @@ export class AlertRoutingService {
       const recipients = ownerUserId
         ? [ownerUserId]
         : await this.hearers(event.alertname);
+      const { headline, more } = alertInWords(event);
+      const page = alertDashboardPath(event);
       await bell.ring(recipients, {
         id: event.id,
         kind,
-        title: event.alertname,
+        title: headline,
         severity: event.severity,
-        summary: event.annotations?.summary ?? event.alertname,
+        summary: kind === 'resolved' ? null : more,
+        link: event.applicationId || page === '/' ? undefined : page,
         applicationId: event.applicationId ?? null,
         applicationSlug: event.applicationSlug ?? null,
         startsAt: event.startsAt,

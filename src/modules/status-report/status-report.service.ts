@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, MoreThan, Not, Repository } from 'typeorm';
+import { In, IsNull, MoreThan, Not, Repository } from 'typeorm';
 import { BackupJobEntity } from '../backups/entities/backup-job.entity';
 import { BackupPolicyEntity } from '../backups/entities/backup-policy.entity';
 import { BackupEngineClass } from '../backups/enums/backup-engine-class.enum';
@@ -23,7 +23,7 @@ import { AlertEventEntity } from '../observability/entities/alert-event.entity';
 import { PrometheusQueryService } from '../observability/services/prometheus-query.service';
 import { AccessRequestEntity } from '../iam/entities/access-request.entity';
 import { IamRoleBindingEntity } from '../iam/entities/iam-role-binding.entity';
-import { UserEntity } from '../auth/entities/user.entity';
+import { USER_KIND, UserEntity } from '../auth/entities/user.entity';
 import { PlatformUpdatesService } from '../platform-updates/services/platform-updates.service';
 import {
   BackupLine,
@@ -32,7 +32,11 @@ import {
   VulnerabilityLine,
   buildStatusReport,
 } from './status-report.core';
-import { renderStatusReportMail } from './status-report-mail.template';
+import { InboxBellService } from '../inbox/inbox-bell.service';
+import {
+  renderStatusReportMail,
+  statusReportNews,
+} from './status-report-mail.template';
 
 @Injectable()
 export class StatusReportService {
@@ -228,17 +232,60 @@ export class StatusReportService {
 
   /** Every Monday morning, by default, the people who run the installation read where it stands. */
   @Cron(process.env.FLUI_STATUS_REPORT_CRON || '0 7 * * 1')
-  async mailWeekly(): Promise<void> {
+  async tellWeekly(now = new Date()): Promise<void> {
+    try {
+      const admins = await this.users.find({
+        where: { isAdmin: true, blockedAt: IsNull(), kind: USER_KIND.PERSON },
+        select: { id: true, email: true },
+      });
+      if (admins.length === 0) return;
+      const report = await this.report(now);
+      await Promise.all([
+        this.ring(
+          admins.map((u) => u.id),
+          report,
+          now,
+        ),
+        this.mail(
+          admins.map((u) => u.email).filter((e): e is string => !!e),
+          report,
+        ),
+      ]);
+    } catch (error) {
+      this.logger.warn(
+        `Weekly status report not sent: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /** One item that each week's report renews: the day is its round, so a second copy of Flui adds nothing. */
+  private async ring(
+    userIds: string[],
+    report: StatusReport,
+    now: Date,
+  ): Promise<void> {
+    try {
+      const bell = this.moduleRef?.get(InboxBellService, { strict: false });
+      await bell?.ring(userIds, {
+        ...statusReportNews(report),
+        id: 'status-report',
+        kind: 'fired',
+        notice: true,
+        startsAt: new Date(new Date(now).setUTCHours(0, 0, 0, 0)),
+        link: '/monitor',
+        needs: [],
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Weekly status report not in the Inbox: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  private async mail(to: string[], report: StatusReport): Promise<void> {
     try {
       const from = this.config.get<string>('MAIL_FROM');
-      if (!from) return;
-      const admins = await this.users.find({
-        where: { isAdmin: true },
-        select: { email: true },
-      });
-      const to = admins.map((u) => u.email).filter((e): e is string => !!e);
-      if (to.length === 0) return;
-      const report = await this.report();
+      if (!from || to.length === 0) return;
       const mail = renderStatusReportMail(report, {
         dashboardUrl:
           this.config.get<string>('FRONTEND_URL') ??
@@ -263,7 +310,7 @@ export class StatusReportService {
       });
     } catch (error) {
       this.logger.warn(
-        `Weekly status report not sent: ${(error as Error).message}`,
+        `Weekly status report not mailed: ${(error as Error).message}`,
       );
     }
   }

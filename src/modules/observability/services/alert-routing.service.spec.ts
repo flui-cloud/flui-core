@@ -127,6 +127,12 @@ describe('AlertRoutingService — the bell', () => {
     expect(ring.mock.calls[0][1].needs).toBeNull();
   });
 
+  it('does not repeat what was wrong once it is over', async () => {
+    const { service, ring } = build();
+    await service.deliver('resolved', event(), { ownerUserId: 'owner-1' });
+    expect(ring.mock.calls[0][1].summary).toBeNull();
+  });
+
   it('rings whoever runs the installation for an alert nobody owns, signed in or not, and no guest', async () => {
     const { service, ring, audience } = build();
     await service.deliver('fired', event(), { ownerUserId: null });
@@ -142,11 +148,32 @@ describe('AlertRoutingService — the bell', () => {
     expect(ring.mock.calls[0][1]).toEqual(
       expect.objectContaining({
         kind: 'fired',
-        title: 'FluiNodeDown',
+        title: 'node-1 is not reporting',
+        summary: 'd',
         applicationId: null,
         needs: ['cluster:manage'],
       }),
     );
+  });
+});
+
+describe('AlertRoutingService — where the bell leads', () => {
+  const linkOf = async (over: Partial<AlertEventEntity>) => {
+    const { service, ring } = build();
+    await service.deliver('fired', event(over), {});
+    return ring.mock.calls[0][1].link;
+  };
+
+  it('is the page the email opens, and the application itself for an application', async () => {
+    expect(await linkOf({ fluiKind: 'security' })).toBe('/management/security');
+    expect(await linkOf({ fluiKind: 'backup' })).toBe(
+      '/management/backup/overview',
+    );
+    expect(await linkOf({ clusterId: 'c1', fluiKind: 'node' })).toBe(
+      '/cluster/c1/nodes',
+    );
+    expect(await linkOf({ applicationId: 'a1' })).toBeUndefined();
+    expect(await linkOf({})).toBeUndefined();
   });
 });
 

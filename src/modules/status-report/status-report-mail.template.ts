@@ -8,6 +8,7 @@ import {
   installationLabel,
   noticeMailHtml,
 } from '../mail/utils/notice-mail.layout';
+import { ruleInWords } from '../observability/utils/alert-words';
 import { ClusterStatusLine, StatusReport } from './status-report.core';
 
 export interface RenderedStatusReportMail {
@@ -118,7 +119,7 @@ function alertsLine(report: StatusReport): string {
   if (!firing) return 'None firing';
   const shown = byRule
     .slice(0, RULES_SHOWN)
-    .map((r) => `${r.alertname} ×${r.count}`);
+    .map((r) => `${ruleInWords(r.alertname)} ×${r.count}`);
   const rest = byRule.length - shown.length;
   const more = rest > 0 ? `, ${count(rest, 'other rule', 'other rules')}` : '';
   return `${firing} firing: ${shown.join(', ')}${more}`;
@@ -187,16 +188,43 @@ function textOf(c: NoticeMail): string {
   return lines.join('\n');
 }
 
+function standingOf(report: StatusReport): {
+  state: keyof typeof TONES;
+  listed: string[];
+} {
+  const { attention, look } = findingsOf(report);
+  let state: keyof typeof TONES = 'clear';
+  if (attention.length) state = 'attention';
+  else if (look.length) state = 'look';
+  return { state, listed: [...attention, ...look] };
+}
+
+const SEVERITIES: Record<keyof typeof TONES, string> = {
+  attention: 'critical',
+  look: 'warning',
+  clear: 'info',
+};
+
+/** The same report as one line of the Inbox. */
+export function statusReportNews(report: StatusReport): {
+  title: string;
+  summary: string | null;
+  severity: string;
+} {
+  const { state, listed } = standingOf(report);
+  return {
+    title: `This week: ${HEADLINES[state].toLowerCase()}`,
+    summary: listed.join(' · ') || null,
+    severity: SEVERITIES[state],
+  };
+}
+
 /** The weekly report in the card every notice of the installation uses. */
 export function renderStatusReportMail(
   report: StatusReport,
   context: { dashboardUrl?: string | null },
 ): RenderedStatusReportMail {
-  const findings = findingsOf(report);
-  let state: keyof typeof TONES = 'clear';
-  if (findings.attention.length) state = 'attention';
-  else if (findings.look.length) state = 'look';
-  const listed = [...findings.attention, ...findings.look];
+  const { state, listed } = standingOf(report);
   const installation = installationLabel(context.dashboardUrl);
   const link = dashboardAsset('/', context.dashboardUrl);
   const content: NoticeMail = {

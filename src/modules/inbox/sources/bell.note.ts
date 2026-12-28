@@ -8,7 +8,7 @@ export interface BellNews {
   kind: 'fired' | 'resolved';
   title: string;
   severity: string;
-  summary: string;
+  summary: string | null;
   startsAt: Date;
   applicationId?: string | null;
   applicationSlug?: string | null;
@@ -29,7 +29,8 @@ const TONE: Record<string, InboxTone> = {
 
 export function bellNote(news: BellNews): Omit<InboxNote, 'recipientUserId'> {
   const open = news.kind === 'fired';
-  const where = news.applicationSlug ? `${news.applicationSlug}: ` : '';
+  const slug = news.applicationSlug;
+  const where = slug && !news.title.includes(slug) ? `${slug}: ` : '';
   const link =
     news.link ??
     (news.applicationId ? `/apps/applications/${news.applicationId}` : null);
@@ -52,7 +53,7 @@ export function bellNote(news: BellNews): Omit<InboxNote, 'recipientUserId'> {
     title:
       news.notice || news.waitsUntil
         ? news.title
-        : `${where}${news.title}${open ? '' : ' resolved'}`,
+        : `${open ? '' : 'Recovered: '}${where}${news.title}`,
     body: news.summary,
     link,
     linkLabel: link

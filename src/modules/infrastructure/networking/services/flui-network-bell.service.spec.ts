@@ -1,7 +1,4 @@
-import {
-  FluiNetworkBellService,
-  QUIET_ALERT,
-} from './flui-network-bell.service';
+import { FluiNetworkBellService } from './flui-network-bell.service';
 
 describe('the bell for a quiet member of the Flui network', () => {
   const make = (ring = jest.fn()) => ({
@@ -28,10 +25,9 @@ describe('the bell for a quiet member of the Flui network', () => {
       ['u1'],
       expect.objectContaining({
         kind: 'fired',
-        title: QUIET_ALERT,
-        summary: expect.stringContaining(
-          'scw-scaling-test (10.250.0.2) stopped answering',
-        ),
+        title: 'scw-scaling-test stopped answering on the Flui network',
+        summary: expect.stringContaining('10.250.0.2'),
+        link: '/cluster/c2/network',
       }),
     );
     expect(ring).toHaveBeenCalledWith(

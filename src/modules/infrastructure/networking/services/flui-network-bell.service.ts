@@ -7,8 +7,6 @@ import { InboxBellService } from '../../../inbox/inbox-bell.service';
 import { ClusterEntity } from '../../clusters/entities/cluster.entity';
 import { HandshakeTransition } from './wireguard-peer.service';
 
-export const QUIET_ALERT = 'FluiNetworkMemberQuiet';
-
 /**
  * Tells the administrators when a member of the Flui network goes quiet, and
  * again when it comes back, on the same bell as every other alert. Never
@@ -48,16 +46,17 @@ export class FluiNetworkBellService {
         const cluster = names.get(t.peer.clusterId) ?? 'a cluster';
         const summary =
           t.kind === 'went-quiet'
-            ? `${cluster} (${t.peer.managementIp}) stopped answering on the Flui network. Flui is repairing it; until then it cannot be managed over the tunnel.`
-            : `${cluster} (${t.peer.managementIp}) is answering on the Flui network again.`;
+            ? `Flui is repairing it. Until then it cannot be managed over the tunnel at ${t.peer.managementIp}.`
+            : `It answers again at ${t.peer.managementIp}.`;
         await bell.ring(
           admins.map((a) => a.id),
           {
             id: `flui-network:${t.peer.id}`,
             kind: t.kind === 'went-quiet' ? 'fired' : 'resolved',
-            title: QUIET_ALERT,
+            title: `${cluster} stopped answering on the Flui network`,
             severity: 'warning',
             summary,
+            link: `/cluster/${t.peer.clusterId}/network`,
             startsAt: new Date(),
             needs: [],
           },
