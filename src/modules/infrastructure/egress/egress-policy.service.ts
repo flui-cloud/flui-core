@@ -1,7 +1,10 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
-import { ClusterEntity } from '../clusters/entities/cluster.entity';
+import {
+  ClusterEntity,
+  ClusterStatus,
+} from '../clusters/entities/cluster.entity';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { KubernetesService } from '../shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
@@ -194,6 +197,9 @@ export class EgressPolicyService {
   async keepGuestFenceCurrent(): Promise<void> {
     const clusterId = loadSandboxConfig().clusterId;
     if (!clusterId) return;
+    // The setting outlives the cluster it names; one that is gone never answers.
+    const cluster = await this.clusters.findOne({ where: { id: clusterId } });
+    if (!cluster || cluster.status === ClusterStatus.DELETED) return;
     try {
       await this.reconcile(clusterId);
     } catch (error) {
