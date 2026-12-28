@@ -5,6 +5,7 @@ import {
 } from '../core/stack-instance-state.core';
 import type { StackInstanceEntity } from '../entities/stack-instance.entity';
 import { StackInstancesRepository } from '../repositories/stack-instances.repository';
+import { isWaking } from '../sleep/instance-sleep.core';
 import {
   LAST_BACKUP_NOT_POSSIBLE_CODE,
   STACK_INSTANCE_BUSY_CODE,
@@ -13,7 +14,7 @@ import {
 } from '../stack-errors';
 import {
   isLastBackupDue,
-  sleepsPastItsEnd,
+  isToldToGo,
   whyLastBackupWaits,
 } from './last-backup.core';
 import {
@@ -33,8 +34,8 @@ export class LastBackupRequestsService {
 
   /**
    * Asked twice it is one backup. On one whose backup could not be made, it is
-   * tried again. One that sleeps past its end is only told so here: it goes once
-   * it is awake, and waking it is not done here.
+   * tried again. One that sleeps past its end, or wakes for it, is only told so
+   * here: it goes once it is awake, and waking it is not done here.
    */
   async removeWith(
     first: StackInstanceEntity,
@@ -51,13 +52,14 @@ export class LastBackupRequestsService {
           return true;
         }
       }
+      if (isWaking(instance) && isToldToGo(instance)) return true;
       const { of, stack, whyNot } = await this.plans.plan(instance, whose);
       const by = {
         at: new Date().toISOString(),
         by: whose.by,
         ...(whose.keyId ? { keyId: whose.keyId } : {}),
       };
-      if (whyNot?.kind === 'asleep' && sleepsPastItsEnd(instance)) {
+      if (whyNot?.kind === 'asleep' && instance.asleep?.forLastBackup) {
         return this.instances.tellToGo(instance, by);
       }
       if (whyNot) {

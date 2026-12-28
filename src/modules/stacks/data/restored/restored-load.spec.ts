@@ -29,18 +29,21 @@ case "$SQL" in
 esac
 `,
   pg_restore: String.raw`#!/bin/bash
-if [ "$1" = -l ]; then head -c 4 > /dev/null; exit 0; fi
+BREAKS=$(cat "$STAND/breaks" 2> /dev/null)
+if [ "$1" = -l ]; then head -c 4 > /dev/null; [ "$BREAKS" != list ]; exit; fi
 head -c 1000 >> "$STAND/loaded"; echo "$*" >> "$STAND/how"
+[ "$BREAKS" != load ]
 `,
   mariadb: String.raw`#!/bin/bash
 case " $* " in
   *VERSION*) echo 11 ;;
   *" -e "*) echo 0 ;;
-  *" --binary-mode --local-infile=0 "*) cat >> "$STAND/loaded" ;;
+  *" --binary-mode --local-infile=0 "*) cat >> "$STAND/loaded"; [ ! -e "$STAND/breaks" ] ;;
   *) tee -a "$STAND/loaded" | sed -n 's/^\\!//p' | sh ;;
 esac
 `,
   rclone: String.raw`#!/bin/bash
+[ "$1" != lsf ] || { [ ! -e "$STAND/$2" ] || echo "$2"; exit 0; }
 echo "$2" >> "$STAND/read"
 cat "$STAND/$2"
 [ "$(cat "$STAND/silent" 2> /dev/null)" != "$(wc -l < "$STAND/read" | tr -d ' ')" ] || exit 1
@@ -68,7 +71,7 @@ const OF_MARIADB = { ...HELD, major: '11' };
 function load(
   engine: 'postgres' | 'mariadb',
   stored: Record<string, string | Buffer>,
-  { from = HELD, silent = 0 } = {},
+  { from = HELD, silent = 0, breaks = '' } = {},
 ) {
   const stand = mkdtempSync(join(tmpdir(), 'restored-'));
   const put = (name: string, text: string | Buffer) =>
@@ -77,6 +80,7 @@ function load(
     put(name, text);
   }
   if (silent) put('silent', `${silent}`);
+  if (breaks) put('breaks', breaks);
   const family = familyOf(engine);
   const files = dumpFiles(family, JOB, from);
   put('to.password', files['to.password']);
@@ -162,6 +166,28 @@ it.each<['postgres' | 'mariadb', DumpFacts, number, boolean]>([
     expect(stdout).not.toContain('FLUI_COPY_DONE');
     expect(!!read('loaded')).toBe(begun);
     expect(read('asked')).not.toContain('CREATE DATABASE');
+  },
+);
+
+it.each<['postgres' | 'mariadb', DumpFacts, string, number, string]>([
+  ['postgres', HELD, 'list', 1, 'FLUI_COPY_REFUSED=damaged'],
+  ['postgres', HELD, 'load', 2, ''],
+  ['postgres', OWN, 'load', 3, ''],
+  ['mariadb', OF_MARIADB, 'load', 2, ''],
+])(
+  'tells a %s that could not be loaded from one whose storage stopped halfway (%#)',
+  (engine, from, breaks, silent, own) => {
+    const stored = {
+      dump: engine === 'postgres' ? 'PGDMP' : SQL,
+      roles: ROLES,
+    };
+    const broke = load(engine, stored, { from, breaks });
+    expect(broke.status).not.toBe(0);
+    expect(broke.stdout).toContain(own);
+    expect(broke.stdout).not.toContain('unread');
+    const cut = load(engine, stored, { from, breaks, silent });
+    expect(cut.status).not.toBe(0);
+    expect(cut.stdout).toContain('FLUI_COPY_REFUSED=unread');
   },
 );
 

@@ -41,7 +41,7 @@ export function removalNotes(
   if (going.length) {
     const many = `${going.length} instance${going.length === 1 ? '' : 's'}`;
     notes.push(
-      `Saving this removes ${many}${lastBackup ? '' : ' at once, with the data inside'}, because ${becauseOf(going)}: ${inWords(going)}.${lastBackup ? ` ${backupsOf(going)}` : ''}`,
+      `Saving this removes ${many}${lastBackup ? '' : ' at once, with the data inside'}, because ${becauseOf(going)}: ${inWords(going)}.${lastBackup ? backupsOf(going) : ''}`,
     );
   }
   if (unknown.length) {
@@ -52,13 +52,15 @@ export function removalNotes(
   return notes;
 }
 
+/** Of those that whoever reads this may look at, and nothing of the others. */
 function backupsOf(going: Going[]): string {
-  const without = going.filter((g) => !g.backedUp);
+  const without = going.filter((g) => g.backedUp === false);
+  const kept = going.filter((g) => g.backedUp).length;
   const first = 'PostgreSQL and MariaDB databases are backed up first';
-  if (!without.length) return `Their ${first}, and the rest goes.`;
-  const kept = going.length - without.length;
-  const others = kept ? `Of ${kept}, the ${first}, and the rest goes. ` : '';
-  return `${others}${without.length} ${without.length === 1 ? 'goes' : 'go'} without a backup (${inWords(without)}): what is in them is lost at once, or they stay until somebody chooses, as the reason given with each says.`;
+  if (kept === going.length) return ` Their ${first}, and the rest goes.`;
+  const others = kept ? ` Of ${kept}, the ${first}, and the rest goes.` : '';
+  if (!without.length) return others;
+  return `${others} ${without.length} ${without.length === 1 ? 'goes' : 'go'} without a backup (${inWords(without)}): what is in them is lost at once, or they stay until somebody chooses, as the reason given with each says.`;
 }
 
 /** Refuses to remove more than somebody agreed to. */
@@ -79,6 +81,6 @@ export function assertAgreed(
   const lastBackup = isSet || more.some((g) => g.backedUp);
   throw stackConflict(
     STACK_PREVIEWS_REMOVE_MORE_CODE,
-    `Saving this would now also remove the ${more.length === 1 ? 'instance' : 'instances'} of ${inWords(more)}, ${lastBackup ? '' : 'with the data inside, '}because the pull request is closed or the instance is past its end.${lastBackup ? ` ${backupsOf(more)}` : ''} Nothing was changed. Look at the plan again.`,
+    `Saving this would now also remove the ${more.length === 1 ? 'instance' : 'instances'} of ${inWords(more)}, ${lastBackup ? '' : 'with the data inside, '}because the pull request is closed or the instance is past its end.${lastBackup ? backupsOf(more) : ''} Nothing was changed. Look at the plan again.`,
   );
 }

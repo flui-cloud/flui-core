@@ -290,6 +290,7 @@ describe('flui stack preview', () => {
       of(8, { backedUp: false, notBackedUpBecause: 'It never got ready.' }),
       of(9, { backedUp: false, notBackedUpBecause: null }),
       of(10, {}),
+      of(11, { backedUp: null, notBackedUpBecause: null }),
     ];
     api.post.mockResolvedValue({ ...shown, removesNow });
     jest.mocked(confirmPrompt).mockResolvedValue(false);
@@ -298,6 +299,7 @@ describe('flui stack preview', () => {
     expect(said()).toContain('#8  not backed up: It never got ready.');
     expect(said()).toMatch(/#9  not backed up$/m);
     expect(said()).toMatch(/#10$/m);
+    expect(said()).toMatch(/#11$/m);
   });
 
   it('saves after a yes, and gives the pull request to merge', async () => {

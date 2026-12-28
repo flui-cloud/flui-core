@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { runLoad } from '../testing/load-run';
+import { whyNotLoaded } from './logical-dump-load.util';
 import { DumpFamily, dumpScript } from './logical-dump.util';
 import { fetchScript, loadFetches, loadScript } from './logical-load.util';
 
@@ -50,11 +51,16 @@ printf dump
 const PG_RESTORE = String.raw`#!/usr/bin/env bash
 cat >/dev/null
 echo "$*" >> "$STAND/pg_restore"
+[ ! -e "$STAND/breaks" ] || exit 1
 `;
 const RCLONE = String.raw`#!/usr/bin/env bash
 case "$1" in
   rcat) cat > "$STAND/$(basename "$2")" ;;
-  cat) cat "$STAND/$(basename "$2")"; [ ! -e "$STAND/silent" ] || exit 1 ;;
+  lsf) [ ! -e "$STAND/away" ] || { echo "no answer" >&2; exit 1; }
+    [ ! -e "$STAND/$(basename "$2")" ] || basename "$2" ;;
+  cat) cat "$STAND/$(basename "$2")" 2> /dev/null; echo x >> "$STAND/reads"
+    [ ! -e "$STAND/silent" ] || exit 1
+    [ "$(cat "$STAND/silent-at" 2> /dev/null)" != "$(grep -c x "$STAND/reads")" ] || exit 1 ;;
   size) echo '{"count":1,"bytes":4}' ;;
 esac
 `;
@@ -63,7 +69,9 @@ const MARIADB = String.raw`#!/usr/bin/env bash
 [ ! -e "$STAND/refuses" ] || exit 1
 case "$*" in
   *" -e "*) ;;
-  *--binary-mode*) cat >> "$STAND/loaded"; exit 0 ;;
+  *--binary-mode*) cat >> "$STAND/loaded"
+    [ ! -e "$STAND/breaks" ] || { printf "INSERT 'anna@acme.com'\nERROR 1146 (42S02) at line 1: no table\n" >&2; exit 1; }
+    exit 0 ;;
   *) tee -a "$STAND/loaded" | sed -n 's/^\\!//p' | sh; exit 0 ;;
 esac
 grep -v "$(printf '\t')0$" "$STAND/databases" || true
@@ -322,6 +330,64 @@ describe('which database of a Postgres server a dump holds', () => {
       expect(stdout).toContain('FLUI_LOAD_UNREAD');
       expect(stdout).not.toContain('FLUI_LOAD_DONE');
       expect(read('loaded')).toBe('');
+    },
+  );
+
+  it.each([
+    [DumpFamily.POSTGRES, 1],
+    [DumpFamily.MARIADB, 2],
+  ])(
+    'tells a load that failed from one whose storage stopped halfway (%#)',
+    (family, at) => {
+      databases({ postgres: 3 });
+      writeFileSync(
+        join(stand, 'dump'),
+        gzipSync('INSERT 1;\n-- Dump completed\n'),
+      );
+      writeFileSync(join(stand, 'breaks'), '');
+      const loadIt = () =>
+        load(family, {
+          MARIADB_ROOT_PASSWORD: 'pw',
+          MARIADB_DATABASE: 'app',
+          FLUI_REMOTE: 'flui:b/dump',
+        });
+      const broke = loadIt();
+      expect(broke.status).toBe(1);
+      expect(broke.stdout).not.toContain('FLUI_LOAD_UNREAD');
+      expect(broke.stderr).not.toContain('anna@acme.com');
+      expect(broke.stderr.includes('ERROR 1146')).toBe(
+        family === DumpFamily.MARIADB,
+      );
+      rmSync(join(stand, 'reads'));
+      writeFileSync(join(stand, 'silent-at'), `${at}`);
+      const cut = loadIt();
+      expect(cut.status).toBe(1);
+      expect(cut.stdout).toContain('FLUI_LOAD_UNREAD');
+    },
+  );
+
+  // As the real one, `rclone cat` of what is not in a bucket prints nothing and ends well.
+  it.each([DumpFamily.POSTGRES, DumpFamily.MARIADB])(
+    'tells a backup that is no longer there from a storage that does not answer (%#)',
+    (family) => {
+      databases({ postgres: 3 });
+      const loadIt = () =>
+        load(family, {
+          MARIADB_ROOT_PASSWORD: 'pw',
+          MARIADB_DATABASE: 'app',
+          FLUI_REMOTE: 'flui:b/gone',
+        });
+      const gone = loadIt();
+      expect(gone.status).toBe(1);
+      expect(whyNotLoaded(gone.stdout + gone.stderr, gone.fetched)).toMatch(
+        /no longer in its storage/,
+      );
+      writeFileSync(join(stand, 'away'), '');
+      const away = loadIt();
+      expect(away.status).toBe(1);
+      expect(whyNotLoaded(away.stdout + away.stderr, away.fetched)).toMatch(
+        /storage stopped answering/,
+      );
     },
   );
 

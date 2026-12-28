@@ -141,13 +141,57 @@ describe('an instance whose end came', () => {
     const w = await ended();
     const reason = 'Something is being done to it.';
     w.lastBackups.plan.whyNot = { kind: 'busy', reason };
-    w.end();
+    // Flui was off when its end came: nobody has looked at it before.
+    w.end(3 * HOUR);
     await w.rounds.run();
     expect(w.instance.state).toBe(S.READY);
-    w.end(2 * HOUR + 1000);
+    const { heldUpSince } = w.instance.dataWanted;
+    expect(Date.parse(heldUpSince)).toBeGreaterThan(Date.now() - 60_000);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await w.rounds.run();
+    expect(w.instance.dataWanted).toEqual({ heldUpSince });
+    const first = (ago: number) =>
+      (w.instance.dataWanted.heldUpSince = new Date(
+        Date.now() - ago,
+      ).toISOString());
+    first(2 * HOUR - 60_000);
+    await w.rounds.run();
+    expect(w.instance.state).toBe(S.READY);
+    first(2 * HOUR);
     await w.rounds.run();
     expect(w.instance.state).toBe(S.REMOVING);
     expect(w.asked()).toMatchObject({ cannot: reason });
+  });
+
+  it('has as long again for what is done to it at a later end', async () => {
+    const w = await ended();
+    w.lastBackups.plan.whyNot = { kind: 'busy', reason: 'So it is.' };
+    w.instance.dataWanted = {
+      heldUpSince: new Date(Date.now() - 30 * HOUR).toISOString(),
+    };
+    w.end();
+    await w.rounds.run();
+    expect(w.instance.state).toBe(S.READY);
+    expect(
+      Date.parse(w.instance.dataWanted.heldUpSince),
+    ).toBeGreaterThanOrEqual(w.instance.expiresAt.getTime());
+  });
+
+  it('keeps what was asked of it meanwhile when Flui writes that it waits', async () => {
+    const w = await ended();
+    w.lastBackups.plan.whyNot = { kind: 'busy', reason: 'So it is.' };
+    w.end();
+    w.instance.state = S.PREPARING;
+    const { plan } = w.planned;
+    w.planned.plan = async (...of) => {
+      w.planned.plan = plan;
+      await w.work.ask({ ...w.instance }, { dataChecked: true });
+      return plan(...of);
+    };
+    expect(await w.leaving.leave({ ...w.instance }, w.instance.expiresAt)).toBe(
+      false,
+    );
+    expect(w.instance.dataWanted).toEqual({ checked: w.instance.generation });
   });
 
   it('stays when it was given more time while Flui looked at it', async () => {
@@ -351,6 +395,165 @@ describe('one that sleeps when its end comes', () => {
     await w.rounds.run();
     expect(w.instance.state).toBe(S.READY);
   });
+
+  /** Asked for with a backup, woken for it, and asleep again: the room it was told of never came. */
+  const gaveUp = async () => {
+    const w = await left();
+    w.makeRoom();
+    await w.remove(true);
+    await w.leaving.wakeAgain(INSTANCE);
+    expect(w.instance.dataWanted.leaves.auto).toBeUndefined();
+    const api = w.appOf('api');
+    w.standing.set(api.id, 'no_room');
+    for (let i = 0; i < 6; i++) await w.executor.advance(INSTANCE);
+    expect(w.instance.state).toBe(S.PREPARING);
+    w.attemptsOf().at(-1).createdAt = new Date(Date.now() - HOUR);
+    w.standing.set(api.id, 'no_room');
+    expect(await w.drive()).toBe(S.ASLEEP);
+    w.standing.clear();
+    return w;
+  };
+  const inADay = () => new Date(Date.now() + 24 * HOUR);
+
+  it('that went back to sleep goes in the name of nobody once a person wakes it', async () => {
+    const w = await gaveUp();
+    const { projectId } = w.instance;
+    await w.service.extend(USER, projectId, INSTANCE, inADay());
+    await w.sleep.wake(USER, projectId, INSTANCE);
+    await awake(w);
+    await w.rounds.run();
+    expect(w.instance.state).toBe(S.READY);
+  });
+
+  it('that went back to sleep is removed by a plain removal', async () => {
+    const w = await gaveUp();
+    await w.remove();
+    expect(w.instance.state).toBe(S.REMOVING);
+  });
+
+  it('that went back to sleep stays when its pull request is reopened with a new commit', async () => {
+    const w = await gaveUp();
+    // Closed before its own end, which is still to come.
+    w.instance.expiresAt = inADay();
+    await w.sleep.wakeUp({ ...w.instance });
+    await awake(w);
+    await w.rounds.run();
+    expect(w.instance.state).toBe(S.READY);
+    expect(w.asked()).toBeUndefined();
+  });
+
+  it('that went back to sleep still goes with a backup when asked for again', async () => {
+    const w = await gaveUp();
+    await w.remove(true);
+    await w.leaving.wakeAgain(INSTANCE);
+    await awake(w);
+    await w.rounds.run();
+    expect(w.asked()).toMatchObject({ by: REQUESTER, of: OF });
+    expect(w.asked()).not.toHaveProperty('auto');
+  });
+
+  it('is asked for once, however often, while it wakes', async () => {
+    const w = await left();
+    w.makeRoom();
+    await w.remove(true);
+    await w.leaving.wakeAgain(INSTANCE);
+    const { generation, dataWanted } = structuredClone(w.instance);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await w.remove(true);
+    await w.leaving.wakeAgain(INSTANCE);
+    expect(w.instance).toMatchObject({
+      state: S.PREPARING,
+      generation,
+      dataWanted,
+    });
+  });
+
+  it('goes for whoever asks while Flui wakes it by itself, wherever its end is then', async () => {
+    const w = await ended();
+    await w.fallAsleep();
+    w.end();
+    await w.rounds.run();
+    expect(w.instance.state).toBe(S.PREPARING);
+    await w.service.remove(USER, w.instance.projectId, INSTANCE, {
+      lastBackup: true,
+    });
+    expect(w.instance.dataWanted.leaves).toEqual({
+      at: expect.any(String),
+      by: REQUESTER,
+    });
+    w.instance.expiresAt = inADay();
+    await awake(w);
+    await w.rounds.run();
+    expect(w.asked()).toMatchObject({ by: REQUESTER, of: OF });
+    expect(w.asked()).not.toHaveProperty('auto');
+  });
+
+  it('is refused as before while it wakes for something else', async () => {
+    const w = await ended();
+    await w.fallAsleep();
+    w.instance.expiresAt = inADay();
+    await w.sleep.wake(USER, w.instance.projectId, INSTANCE);
+    await expect(
+      w.service.remove(USER, w.instance.projectId, INSTANCE, {
+        lastBackup: true,
+      }),
+    ).rejects.toMatchObject({ response: { code: 'LAST_BACKUP_NOT_POSSIBLE' } });
+    expect(w.instance.dataWanted?.leaves).toBeUndefined();
+  });
+
+  it('is not given more time when it is told to go at that very moment', async () => {
+    const w = await left();
+    const { expiresAt } = w.instance;
+    const { extend } = w.admission;
+    w.admission.extend = async (...of) => {
+      await w.remove(true);
+      return extend(...of);
+    };
+    await expect(
+      w.service.extend(USER, w.instance.projectId, INSTANCE, inADay()),
+    ).rejects.toMatchObject({ response: { code: 'STACK_INSTANCE_LEAVING' } });
+    expect(w.instance.expiresAt).toEqual(expiresAt);
+    expect(w.instance.asleep.forLastBackup).toBeDefined();
+  });
+
+  it.each<[string, object | null]>([
+    ['wakes it', null],
+    [
+      'finds its storage out of reach',
+      { kind: 'busy', reason: 'It does not answer.' },
+    ],
+  ])(
+    'keeps what a person was told at the very moment Flui %s by itself',
+    async (_, found) => {
+      const w = await left();
+      w.makeRoom();
+      const { plan } = w.planned;
+      w.planned.plan = async (...of) => {
+        w.planned.plan = plan;
+        await w.remove(true);
+        const seen = await plan(...of);
+        return found ? { ...seen, whyNot: found as never } : seen;
+      };
+      // Its pull request was closed again since it could not be woken.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const due = new Date();
+      const seen = { ...w.instance };
+      expect(await w.leaving.leave(seen, due)).toBe(false);
+      expect(w.planned.plan).toBe(plan);
+      expect(w.instance.dataWanted.leaves).toEqual({
+        at: expect.any(String),
+        by: REQUESTER,
+        keyId: 'key-1',
+      });
+      expect(w.instance.state).toBe(S.ASLEEP);
+      await w.rounds.run();
+      expect(w.instance.state).toBe(S.PREPARING);
+      await awake(w);
+      await w.rounds.run();
+      expect(w.asked()).toMatchObject({ by: REQUESTER, of: OF });
+      expect(w.asked()).not.toHaveProperty('auto');
+    },
+  );
 
   it('waits for a person also when the settings are turned off', async () => {
     const w = await left();

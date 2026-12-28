@@ -47,6 +47,7 @@ import { InstanceSleepRepository } from '../sleep/instance-sleep.repository';
 import { InstanceSleepService } from '../sleep/instance-sleep.service';
 import { InstanceSleeperService } from '../sleep/instance-sleeper.service';
 import { InstanceVisitsService } from '../sleep/instance-visits.service';
+import { instanceLeaving } from '../stack-errors';
 import { dataServices } from './data-services';
 import { dataWorld } from './data-world';
 import { settingsWorld } from './settings-world';
@@ -138,7 +139,11 @@ class MemoryInstances extends StackInstancesRepository {
       lockExpiresAt: null,
     });
   }
-  async move(held: HeldInstance, to: S, facts: { lastError?: string } = {}) {
+  async move(
+    held: HeldInstance,
+    to: S,
+    facts: { lastError?: string; dataWanted?: object } = {},
+  ) {
     const [row] = this.memory.rows.filter(
       (r) =>
         r.id === held.id &&
@@ -153,6 +158,7 @@ class MemoryInstances extends StackInstancesRepository {
     Object.assign(row, {
       state: to,
       lastError: facts.lastError ?? null,
+      ...(facts.dataWanted ? { dataWanted: facts.dataWanted } : {}),
       ...(to === S.READY ? { asleep: null } : {}),
     });
     return true;
@@ -613,7 +619,7 @@ export async function executorWorld(
       if (!admission.room) throw new Error('There is no room');
     },
     extend: async (instanceId: string, at: Date) => {
-      await instances.extend(instanceId, at);
+      if (!(await instances.extend(instanceId, at))) throw instanceLeaving();
     },
   };
   const chosen = settingsWorld();
@@ -713,6 +719,7 @@ export async function executorWorld(
     addresses,
     finishedAt,
     access,
+    work,
     admission,
     disk,
     jobs,

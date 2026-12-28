@@ -473,3 +473,259 @@ describe('what a person decides meanwhile', () => {
     expect(w.seen()).toMatchObject({ over: true });
   });
 });
+
+const NO_CLUSTER = {
+  clusterGone: true,
+  cluster: { kubeconfigEncrypted: '' },
+};
+
+/** What can still be restored of the first database: recorded, not over, and in the storage. */
+const goodOf = (w: World) =>
+  finished(w).filter(
+    (a) =>
+      a.applicationId === DB &&
+      a.expiresAt > new Date() &&
+      [...w.stored].some((key) => key.includes(a.engineRef)),
+  );
+
+/** Right after the storage has it, and before Flui wrote down on the instance that it does. */
+const cutShort = async (how: 'died' | 'asked again') => {
+  const w = lastBackupWorld();
+  await w.pass();
+  w.settle();
+  const { update } = w.locations;
+  w.locations.update = async (where, set) => {
+    const answer = await update.call(w.locations, where, set);
+    if (set.state !== 'available') return answer;
+    w.locations.update = update;
+    if (how === 'died') w.life.dead = true;
+    else w.ask(w.another());
+    return answer;
+  };
+  await expect(w.pass()).rejects.toThrow();
+  w.life.dead = false;
+  expect(w.seen().of[DB].bytes).toBeUndefined();
+  expect(goodOf(w)).toHaveLength(1);
+  return w;
+};
+
+describe('one that is stored, and Flui could not write down that it is', () => {
+  const jobGone = (w: World) => {
+    const [{ metadata }] = w.cluster.jobs();
+    w.cluster.objects.delete(`Job/${metadata.name}`);
+  };
+  const without = (w: World) => w.ask({ at: 'later', without: null });
+  const refused = (w: World) => (w.may.backUp = false);
+  it.each<
+    [
+      string,
+      Parameters<typeof cutShort>[0],
+      (w: World) => unknown,
+      (w: World) => unknown,
+    ]
+  >([
+    [
+      'somebody asked again meanwhile, and may not any more',
+      'asked again',
+      refused,
+      (w) => w.drive(),
+    ],
+    [
+      'somebody asks again, then without one',
+      'died',
+      (w) => w.ask(w.another()),
+      async (w) => {
+        await w.pass();
+        without(w);
+        await w.drive();
+      },
+    ],
+    [
+      'somebody asks again, then its cluster is gone',
+      'died',
+      (w) => w.ask(w.another()),
+      async (w) => {
+        await w.pass();
+        await w.pass(NO_CLUSTER);
+      },
+    ],
+    [
+      'its database is no longer in the instance',
+      'died',
+      (w) =>
+        (w.applications.rows.find((a) => a.id === DB).stackInstanceId = null),
+      (w) => w.drive(),
+    ],
+    [
+      'its job is gone, and whoever asked may not any more',
+      'died',
+      (w) => {
+        jobGone(w);
+        refused(w);
+      },
+      (w) => w.drive(),
+    ],
+    [
+      'its job is gone, and Flui was off for longer than it may take',
+      'died',
+      (w) => {
+        jobGone(w);
+        later(TRY_ENDS_MS + MINUTE);
+      },
+      (w) => w.drive(),
+    ],
+  ])('is still good when %s', async (_, how, happens, goesOn) => {
+    const w = await cutShort(how);
+    const [{ id }] = goodOf(w);
+    happens(w);
+    await goesOn(w);
+    expect(goodOf(w).map((a) => a.id)).toEqual([id]);
+    expect(w.runs.rows.find((r) => r.id === goodOf(w)[0].backupJobId)).toEqual(
+      expect.objectContaining({ status: 'completed', errorMessage: null }),
+    );
+  });
+
+  it('is taken as it is, with what it holds, and not made again', async () => {
+    const w = await cutShort('died');
+    jobGone(w);
+    await w.pass();
+    expect(w.seen().of[DB]).toMatchObject({
+      bytes: 2048,
+      contents: { database: 'shop', tables: 12 },
+    });
+    expect(await w.drive()).toBeNull();
+    expect(w.cluster.made.filter((o) => o.kind === 'Job')).toHaveLength(2);
+    cleanOf(w);
+  });
+
+  it('gives way to the newer one that was asked for, once that is there', async () => {
+    const w = await cutShort('asked again');
+    const [{ id }] = goodOf(w);
+    later(MINUTE);
+    expect(await w.drive()).toBeNull();
+    expect(goodOf(w)).toHaveLength(1);
+    expect(goodOf(w)[0].id).not.toBe(id);
+    cleanOf(w);
+  });
+});
+
+it('asked for a third time, takes away the first before it is forgotten', async () => {
+  const w = await cutShort('asked again');
+  const [first] = goodOf(w);
+  later(MINUTE);
+  const { drop } = w.backups;
+  w.backups.drop = async (backup, how) => {
+    if (how?.evenIfStored) throw new Died();
+    return drop.call(w.backups, backup, how);
+  };
+  await expect(w.drive()).rejects.toThrow(Died);
+  w.backups.drop = drop;
+  expect(w.seen().of[DB]).toMatchObject({
+    bytes: 2048,
+    earlier: { id: first.id },
+  });
+  const second = goodOf(w).find((a) => a.id !== first.id);
+  later(MINUTE);
+  w.ask(w.another());
+  await w.pass();
+  expect(goodOf(w).map((a) => a.id)).toEqual([second.id]);
+  expect(await w.drive()).toBeNull();
+  expect(goodOf(w)).toHaveLength(1);
+  expect(goodOf(w)[0].id).not.toBe(second.id);
+});
+
+const mulberry32 = (seed: number) => {
+  let a = seed;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+it('is never lost once stored, in any order of what may happen', async () => {
+  const RUNS = Number(process.env.SEQUENCES ?? 300);
+  const reached = { stored: 0, cut: 0, over: 0, two: 0 };
+  for (let seed = 1; seed <= RUNS; seed++) {
+    jest.setSystemTime(NOW);
+    const random = mulberry32(seed);
+    const below = (n: number) => Math.floor(random() * n);
+    const w = lastBackupWorld();
+    const history: string[] = [];
+    let ends = false;
+    let more = {};
+    const happens: Record<string, () => void> = {
+      pass: () => undefined,
+      settle: () => w.settle(),
+      'ask again': () => w.ask(w.another()),
+      'ask again meanwhile': () => {
+        const { update } = w.locations;
+        w.locations.update = async (where, set) => {
+          const answer = await update.call(w.locations, where, set);
+          if (set.state === 'available') w.ask(w.another());
+          return answer;
+        };
+      },
+      without: () => w.ask({ at: `without ${seed}`, without: null }),
+      'no right': () => (w.may.backUp = false),
+      'right again': () => (w.may.backUp = true),
+      'no database': () =>
+        (w.applications.rows.find((a) => a.id === DB).stackInstanceId = null),
+      'no job': () =>
+        w.cluster
+          .jobs()
+          .forEach((j) => w.cluster.objects.delete(`Job/${j.metadata.name}`)),
+      'its job stays': () =>
+        w.cluster.jobs().forEach((j) => w.cluster.stuck.add(j.metadata.name)),
+      'no cluster': () => (more = NO_CLUSTER),
+      'a minute': () => later(MINUTE),
+      'five hours': () => later(TRY_ENDS_MS + 60 * MINUTE),
+      silent: () => (w.life.silent = true),
+      'storage away': () => (w.storage.away = true),
+    };
+    const usual = ['pass', 'settle', 'settle', 'a minute'];
+    const again = [...usual, 'ask again', 'ask again', 'its job stays'];
+    // Half of them only ask again and again: one has to be stored after another.
+    const names =
+      seed % 2 ? again : [...usual, ...usual, ...Object.keys(happens)];
+    const { update } = w.locations;
+    let wasGood = false;
+    for (let step = 0; step < 30 && !ends; step++) {
+      const name = names[below(names.length)];
+      const dieAt = below(3) ? 0 : 1 + below(45);
+      if (!below(3)) {
+        w.cluster.stuck.forEach((j) => w.cluster.objects.delete(`Job/${j}`));
+        w.cluster.stuck.clear();
+      }
+      history.push(dieAt ? `${name}, dies at ${dieAt}` : name);
+      happens[name]();
+      Object.assign(w.life, { dead: false, calls: 0, dieAt });
+      ends = await w.pass(more).then(
+        (waits) => !waits,
+        () => false,
+      );
+      const run = w.seen()?.of[DB];
+      const good = goodOf(w).map((a) => a.id);
+      const isGood = good.length > 0;
+      if (good.length > 1) reached.two += 1;
+      if (isGood && run?.bytes === undefined) reached.cut += 1;
+      const told = `seed ${seed}: ${history.join('; ')}`;
+      if (wasGood) expect([told, isGood]).toEqual([told, true]);
+      // One that nothing names any more would stay until its own end.
+      const named = [run?.id, run?.earlier?.id];
+      const forgotten = good.filter((id) => !named.includes(id));
+      expect([told, forgotten]).toEqual([told, []]);
+      wasGood = isGood;
+      Object.assign(w.life, { dead: false, dieAt: 0, silent: false });
+      w.storage.away = false;
+      w.locations.update = update;
+    }
+    if (wasGood) reached.stored += 1;
+    if (ends) reached.over += 1;
+  }
+  expect(reached.stored).toBeGreaterThan(RUNS / 4);
+  expect(reached.cut).toBeGreaterThan(RUNS / 20);
+  expect(reached.over).toBeGreaterThan(RUNS / 4);
+  expect(reached.two).toBeGreaterThan(RUNS / 20);
+}, 120_000);

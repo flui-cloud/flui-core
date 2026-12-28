@@ -300,6 +300,30 @@ export const NO_SERVER: StepEnd = {
   untouched: true,
 };
 
+/** The cluster says no to it as it is written, each time it is tried. */
+export const NOT_ACCEPTED: StepEnd = {
+  reason:
+    'The cluster did not accept it, and would not if it were tried again. This is a fault of Flui: please report it.',
+  untouched: true,
+};
+
+const TRIED_FOR_MS = 60_000;
+
+/** Its pod was refused for what it asks for, and not for lack of room, which others may free. */
+export const isNotAccepted = (
+  job: { metadata?: { creationTimestamp?: Date | string } },
+  events: Array<{ type?: string; reason?: string; message?: string }>,
+  now: number,
+): boolean =>
+  now - new Date(job.metadata?.creationTimestamp ?? now).getTime() >
+    TRIED_FOR_MS &&
+  events.some(
+    (e) =>
+      e.type === 'Warning' &&
+      e.reason === 'FailedCreate' &&
+      /^Error creating: Pod ".*" is invalid: /s.test(e.message ?? ''),
+  );
+
 export const noImage = (image: string): StepEnd => ({
   reason: `The image ${image} could not be downloaded: it is not there any more, its registry does not let Flui have it, or does not answer.`,
   untouched: true,

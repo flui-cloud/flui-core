@@ -75,8 +75,12 @@ describe('a job whose program never began', () => {
   });
 });
 
-describe('a load whose reader of the storage died', () => {
-  const stateOf = async (fetch: object, unchanged = true) => {
+describe('a load one half of which died', () => {
+  const stateOf = async (
+    fetch: object,
+    unchanged = true,
+    step: object = { running: {} },
+  ) => {
     const deleted: string[] = [];
     const service = new InstanceJobsService({
       getResource: async () => ({ status: { active: 1 } }),
@@ -87,7 +91,7 @@ describe('a load whose reader of the storage died', () => {
           status: {
             phase: 'Running',
             containerStatuses: [
-              { name: 'step', state: { running: {} } },
+              { name: 'step', state: step },
               { name: 'fetch', state: fetch },
             ],
           },
@@ -103,6 +107,13 @@ describe('a load whose reader of the storage died', () => {
     return { state: await service.stateOf('kc', 'p', run, []), deleted };
   };
   const killed = { terminated: { exitCode: 137, reason: 'OOMKilled' } };
+
+  it('fails at once also when what loads is the one that was killed', async () => {
+    const { state, deleted } = await stateOf({ running: {} }, true, killed);
+    expect(state).toMatchObject({ is: 'failed', untouched: false });
+    expect(state).toHaveProperty('reason', expect.stringMatching(/^Loading/));
+    expect(deleted).toEqual(['p1']);
+  });
 
   it('fails at once and says why, and waits when it goes on', async () => {
     const { state, deleted } = await stateOf(killed);
@@ -120,6 +131,40 @@ describe('a load whose reader of the storage died', () => {
       const going = await stateOf(fetch, unchanged);
       expect([going.state.is, going.deleted]).toEqual(['going', []]);
     }
+  });
+});
+
+describe('a job whose pod the cluster does not make', () => {
+  const INVALID =
+    'Error creating: Pod "flui-copy-r1-x" is invalid: spec.containers[0].resources.requests: Invalid value: "11Gi"';
+  const FULL =
+    'Error creating: pods "flui-copy-r1-x" is forbidden: exceeded quota: q';
+  const stateOf = (message: string, seconds: number, status = {}) =>
+    new InstanceJobsService({
+      getResource: async () => ({
+        metadata: { creationTimestamp: new Date(Date.now() - seconds * 1000) },
+        status,
+      }),
+      listPodsByLabel: async () => [],
+      listEventsFor: async (_k: string, _n: string, name: string) =>
+        name === 'flui-copy-r1'
+          ? [{ type: 'Warning', reason: 'FailedCreate', message }]
+          : [],
+    } as never).stateOf('kc', 'p', { id: 'r1', kind: 'copy' }, []);
+
+  it('has failed, and says so without waiting for its time to be up', async () => {
+    const state = await stateOf(INVALID, 90);
+    expect(state).toMatchObject({ is: 'failed', untouched: true });
+    expect((state as { reason: string }).reason).toMatch(/did not accept it/);
+    expect(JSON.stringify(state)).not.toMatch(/Pod|spec\.|11Gi/);
+  });
+
+  it.each([
+    ['was only just asked for', INVALID, 5, {}],
+    ['waits for room that others may free', FULL, 90, {}],
+    ['had one before', INVALID, 90, { failed: 1 }],
+  ])('goes on when it %s', async (_what, message, seconds, status) => {
+    expect((await stateOf(message, seconds, status)).is).toBe('going');
   });
 });
 

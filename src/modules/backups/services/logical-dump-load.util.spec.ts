@@ -25,6 +25,23 @@ describe('what is said of a backup that was not loaded', () => {
     expect(whyNotLoaded(log)).toMatch(words);
   });
 
+  it.each([
+    [
+      'failed to authenticate decrypted block - bad password?',
+      /damaged or incomplete/,
+    ],
+    ['Failed to cat: object not found', /no longer in its storage/],
+    ['error listing: directory not found', /no longer in its storage/],
+    ['read tcp 10.0.0.1:443: i/o timeout', /storage stopped answering/],
+    ['', /storage stopped answering/],
+  ])(
+    'says why it was not read whole, when whoever read it knows: %s',
+    (fetched, words) => {
+      expect(whyNotLoaded('FLUI_LOAD_UNREAD', fetched)).toMatch(words);
+      expect(whyNotLoaded('ERROR:  syntax error', fetched)).toBeNull();
+    },
+  );
+
   it('leaves the rest to the log', () => {
     expect(whyNotLoaded('ERROR:  syntax error')).toBeNull();
   });

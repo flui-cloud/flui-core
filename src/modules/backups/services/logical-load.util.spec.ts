@@ -1,9 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DumpFamily } from './logical-dump.util';
 import { runLoad } from '../testing/load-run';
-import { renderLoadJob } from './logical-load.util';
+import { whyNotLoaded } from './logical-dump-load.util';
+import { ONLY_ERRORS, renderLoadJob } from './logical-load.util';
 
 const { MARIADB, POSTGRES } = DumpFamily;
 
@@ -25,6 +27,53 @@ const job = (family: DumpFamily, hasDescription = true) =>
     tolerations: [],
     timeoutSeconds: 60,
   }) as any;
+
+describe('what the client of MariaDB says of a statement that failed', () => {
+  const said = (error: string) =>
+    spawnSync(
+      'bash',
+      [
+        '-c',
+        `set -euo pipefail; client() { printf '%s\\n' "$SAID" >&2; return 3; }; client ${ONLY_ERRORS}`,
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          SAID: `--------------\nINSERT INTO users VALUES (1,'anna@acme.com'),\n(2,'ERROR')\n--------------\n\n${error}`,
+        },
+      },
+    );
+
+  it.each([
+    [
+      "ERROR 1062 (23000) at line 3: Duplicate entry 'anna@acme.com' for key 'email'",
+      "ERROR 1062 (23000) at line 3: Duplicate entry '...'",
+    ],
+    [
+      "ERROR 1064 (42000) at line 3: You have an error in your SQL syntax; check the manual near ''anna@acme.com')\nVALUES 'anna@acme.com' at line 1",
+      'ERROR 1064 (42000) at line 3: You have an error in your SQL syntax; check the manual',
+    ],
+    [
+      "ERROR 1366 (22007) at line 3: Incorrect value: 'anna@acme.com\nanna@acme.com'",
+      "ERROR 1366 (22007) at line 3: Incorrect value: '...",
+    ],
+  ])('has none of its rows, and its code (%#)', (error, left) => {
+    const { status, stdout, stderr } = said(error);
+    expect({ status, stdout, stderr }).toEqual({
+      status: 3,
+      stdout: '',
+      stderr: `${left}\n`,
+    });
+  });
+
+  it.each([
+    "ERROR 1114 (HY000) at line 40: The table 'items' is full",
+    'ERROR 1030 (HY000) at line 40: Got error 28 "No space left on device" from storage engine InnoDB',
+  ])('still says what a person can act on: %s', (error) => {
+    expect(whyNotLoaded(said(error).stderr)).toMatch(/no room/);
+  });
+});
 
 describe('the load of a dump', () => {
   it.each([POSTGRES, MARIADB])(

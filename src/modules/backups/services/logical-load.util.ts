@@ -43,12 +43,19 @@ export interface PipeRead {
   pipe: string;
   /** What to run once it was read, before anything of it is believed. */
   whole: string;
+  /**
+   * What to run when whoever read it failed, before that is believed. The pipe
+   * is still open there: one nobody reads any more ends what fills it, which
+   * would look like a storage that stopped.
+   */
+  broke: string;
 }
 
 /** The pipe of the one `fetchScript` sends at this place, counted from one. */
 export const pipeRead = (n: number): PipeRead => ({
   pipe: `${PIPE}/${n}`,
   whole: `whole ${n}`,
+  broke: `broke ${n}`,
 });
 
 /**
@@ -69,7 +76,12 @@ export const fetchScript = (fetches: Fetch[]): string =>
     `mkfifo ${fetches.map((_, i) => `${PIPE}/${i + 1}`).join(' ')} || exit 1`,
     `: > ${PIPE}/there`,
     'send() {',
-    `  rclone cat "$2" --buffer-size 8M > "${PIPE}/$1" &`,
+    // Of what is not in a bucket `rclone cat` prints nothing, and ends well.
+    '  {',
+    '    FOUND=$(rclone lsf "$2") || exit 1',
+    '    [ -n "$FOUND" ] || { echo "object not found" >&2; exit 1; }',
+    '    exec rclone cat "$2" --buffer-size 8M',
+    `  } > "${PIPE}/$1" &`,
     '  SENDS=$!',
     '  while kill -0 "$SENDS" 2> /dev/null; do',
     `    if [ -e ${ENDED}/load ]; then kill -9 "$SENDS" 2> /dev/null; break; fi`,
@@ -79,7 +91,8 @@ export const fetchScript = (fetches: Fetch[]): string =>
     '}',
     ...fetches.map(({ from, start }, i) =>
       start
-        ? `send ${i + 1} "$${from}" 2> /dev/null || true`
+        ? // Whoever stops before its end takes the pipe away, and that is no trouble of the storage.
+          `send ${i + 1} "$${from}" 2> /tmp/said || [ $? -gt 128 ] || grep -qi "broken pipe" /tmp/said || { cat /tmp/said >&2; exit 1; }`
         : `send ${i + 1} "$${from}" || exit 1; : > ${PIPE}/${i + 1}.whole`,
     ),
   ].join('\n');
@@ -87,13 +100,18 @@ export const fetchScript = (fetches: Fetch[]): string =>
 /** To be run by whoever reads the pipes, at its end. */
 export const LOAD_ENDS = `: > ${ENDED}/load`;
 
-/** What waits for the pipes, and `whole`, which ends it with `cut` when one did not come whole. */
+/** What waits for the pipes, and `whole` and `broke`, which end it with `cut` when one did not come whole. */
 export const readingPipes = (cut: string): string =>
   [
     `trap '${LOAD_ENDS}' EXIT`,
     `until [ -e ${PIPE}/there ]; do sleep 1; done`,
     'whole() {',
     `  until [ -e "${PIPE}/$1.whole" ] || [ -e "${PIPE}/$1.cut" ]; do sleep 1; done`,
+    `  if [ -e "${PIPE}/$1.cut" ]; then ${cut}; fi`,
+    '}',
+    'broke() {',
+    // As long as whoever sends takes to notice, and to say so.
+    '  sleep 3',
     `  if [ -e "${PIPE}/$1.cut" ]; then ${cut}; fi`,
     '}',
   ].join('\n');
@@ -113,6 +131,13 @@ export const MARIADB_FETCHES: Fetch[] = [
  * side the server asks for.
  */
 export const MARIADB_ONLY_SQL = '--binary-mode --local-infile=0';
+
+/**
+ * After the client of MariaDB, which writes the whole statement that failed,
+ * rows and all, where whoever collects the logs reads it. What is left is the
+ * error, without what it quotes.
+ */
+export const ONLY_ERRORS = `2>&1 > /dev/null | sed -E -e "/^(ERROR|WARNING)/!d" -e "s/ near '.*//" -e "s/'.*'/'...'/" -e t -e "s/'.*/'.../" >&2`;
 
 /** mariadb-dump 11 opens with a "sandbox mode" command that older clients reject as an unknown one. */
 export const NO_SANDBOX_LINE = `sed '1{/enable the sandbox mode/d}'`;
@@ -163,7 +188,7 @@ export function loadScript(
     `ENDS=$(gunzip < ${first.pipe} | tail -c 400 | tr -d "\\000") || { ${first.whole}; echo FLUI_LOAD_INCOMPLETE; exit 1; }`,
     first.whole,
     'case "$ENDS" in *"-- Dump completed"*) ;; *) echo FLUI_LOAD_INCOMPLETE; exit 1 ;; esac',
-    `gunzip < ${second.pipe} | ${NO_SANDBOX_LINE} | "$CLIENT" ${MARIADB_ONLY_SQL} -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" "$DB"`,
+    `{ gunzip | ${NO_SANDBOX_LINE} | { "$CLIENT" ${MARIADB_ONLY_SQL} -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" "$DB" ${ONLY_ERRORS}; } || { ${second.broke}; exit 1; }; cat > /dev/null; } < ${second.pipe}`,
     second.whole,
     'echo FLUI_LOAD_DONE',
   ].join('\n');

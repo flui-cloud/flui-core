@@ -61,6 +61,7 @@ function read(
   sizes: Record<string, unknown> = {
     'data-shop-db-0': { status: { capacity: { storage: '10Gi' } } },
   },
+  execInPod: (...args: any[]) => Promise<string> = async () => '',
 ) {
   const service = new BackupOriginService(
     {
@@ -75,6 +76,7 @@ function read(
     { decrypt: (v: string) => v } as never,
     {
       listPodsByLabel: async () => pods,
+      execInPod,
       getResource: async (_kc: string, _kind: string, name: string) => {
         if (sizes[name] instanceof Error) throw sizes[name];
         return sizes[name] ?? null;
@@ -173,6 +175,51 @@ describe('where the data of a backup was', () => {
       },
     );
     expect(origin.volumeBytes).toBe(5 * GI);
+  });
+
+  it.each([
+    ['PostgreSQL', '/var/lib/postgresql/data', []],
+    ['MariaDB', '/var/lib/mysql', []],
+    [
+      'one told where',
+      '/data/pg',
+      [{ name: 'PGDATA', value: '/data/pg/17' }],
+      '/data/pg/17',
+    ],
+  ])(
+    'says what the files took: %s',
+    async (_what, path, env, folder = path) => {
+      const exec = jest.fn(async () => '2048\n');
+      const origin = await read(
+        [pod({ env, mounts: { [path]: 'data-shop-db-0' } })],
+        undefined,
+        exec,
+      );
+      expect(origin).toMatchObject({
+        usedBytes: 2 * 1024 ** 2,
+        volumeBytes: 10 * GI,
+      });
+      const [, namespace, selector, container, command] = exec.mock
+        .calls[0] as unknown as string[];
+      expect([namespace, selector, container]).toEqual([
+        'ns',
+        'flui-app-id=app-1',
+        'shop-db',
+      ]);
+      expect(command.at(-1)).toBe(folder);
+    },
+  );
+
+  it('keeps the rest when the files could not be measured', async () => {
+    const rest = {
+      image: `ghcr.io/flui-cloud/flui-postgres@${D}`,
+      volumeBytes: 10 * GI,
+    };
+    const silent = async () => {
+      throw new Error('no answer');
+    };
+    expect(await read([pod()], undefined, silent)).toEqual(rest);
+    expect(await read([pod()], undefined, async () => 'du: x')).toEqual(rest);
   });
 
   it('has no size when nothing says which volume, or how large', async () => {

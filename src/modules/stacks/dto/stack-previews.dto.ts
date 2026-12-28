@@ -477,11 +477,13 @@ export class PreviewRemovedNowDto {
   name: string | null;
 
   @ApiProperty({
+    type: Boolean,
+    nullable: true,
     description:
-      'Its PostgreSQL and MariaDB databases are backed up first, and it goes once they are stored.',
+      'Its PostgreSQL and MariaDB databases are backed up first, and it goes once they are stored. Null when you may not read the instance.',
   })
   @Sensitivity(Sensitivity.PUBLIC)
-  backedUp: boolean;
+  backedUp: boolean | null;
 
   @ApiProperty({
     type: String,

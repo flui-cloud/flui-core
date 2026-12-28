@@ -33,7 +33,7 @@ export interface RestoredJob {
   /** What only reading the backup needs: its keys are here and nowhere else. */
   reader: Record<string, string>;
   /** Backups made of files are opened next to the load, in this much. */
-  scratch?: { needs: number; most: number };
+  scratch?: { asks: number; most: number };
   imagePullSecrets: unknown[];
   tolerations: unknown[];
 }
@@ -115,10 +115,16 @@ export function restoredObjects(job: RestoredJob): {
                     cpu: '50m',
                     memory: scratch ? '256Mi' : '64Mi',
                     ...(scratch
-                      ? { 'ephemeral-storage': gibs(scratch.needs) }
+                      ? { 'ephemeral-storage': gibs(scratch.asks) }
                       : {}),
                   },
-                  limits: { memory: scratch ? '1Gi' : '512Mi' },
+                  limits: {
+                    memory: scratch ? '1Gi' : '512Mi',
+                    // Its own, or the space gives it less than a large database takes.
+                    ...(scratch
+                      ? { 'ephemeral-storage': gibs(scratch.most) }
+                      : {}),
+                  },
                 },
                 volumeMounts: [
                   ...(scratch ? [room] : BETWEEN.loads),

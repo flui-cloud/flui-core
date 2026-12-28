@@ -7,7 +7,7 @@ import {
   mariadbClient,
   queryDatabase,
 } from './mariadb-pitr-exec.util';
-import { utcIso } from './mariadb-pitr-scripts.util';
+import { serverTlsScript, utcIso } from './mariadb-pitr-scripts.util';
 
 const UNREADABLE = 'FLUI_LOGS_UNREADABLE';
 
@@ -31,6 +31,7 @@ const NOT_ARRIVING_REMEDY =
 export function readerProbeScript(host: string, port: number): string {
   const login = `--host=${host} --port=${port} --user=root --password="$MARIADB_ROOT_PASSWORD"`;
   return [
+    serverTlsScript(host, port),
     `LOG="$(mariadb ${login} -N -B -e 'SHOW BINARY LOGS' 2>/dev/null | tail -1 | awk '{print $1}')"`,
     '[ -n "$LOG" ] || exit 0',
     `SAID="$(timeout 20 mariadb-binlog --read-from-remote-server ${login} --stop-position=5 "$LOG" 2>&1 >/dev/null)"`,

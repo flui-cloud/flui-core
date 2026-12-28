@@ -152,6 +152,26 @@ describe('the last backup of a temporary instance', () => {
     expect(isUnfinishedLastBackup(await w.artifact())).toBe(false);
   });
 
+  it('that is stored is neither begun again, nor failed, nor over sooner', async () => {
+    const w = world();
+    expect(await w.service.storedOf('art-1')).toBeNull();
+    await w.service.open(BACKUP);
+    expect(await w.service.storedOf('art-1')).toBeNull();
+    const contents = { database: 'shop', tables: 3 };
+    await w.service.close(BACKUP, 1234, contents);
+    expect(await w.service.storedOf('art-1')).toEqual({
+      bytes: 1234,
+      contents,
+    });
+    const before = structuredClone([await w.artifact(), w.jobs.rows]);
+    jest.setSystemTime(NOW.getTime() + DAY);
+    await w.service.fail(BACKUP, 'It was asked for again.');
+    await expect(w.service.open(BACKUP)).rejects.toThrow('already');
+    await w.service.drop(BACKUP);
+    expect([await w.artifact(), w.jobs.rows]).toEqual(before);
+    expect(w.locations.rows).toHaveLength(1);
+  });
+
   it('is there only when the storage lists its file under the name it was given', async () => {
     const w = world();
     await w.service.open(BACKUP);

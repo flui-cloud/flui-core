@@ -673,7 +673,7 @@ export class StackPreviewSettingsService {
           number: of.number,
           instanceId: mayRead ? instance.id : null,
           name: mayRead ? `${stackName} (${instance.code})` : null,
-          backedUp: foreseen.backedUp,
+          backedUp: mayRead ? foreseen.backedUp : null,
           notBackedUpBecause: mayRead ? foreseen.because : null,
         };
         removesNow.push(one);

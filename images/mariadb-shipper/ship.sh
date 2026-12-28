@@ -289,7 +289,8 @@ prune_repository() {
 READER_SAID="${TMPDIR:-/tmp}/flui-reader.err"
 
 start_reader() {
-  local first floor
+  local first floor said
+  said="$(flui-server-tls "$HOST" "$PORT" 2>&1)"
   first="$(mysql_cmd 'SHOW BINARY LOGS' | head -1 | awk '{print $1}')"
   [ -z "$first" ] && return 1
 
@@ -341,7 +342,7 @@ start_reader() {
     log "reader could not follow the server from $first; retrying next tick"
     return 1
   fi
-  log "reader started from $first (pid $READER_PID)"
+  log "reader started from $first (pid $READER_PID)${said:+; $said}"
 }
 
 # Ships anything whose local copy differs in size from the repository's.

@@ -253,7 +253,7 @@ export const postgresLoad = (read: {
       : []),
     String.raw`NAME=$(printf '%s' "$D" | sed "s/[\\\\']/\\\\&/g")`,
     // Read to its end, or whoever sends the rest would take it for a failure.
-    `{ pg_restore -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -d "dbname='$NAME'" --clean --if-exists --single-transaction --exit-on-error $KEEP || exit 1; cat > /dev/null; } < ${read.dump.pipe}`,
+    `{ pg_restore -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -d "dbname='$NAME'" --clean --if-exists --single-transaction --exit-on-error $KEEP || { ${read.dump.broke}; exit 1; }; cat > /dev/null; } < ${read.dump.pipe}`,
     read.dump.whole,
     'LOADED=$(user_tables "$D") || LOADED=""',
     'echo "FLUI_LOAD_TABLES=$LOADED"',

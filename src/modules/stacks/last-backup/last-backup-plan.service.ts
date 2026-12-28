@@ -78,10 +78,21 @@ const OF_PEOPLE =
   'This instance holds data of the original that is not anonymized, or a key of the original. A backup would outlive the instance, so none is made.';
 const MAY_HAVE_KEY =
   'This instance was made before Flui wrote down whether one is given a key of the original, so it cannot tell. A backup would outlive the instance, so none is made.';
+const HALF_GONE =
+  'The data of this instance was being replaced when it stopped, so some of it may be gone already. Try the instance again first, or remove it without a last backup.';
 const NEVER_READY =
   'This instance never became ready, so there is nothing in its databases to keep.';
 const NO_DATABASE =
   'This instance has no PostgreSQL or MariaDB database Flui can back up by itself.';
+
+/** What keeps it from having one awake too: nobody is told to wake it for that. */
+function whyUnsure(
+  hasKey: boolean | null,
+  data: InstanceData | null,
+): WhyNot | null {
+  if (hasKey === null) return other(MAY_HAVE_KEY);
+  return isHalfGone(data) ? other(HALF_GONE) : null;
+}
 
 /** Which databases of an instance a last backup would hold, and where it would go. Read before anybody confirms. */
 @Injectable()
@@ -180,24 +191,22 @@ export class LastBackupPlanService {
       );
     }
     if (!databases.length) return unwanted(NO_DATABASE);
+    const unsure = whyUnsure(hasKey, data);
     if (instance.asleep) {
-      return {
-        kind: 'asleep',
-        reason:
-          state === S.ASLEEP
-            ? 'This instance is asleep, so its databases do not run. Wake it first, then ask again, or remove it without a last backup.'
-            : 'This instance is waking up. Ask again once it is ready.',
-      };
+      return (
+        unsure ?? {
+          kind: 'asleep',
+          reason:
+            state === S.ASLEEP
+              ? 'This instance is asleep, so its databases do not run. Wake it first, then ask again, or remove it without a last backup.'
+              : 'This instance is waking up. Ask again once it is ready.',
+        }
+      );
     }
     if (data?.neverReady || (!data && state !== S.READY)) {
       return unwanted(NEVER_READY);
     }
-    if (hasKey === null) return other(MAY_HAVE_KEY);
-    if (isHalfGone(data)) {
-      return other(
-        'The data of this instance was being replaced when it stopped, so some of it may be gone already. Try the instance again first, or remove it without a last backup.',
-      );
-    }
+    if (unsure) return unsure;
     const isBusy =
       state === S.REQUESTED ||
       state === S.PREPARING ||

@@ -26,6 +26,7 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends zstd; \
     rm -rf /var/lib/apt/lists/*
 COPY ship.sh /usr/local/bin/ship.sh
+COPY server-tls.sh /usr/local/bin/flui-server-tls
 # The restore half: run as an init container before a fresh server starts, so
 # the volume already holds the recovered state by the time MariaDB boots.
 COPY restore.sh /usr/local/bin/restore.sh
@@ -36,7 +37,7 @@ COPY restore.sh /usr/local/bin/restore.sh
 RUN set -eux; \
     mkdir -p /usr/local/share/flui; \
     printf 'rclone-crypt\nzstd\n' > /usr/local/share/flui/shipper-features; \
-    chmod 0755 /usr/local/bin/ship.sh /usr/local/bin/restore.sh /usr/local/bin/rclone; \
+    chmod 0755 /usr/local/bin/ship.sh /usr/local/bin/flui-server-tls /usr/local/bin/restore.sh /usr/local/bin/rclone; \
     rclone version; \
     mariadb-backup --version; \
     mariadb-binlog --version; \

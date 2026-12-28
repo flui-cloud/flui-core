@@ -1,6 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, In, IsNull, Repository } from 'typeorm';
+import {
+  EntityManager,
+  In,
+  IsNull,
+  JsonContains,
+  Not,
+  Or,
+  Repository,
+} from 'typeorm';
 import { ApplicationStatus } from '../../applications/enums/application-status.enum';
 import { lockRow, unlockRow } from '../../common/leadership/row-lock';
 import { ProjectEntity } from '../../projects/entities/project.entity';
@@ -9,11 +17,12 @@ import {
   newInstanceCode,
 } from '../core/stack-instance-names.core';
 import type { InstanceSettings } from '../core/instance-settings.core';
-import type { InstanceData } from '../data/instance-data.core';
+import type { DataWanted, InstanceData } from '../data/instance-data.core';
 import type { AskedRealData } from '../data/real/real-data.core';
-import type {
-  LastBackupAsked,
-  LeavesAwake,
+import {
+  isToldToGo,
+  type LastBackupAsked,
+  type LeavesAwake,
 } from '../last-backup/last-backup.core';
 import { LEAVING_STATES } from '../core/instance-removal.core';
 import {
@@ -68,6 +77,17 @@ const ATTEMPTS = 5;
 
 /** The address of a dependency may carry a password; once the instance is gone only its name is kept. */
 const CHOICES_BY_NAME = `COALESCE((SELECT jsonb_agg(jsonb_build_object('name', choice->'name')) FROM jsonb_array_elements("dependencyChoices") choice), '[]'::jsonb)`;
+
+/** As `isToldToGo` reads it. */
+const NOT_TOLD_TO_GO = Or(
+  IsNull(),
+  Not(JsonContains({ leaves: {} })),
+  JsonContains({ leaves: { auto: true } }),
+) as never;
+
+/** Being told that it goes changes no generation: what was read before that must not be written over it. */
+export const unlessToldSince = (instance: StackInstanceEntity) =>
+  isToldToGo(instance) ? {} : { dataWanted: NOT_TOLD_TO_GO };
 
 /**
  * The rows of the temporary instances. Every write is one conditional UPDATE,
@@ -242,7 +262,11 @@ export class StackInstancesRepository {
   async move(
     held: HeldInstance,
     to: StackInstanceState,
-    facts: { lastError?: string | null; remains?: StackInstanceRemain[] } = {},
+    facts: {
+      lastError?: string | null;
+      remains?: StackInstanceRemain[];
+      dataWanted?: DataWanted;
+    } = {},
   ): Promise<boolean> {
     const from = statesBefore(to).filter(
       (state) => to !== StackInstanceState.REMOVING || !isWanted(state),
@@ -254,6 +278,7 @@ export class StackInstancesRepository {
         state: to,
         lastError: facts.lastError?.slice(0, 2000) ?? null,
         ...(facts.remains ? { remains: facts.remains } : {}),
+        ...(facts.dataWanted ? { dataWanted: facts.dataWanted as never } : {}),
         ...(to === StackInstanceState.READY ? { asleep: null } : {}),
         ...(to === StackInstanceState.REMOVED
           ? {
@@ -360,14 +385,28 @@ export class StackInstancesRepository {
     return affected === 1;
   }
 
-  /** What a person was told of one that sleeps past its end. False when it changed since it was read. */
-  async tellToGo(
-    { id, generation, dataWanted }: StackInstanceEntity,
+  /** What a person was told of one that sleeps past its end, or wakes for it. False when it changed since it was read. */
+  tellToGo(
+    instance: StackInstanceEntity,
     leaves: LeavesAwake,
   ): Promise<boolean> {
+    return this.writeBeside(instance, { leaves });
+  }
+
+  /** The first time its end found something being done to it. */
+  heldUp(instance: StackInstanceEntity, since: Date): Promise<boolean> {
+    return this.writeBeside(instance, { heldUpSince: since.toISOString() });
+  }
+
+  /** Beside what is wanted of it, on one that is still as it was read. */
+  private async writeBeside(
+    instance: StackInstanceEntity,
+    more: Partial<DataWanted>,
+  ): Promise<boolean> {
+    const { id, generation, state, dataWanted } = instance;
     const { affected } = await this.rows.update(
-      { id, generation, state: StackInstanceState.ASLEEP },
-      { dataWanted: { ...dataWanted, leaves } as never },
+      { id, generation, state, ...unlessToldSince(instance) },
+      { dataWanted: { ...dataWanted, ...more } as never },
     );
     return affected === 1;
   }
@@ -396,10 +435,10 @@ export class StackInstancesRepository {
     return affected === 1;
   }
 
-  /** False when the instance is already on its way out. One that slept past its end has another one now. */
+  /** False when the instance is already on its way out, or somebody was told that it goes. One that slept past its end has another one now. */
   async extend(id: string, expiresAt: Date): Promise<boolean> {
     const { affected } = await this.rows.update(
-      { id, state: In(WANTED_STATES) },
+      { id, state: In(WANTED_STATES), dataWanted: NOT_TOLD_TO_GO },
       { expiresAt, asleep: () => `"asleep" - 'forLastBackup'` },
     );
     return affected === 1;

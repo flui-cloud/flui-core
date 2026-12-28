@@ -130,11 +130,11 @@ describe('a dump that goes on through what happens around it', () => {
   });
 });
 
-describe('a load whose reader of the storage died', () => {
+describe('a load one half of which died', () => {
   const ended = (exitCode: number, reason = 'Error') => ({
     terminated: { exitCode, reason },
   });
-  const load = async (fetch: object, dump: object) => {
+  const load = async (fetch: object, dump: object, events: object[] = []) => {
     let now = 0;
     let looks = 0;
     jest.spyOn(Date, 'now').mockImplementation(() => (now += 60_000));
@@ -147,7 +147,7 @@ describe('a load whose reader of the storage died', () => {
       status: {
         ...POD.status,
         containerStatuses: [
-          { name: 'dump', state: dump },
+          { name: 'dump', image: 'postgres:16', state: dump },
           { name: 'fetch', state: fetch },
         ],
       },
@@ -164,6 +164,7 @@ describe('a load whose reader of the storage died', () => {
         label: string,
       ) => (kind !== 'Pod' ? [] : [label.startsWith('job-name=') ? pod : POD]),
       getPodLogs: async () => '',
+      listEventsFor: async () => events,
     });
     const said = await made.load().then(
       () => '',
@@ -174,11 +175,22 @@ describe('a load whose reader of the storage died', () => {
   };
 
   it.each([
-    [ended(137, 'OOMKilled'), /all the memory/],
-    [ended(137), /was stopped before its end/],
-    [ended(1), /storage stopped answering/],
-  ])('fails at once and says why (%#)', async (fetch, why) => {
-    const { said, looks, done } = await load(fetch, { running: {} });
+    [ended(137, 'OOMKilled'), { running: {} }, /Reading.*all the memory/],
+    [ended(137), { running: {} }, /What reads.* was stopped before its end/],
+    [{ running: {} }, ended(137, 'OOMKilled'), /Loading.*all the memory/],
+    [{ running: {} }, ended(143), /What loads.* was stopped before its end/],
+    [
+      { running: {} },
+      ended(128, 'StartError'),
+      /image of one of the two that load the backup could not run/,
+    ],
+    [
+      { running: {} },
+      { waiting: { reason: 'InvalidImageName' } },
+      /image postgres:16 could not be downloaded/,
+    ],
+  ])('fails at once and says why (%#)', async (fetch, dump, why) => {
+    const { said, looks, done } = await load(fetch, dump);
     expect(said).toMatch(why);
     expect(looks).toBeLessThan(4);
     expect(done).toContain('delete Job own');
@@ -188,11 +200,25 @@ describe('a load whose reader of the storage died', () => {
     [{ running: {} }, { running: {} }],
     [ended(0, 'Completed'), { running: {} }],
     [ended(1), ended(1)],
+    // It tells the other by itself, which ends with a reason of its own.
+    [ended(1), { running: {} }],
+    [ended(137), ended(1)],
+    [{ running: {} }, { waiting: { reason: 'ImagePullBackOff' } }],
   ])('waits for the job otherwise (%#)', async (fetch, dump) => {
     const { said, looks } = await load(fetch, dump);
     expect(said).toBe('The database load failed');
     expect(looks).toBeGreaterThan(100);
   });
+});
+
+it('asks whoever read the storage why a load was not read whole', async () => {
+  const { service, load } = make();
+  Object.assign((service as any).k8s, {
+    getResource: async () => ({ status: { failed: 1 } }),
+    getPodLogs: async (_kc: string, _pod: string, _ns: string, of: string) =>
+      of === 'fetch' ? 'object not found' : 'FLUI_LOAD_UNREAD',
+  });
+  await expect(load()).rejects.toThrow(/no longer in its storage/);
 });
 
 describe('a dump that was loaded just before Flui stopped', () => {

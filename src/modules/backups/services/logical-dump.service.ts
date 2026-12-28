@@ -37,13 +37,17 @@ import {
   dumpScript,
   toolingProbe,
 } from './logical-dump.util';
+import {
+  imageNotArriving,
+  willNotArrive,
+} from '../../infrastructure/shared/utils/image-download.util';
 import { DUMP_REF, renderLoadJob } from './logical-load.util';
 import { DumpTarget, dumpTargetOf } from './dump-target.util';
 import { DumpContents, dumpContentsFrom } from './logical-dump-postgres.util';
 import {
   tellableLog,
   whyNotLoaded,
-  whyReadingStopped,
+  whyHalfStopped,
 } from './logical-dump-load.util';
 import {
   olderServerNote,
@@ -584,7 +588,10 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
       }
       const logs = await this.jobLogs(target, jobName);
       if (!outcome) {
-        const known = run.kind === 'load' ? whyNotLoaded(logs) : null;
+        const known =
+          run.kind === 'load'
+            ? whyNotLoaded(logs, await this.jobLogs(target, jobName, 'fetch'))
+            : null;
         if (known) throw new Error(known);
         const tail = tellableLog(logs);
         const detail = tail ? ': ' + tail : '';
@@ -659,12 +666,29 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
       if ((job?.status?.succeeded ?? 0) > 0) return true;
       if ((job?.status?.failed ?? 0) > 0) return false;
       const stopped =
-        kind === 'load' &&
-        whyReadingStopped(await this.podOfJob(target, jobName));
+        kind === 'load' && (await this.whyNeverOver(target, jobName));
       if (stopped) throw new Error(stopped);
       await new Promise((r) => setTimeout(r, JOB_POLL_INTERVAL_MS));
     }
     return job ? false : null;
+  }
+
+  /** What a load waits for in vain: a part of it that was killed, or an image that does not arrive. */
+  private async whyNeverOver(
+    target: DumpTarget,
+    jobName: string,
+  ): Promise<string | null> {
+    const pod = await this.podOfJob(target, jobName);
+    const stopped = whyHalfStopped(pod);
+    if (stopped) return stopped;
+    const missing = pod && imageNotArriving(pod);
+    if (!missing) return null;
+    const events = await this.k8s
+      .listEventsFor(target.kubeconfig, target.namespace, pod.metadata.name)
+      .catch(() => []);
+    return willNotArrive(missing, events, Date.now())
+      ? `The image ${missing.image} could not be downloaded, so the backup was not restored. The backup was not changed: restore it again once the server reaches that image`
+      : null;
   }
 
   private async podOfJob(target: DumpTarget, jobName: string): Promise<any> {
@@ -679,7 +703,11 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     return pods.at(-1);
   }
 
-  private async jobLogs(target: DumpTarget, jobName: string): Promise<string> {
+  private async jobLogs(
+    target: DumpTarget,
+    jobName: string,
+    container: 'dump' | 'fetch' = 'dump',
+  ): Promise<string> {
     const pod = await this.podOfJob(target, jobName);
     if (!pod) return '';
     return this.k8s
@@ -687,7 +715,7 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
         target.kubeconfig,
         pod.metadata.name,
         target.namespace,
-        'dump',
+        container,
         200,
       )
       .catch(() => '');

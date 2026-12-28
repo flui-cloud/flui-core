@@ -5,16 +5,19 @@ import {
   imageNotArriving,
   willNotArrive,
 } from '../../infrastructure/shared/utils/image-download.util';
-import { whyReadingStopped } from '../../backups/services/logical-dump-load.util';
+import { whyHalfStopped } from '../../backups/services/logical-dump-load.util';
 import type { DataRun } from './instance-data.core';
 import {
   JobStatus,
   MOST_BYTES,
+  NOT_ACCEPTED,
   NO_SERVER,
   StepEnd,
   StepJob,
   StepPod,
+  isNotAccepted,
   jobName,
+  neverHadPod,
   neverStarted,
   noImage,
   stepObjects,
@@ -135,6 +138,12 @@ export class InstanceJobsService {
     const said = { raw, log: tellable(raw, secrets) };
     if (ended('Complete')) return { is: 'done', ...said };
     if (isOver) return { is: 'failed', ...said, ...whyFailed(pod, status) };
+    if (!pod && neverHadPod(status)) {
+      const events = await this.eventsOf(kubeconfig, namespace, name);
+      if (isNotAccepted(job, events, Date.now())) {
+        return { is: 'failed', ...said, ...NOT_ACCEPTED };
+      }
+    }
     // Given up only as it was read: one that got what it waits for meanwhile goes on.
     const inVain = await this.waitsInVain(kubeconfig, namespace, pod);
     if (
@@ -146,7 +155,7 @@ export class InstanceJobsService {
     return { is: 'going', ...said };
   }
 
-  /** Why one that has not started never will, or has nobody left to read for it, before its own deadline says so. */
+  /** Why one that has not started never will, or waits for a part of it that was killed, before its own deadline says so. */
   private async waitsInVain(
     kubeconfig: string,
     namespace: string,
@@ -154,16 +163,26 @@ export class InstanceJobsService {
   ): Promise<StepEnd | null> {
     if (!pod) return null;
     if (waitedTooLong(pod, Date.now())) return NO_SERVER;
-    const stopped = whyReadingStopped(pod);
+    const stopped = whyHalfStopped(pod);
     if (stopped) return { reason: `${stopped}.`, untouched: false };
     const missing = imageNotArriving(pod);
     if (!missing) return null;
-    const events = await this.k8s
-      .listEventsFor(kubeconfig, namespace, pod.metadata.name)
-      .catch(() => []);
+    const events = await this.eventsOf(
+      kubeconfig,
+      namespace,
+      pod.metadata.name,
+    );
     return willNotArrive(missing, events, Date.now())
       ? noImage(missing.image)
       : null;
+  }
+
+  private async eventsOf(kubeconfig: string, namespace: string, name: string) {
+    try {
+      return await this.k8s.listEventsFor(kubeconfig, namespace, name);
+    } catch {
+      return [];
+    }
   }
 
   /** What it read is not kept once it is over. */

@@ -7,8 +7,9 @@ type Where = Record<string, unknown>;
 /** As jsonb `@>`: everything wanted is there, and there may be more. */
 function holds(value: unknown, wanted: unknown): boolean {
   if (wanted === null || typeof wanted !== 'object') return value === wanted;
+  if (value === null || typeof value !== 'object') return false;
   return Object.entries(wanted).every(([key, part]) =>
-    holds((value as Where | null)?.[key], part),
+    holds((value as Where)[key], part),
   );
 }
 

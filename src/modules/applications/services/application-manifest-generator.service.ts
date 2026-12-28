@@ -20,6 +20,7 @@ import { getProjectPath } from '../../../common/utils/project-root.util';
 import { FrameworkType } from '../../frameworks/framework-core/enums/framework-type.enum';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { renderableEnv } from '../utils/env-write.util';
+import { withoutRestoreKeys } from '../utils/restore-keys-env';
 import {
   assertManifestInputs,
   cronInputProblems,
@@ -1345,7 +1346,10 @@ export class ApplicationManifestGeneratorService {
     // is not in the Secret puts the pod in CreateContainerConfigError, and
     // writing it as an empty string would hand the container a credential that
     // is blank but present. Neither is what "waiting for a person" means.
-    const env = renderableEnv(app.env);
+    const env = withoutRestoreKeys(
+      renderableEnv(app.env),
+      this.companionsOf(app),
+    );
     if (!env.length) return '';
     const lines: string[] = ['          env:'];
     for (const e of env) {

@@ -174,6 +174,8 @@ export interface DataWanted {
   /** Whether a last backup is made before it is removed, asked with its removal. */
   lastBackup?: LastBackupAsked;
   leaves?: LeavesAwake;
+  /** When Flui first found something being done to it at its end. One before its end now is of an earlier one. */
+  heldUpSince?: string;
   /** The generation somebody vouched for the data at. */
   checked?: number;
   save?: { generation: number; versions: StackInstanceVersion[] };

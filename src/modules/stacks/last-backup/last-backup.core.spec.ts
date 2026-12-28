@@ -155,6 +155,16 @@ describe('what is shown of it', () => {
     ).toBeNull();
   });
 
+  it('says who asked for one that has to wake first', () => {
+    const asleep = { forLastBackup: { at: 'x' } };
+    const of = (leaves?: object, state = S.PREPARING) =>
+      view({ state, asleep, dataWanted: { leaves } } as never, null).automatic;
+    expect(of()).toBe(true);
+    expect(of({ at: 'x', by: 'ann', auto: true })).toBe(true);
+    expect(of({ at: 'x', by: 'ann' })).toBe(false);
+    expect(of({ at: 'x', by: 'ann' }, S.ASLEEP)).toBe(false);
+  });
+
   it('says that one past its end is woken, or could not be', () => {
     const asleep = { forLastBackup: { at: 'x', reason: 'No room.' } };
     const of = (state: S) => view({ state, asleep } as never, null);

@@ -11,6 +11,10 @@ import {
 } from './mariadb-pitr.util';
 import { cryptSetupScript } from '../utils/rclone-crypt.util';
 
+/** An older companion has nothing to ask it with, and goes on as it did. */
+export const serverTlsScript = (host: string, port: number): string =>
+  `if command -v flui-server-tls >/dev/null 2>&1; then flui-server-tls ${host} ${port}; fi`;
+
 export interface ShippingState {
   destinationId: string;
   generation?: string;
@@ -258,6 +262,7 @@ export function baseBackupScript(
     'set -euo pipefail',
     '. /etc/flui/shipper/config',
     cryptSetupScript(),
+    serverTlsScript(host, port),
     `LABEL="${label}"`,
     // Both halves live under one per-application prefix, so a single
     // `objectKeyPrefix` on the artifact location covers the base and the
@@ -306,6 +311,7 @@ export function shippedEdgeScript(host: string, port: number): string {
   return [
     '. /etc/flui/shipper/config 2>/dev/null || exit 0',
     cryptSetupScript({ onFailure: 'exit 0' }),
+    serverTlsScript(host, port),
     `echo "SERVER=$(mariadb -h ${host} -P ${port} -uroot -p"$MARIADB_ROOT_PASSWORD" -N -B -e 'SHOW BINARY LOGS' 2>/dev/null | tail -1 | awk '{print $1}')"`,
     String.raw`echo "SHIPPED=$(rclone lsf "$FLUI_S3_REMOTE/binlog/" 2>/dev/null | grep -E '^binlog\.[0-9]+(\.zst)?$' | sed -E 's/\.zst$//' | sort | tail -1)"`,
   ].join('\n');

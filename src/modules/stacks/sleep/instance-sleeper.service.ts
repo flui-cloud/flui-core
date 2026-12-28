@@ -254,7 +254,7 @@ export class InstanceSleeperService {
   /** What had started is stopped again by the next pass. */
   private async backToSleep(
     held: HeldInstance,
-    { asleep }: StackInstanceEntity,
+    { asleep, dataWanted }: StackInstanceEntity,
     attempt: Attempt,
     why: string,
   ): Promise<PassOutcome> {
@@ -264,7 +264,12 @@ export class InstanceSleeperService {
     if (!(await this.sleeps.write(held, { ...rest, gaveUpAt }))) {
       return again(StackInstanceState.PREPARING);
     }
-    if (await this.instances.move(held, ASLEEP, { lastError: why })) {
+    const { leaves } = dataWanted ?? {};
+    // Whoever was told that it goes once awake reads now that it stays: nothing removes it later in their name alone.
+    const stays = leaves && {
+      dataWanted: { ...dataWanted, leaves: { ...leaves, auto: true as const } },
+    };
+    if (await this.instances.move(held, ASLEEP, { lastError: why, ...stays })) {
       await this.attempts.close(attempt, why);
     }
     return again(ASLEEP);

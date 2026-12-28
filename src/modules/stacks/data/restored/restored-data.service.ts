@@ -5,6 +5,7 @@ import type { ApplicationEntity } from '../../../applications/entities/applicati
 import type { BackupArtifactEntity } from '../../../backups/entities/backup-artifact.entity';
 import type { BackupDestinationEntity } from '../../../backups/entities/backup-destination.entity';
 import { ArtifactLocationState } from '../../../backups/enums/artifact-location-state.enum';
+import type { BackupOrigin } from '../../../backups/services/backup-origin.service';
 import { BackupEngineClass } from '../../../backups/enums/backup-engine-class.enum';
 import { BackupArtifactRepository } from '../../../backups/repositories/backup-artifact.repository';
 import { BackupDestinationRepository } from '../../../backups/repositories/backup-destination.repository';
@@ -65,6 +66,8 @@ const STORAGE_GONE = 'The storage of this backup was removed.';
 type Named = { name: string };
 
 const GIB = 1024 ** 3;
+/** Set aside for a backup whose size nobody knows: as much as any container may take. */
+const MOST_UNMEASURED = 8 * GIB;
 /** A job stays for a day once it is over, so one that is missing after this was there. */
 const ENDED_KEPT_MS = 20 * 3600 * 1000;
 /** Where a highly available PostgreSQL keeps its data, which has no volume of the application. */
@@ -223,8 +226,10 @@ export class RestoredDataService {
       await this.start(ask);
       return 'going';
     }
-    const before =
-      state.is === 'failed' ? await this.logBefore(kubeconfig, ask) : '';
+    const logOf = async (container: 'before' | 'fetch') =>
+      state.is === 'failed' ? this.logOf(kubeconfig, ask, container) : '';
+    const before = await logOf('before');
+    const fetched = await logOf('fetch');
     await this.shut(ask);
     if (state.is === 'done') {
       if (saidIn(state.raw, 'DONE') === 'yes') return 'done';
@@ -235,7 +240,7 @@ export class RestoredDataService {
     }
     this.logger.warn(`backup ${ask.chosen.artifactId}: ${state.reason}`);
     throw new CannotGoOnError(
-      whyNotRestored(before, state.log, state.reason),
+      whyNotRestored(before, state.log, state.reason, fetched),
       to.app.componentName ?? to.app.name,
     );
   }
@@ -403,11 +408,11 @@ export class RestoredDataService {
         reader,
       };
     }
-    const needs = await this.roomToOpen(
+    const { needs, asks } = await this.roomToOpen(
       source,
       isAway ? null : running,
       facts.bytes ?? 0,
-      artifact.manifestSummary?.origin?.volumeBytes,
+      artifact.manifestSummary?.origin,
     );
     return {
       ...common,
@@ -419,19 +424,23 @@ export class RestoredDataService {
       },
       reader: this.baseReader(engine, artifact, destination, source.id, chosen),
       scratch: {
-        needs,
+        asks,
         most: Math.max(needs, volumeBytesOf(source.volumes)) * 2 + GIB,
       },
     };
   }
 
-  /** What the original takes on its volume, or all of the volume when it cannot be asked; and the changes replayed on it. */
+  /**
+   * What the original takes, now or when the backup was taken, and the changes
+   * replayed on it. All of its volume when nobody measured it: that much is
+   * looked for on the server, but no server is asked to set it aside.
+   */
   private async roomToOpen(
     source: ApplicationEntity,
     running: DumpTarget | null,
     bytes: number,
-    was = 0,
-  ): Promise<number> {
+    was: BackupOrigin = {},
+  ): Promise<{ needs: number; asks: number }> {
     const folders = (source.volumes ?? [])
       .map((v) => v.mountPath)
       .filter(Boolean);
@@ -453,8 +462,11 @@ export class RestoredDataService {
           .then((out) => Number.parseInt(out, 10) * 1024 || 0)
           .catch(() => 0)
       : 0;
-    const known = used || was || volumeBytesOf(source.volumes) || 10 * GIB;
-    return Math.max(known, bytes) + GIB;
+    const measured = used || was.usedBytes || 0;
+    const known =
+      measured || was.volumeBytes || volumeBytesOf(source.volumes) || 10 * GIB;
+    const needs = Math.max(known, bytes) + GIB;
+    return { needs, asks: measured ? needs : Math.min(needs, MOST_UNMEASURED) };
   }
 
   /** What lays the files of a base down: the image of the database itself, or its companion. */
@@ -557,14 +569,15 @@ export class RestoredDataService {
   }
 
   /** For why it ended only: what it prints is never shown as it is. */
-  private async logBefore(
+  private async logOf(
     kubeconfig: string,
     ask: BringBackup,
+    container: string,
   ): Promise<string> {
     const [pod] = await this.podsOf(kubeconfig, ask);
     if (!pod?.metadata?.name) return '';
     return this.k8s
-      .getPodLogs(kubeconfig, pod.metadata.name, placeOf(ask), 'before', 200)
+      .getPodLogs(kubeconfig, pod.metadata.name, placeOf(ask), container, 200)
       .catch(() => '');
   }
 }

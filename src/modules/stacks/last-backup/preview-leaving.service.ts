@@ -32,7 +32,7 @@ import {
 } from './last-backup-plan.service';
 
 const TRIES = 3;
-/** What is being done to it at its end has this long to be over. */
+/** What is being done to it at its end has this long to be over, from when Flui first found it so. */
 const WAITED_MS = 2 * 3_600_000;
 const UNTIL_CHOSEN = 'It is not removed until somebody chooses.';
 
@@ -81,11 +81,17 @@ export class PreviewLeavingService {
       if (isWaking(instance) || isLeftUntilChosen(instance, since)) {
         return false;
       }
-      const isLate = Date.now() - since.getTime() >= WAITED_MS;
+      const { heldUpSince } = instance.dataWanted ?? {};
+      const isHeldUp = Date.parse(heldUpSince ?? '') >= since.getTime();
+      const isLate =
+        isHeldUp && Date.now() - Date.parse(heldUpSince) >= WAITED_MS;
       const plan = await this.plans.plan(instance, whose);
       const asked = askedOf(plan, whose, isLate);
       if (asked === 'asleep') return this.wake(instance, whose);
-      if (!asked) return false;
+      if (!asked) {
+        if (!isHeldUp) await this.instances.heldUp(instance, new Date());
+        return false;
+      }
       const how = isToldToGo(instance) ? {} : options;
       if (await this.instances.requestRemovalWith(instance, asked, how)) {
         return true;

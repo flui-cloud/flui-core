@@ -9,6 +9,7 @@ import {
   pipeRead,
   readingPipes,
 } from '../../../backups/services/logical-load.util';
+import { whyUnread } from '../../../backups/services/logical-dump-load.util';
 import { refusalFrom } from '../../../backups/services/mariadb-restore-refusal.util';
 import type { DumpFamily } from '../../../backups/services/logical-dump.util';
 import {
@@ -98,7 +99,7 @@ const postgresDumpIn = (job: CopyJob, hasDescription: boolean) => [
   ROOM,
   `TO_MAJOR=$(tell "$FLUI_TO_DB" -c "SELECT current_setting('server_version_num')::int / 10000")`,
   VERSION,
-  `LIST=$(pg_restore -l < ${pipeRead(1).pipe}) || refuse damaged`,
+  `LIST=$(pg_restore -l < ${pipeRead(1).pipe}) || { ${pipeRead(1).broke}; refuse damaged; }`,
   `if printf '%s\\n' "$LIST" | grep -q ' USER MAPPING '; then refuse logins; fi`,
   `NEEDS=$(printf '%s\\n' "$LIST" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ EXTENSION - ([^ ]+).*/\\1/p' | sed "s/.*/'&'/" | paste -sd, -)`,
   `MISSING=$(tell "$FLUI_TO_DB" -c "SELECT string_agg(x, ', ') FROM unnest(ARRAY[$NEEDS]::text[]) x WHERE x NOT IN (SELECT name FROM pg_available_extensions)")`,
@@ -115,7 +116,7 @@ const postgresDumpIn = (job: CopyJob, hasDescription: boolean) => [
   ...stopsWhenFull(
     'tell "$INTO" -c "SELECT pg_database_size(current_database())" 2> /dev/null',
   ),
-  `{ (${asLoader(`pg_restore -h "$FLUI_TO_HOST" -p "$FLUI_TO_PORT" -U "$FLUI_TO_USER" -d "dbname='$NAME'" --clean --if-exists --single-transaction --exit-on-error --no-publications --no-subscriptions $KEEP`)}) || exit 1; cat > /dev/null; } < ${pipeRead(hasDescription ? 3 : 2).pipe}`,
+  `{ (${asLoader(`pg_restore -h "$FLUI_TO_HOST" -p "$FLUI_TO_PORT" -U "$FLUI_TO_USER" -d "dbname='$NAME'" --clean --if-exists --single-transaction --exit-on-error --no-publications --no-subscriptions $KEEP`)}) || { ${pipeRead(hasDescription ? 3 : 2).broke}; exit 1; }; cat > /dev/null; } < ${pipeRead(hasDescription ? 3 : 2).pipe}`,
   AT_THE_END,
   pipeRead(hasDescription ? 3 : 2).whole,
   withoutItsServers(job),
@@ -138,7 +139,7 @@ const MARIADB_DUMP_IN = [
     // What the tables say of themselves stands still for as long as they are being filled.
     `tell -e "SELECT CAST(COALESCE(SUM(file_size), 0) AS UNSIGNED) FROM information_schema.innodb_sys_tablespaces WHERE name NOT LIKE 'mysql/%' AND name NOT LIKE 'sys/%' AND name NOT LIKE 'innodb%'" 2> /dev/null`,
   ),
-  `gunzip < ${pipeRead(2).pipe} | ${NO_SANDBOX_LINE} | ${asLoader(`"$CLIENT" ${MARIADB_ONLY_SQL} -h "$FLUI_TO_HOST" -P "$FLUI_TO_PORT" -u "$FLUI_TO_USER" -N -B "$FLUI_TO_DB"`)}`,
+  `{ gunzip | ${NO_SANDBOX_LINE} | ${asLoader(`"$CLIENT" ${MARIADB_ONLY_SQL} -h "$FLUI_TO_HOST" -P "$FLUI_TO_PORT" -u "$FLUI_TO_USER" -N -B "$FLUI_TO_DB"`)} || { ${pipeRead(2).broke}; exit 1; }; cat > /dev/null; } < ${pipeRead(2).pipe}`,
   AT_THE_END,
   pipeRead(2).whole,
 ];
@@ -279,7 +280,8 @@ export function baseFiles(family: DumpFamily, job: CopyJob): StepFiles {
       KEEP,
       ...WATCH,
       ...(family.name === 'postgres' ? POSTGRES_HERE : MARIADB_HERE),
-      `bash ${FILES}/copy &`,
+      // What it says is collected, and an error of the database has a row in it.
+      `bash ${FILES}/quiet &`,
       'wait $!',
       'ENDED=$?',
       'kill "$SERVER" 2> /dev/null; wait "$SERVER" 2> /dev/null',
@@ -314,6 +316,11 @@ const DAMAGED =
   'This backup is damaged or incomplete, so its data cannot be used. Choose another one.';
 const STORAGE_SILENT =
   'The backup storage could not be read, or it did not answer whole, so nothing was loaded. The backup was not changed: check that its storage answers, then try again.';
+const UNREAD = {
+  damaged: DAMAGED,
+  gone: 'This backup is no longer in its storage, so nothing was loaded. Choose another one.',
+  silent: STORAGE_SILENT,
+};
 const NO_SCRATCH =
   'The server ran short of room while this backup was opened, so it was stopped. Free space on it, then ask again.';
 
@@ -344,6 +351,7 @@ export function whyNotRestored(
   before: string,
   step: string,
   ended: string,
+  fetched = '',
 ): string {
   if (/no space left on device|errno:? 28|error 28/i.test(before)) {
     return NO_SCRATCH;
@@ -356,7 +364,7 @@ export function whyNotRestored(
     case 'damaged':
       return DAMAGED;
     case 'unread':
-      return STORAGE_SILENT;
+      return UNREAD[whyUnread(fetched) ?? 'silent'];
     case 'scratch':
       return NO_SCRATCH;
     case 'moment':

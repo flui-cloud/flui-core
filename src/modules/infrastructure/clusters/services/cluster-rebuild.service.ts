@@ -9,14 +9,7 @@ import {
 import { InjectQueue } from '@nestjs/bull';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bull';
-import {
-  DataSource,
-  EntityManager,
-  In,
-  IsNull,
-  MoreThan,
-  Repository,
-} from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import { ClusterEntity, ClusterStatus } from '../entities/cluster.entity';
 import { outstanding } from '../../../stacks/core/instance-room.core';
 import { InstanceReservationsService } from './instance-reservations.service';
@@ -52,6 +45,7 @@ import {
   waitsFor,
 } from './rebuild-order.util';
 import { ControlRestoreSourceService } from './control-restore-source.service';
+import { rebuildInFlight } from '../utils/rebuild-in-flight.util';
 import {
   ControlRestorePlan,
   EndpointMove,
@@ -90,7 +84,6 @@ function fitsWhatTheySetAside(
     capacity.requiredCpuMillis <= capacity.availableCpuMillis
   );
 }
-const REBUILD_JOB_TIMEOUT_MS = 3_600_000;
 const DEPLOY_POLL_MS = 5_000;
 const DEPLOY_WAIT_MS = 20 * 60_000;
 
@@ -429,7 +422,7 @@ export class ClusterRebuildService {
         force: opts.force ?? false,
         mode,
       },
-      { attempts: 1, timeout: REBUILD_JOB_TIMEOUT_MS },
+      { attempts: 1 },
     );
 
     this.logger.log(
@@ -440,19 +433,12 @@ export class ClusterRebuildService {
 
   /**
    * Two runs over the same applications would deploy each twice and load its
-   * dump twice at once. A run older than the job's own timeout is not in
-   * flight any more, whatever its row still says — an API restart leaves one
-   * behind — so it does not block the re-run that continues it.
+   * dump twice at once. One that has not said for a while that it is there is
+   * not in flight any more, whatever its row still says — an API restart leaves
+   * one behind — so it does not block the re-run that continues it.
    */
   private async refuseConcurrentRun(from: ClusterEntity): Promise<void> {
-    const running = await this.operationRepo.findOne({
-      where: {
-        operationType: OperationType.REBUILD_CLUSTER,
-        resourceId: from.id,
-        status: In([OperationStatus.PENDING, OperationStatus.IN_PROGRESS]),
-        createdAt: MoreThan(new Date(Date.now() - REBUILD_JOB_TIMEOUT_MS)),
-      },
-    });
+    const running = await rebuildInFlight(this.operationRepo, from.id);
     if (running) {
       throw new BadRequestException(
         `A rebuild of ${from.name} is already running (operation ${running.id}). ` +

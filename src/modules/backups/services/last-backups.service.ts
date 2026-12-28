@@ -62,6 +62,8 @@ const OVER = [
   RestoreJobStatus.CANCELLED,
 ];
 const A_PASS = 100;
+const NOT_STORED = Not(ArtifactLocationState.AVAILABLE);
+const IS_STORED = 'This last backup is in its storage already';
 
 export const LAST_BACKUP_ONLY =
   'Only the last backup of a temporary instance can be deleted alone. Any other may be what later ones of the same database are built on: change how long they are kept, or delete the destination with all it holds.';
@@ -91,9 +93,10 @@ export class LastBackupsService {
     private readonly engines: ContinuousBackupEngineRegistry,
   ) {}
 
-  /** Before anything is stored, and again before each try. */
+  /** Before anything is stored, and again before each try. Throws for one that is stored: it is never written over. */
   async open(backup: LastBackup): Promise<void> {
     const { id, jobId, applicationId, clusterId, destinationId } = backup;
+    if (await this.storedOf(id)) throw new Error(IS_STORED);
     const engine = this.engines.forEngine(backup.engine);
     const objectKeyPrefix = engine.artifactObjectPrefix(applicationId);
     const running = {
@@ -141,11 +144,12 @@ export class LastBackupsService {
       });
     }
     const at = { artifactId: id, destinationId };
-    const kept = await this.locations.update(at, {
-      state: ArtifactLocationState.PENDING,
-      lastError: null,
-    });
+    const kept = await this.locations.update(
+      { ...at, state: NOT_STORED },
+      { state: ArtifactLocationState.PENDING, lastError: null },
+    );
     if (!kept.affected) {
+      if (await this.storedOf(id)) throw new Error(IS_STORED);
       await this.locations.insert({
         ...at,
         role: DestinationRole.PRIMARY,
@@ -175,6 +179,24 @@ export class LastBackupsService {
     const destination = await this.placeOf(backup.destinationId);
     const [encrypted] = this.keysOf(backup, destination);
     return (await this.listed(backup, destination)).includes(encrypted);
+  }
+
+  /** What was closed, for whoever could not write down that it was. Null for one that was not. */
+  async storedOf(
+    id: string,
+  ): Promise<{ bytes: number; contents?: DumpContents } | null> {
+    const location = await this.locations.findOne({
+      where: { artifactId: id, state: ArtifactLocationState.AVAILABLE },
+    });
+    if (!location) return null;
+    const artifact = await this.artifacts.findOne({ where: { id } });
+    const contents = artifact?.manifestSummary?.contents as
+      | DumpContents
+      | undefined;
+    return {
+      bytes: Number(location.bytesStored ?? 0),
+      ...(contents ? { contents } : {}),
+    };
   }
 
   /** From here on it can be found, restored and deleted. */
@@ -212,8 +234,17 @@ export class LastBackupsService {
     );
   }
 
-  /** A try that came to nothing. What it may have left is written over by the next one, or goes at its end. */
+  /** A try that came to nothing. What it may have left is written over by the next one, or goes at its end. One that is stored stays so. */
   async fail(backup: LastBackup, reason: string): Promise<void> {
+    await this.locations.update(
+      {
+        artifactId: backup.id,
+        destinationId: backup.destinationId,
+        state: NOT_STORED,
+      },
+      { state: ArtifactLocationState.FAILED, lastError: reason },
+    );
+    if (await this.storedOf(backup.id)) return;
     await this.jobs.update(
       { id: backup.jobId },
       {
@@ -221,10 +252,6 @@ export class LastBackupsService {
         finishedAt: new Date(),
         errorMessage: reason,
       },
-    );
-    await this.locations.update(
-      { artifactId: backup.id, destinationId: backup.destinationId },
-      { state: ArtifactLocationState.FAILED, lastError: reason },
     );
   }
 

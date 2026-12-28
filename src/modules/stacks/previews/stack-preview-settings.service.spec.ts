@@ -732,7 +732,7 @@ describe('a wait before what is closed is removed', () => {
     going[0].clusterId = 'far';
     w.facts.unread = 'far';
     expect((await w.plan(ON)).removesNow).toEqual([
-      { ...removesNow[0], instanceId: null, name: null },
+      { ...removesNow[0], instanceId: null, name: null, backedUp: null },
       removesNow[1],
     ]);
     w.facts.unread = '';
@@ -789,10 +789,11 @@ describe('a wait before what is closed is removed', () => {
       number: 2,
       instanceId: null,
       name: null,
-      backedUp: false,
+      backedUp: null,
       notBackedUpBecause: null,
     });
     w.facts.foreseen = {};
+    w.facts.unread = '';
     expect((await w.plan(dto)).notes.join()).toMatch(
       /Their PostgreSQL and MariaDB databases are backed up first, and the rest goes/,
     );
@@ -804,6 +805,46 @@ describe('a wait before what is closed is removed', () => {
     expect(unknown).toMatch(/backed up first where they can be/);
     expect(unknown).not.toContain('with the data inside');
   });
+
+  it.each([true, false])(
+    'says nothing of the backup of one that whoever asks may not read, whatever it is (%s)',
+    async (backedUp) => {
+      const w = await three({});
+      const [one, two] = w.live();
+      const none = { backedUp: false, because: 'It never became ready.' };
+      w.facts.foreseen = { [two.id]: { backedUp, because: null } };
+      two.clusterId = 'far';
+      w.facts.unread = 'far';
+      const dto = { ...ON, lastBackup: true };
+      const told = async () => {
+        const [note] = (await w.plan(dto)).notes;
+        const refused = await w.set({ ...dto, removes: [] }).then(
+          () => 'done',
+          (e: Error) => e.message,
+        );
+        return [note, refused];
+      };
+      for (const said of await told()) {
+        expect(said).toContain('#1 of acme/shop, #2 of acme/shop');
+        expect(said).toMatch(/Of 1, the PostgreSQL .* and the rest goes\./);
+        expect(said).not.toMatch(/Their|without a backup/);
+      }
+      Object.assign(w.facts.foreseen, { [one.id]: none });
+      for (const said of await told()) {
+        expect(said).toMatch(/1 goes without a backup \(#1 of acme\/shop\)/);
+      }
+      one.clusterId = 'far';
+      for (const said of await told()) {
+        expect(said).toContain('#1 of acme/shop, #2 of acme/shop');
+        expect(said).not.toMatch(/backup|backed up|data inside| {2}|undefined/);
+      }
+      // What they are is not said by what is, with last backups off either.
+      w.facts.foreseen = { [two.id]: { backedUp, because: null } };
+      const off = (await w.plan(ON)).notes[0];
+      expect(off).toMatch(/at once, with the data inside/);
+      expect(off).not.toMatch(/backed up/);
+    },
+  );
 
   it('says what is lost when none of them can be backed up, and leaves out one that ends anyway', async () => {
     const w = await three({});

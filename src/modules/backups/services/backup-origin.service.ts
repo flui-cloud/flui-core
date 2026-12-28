@@ -16,9 +16,13 @@ export interface BackupOrigin {
   /** `repository@sha256:…`, on whatever registry it came from. */
   image?: string;
   volumeBytes?: number;
+  /** What its files took, which a restore needs room for: its volume may be far larger. */
+  usedBytes?: number;
 }
 
 const READ_WITHIN_MS = 5_000;
+/** Many files take long to add up, and the rest is not lost for that. */
+const MEASURED_WITHIN_SECONDS = 3;
 const HA_CONTAINER = 'postgres';
 const DATA_FOLDERS = ['/var/lib/postgresql/data', '/var/lib/mysql'];
 /** A registry, a port and a path: an address with a user in it is none of these. */
@@ -76,14 +80,44 @@ export class BackupOriginService {
     if (!database) return undefined;
     const image = imageRunning(pod, database);
     const volume = dataVolumeOf(pod, database);
-    const volumeBytes = volume
-      ? await this.sizeOf(kubeconfig, app.k8sNamespace, volume)
-      : 0;
-    if (!image && !volumeBytes) return undefined;
+    const [volumeBytes, usedBytes] = await Promise.all([
+      volume ? this.sizeOf(kubeconfig, app.k8sNamespace, volume) : 0,
+      this.usedBy(kubeconfig, app.k8sNamespace, appId, database),
+    ]);
+    if (!image && !volumeBytes && !usedBytes) return undefined;
     return {
       ...(image ? { image } : {}),
       ...(volumeBytes ? { volumeBytes } : {}),
+      ...(usedBytes ? { usedBytes } : {}),
     };
+  }
+
+  private async usedBy(
+    kubeconfig: string,
+    namespace: string,
+    appId: string,
+    database: V1Container,
+  ): Promise<number> {
+    const folder = dataFolderOf(database);
+    if (!folder) return 0;
+    try {
+      const out = await this.k8s.execInPod(
+        kubeconfig,
+        namespace,
+        `flui-app-id=${appId}`,
+        database.name,
+        [
+          'sh',
+          '-c',
+          `timeout ${MEASURED_WITHIN_SECONDS} du -sk "$1" 2>/dev/null | tail -n 1 | cut -f 1`,
+          'sh',
+          folder,
+        ],
+      );
+      return Number.parseInt(out, 10) * 1024 || 0;
+    } catch {
+      return 0;
+    }
   }
 
   private async sizeOf(
@@ -122,6 +156,17 @@ function byDigest(ref: string | undefined): string | null {
   const repository =
     colon > name.lastIndexOf('/') ? name.slice(0, colon) : name;
   return REPOSITORY.test(repository) ? `${repository}@${digest}` : null;
+}
+
+/** On a volume: what is written elsewhere is not its data. */
+function dataFolderOf({ env, volumeMounts }: V1Container): string | undefined {
+  const told = env?.find((e) => e.name === 'PGDATA')?.value;
+  const paths = (volumeMounts ?? []).map((m) =>
+    m.mountPath.replace(/\/+$/, ''),
+  );
+  return (told ? [told] : DATA_FOLDERS).find((folder) =>
+    paths.some((path) => path && `${folder}/`.startsWith(`${path}/`)),
+  );
 }
 
 /** Its only volume, or the one that has its data folder. */

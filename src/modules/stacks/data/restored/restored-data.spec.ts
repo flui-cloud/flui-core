@@ -33,6 +33,7 @@ interface Given {
   image?: string;
   /** Kilobytes the original has on its volume; not running without. */
   used?: number;
+  origin?: Record<string, unknown>;
   secretGone?: boolean;
   since?: Date;
   /** What it runs now is not the image it was installed with. */
@@ -58,6 +59,7 @@ function build(given: Given = {}) {
       applicationId: 'db',
       identities: { user: 'shop', database: 'shop' },
       contents: { database: 'shop', tables: 3, bytes: 1000 },
+      ...(given.origin ? { origin: given.origin } : {}),
     },
     locations: [
       { role: 'primary', destinationId: 'dest-1', state: 'available' },
@@ -198,6 +200,7 @@ function build(given: Given = {}) {
   };
   return {
     service,
+    k8s,
     ask: ask as never,
     source: source as never,
     whose: {
@@ -467,12 +470,29 @@ describe('bringing a backup into a temporary instance', () => {
     expect(done).toEqual([]);
   });
 
-  it.each<[string, Given, number]>([
+  const GIB = 1024 ** 3;
+  it.each<[string, Given, number, number?]>([
     ['what the original takes now', { used: 6 * 1024 ** 2 }, 7],
     ['its whole volume when it does not run', {}, 6],
+    [
+      'what it took when the backup was taken, however large its volume',
+      { origin: { usedBytes: 2 * GIB, volumeBytes: 1000 * GIB } },
+      3,
+    ],
+    [
+      'more than any container may take, of a large one',
+      { origin: { usedBytes: 40 * GIB, volumeBytes: 50 * GIB } },
+      41,
+    ],
+    [
+      'nothing a server must set aside for a volume nobody measured',
+      { origin: { volumeBytes: 1000 * GIB } },
+      1001,
+      8,
+    ],
   ])(
     'says how much room the files of a backup need: %s',
-    async (_what, given, gib) => {
+    async (_what, given, gib, asked = gib) => {
       const { service, ask, objects } = build({
         engine: { dumpReader: undefined, pointInTime: true },
         ...given,
@@ -484,9 +504,13 @@ describe('bringing a backup into a temporary instance', () => {
         name: 'FLUI_SCRATCH_KB',
         value: String(gib * 1024 ** 2),
       });
-      expect(spec.containers[0].resources.requests['ephemeral-storage']).toBe(
-        `${gib}Gi`,
+      const { requests, limits } = spec.containers[0].resources;
+      expect(requests['ephemeral-storage']).toBe(`${asked}Gi`);
+      // A space gives 8 GB to one that does not say, and refuses it if it asks for more.
+      expect(limits['ephemeral-storage']).toBe(
+        spec.volumes[0].emptyDir.sizeLimit,
       );
+      expect(Number.parseInt(limits['ephemeral-storage'])).toBeGreaterThan(gib);
     },
   );
 
@@ -535,6 +559,21 @@ describe('bringing a backup into a temporary instance', () => {
       'delete Secret p-shop',
       'delete NetworkPolicy i-one',
     ]);
+  });
+
+  it('asks whoever read the storage why it was not read whole', async () => {
+    const { service, ask, k8s } = build({
+      state: {
+        is: 'failed',
+        reason: 'It ended with code 4.',
+        log: 'FLUI_COPY_REFUSED=unread',
+      },
+    });
+    k8s.listPodsByLabel.mockResolvedValue([{ metadata: { name: 'p1' } }]);
+    k8s.getPodLogs.mockImplementation(async (...given: unknown[]) =>
+      given[3] === 'fetch' ? 'object not found' : '',
+    );
+    await expect(service.bring(ask)).rejects.toThrow(/no longer in its/);
   });
 
   it('leaves nothing when it is given up', async () => {
@@ -773,7 +812,7 @@ describe('the scripts', () => {
           files: {},
           env: {},
           reader: {},
-          scratch: { needs: 1, most: 1 },
+          scratch: { asks: 1, most: 1 },
           imagePullSecrets: [],
           tolerations: [],
         }).job as any
@@ -844,6 +883,25 @@ describe('the scripts', () => {
   ])('%s is said in words', (log, words) => {
     expect(whyNotRestored('', log, 'It ended with code 1.')).toMatch(words);
   });
+
+  it.each([
+    ['failed to authenticate decrypted block - bad password?', /damaged/],
+    ['Failed to cat: object not found', /no longer in its storage/],
+    ['i/o timeout', /storage could not be read/],
+  ])('say why it was not read whole: %s', (fetched, words) => {
+    const why = (log: string) => whyNotRestored('', log, 'It ended.', fetched);
+    expect(why('FLUI_COPY_REFUSED=unread')).toMatch(words);
+    expect(why('something else')).toBe('It ended.');
+  });
+
+  it.each(families)(
+    'of %s keep the rows of what failed out of what a base prints too',
+    (_engine, family) => {
+      const { here } = baseFiles(family as never, job);
+      expect(here).toContain('bash /flui/quiet &');
+      expect(here).not.toContain('bash /flui/copy');
+    },
+  );
 
   it('tell the disk of the server, where the files are laid down, from the one of the copy', () => {
     const full =

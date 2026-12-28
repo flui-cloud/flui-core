@@ -113,6 +113,7 @@ export class LastBackupWorkService implements FinalBackupPort {
     const data = (await this.instances.dataOf(instance.id)) ?? null;
     const before = data?.lastBackup;
     if (before?.over) return null;
+    await this.findStored(before);
     const work = isWantedBackup(asked)
       ? workFor(asked, before)
       : { ...(before ?? { of: {} }), asked: asked.at };
@@ -149,6 +150,17 @@ export class LastBackupWorkService implements FinalBackupPort {
       if (waits) return waits;
     }
     return this.over(work, save);
+  }
+
+  /** One that was closed right before Flui stopped, or before something else was asked: nothing here says so yet. */
+  private async findStored(work: LastBackupWork | undefined): Promise<void> {
+    for (const run of Object.values(work?.of ?? {})) {
+      if (run.bytes === undefined) {
+        Object.assign(run, await this.backups.storedOf(run.id));
+      }
+      // A newer request remembers only one of them.
+      if (run.bytes !== undefined) await this.dropEarlier(run);
+    }
   }
 
   private async over(

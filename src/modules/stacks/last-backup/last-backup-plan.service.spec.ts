@@ -290,6 +290,37 @@ it.each<[string, string, (w: World) => void, RegExp]>([
   });
 });
 
+it.each<[string, (w: World) => void, RegExp]>([
+  [
+    'Flui cannot tell whether it has a key',
+    (w) => (w.instance.origin = { via: 'cli', keptClosed: true }),
+    /cannot tell/,
+  ],
+  [
+    'its data was being replaced',
+    (w) =>
+      (w.has.data = {
+        ...newData('empty'),
+        neverReady: false,
+        begun: true,
+      } as never),
+    /was being replaced/,
+  ],
+])(
+  'does not say to wake one that would be refused awake too, as %s',
+  async (_, change, why) => {
+    for (const state of [S.ASLEEP, S.PREPARING]) {
+      const w = world();
+      Object.assign(w.instance, { state, asleep: { since: '' } });
+      change(w);
+      expect((await w.plan()).whyNot).toEqual({
+        kind: 'other',
+        reason: expect.stringMatching(why),
+      });
+    }
+  },
+);
+
 it('names whoever set the previews up when Flui asks in their name', async () => {
   const w = world();
   w.has.refuses.add('later');

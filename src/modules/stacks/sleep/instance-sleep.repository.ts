@@ -6,6 +6,7 @@ import { StackInstanceEntity } from '../entities/stack-instance.entity';
 import {
   HeldInstance,
   heldAs,
+  unlessToldSince,
 } from '../repositories/stack-instances.repository';
 import type {
   LeavesAwake,
@@ -50,12 +51,18 @@ export class InstanceSleepRepository {
 
   /** That it is woken for its last backup, before it is. False when it changed since it was read. */
   async markForBackup(
-    { id, generation, asleep, dataWanted }: StackInstanceEntity,
+    instance: StackInstanceEntity,
     forLastBackup: WokenForBackup,
     leaves: LeavesAwake,
   ): Promise<boolean> {
+    const { id, generation, asleep, dataWanted } = instance;
     const { affected } = await this.rows.update(
-      { id, generation, state: StackInstanceState.ASLEEP },
+      {
+        id,
+        generation,
+        state: StackInstanceState.ASLEEP,
+        ...unlessToldSince(instance),
+      },
       {
         asleep: { ...asleep, forLastBackup } as never,
         dataWanted: { ...dataWanted, leaves } as never,

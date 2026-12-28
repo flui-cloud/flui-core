@@ -5,6 +5,7 @@ import { isWaking } from '../sleep/instance-sleep.core';
 import {
   LAST_BACKUP_CHOICES,
   isLastBackupDue,
+  isToldToGo,
   isWantedBackup,
   whyLastBackupWaits,
 } from './last-backup.core';
@@ -38,7 +39,7 @@ export function lastBackupView(
         ? null
         : `Its end came and it could not be woken for its last backup, so it stays. ${woken.reason ?? 'It did not come up.'} Remove it with a last backup to try again, or remove it without one.`,
       databases: [],
-      automatic: true,
+      automatic: !isToldToGo(instance),
     };
   }
   const asked = dataWanted?.lastBackup;

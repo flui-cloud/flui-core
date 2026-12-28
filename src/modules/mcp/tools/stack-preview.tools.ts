@@ -119,7 +119,7 @@ const TOOLS: ToolDef[] = [
     name: 'stack_preview_plan',
     routes: ['POST /projects/:projectId/stacks/:stackId/previews/plan'],
     description:
-      'See what saving preview settings would do, without saving them. Show the user the files and secrets added to or taken out of each repository (adds, takesAway), the variables whoever opens a pull request will be able to read (copiedAsIs), those the instances go without (toConfirm, needed), what blocks it, the notes, and removesNow, the instances saving it would remove: backedUp says whether the PostgreSQL and MariaDB databases of each are backed up first, notBackedUpBecause why not and whether it then stays until somebody chooses, and everything else in it is lost. Null means GitHub did not say which.',
+      'See what saving preview settings would do, without saving them. Show the user the files and secrets added to or taken out of each repository (adds, takesAway), the variables whoever opens a pull request will be able to read (copiedAsIs), those the instances go without (toConfirm, needed), what blocks it, the notes, and removesNow, the instances saving it would remove: backedUp says whether the PostgreSQL and MariaDB databases of each are backed up first (null when the user may not read that instance), notBackedUpBecause why not and whether it then stays until somebody chooses, and everything else in it is lost. Null means GitHub did not say which.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: settings,
     run: ({ projectId, stackId, ...body }, ctx) =>
