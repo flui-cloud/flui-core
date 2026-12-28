@@ -209,10 +209,13 @@ export class WorkspaceLifecycleService implements BeforeApplicationShutdown {
 
   /** Whether it may be started now, and if not, why, in words for its owner. */
   async assertCanStart(workspace: WorkspaceEntity): Promise<void> {
-    if (!(await this.runtime.isolated(workspace.clusterId))) {
+    const apart = await this.runtime.isolationAnswer(workspace.clusterId);
+    if (apart !== 'on') {
       throw refused(
         WORKSPACE_CODE.NOT_ISOLATED,
-        'The servers of this cluster do not confirm that they keep what runs on them apart, so a Workspace cannot run here. Whoever runs the installation can turn that on in the maintenance settings of the cluster.',
+        apart === 'unknown'
+          ? 'The servers of this cluster have not said yet whether they keep what runs on them apart. On a new cluster this takes a few minutes. If it goes on, whoever runs the installation can check that every server is reporting.'
+          : 'The servers of this cluster do not confirm that they keep what runs on them apart, so a Workspace cannot run here. Whoever runs the installation can turn that on in the maintenance settings of the cluster.',
       );
     }
     const room = await this.runtime.roomFor(

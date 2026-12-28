@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { MoreThan, Repository } from 'typeorm';
 import * as k8s from '@kubernetes/client-node';
 import {
   ClusterEntity,
@@ -67,6 +67,8 @@ import {
 
 const CONTROL_PLANE_LABEL = 'node-role.kubernetes.io/control-plane';
 
+const NEW_CLUSTER_MS = 2 * 60 * 60 * 1000;
+
 const promString = (s: string) =>
   s.replaceAll('\\', String.raw`\\`).replaceAll('"', String.raw`\"`);
 
@@ -86,6 +88,8 @@ const promString = (s: string) =>
 export class NodeMaintenanceService {
   private readonly logger = new Logger(NodeMaintenanceService.name);
   private running = false;
+  private starting: Promise<void> | null = null;
+  private readonly started = new Set<string>();
 
   constructor(
     @InjectRepository(ClusterEntity)
@@ -115,26 +119,62 @@ export class NodeMaintenanceService {
     if (!this.enabled || this.running) return;
     this.running = true;
     try {
+      await this.starting?.catch(() => undefined);
       const clusters = await this.clusters.find({
         where: { status: ClusterStatus.READY },
         relations: ['nodes'],
       });
       for (const cluster of clusters) {
-        if (!cluster.kubeconfigEncrypted) continue;
-        try {
-          await this.reconcile(cluster, new Date());
-        } catch (error) {
-          this.logger.warn(
-            `Node maintenance skipped on ${cluster.name}: ${(error as Error).message}`,
-          );
-        }
+        await this.pass(cluster);
       }
     } finally {
       this.running = false;
     }
   }
 
-  async reconcile(cluster: ClusterEntity, now: Date): Promise<void> {
+  /**
+   * A new cluster does not wait for the hourly pass: until its servers have
+   * reported once, nothing that needs them kept apart can run on it.
+   */
+  @Cron('30 * * * * *')
+  async startNew(): Promise<void> {
+    if (!this.enabled || this.running || this.starting) return;
+    this.starting = this.passOverNew();
+    try {
+      await this.starting;
+    } finally {
+      this.starting = null;
+    }
+  }
+
+  private async passOverNew(): Promise<void> {
+    const fresh = await this.clusters.find({
+      where: {
+        status: ClusterStatus.READY,
+        createdAt: MoreThan(new Date(Date.now() - NEW_CLUSTER_MS)),
+      },
+      relations: ['nodes'],
+    });
+    for (const cluster of fresh) {
+      if (this.started.has(cluster.id)) continue;
+      if (await this.pass(cluster)) this.started.add(cluster.id);
+    }
+  }
+
+  private async pass(cluster: ClusterEntity): Promise<boolean> {
+    if (!cluster.kubeconfigEncrypted) return false;
+    try {
+      return await this.reconcile(cluster, new Date());
+    } catch (error) {
+      this.logger.warn(
+        `Node maintenance skipped on ${cluster.name}: ${(error as Error).message}`,
+      );
+      return false;
+    }
+  }
+
+  /** False where nothing could be applied yet: the cluster lacks what carries it. */
+  async reconcile(cluster: ClusterEntity, now: Date): Promise<boolean> {
     const kubeconfig = this.encryption.decrypt(
       cluster.kubeconfigEncrypted as string,
     );
@@ -144,7 +184,7 @@ export class NodeMaintenanceService {
       'CustomResourceDefinition',
       PLAN_CRD,
     );
-    if (!crd) return;
+    if (!crd) return false;
 
     await this.kube.applyManifest(
       kubeconfig,
@@ -156,7 +196,7 @@ export class NodeMaintenanceService {
     );
     const nodes = await this.kube.listNodes(kubeconfig);
     const roomy = await this.protectMemory(cluster, kubeconfig, nodes);
-    if (!this.rebootsEnabled) return;
+    if (!this.rebootsEnabled) return true;
 
     const waiting = await this.nodesWaitingForReboot(cluster);
     for (const name of await this.nodesWithFlag(
@@ -219,6 +259,7 @@ export class NodeMaintenanceService {
       );
     }
     await this.recordRound(cluster, kubeconfig, waiting, windowOpen);
+    return true;
   }
 
   /**

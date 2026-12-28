@@ -44,6 +44,7 @@ class Lab {
 
   runtime = {
     isolated: () => Promise.resolve(this.isolated),
+    isolationAnswer: () => Promise.resolve(this.isolated ? 'on' : 'off'),
     roomFor: () =>
       Promise.resolve(
         this.room

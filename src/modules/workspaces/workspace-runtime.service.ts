@@ -12,6 +12,7 @@ import { WORKSPACE_LABEL } from '../infrastructure/egress/egress-policy.core';
 import { EgressPolicyService } from '../infrastructure/egress/egress-policy.service';
 import { KubernetesService } from '../infrastructure/shared/services/kubernetes.service';
 import { withTimeout } from '../infrastructure/shared/utils/with-timeout.util';
+import type { IsolationAnswer } from '../node-maintenance/server-isolation.core';
 import { ServerIsolationService } from '../node-maintenance/server-isolation.service';
 import { FluiStorageClass } from '../infrastructure/clusters/constants/storage-conventions';
 import { isPublicIpv4 } from '../dns/utils/ingress-addresses.core';
@@ -114,6 +115,14 @@ export class WorkspaceRuntimeService {
    */
   async isolated(clusterId: string): Promise<boolean> {
     return this.isolation.confirmedOn(
+      clusterId,
+      await this.kubeconfigOf(clusterId),
+    );
+  }
+
+  /** The same, telling a server that says no from one that has not said yet. */
+  async isolationAnswer(clusterId: string): Promise<IsolationAnswer> {
+    return this.isolation.answerOf(
       clusterId,
       await this.kubeconfigOf(clusterId),
     );

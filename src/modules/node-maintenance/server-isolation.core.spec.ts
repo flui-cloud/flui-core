@@ -4,6 +4,7 @@ import { clusterIsolation, nodeMaintenanceRows } from './node-status.core';
 import {
   ISOLATION_GUARD_SCRIPT,
   ISOLATION_SERVICE_UNIT,
+  isolationOf,
   serverIsolationChoice,
   serverIsolationEnv,
   serverIsolationModule,
@@ -102,5 +103,23 @@ describe('keeping the pods of a server apart over IPv6', () => {
       'pods_have_ipv6',
       null,
     ]);
+  });
+});
+
+describe('what a cluster answers about its servers', () => {
+  it.each([
+    ['on', { a: 1, b: 1 }],
+    ['unknown', {}],
+    ['unknown', { a: 1 }],
+    ['off', { a: 1, b: 0 }],
+    ['off', { b: 2 }],
+  ])('is %s for %j', (answer, samples) => {
+    expect(isolationOf(['a', 'b'], samples as Record<string, number>)).toBe(
+      answer,
+    );
+  });
+
+  it('is unknown while no server is known', () => {
+    expect(isolationOf([], {})).toBe('unknown');
   });
 });
