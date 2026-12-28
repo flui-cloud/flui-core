@@ -522,10 +522,11 @@ export class CatalogInstallerService {
     });
     const savedOperation = await this.operationRepo.save(operation);
 
-    await this.installRepo.update(install.id, {
+    const removing = {
       status: CatalogInstallStatus.UNINSTALLING,
       operationId: savedOperation.id,
-    });
+    };
+    await this.installRepo.update(install.id, removing);
 
     const jobData: CatalogUninstallJobData = {
       installId: install.id,
@@ -536,7 +537,10 @@ export class CatalogInstallerService {
       timeout: 10 * 60 * 1000,
     });
 
-    return { install, operation: savedOperation };
+    return {
+      install: Object.assign(install, removing),
+      operation: savedOperation,
+    };
   }
 
   /**

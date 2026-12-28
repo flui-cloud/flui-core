@@ -14,7 +14,11 @@ import { UserEventsGateway } from '../../auth/gateway/user-events.gateway';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { AlertDestinationEntity } from '../entities/alert-destination.entity';
 import { AlertEventEntity } from '../entities/alert-event.entity';
-import { AlertAudienceService } from './alert-audience.service';
+import { InboxBellService } from '../../inbox/inbox-bell.service';
+import {
+  AlertAudienceService,
+  permissionsToHear,
+} from './alert-audience.service';
 import { AlertMailService } from './alert-mail.service';
 import { alertDashboardLink } from './alert-mail.template';
 import { meetsFloor, signAlertWebhook } from './alert-routing.util';
@@ -140,25 +144,22 @@ export class AlertRoutingService {
     ownerUserId: string | null,
   ): Promise<void> {
     try {
-      const gateway = this.moduleRef?.get(UserEventsGateway, {
-        strict: false,
-      });
-      if (!gateway) return;
+      const bell = this.moduleRef?.get(InboxBellService, { strict: false });
+      if (!bell) return;
       const recipients = ownerUserId
         ? [ownerUserId]
-        : await this.hearersOnline(gateway, event.alertname);
-      for (const userId of recipients) {
-        gateway.emitAlert(userId, {
-          id: event.id,
-          kind,
-          alertname: event.alertname,
-          severity: event.severity,
-          summary: event.annotations?.summary ?? event.alertname,
-          applicationId: event.applicationId ?? null,
-          applicationSlug: event.applicationSlug ?? null,
-          startsAt: event.startsAt.toISOString(),
-        });
-      }
+        : await this.hearers(event.alertname);
+      await bell.ring(recipients, {
+        id: event.id,
+        kind,
+        title: event.alertname,
+        severity: event.severity,
+        summary: event.annotations?.summary ?? event.alertname,
+        applicationId: event.applicationId ?? null,
+        applicationSlug: event.applicationSlug ?? null,
+        startsAt: event.startsAt,
+        needs: ownerUserId ? null : permissionsToHear(event.alertname),
+      });
     } catch (error) {
       this.logger.warn(
         `Bell for ${event.alertname} not rung: ${(error as Error).message}`,
@@ -166,16 +167,17 @@ export class AlertRoutingService {
     }
   }
 
-  /** Whoever is signed in right now and runs what no application owns. */
-  private async hearersOnline(
-    gateway: UserEventsGateway,
-    alertname: string,
-  ): Promise<string[]> {
-    const out: string[] = [];
-    for (const user of await gateway.connectedUsers()) {
-      if (await this.audience.mayHear(user, alertname)) out.push(user.userId);
+  /**
+   * Whoever runs what no application owns. A role held only in the identity
+   * provider is known while its person is signed in, so those are asked too.
+   */
+  private async hearers(alertname: string): Promise<string[]> {
+    const out = new Set(await this.audience.recipients(alertname));
+    const gateway = this.moduleRef?.get(UserEventsGateway, { strict: false });
+    for (const user of (await gateway?.connectedUsers()) ?? []) {
+      if (await this.audience.mayHear(user, alertname)) out.add(user.userId);
     }
-    return out;
+    return [...out];
   }
 
   private async email(

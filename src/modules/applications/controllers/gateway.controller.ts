@@ -25,6 +25,7 @@ import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { DataDoor } from '../../iam/decorators/data-door.decorator';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import { routeRemoved } from '../gateway-route.outcome';
 import { GatewayService } from '../services/gateway.service';
 import {
   AddGatewayRouteDto,
@@ -80,6 +81,7 @@ export class GatewayController {
       'what terms',
     consequence:
       'Sign-in, rate limit and IP allowlist on that route become what this call says; a policy it leaves out is unchanged, and one it sets to null is removed.',
+    outcome: { watch: 'route' },
   })
   @ApiOperation({
     summary: 'Set gateway policies on a route',
@@ -104,6 +106,7 @@ export class GatewayController {
     sentence:
       'take route {endpointId} of application {id} off the internet, together ' +
       'with its DNS record and its certificate',
+    outcome: { read: routeRemoved },
   })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
@@ -117,8 +120,8 @@ export class GatewayController {
   async removeRoute(
     @Param('id') appId: string,
     @Param('endpointId') endpointId: string,
-  ): Promise<void> {
-    await this.gateway.removeRoute(appId, endpointId);
+  ): Promise<{ clusterCleaned: boolean }> {
+    return this.gateway.removeRoute(appId, endpointId);
   }
 
   @Post('routes/:endpointId/reconcile')

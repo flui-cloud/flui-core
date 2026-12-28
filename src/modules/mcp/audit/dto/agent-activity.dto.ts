@@ -318,8 +318,8 @@ export class AgentActivityEntryDto {
     description:
       'Why `under` is empty, so an empty column is a fact about the call ' +
       'rather than a gap in the register. `refused` nothing was allowed · ' +
-      '`waiting` the turn stopped to ask, and the answer belongs to the ' +
-      'retry · `no-operation` the call started nothing, and the answer is ' +
+      '`waiting` the turn stopped to ask, and the request holds the answer ' +
+      'and its outcome · `no-operation` the call started nothing, and the answer is ' +
       'stamped on an operation · `operation-withheld` it started one you may ' +
       'not read · `not-paused` the route never pauses for a person, so there ' +
       'was no answer to record. Null exactly when `under` is set.',

@@ -1,0 +1,17 @@
+#!/bin/bash
+# Joins a named terminal, or opens it: closing the page leaves it running.
+set -u
+name="${1:-main}"
+case "$name" in *[!a-z0-9-]*|'') echo "Not a terminal name" >&2; exit 2;; esac
+dir="${2:-/work}"
+# The user id belongs to this Workspace alone, so this counts its processes only.
+ulimit -c 0 -u 2048
+export TERM="${TERM:-xterm-256color}" COLORTERM=truecolor
+start=()
+[ -n "${3:-}" ] && start=("bash -lc '$3; exec bash -l'")
+# Known by the connection it serves, so that one whose page is gone can be ended.
+ref="${4:-}"
+case "$ref" in *[!A-Za-z0-9_-]*|'') ;; *) mkdir -p /tmp/workspace-terminals && echo $$ > "/tmp/workspace-terminals/$ref.$$" ;; esac
+# Entered here and not named to tmux, which would run a command written in a name.
+cd -- "$dir" 2>/dev/null || cd /work
+exec /usr/bin/tmux -u -f /opt/workspace/etc/tmux.conf new-session -A -s "$name" "${start[@]}"

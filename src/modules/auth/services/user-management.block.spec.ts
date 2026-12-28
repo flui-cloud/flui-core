@@ -24,6 +24,7 @@ describe('UserManagementService blocking a person', () => {
       getUser: jest.fn(async () => ({ isSystemUser: systemUser })),
     };
     const gate = { releaseAreaOf: jest.fn(async () => undefined) };
+    const open = { signOutEverywhere: jest.fn(), closePerson: jest.fn() };
     const service = new UserManagementService(
       directory as never,
       userRepo as never,
@@ -31,9 +32,10 @@ describe('UserManagementService blocking a person', () => {
       {} as never,
       {} as never,
       {} as never,
+      open as never,
       gate as never,
     );
-    return { service, directory, gate, users };
+    return { service, directory, gate, users, open };
   };
 
   const person = {

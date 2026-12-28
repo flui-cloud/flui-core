@@ -280,10 +280,12 @@ export class ApplicationSnapshotsController {
   @DataDoor('application')
   @ActionCycle({
     action: 'POST /applications/:id/volume-backups/:backupId/restore',
-    bind: ['id'],
-    sentence: 'restore volume backups of application {id} into new volumes',
+    bind: ['id', 'backupId'],
+    sentence:
+      'copy the backup {backupId} of application {id} into a new volume',
     consequence:
       'New volumes the size of the backup are created on the cluster; the running application keeps its current data until its volume is swapped.',
+    outcome: 'operation',
   })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -316,10 +318,11 @@ export class ApplicationSnapshotsController {
   @DataDoor('application')
   @ActionCycle({
     action: 'POST /applications/:id/volume-backups/:backupId/restore-files',
-    bind: ['id'],
-    sentence: 'write files from volume backups back into application {id}',
+    bind: ['id', 'backupId'],
+    sentence: 'put files from the backup {backupId} back into application {id}',
     consequence:
       'The named files replace the ones the application has now, unless a separate directory is given; what they replace is not kept.',
+    outcome: 'operation',
   })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -358,10 +361,11 @@ export class ApplicationSnapshotsController {
   @Delete('applications/:id/volume-backups/:backupId')
   @ActionCycle({
     action: 'DELETE /applications/:id/volume-backups/:backupId',
-    bind: ['id'],
-    sentence: 'delete volume backups of application {id}',
+    bind: ['id', 'backupId'],
+    sentence: 'delete the backup {backupId} of application {id}',
     consequence:
-      'That point in time can no longer be restored; other backups of the application are unaffected.',
+      'The application can no longer be taken back to that moment; other backups of the application are unaffected.',
+    outcome: 'operation',
   })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

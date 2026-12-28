@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
  * "never a credential inside a skill" rule made structural rather than
  * remembered.
  */
-export const AGENT_SKILL_VERSION = '1.7.0';
+export const AGENT_SKILL_VERSION = '1.8.0';
 
 /** What the agent stores it as. Claude Code and its kin read `SKILL.md`. */
 export const AGENT_SKILL_FILENAME = 'SKILL.md';
@@ -183,14 +183,30 @@ result carries the request in words and an \`approveUrl\`.
 
 Stop and tell the person, with the link copied verbatim:
 
-    This needs your approval: open <approveUrl> and approve it, then tell me and I will retry.
+    This needs your approval: open <approveUrl> and approve it. Flui then does it by itself.
 
-Do not retry until they say they have answered. Then repeat the **identical**
-call, same tool and same arguments: the retry is what executes it. Changing the
-arguments raises a second request instead of getting past this one. If your
-client shows the request as a link to open, it is the same request and the same
-rule applies. If the retry says the request was refused, the answer stands: say
-so and ask for a different course of action.
+**Do not repeat the call to make it happen.** Once the person approves, Flui
+carries out that one operation, even if you are disconnected by then. An
+approval covers the call that was asked for and nothing after it.
+
+To learn what became of it, call \`request_get\` with the \`requestId\` from the
+result, or \`request_list\` in a later session. Read \`command.status\`:
+
+- \`AUTHORIZED\`, \`RUNNING\`, \`OBSERVING\`: allowed and under way, not finished.
+- \`SUCCEEDED\`: done, and checked on the running system.
+- \`FAILED\`, \`BLOCKED\`: it did not happen. \`message\` says why. Ask again only
+  when the reason is resolved.
+- \`UNCERTAIN\`: nobody can tell whether it went through. Do not send it again;
+  the person checks it on the request page.
+
+Repeating the identical call returns the same outcome and never does the work
+twice while that outcome has not been read. Changing the arguments raises a
+second request. If the person refused, the answer stands: say so and ask for a
+different course of action.
+
+Tools that change something take an optional \`operationKey\`, a name you choose
+for that one operation. The same key always means the same operation, however
+often it is sent; use a new key when you do want the same thing done again.
 
 ## Secrets are not yours to hold
 

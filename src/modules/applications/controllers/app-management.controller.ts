@@ -18,6 +18,14 @@ import {
   ApiParam,
 } from '@nestjs/swagger';
 import { AppManagementService } from '../services/app-management.service';
+import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import {
+  autoscalingClause,
+  autoscalingLimits,
+  replicasClause,
+  resourcesClause,
+  replicasLimits,
+} from '../utils/action-clauses';
 import { AppAccessGuard, AppAction } from '../guards/app-access.guard';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import {
@@ -85,6 +93,15 @@ export class AppManagementController {
   }
 
   @Patch('resources')
+  @ActionCycle({
+    action: 'PATCH /applications/:appId/resources',
+    bind: ['appId'],
+    sentence: 'change how much memory and CPU application {appId} may use',
+    clause: resourcesClause,
+    consequence:
+      'Its copies are replaced to take the new amounts. With a single copy it can stop answering for a moment.',
+    outcome: 'resources',
+  })
   @ApiOperation({
     summary: 'Update CPU / memory resources',
     description:
@@ -120,10 +137,20 @@ export class AppManagementController {
 
   @Patch('replicas')
   @AppAction(IAM_PERMISSION.SCALE_EXECUTE)
+  @ActionCycle({
+    action: 'PATCH /applications/:appId/replicas',
+    bind: ['appId'],
+    sentence: 'change how many copies of application {appId} run',
+    clause: replicasClause,
+    limits: replicasLimits,
+    consequence:
+      'Copies are started or stopped to reach that number. At 0 the application stops answering.',
+    outcome: 'replicas',
+  })
   @ApiOperation({
     summary: 'Scale replica count',
     description:
-      'Sets the desired replica count on the Deployment. Use 0 to stop all pods without deleting the workload.',
+      'Sets the desired replica count on the Deployment. Use 0 to stop all pods without deleting the workload. While autoscaling is on, any other number is refused with 409: change the range instead.',
   })
   @ApiParam({ name: 'appId', description: 'Application ID' })
   @ApiResponse({ status: 200, type: AppRuntimeResponseDto })
@@ -150,6 +177,16 @@ export class AppManagementController {
 
   @Put('autoscaling')
   @AppAction(IAM_PERMISSION.SCALE_EXECUTE)
+  @ActionCycle({
+    action: 'PUT /applications/:appId/autoscaling',
+    bind: ['appId'],
+    sentence: 'change the autoscaling of application {appId}',
+    clause: autoscalingClause,
+    limits: autoscalingLimits,
+    consequence:
+      'The number of copies follows the load inside that range. Copies that find no room can make a scaling group add a server.',
+    outcome: 'autoscaling',
+  })
   @ApiOperation({
     summary: 'Let the replica count follow the load, between min and max',
     description:
@@ -167,6 +204,14 @@ export class AppManagementController {
   @Post('restart')
   @AppAction(IAM_PERMISSION.SCALE_EXECUTE)
   @HttpCode(HttpStatus.OK)
+  @ActionCycle({
+    action: 'POST /applications/:appId/restart',
+    bind: ['appId'],
+    sentence: 'restart application {appId}',
+    consequence:
+      'Its copies are replaced one at a time. With a single copy it can stop answering for a moment.',
+    outcome: 'restart',
+  })
   @ApiOperation({
     summary: 'Rolling restart',
     description:

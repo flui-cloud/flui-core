@@ -47,6 +47,8 @@ function serviceFor(payload: Record<string, unknown>, isAdmin = false) {
     jwt as never,
     { validate: jest.fn() } as never,
     users as never,
+    {} as never,
+    {} as never,
   );
   service.onModuleInit();
   // Signing key resolution is the one thing that would reach the network.

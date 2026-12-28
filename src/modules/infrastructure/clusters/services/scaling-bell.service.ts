@@ -1,8 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThan, Repository } from 'typeorm';
 import { UserEntity } from '../../../auth/entities/user.entity';
-import { UserEventsGateway } from '../../../auth/gateway/user-events.gateway';
+import { InboxBellService } from '../../../inbox/inbox-bell.service';
 import { ClusterEntity } from '../entities/cluster.entity';
 import { ScalingDecisionEntity } from '../../scaling/entities/scaling-decision.entity';
 import { scalingBellOf } from '../../scaling/services/scaling-bell.core';
@@ -23,7 +24,7 @@ export class ScalingBellService {
     private readonly clusters: Repository<ClusterEntity>,
     @InjectRepository(ScalingDecisionEntity)
     private readonly decisions: Repository<ScalingDecisionEntity>,
-    private readonly userEvents: UserEventsGateway,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
 
   /** Never throws: a bell that cannot ring must not undo what it rings about. */
@@ -50,7 +51,13 @@ export class ScalingBellService {
         where: { isAdmin: true },
         select: { id: true },
       });
-      for (const admin of admins) this.userEvents.emitScaling(admin.id, bell);
+      await this.moduleRef
+        ?.get(InboxBellService, { strict: false })
+        ?.ringScaling(
+          admins.map((a) => a.id),
+          bell,
+          row.at,
+        );
     } catch (err) {
       this.logger.warn(
         `[scaling-bell] ${row.outcome} not announced: ${(err as Error).message}`,

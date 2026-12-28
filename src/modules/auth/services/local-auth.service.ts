@@ -39,7 +39,8 @@ export class LocalAuthService {
     private readonly jwtService: JwtService,
   ) {}
 
-  async login(dto: LoginDto) {
+  /** The account behind an email and a password, or a refusal that does not say which was wrong. */
+  async verify(dto: LoginDto): Promise<UserEntity> {
     // Nothing about the attempt is logged, and that is the point: a line naming
     // the address, or distinguishing "no such user" from "wrong password", turns
     // whoever can read the logs into a holder of the account list.
@@ -57,6 +58,11 @@ export class LocalAuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
     refuseIfBlocked(user);
+    return user;
+  }
+
+  async login(dto: LoginDto) {
+    const user = await this.verify(dto);
 
     const access_token = this.generateToken(user);
     const refresh_token = await this.createRefreshToken(user.id);

@@ -169,12 +169,52 @@ export function kopiaScriptCommand(script: string): string[] {
   ];
 }
 
+/**
+ * For a volume that belongs to one person: the Job runs as the owner of the
+ * files instead of root, in a namespace that refuses root, and gives way to
+ * applications.
+ */
+export interface KopiaJobOwner {
+  uid: number;
+  priorityClassName: string;
+}
+
+function asOwner(
+  podSpec: Record<string, unknown>,
+  owner: KopiaJobOwner | undefined,
+): Record<string, unknown> {
+  if (!owner) return podSpec;
+  const { uid, priorityClassName } = owner;
+  const containers = podSpec.containers as Record<string, unknown>[];
+  return {
+    ...podSpec,
+    priorityClassName,
+    automountServiceAccountToken: false,
+    securityContext: {
+      runAsNonRoot: true,
+      runAsUser: uid,
+      runAsGroup: uid,
+      fsGroup: uid,
+      fsGroupChangePolicy: 'OnRootMismatch',
+      seccompProfile: { type: 'RuntimeDefault' },
+    },
+    containers: containers.map((c) => ({
+      ...c,
+      securityContext: {
+        allowPrivilegeEscalation: false,
+        capabilities: { drop: ['ALL'] },
+      },
+    })),
+  };
+}
+
 export function kopiaJobShell(args: {
   jobName: string;
   namespace: string;
   labels: Record<string, string>;
   deadlineSeconds: number;
   podSpec: Record<string, unknown>;
+  owner?: KopiaJobOwner;
 }): Record<string, unknown> {
   return {
     apiVersion: 'batch/v1',
@@ -191,7 +231,7 @@ export function kopiaJobShell(args: {
       ttlSecondsAfterFinished: 600,
       template: {
         metadata: { labels: args.labels },
-        spec: { restartPolicy: 'Never', ...args.podSpec },
+        spec: { restartPolicy: 'Never', ...asOwner(args.podSpec, args.owner) },
       },
     },
   };

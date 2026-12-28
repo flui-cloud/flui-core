@@ -43,6 +43,7 @@ describe('UserManagementService and the demo’s visitors', () => {
       ]),
     };
     const gate = { releaseAreaOf: jest.fn(async () => undefined) };
+    const open = { signOutEverywhere: jest.fn(), closePerson: jest.fn() };
     const service = new UserManagementService(
       directory as never,
       userRepo as never,
@@ -50,6 +51,7 @@ describe('UserManagementService and the demo’s visitors', () => {
       {} as never,
       {} as never,
       {} as never,
+      open as never,
       gate as never,
     );
     return { service, directory, userRepo, rows };

@@ -35,6 +35,7 @@ export class HaNodesController {
     sentence: 'add a node to cluster {id} for high availability',
     consequence:
       'Flui buys a machine in the chosen location and joins it to the cluster with its role: a server also runs the control plane and holds a vote, a node for data takes applications where copies of data live. The machine is billed from then on.',
+    outcome: 'operation',
   })
   @ApiOperation({
     summary: 'Add the server or the node for data a cluster still needs',

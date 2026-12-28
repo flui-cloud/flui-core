@@ -171,6 +171,7 @@ export class CliClustersService {
       sharedStorageVolumeSizeGb: createClusterDto.sharedStorageVolumeSizeGb,
       metadata: {
         ...createClusterDto.metadata,
+        serverIsolation: 'on',
         sshPublicKey,
         caPublicKey,
         // Store encrypted passwords for observability stack

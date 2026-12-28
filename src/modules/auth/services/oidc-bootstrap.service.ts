@@ -552,6 +552,28 @@ export class OidcBootstrapService {
     return { created };
   }
 
+  /** The dashboard's sign-in app, able to renew a session on an installation made before that existed. */
+  async reconcileDashboardSignIn(): Promise<boolean> {
+    if ((process.env.AUTH_MODE ?? '').toLowerCase() !== 'oidc') return false;
+    const ctx = await this.resolveProviderContext();
+    if (!ctx) return false;
+    const { pat, providerDomain } = ctx;
+    const project = await this.ensureProject(pat, providerDomain);
+    const app = await this.oidcProvider.findOidcAppByName(
+      pat,
+      providerDomain,
+      project.id,
+      FLUI_OIDC_APP_NAME,
+    );
+    if (!app) return false;
+    return this.oidcProvider.ensureRefreshGrant(
+      pat,
+      providerDomain,
+      project.id,
+      app.appId,
+    );
+  }
+
   /** Re-applies the identity provider branding when its version hash no longer matches the one recorded there. */
   async reconcileBranding(): Promise<boolean> {
     if ((process.env.AUTH_MODE ?? '').toLowerCase() !== 'oidc') return false;

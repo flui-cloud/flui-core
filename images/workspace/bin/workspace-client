@@ -1,0 +1,37 @@
+#!/bin/bash
+# Installs a coding agent in this Workspace, or says which are here. Signing in
+# happens in the agent itself, between the person and its maker.
+set -eu
+declare -A NPM=(
+  [claude]=@anthropic-ai/claude-code
+  [codex]=@openai/codex
+  [opencode]=opencode-ai
+  [pi]=@earendil-works/pi-coding-agent
+)
+VIBE="$HOME/.local/share/mistral-vibe"
+version() { "$1" --version 2>/dev/null | head -1 | grep -oE '[0-9]+\.[0-9]+[0-9A-Za-z.+-]*' | head -1 || true; }
+
+case "${1:-list}" in
+  list)
+    out='{}'
+    for c in claude codex opencode pi vibe; do
+      [ -x "$HOME/.local/bin/$c" ] || continue
+      out=$(jq -c --arg c "$c" --arg v "$(timeout 20 bash -c "$(declare -f version); version '$c'")" '.[$c]=$v' <<<"$out")
+    done
+    echo "$out" ;;
+  install)
+    c="${2:-}"; want="${3:-latest}"
+    case "$want" in *[!0-9A-Za-z.+-]*) echo "Not a version" >&2; exit 2;; esac
+    if [ "$c" = vibe ]; then
+      [ -d "$VIBE" ] || python3 -m venv "$VIBE"
+      spec=mistral-vibe; [ "$want" = latest ] || spec="mistral-vibe==$want"
+      "$VIBE/bin/pip" install --no-cache-dir --upgrade "$spec"
+      ln -sf "$VIBE/bin/vibe" "$HOME/.local/bin/vibe"
+    elif [ -n "${NPM[$c]:-}" ]; then
+      npm install -g --no-fund --no-audit "${NPM[$c]}@$want"
+    else
+      echo "Known: claude, codex, opencode, pi, vibe" >&2; exit 2
+    fi
+    echo; echo "Ready. Start it with: $c" ;;
+  *) echo "workspace-client list | install <claude|codex|opencode|pi|vibe> [version]" >&2; exit 2 ;;
+esac

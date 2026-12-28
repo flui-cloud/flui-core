@@ -43,6 +43,8 @@ import { WorkloadNamespaceService } from './services/workload-namespace.service'
 import { SystemAppCatalogService } from './services/system-app-catalog.service';
 import { AppConfigService } from './services/app-config.service';
 import { AppManagementService } from './services/app-management.service';
+import { WorkloadWatchService } from './services/workload-watch.service';
+import { WORKLOAD_WATCH } from '../action-cycle/commands/workload-watch';
 import { ApplicationWorkflowService } from './services/application-workflow.service';
 import { ApplicationBuildWatcherService } from './services/application-build-watcher.service';
 import { ApplicationReleaseService } from './services/application-release.service';
@@ -223,6 +225,8 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     ScheduledJobsImportService,
     GatewayService,
     AppManagementService,
+    WorkloadWatchService,
+    { provide: WORKLOAD_WATCH, useExisting: WorkloadWatchService },
     AppResourcesConsequenceService,
     AppAutoscalingService,
     ApplicationWorkflowService,
@@ -288,6 +292,8 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     // drift on the consistency gate they both go through.
     VolumeBackupsService,
     VolumeBackupRestoreService,
+    KopiaVolumeEngineService,
+    KopiaCliService,
     // Exported so controllers outside this module can mount it — the two
     // `applications/:applicationId/**` controllers in ScalingModule do.
     AppAccessGuard,

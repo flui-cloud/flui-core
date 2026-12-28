@@ -4,8 +4,8 @@ import {
 } from './flui-network-bell.service';
 
 describe('the bell for a quiet member of the Flui network', () => {
-  const make = (emitAlert = jest.fn()) => ({
-    emitAlert,
+  const make = (ring = jest.fn()) => ({
+    ring,
     service: new FluiNetworkBellService(
       { find: jest.fn().mockResolvedValue([{ id: 'u1' }]) } as never,
       {
@@ -13,34 +13,34 @@ describe('the bell for a quiet member of the Flui network', () => {
           .fn()
           .mockResolvedValue([{ id: 'c2', name: 'scw-scaling-test' }]),
       } as never,
-      { get: () => ({ emitAlert }) } as never,
+      { get: () => ({ ring }) } as never,
     ),
   });
 
   it('fires when a member goes quiet and resolves when it comes back', async () => {
-    const { service, emitAlert } = make();
+    const { service, ring } = make();
     const peer = { id: 'p1', clusterId: 'c2', managementIp: '10.250.0.2' };
     await service.ring([
       { kind: 'went-quiet', peer } as never,
       { kind: 'came-back', peer } as never,
     ]);
-    expect(emitAlert).toHaveBeenCalledWith(
-      'u1',
+    expect(ring).toHaveBeenCalledWith(
+      ['u1'],
       expect.objectContaining({
         kind: 'fired',
-        alertname: QUIET_ALERT,
+        title: QUIET_ALERT,
         summary: expect.stringContaining(
           'scw-scaling-test (10.250.0.2) stopped answering',
         ),
       }),
     );
-    expect(emitAlert).toHaveBeenCalledWith(
-      'u1',
+    expect(ring).toHaveBeenCalledWith(
+      ['u1'],
       expect.objectContaining({ kind: 'resolved' }),
     );
   });
 
-  it('never throws, whatever the gateway does', async () => {
+  it('never throws, whatever the bell does', async () => {
     const { service } = make(
       jest.fn(() => {
         throw new Error('socket down');

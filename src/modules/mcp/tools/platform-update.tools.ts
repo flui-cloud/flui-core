@@ -57,7 +57,7 @@ export const PLATFORM_UPDATE_TOOLS: ToolDef[] = [
   defineTool({
     name: 'platform_update_apply',
     routes: ['POST /platform/updates'],
-    description: `Apply a plan platform_update_plan returned: one operation that backs up, brings the manifests forward, rolls out the images, upgrades K3s and checks. Refused if anything changed since the plan — plan again. THIS ASKS A PERSON: it passes through Flui's approval cycle; stop, say which release was asked for, and retry the identical call once they answer. The API restarts during it; follow it with platform_update_status. Going without the backup needs withoutBackup and the acknowledgement, exactly: "${ACKNOWLEDGEMENT}" — only when the person said so.`,
+    description: `Apply a plan platform_update_plan returned: one operation that backs up, brings the manifests forward, rolls out the images, upgrades K3s and checks. Refused if anything changed since the plan — plan again. THIS ASKS A PERSON: it passes through Flui's approval cycle; stop, say which release was asked for; once they allow it Flui does it by itself, so read the outcome with \`request_get\` instead of calling again. The API restarts during it; follow it with platform_update_status. Going without the backup needs withoutBackup and the acknowledgement, exactly: "${ACKNOWLEDGEMENT}" — only when the person said so.`,
     scope: MCP_SCOPE.PLATFORM_UPDATE,
     inputSchema: {
       targetVersion: z.string().describe('The release the plan was made for.'),

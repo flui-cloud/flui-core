@@ -263,6 +263,9 @@ const LOCAL_PATH: Record<string, LocalPathEntry> = {
   'commands/env/repair-storage.ts': {
     why: 'Patches flui-secrets over SSH and restarts flui-api, i.e. it repairs the process that would have served the route.',
   },
+  'commands/env/reset-second-step.ts': {
+    why: 'Removes a lost second step over SSH, for when nobody can sign in to reach a route.',
+  },
   'commands/env/diag-ca.ts': {
     why: 'Diagnoses the certificate chain, which is what a caller would need working to reach any route.',
   },
@@ -393,12 +396,12 @@ describe('the local path is a list somebody wrote down', () => {
    * asking the closed door for that service is the net loss. Two more have no
    * route at all.
    */
-  it('has twenty-one of the fifty-one deciding over HTTP', () => {
+  it('has twenty-one of the fifty-two deciding over HTTP', () => {
     const viaApi = Object.entries(LOCAL_PATH)
       .filter(([, entry]) => entry.viaApi)
       .map(([file]) => file);
     expect({ total: measured.length, viaApi: viaApi.length }).toEqual({
-      total: 51,
+      total: 52,
       viaApi: 21,
     });
   });

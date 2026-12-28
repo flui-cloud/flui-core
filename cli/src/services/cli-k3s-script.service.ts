@@ -1,3 +1,4 @@
+import { serverIsolationEnv } from 'src/modules/node-maintenance/server-isolation.core';
 import { DomainInstall, domainScriptEnv } from '../lib/domain-install';
 import { Injectable, Logger } from '@nestjs/common';
 import { promises as fs } from 'node:fs';
@@ -23,6 +24,7 @@ import {
 } from '../../../src/modules/infrastructure/clusters/services/k3s-script.service';
 
 export interface K3sMasterConfig {
+  serverIsolation?: boolean;
   serverId?: string; // Database node ID (ClusterNodeEntity.id) - used for observability metrics
   clusterId: string;
   clusterName: string;
@@ -116,6 +118,7 @@ export interface K3sMasterConfig {
 }
 
 export interface K3sWorkerConfig {
+  serverIsolation?: boolean;
   serverId?: string; // Database node ID (ClusterNodeEntity.id) - used for observability metrics
   clusterId: string;
   clusterName: string;
@@ -240,6 +243,7 @@ export class CliK3sScriptService {
           ZITADEL_ADMIN_TEMP_PASSWORD: config.zitadelAdminTempPassword || '',
           ZITADEL_AUDIENCE: '',
           FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
+          ...serverIsolationEnv(config.serverIsolation),
           SSH_CA_PRIVATE_KEY: config.caPrivateKey || '',
           FLUI_NIP_IO_CERT_ENABLED: config.nipIoCertEnabled ? 'true' : '',
           FLUI_ACME_STAGING: config.acmeStaging ? 'true' : '',
@@ -355,6 +359,7 @@ export class CliK3sScriptService {
         ...k3sArtifactEnv(config.k3sVersion || RELEASE.k3s.version),
         MASTER_IP: config.masterIp,
         FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
+        ...serverIsolationEnv(config.serverIsolation),
         // Flui shared storage (NFS+fscache, scaling doc §14)
         FLUI_SHARED_STORAGE_ENABLED: config.sharedStorage?.enabled
           ? 'true'

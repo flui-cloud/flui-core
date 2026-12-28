@@ -386,6 +386,7 @@ export class ApiKeysController {
   @ActionCycle({
     action: 'PATCH /auth/api-keys/:id/applications',
     bind: ['id'],
+    outcome: 'returned',
     sentence: 'change which applications API key {id} may act on',
     consequence:
       'Whatever holds the key keeps working, now against the new list, until you change it again in Settings.',
@@ -429,6 +430,7 @@ export class ApiKeysController {
   @ActionCycle({
     action: 'PATCH /auth/api-keys/:id/projects',
     bind: ['id'],
+    outcome: 'returned',
     sentence: 'change which projects API key {id} may act on',
     consequence:
       'Whatever holds the key keeps working, now against the new list, until you change it again in Settings.',
@@ -470,6 +472,7 @@ export class ApiKeysController {
   @ActionCycle({
     action: 'PATCH /auth/api-keys/:id/scopes',
     bind: ['id'],
+    outcome: 'returned',
     sentence: 'change what API key {id} may do',
     consequence:
       'Whatever holds the key can then use the tools those scopes open, on everything the key reaches, until you take them back in Settings. An agent reconnects to see them.',

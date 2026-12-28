@@ -15,17 +15,6 @@ import { WS_CORS } from '../../../config/cors-origin.config';
 import { carriesAdminReach } from '../utils/credential-ceiling.util';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
 
-export interface AlertNotificationPayload {
-  id: string;
-  kind: 'fired' | 'resolved';
-  alertname: string;
-  severity: string;
-  summary: string;
-  applicationId: string | null;
-  applicationSlug: string | null;
-  startsAt: string;
-}
-
 /**
  * Per-user WebSocket gateway. Clients join the room `user:{fluiUserId}` to
  * receive events scoped to their account (e.g. post-OAuth-callback "refresh
@@ -33,18 +22,6 @@ export interface AlertNotificationPayload {
  *
  * Namespace: /user
  */
-export interface ScalingNotificationPayload {
-  id: string;
-  clusterId: string;
-  groupId: string;
-  outcome: string;
-  tone: 'info' | 'success' | 'warning' | 'error';
-  title: string;
-  body: string;
-  tab: 'now' | 'history';
-  retry: boolean;
-}
-
 @WebSocketGateway({
   cors: WS_CORS,
   namespace: '/user',
@@ -97,12 +74,9 @@ export class UserEventsGateway implements OnGatewayInit {
     client.emit('unsubscribed', { room });
   }
 
-  /**
-   * Fired only on a transition — an alert starting or recovering. Alertmanager repeats
-   * a firing alert every few hours; relaying those would turn the bell into a metronome.
-   */
-  emitScaling(fluiUserId: string, payload: ScalingNotificationPayload): void {
-    this.server.to(`user:${fluiUserId}`).emit('scaling:event', payload);
+  /** Says only that the Inbox changed: what changed is read again, with the rights held then. */
+  emitInbox(fluiUserId: string, id: string | null): void {
+    this.server.to(`user:${fluiUserId}`).emit('inbox:changed', { id });
   }
 
   /** Whoever has this namespace open right now, once each, as their socket authenticated them. */
@@ -113,14 +87,6 @@ export class UserEventsGateway implements OnGatewayInit {
       if (user?.userId && !byId.has(user.userId)) byId.set(user.userId, user);
     }
     return [...byId.values()];
-  }
-
-  emitAlert(fluiUserId: string, payload: AlertNotificationPayload): void {
-    const room = `user:${fluiUserId}`;
-    this.server.to(room).emit('alert:transition', payload);
-    this.logger.log(
-      `Emitted alert:transition (${payload.kind} ${payload.alertname}) to ${room}`,
-    );
   }
 
   emitGithubConnected(

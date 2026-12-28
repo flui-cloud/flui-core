@@ -131,10 +131,15 @@ export class GatewayService {
     return this.toRouteDto(updated);
   }
 
-  async removeRoute(appId: string, endpointId: string): Promise<void> {
+  async removeRoute(
+    appId: string,
+    endpointId: string,
+  ): Promise<{ clusterCleaned: boolean }> {
     await this.getOwnedEndpoint(appId, endpointId);
-    await this.reconciliationService.deleteEndpointResources(endpointId);
+    const cleaned =
+      await this.reconciliationService.deleteEndpointResources(endpointId);
     await this.appEndpointService.deleteEndpoint(endpointId);
+    return cleaned;
   }
 
   async reconcileRoute(

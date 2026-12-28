@@ -120,6 +120,7 @@ const timeOfEvent = (event: k8s.CoreV1Event): number =>
 const ROOM_SETTLE_SECONDS = 45;
 
 /** How long a wait extended for an image download lasts before the pods are asked again. */
+const STDERR_KEPT = 8_192;
 const DOWNLOAD_RECHECK_MS = 60_000;
 
 /** How often a rollout is asked whether it is ready. */
@@ -1545,6 +1546,7 @@ export class KubernetesService {
       stderr?: Writable | null;
     },
     containerName?: string,
+    signal?: AbortSignal,
   ): Promise<void> {
     const kc = this.loadKubeconfig(kubeconfigContent);
     const coreApi = kc.makeApiClient(k8s.CoreV1Api);
@@ -1565,7 +1567,7 @@ export class KubernetesService {
       let stderr = '';
       const stderrStream = new Writable({
         write(chunk, _enc, cb) {
-          stderr += chunk.toString();
+          stderr = (stderr + chunk.toString()).slice(-STDERR_KEPT);
           streams.stderr?.write(chunk);
           cb();
         },
@@ -1598,6 +1600,19 @@ export class KubernetesService {
             }
           },
         )
+        .then((socket) => {
+          // A closing handshake would still be sent everything on its way.
+          const cut = () => {
+            socket.terminate();
+            reject(
+              signal?.reason instanceof Error
+                ? signal.reason
+                : new Error('exec stopped'),
+            );
+          };
+          if (signal?.aborted) cut();
+          else signal?.addEventListener('abort', cut, { once: true });
+        })
         .catch(reject);
     });
   }

@@ -52,6 +52,12 @@ import {
 } from '../dto/app-management.dto';
 import { ApplicationEventsGateway } from '../gateway/application-events.gateway';
 import { RolloutSection } from '../dto/application-events.dto';
+import { InboxBellService } from '../../inbox/inbox-bell.service';
+import {
+  currentCommandId,
+  currentUserId,
+} from '../../auth/utils/actor-context';
+import { rolloutNotes } from '../utils/rollout-note';
 import { AppOperationRunner } from './app-operation-runner.service';
 import { OperationType } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
 import {
@@ -65,6 +71,8 @@ import {
   StatefulSetVolumeSwapService,
 } from './statefulset-volume-swap.service';
 import { systemReplicasRefusal } from '../schedulers/platform-api-sizing';
+import { fixedCountRefusal, startingCount } from '../utils/autoscaled-replicas';
+import { commandMark } from '../../action-cycle/commands/workload-watch';
 import { databaseHaServes } from '../../postgres-ha/postgres-ha.types';
 import {
   CNPG_API_VERSION,
@@ -316,6 +324,7 @@ export class AppManagementService {
 
     const previous = app.replicas;
 
+    await this.holdQueueScaling(app, kubeconfig, replicas === 0);
     await this.kubernetesService.scaleWorkload(
       kubeconfig,
       kind,
@@ -332,10 +341,35 @@ export class AppManagementService {
     return { app, kubeconfig, previous };
   }
 
+  /** A queue would start a stopped application again with its next message. */
+  private async holdQueueScaling(
+    app: ApplicationEntity,
+    kubeconfig: string,
+    stopped: boolean,
+  ): Promise<void> {
+    if (!app.scaling?.enabled || !app.scaling.queue) return;
+    await this.kubernetesService.mergePatchObject(kubeconfig, {
+      apiVersion: 'keda.sh/v1alpha1',
+      kind: 'ScaledObject',
+      metadata: {
+        name: `${app.slug}-queue`,
+        namespace: app.k8sNamespace,
+        annotations: {
+          'autoscaling.keda.sh/paused-replicas': stopped ? '0' : null,
+        },
+      },
+    });
+  }
+
   async updateReplicas(
     appId: string,
     dto: UpdateReplicasDto,
   ): Promise<AppRuntimeResponseDto> {
+    if (dto.replicas > 0) {
+      const current = await this.applicationsRepository.findById(appId);
+      const refused = current && fixedCountRefusal(current);
+      if (refused) throw new ConflictException(refused);
+    }
     const {
       app,
       kubeconfig,
@@ -378,7 +412,10 @@ export class AppManagementService {
         metadata: {
           name: app.databaseHa.cluster,
           namespace: app.k8sNamespace,
-          annotations: { [CNPG_RESTART_ANNOTATION]: restartedAt },
+          annotations: {
+            [CNPG_RESTART_ANNOTATION]: restartedAt,
+            ...commandMark(),
+          },
         },
         spec: { primaryUpdateMethod: CNPG_PRIMARY_UPDATE_METHOD },
       });
@@ -401,7 +438,7 @@ export class AppManagementService {
       kind,
       app.k8sNamespace,
       deploymentName,
-      { [ENV_HASH_ANNOTATION]: envHashOf(restartEnvOf(app)) },
+      { [ENV_HASH_ANNOTATION]: envHashOf(restartEnvOf(app)), ...commandMark() },
     );
     this.logger.log(
       `Triggered rolling restart for ${kind} "${deploymentName}"`,
@@ -448,7 +485,7 @@ export class AppManagementService {
     if (!current) {
       throw new NotFoundException(`Application ${appId} not found`);
     }
-    const replicas = current.replicas > 0 ? current.replicas : 1;
+    const replicas = startingCount(current);
     const { app, kubeconfig } = await this.applyReplicas(appId, replicas);
     await this.applicationsRepository.updateStatus(
       appId,
@@ -669,6 +706,7 @@ export class AppManagementService {
     section: RolloutSection,
     indeterminate: boolean,
   ): void {
+    const tell = this.rolloutTeller(app, operation);
     const run = async () => {
       const startTime = Date.now();
       const { kind: workloadKind, name: deploymentName } =
@@ -749,6 +787,7 @@ export class AppManagementService {
               error: refusal,
               timestamp: new Date(),
             });
+            tell(refusal);
             return;
           }
 
@@ -768,6 +807,7 @@ export class AppManagementService {
               runtimeSnapshot,
               timestamp: new Date(),
             });
+            tell(null);
             return;
           }
         } catch (err) {
@@ -777,20 +817,38 @@ export class AppManagementService {
         }
       }
 
+      const error = waitingForRoom
+        ? `Still waiting for a node after ${Math.round(ROOM_WAIT_MAX_MS / 3_600_000)} h: no node joined with room for the waiting replicas`
+        : `Rollout timeout after ${ROLLOUT_TIMEOUT_MS / 1000}s`;
       this.gateway.emitRolloutFailed(app.id, {
         appId: app.id,
         operation,
         section,
-        error: waitingForRoom
-          ? `Still waiting for a node after ${Math.round(ROOM_WAIT_MAX_MS / 3_600_000)} h: no node joined with room for the waiting replicas`
-          : `Rollout timeout after ${ROLLOUT_TIMEOUT_MS / 1000}s`,
+        error,
         timestamp: new Date(),
       });
+      tell(error);
     };
 
     run().catch((err) =>
       this.logger.error(`[${app.id}] watchRollout fatal error: ${err.message}`),
     );
+  }
+
+  /** Tells whoever asked for it how it ended, unless an approved request or an operation of its own does. */
+  private rolloutTeller(
+    app: ApplicationEntity,
+    operation: string,
+  ): (error: string | null) => void {
+    if (currentCommandId() || operation === 'pvc-swap') return () => undefined;
+    const startedAt = new Date();
+    const by = currentUserId();
+    return (error) => {
+      const bell = this.moduleRef?.get(InboxBellService, { strict: false });
+      for (const note of rolloutNotes(app, by, operation, startedAt, error)) {
+        void bell?.send(note);
+      }
+    };
   }
 
   /**
@@ -983,6 +1041,7 @@ export class AppManagementService {
         pods,
       ),
       replicasRefusal: databaseHaReplicasRefusal(app.databaseHa),
+      fixedCountRefusal: fixedCountRefusal(app),
       refused:
         (replicas.ready ?? 0) < (replicas.desired ?? 0)
           ? this.quotaRefusalOn(detail?.conditions)

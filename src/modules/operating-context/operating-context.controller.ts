@@ -130,6 +130,7 @@ export class OperatingContextController {
     action: 'POST /operating-context',
     sentence: 'write a new operating-context note',
     clause: reachClauseOf,
+    outcome: 'returned',
   })
   @ApiOperation({ summary: 'Write a note at a level you cover' })
   create(@Req() req: Request, @Body() dto: WriteContextEntryDto) {
@@ -142,6 +143,7 @@ export class OperatingContextController {
     action: 'PATCH /operating-context/:id',
     bind: ['id'],
     sentence: 'reword operating-context note {id}',
+    outcome: 'returned',
   })
   @ApiOperation({ summary: 'Reword a note. Its level never moves.' })
   edit(
@@ -158,6 +160,7 @@ export class OperatingContextController {
     action: 'POST /operating-context/:id/confirm',
     bind: ['id'],
     sentence: 'confirm operating-context note {id} is still true',
+    outcome: 'returned',
   })
   @ApiOperation({ summary: 'Put your name to an attested note again' })
   confirm(@Req() req: Request, @Param('id') id: string) {
@@ -170,6 +173,7 @@ export class OperatingContextController {
     action: 'DELETE /operating-context/:id',
     bind: ['id'],
     sentence: 'retire operating-context note {id}',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: 'Retire a note. It is archived, never deleted.',

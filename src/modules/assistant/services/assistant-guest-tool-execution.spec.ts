@@ -159,8 +159,12 @@ describe('a guest resuming a conversation it wrote itself', () => {
         'identity_user_invite_resend',
         'identity_users_list',
         'log_sources',
+        'operator_list',
+        'operator_runs',
         'template_get',
         'topology_get',
+        'workspace_jobs',
+        'workspace_list',
       ].sort((a, b) => a.localeCompare(b)),
     );
   });

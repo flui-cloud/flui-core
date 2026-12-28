@@ -14,6 +14,7 @@ import {
   renderGrantMail,
 } from './access-mail.template';
 import { requestLapsesAt } from '../utils/access-request-limits';
+import { InboxBellService } from '../../inbox/inbox-bell.service';
 import { formatUtc } from '../../mail/utils/notice-mail.layout';
 
 const DAY_MS = 86_400_000;
@@ -150,9 +151,11 @@ export class GrantNoticeService {
     return this.alert(to, {
       id: `access-grant:${grant.id}`,
       kind: kind === 'expired' ? 'resolved' : 'fired',
-      alertname: 'FluiTemporaryAccess',
+      title: 'Temporary access',
       severity: kind === 'granted' ? 'info' : 'warning',
       summary,
+      notice: true,
+      link: '/management/access/temporary',
     });
   }
 
@@ -192,9 +195,14 @@ export class GrantNoticeService {
       await this.alert(admins, {
         id: `access-request:${request.id}`,
         kind: 'fired',
-        alertname: 'FluiAccessRequest',
+        title: 'Access request',
         severity: 'warning',
         summary,
+        link: `/management/access/temporary?request=${request.id}`,
+        linkLabel: 'Answer',
+        startsAt: request.createdAt,
+        waitsUntil: requestLapsesAt(request.createdAt),
+        needs: [],
       });
       await this.send(
         admins.map((u) => u.email).filter((e): e is string => !!e),
@@ -213,29 +221,69 @@ export class GrantNoticeService {
     }
   }
 
+  /** One answer closes the question for everyone it was put to, and tells whoever asked. */
+  async answered(request: AccessRequestEntity): Promise<void> {
+    try {
+      const admins = await this.users.find({
+        where: { isAdmin: true },
+        select: { id: true },
+      });
+      const link = `/management/access/temporary?request=${request.id}`;
+      const outcome = `The access ${request.requesterEmail} asked for on ${request.scopeLabel} was ${request.status}.`;
+      await this.alert(admins, {
+        id: `access-request:${request.id}`,
+        kind: 'resolved',
+        title: 'Access request',
+        severity: 'info',
+        summary: outcome,
+        link,
+        startsAt: request.createdAt,
+        waitsUntil: requestLapsesAt(request.createdAt),
+        needs: [],
+      });
+      if (request.status === 'withdrawn') return;
+      const asker = await this.users.findOne({
+        where: { email: request.requesterEmail },
+        select: { id: true },
+      });
+      if (!asker) return;
+      await this.alert([asker], {
+        id: `access-answer:${request.id}`,
+        kind: 'fired',
+        title: `Access ${request.status}`,
+        severity: 'info',
+        summary: outcome,
+        link,
+        notice: true,
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Answer to access request ${request.id} not told: ${(error as Error).message}`,
+      );
+    }
+  }
+
   private async alert(
     to: Array<{ id: string }>,
     event: {
       id: string;
       kind: 'fired' | 'resolved';
-      alertname: string;
+      title: string;
       severity: 'info' | 'warning';
       summary: string;
+      link: string;
+      linkLabel?: string;
+      notice?: boolean;
+      startsAt?: Date;
+      waitsUntil?: Date;
+      needs?: string[];
     },
   ): Promise<void> {
-    const { UserEventsGateway } = await import(
-      '../../auth/gateway/user-events.gateway'
+    const bell = this.moduleRef?.get(InboxBellService, { strict: false });
+    await bell?.ring(
+      to.map((u) => u.id),
+      { ...event, startsAt: event.startsAt ?? new Date() },
     );
-    const gateway = this.moduleRef?.get(UserEventsGateway, { strict: false });
-    if (!gateway) return;
-    for (const user of to) {
-      gateway.emitAlert(user.id, {
-        ...event,
-        applicationId: null,
-        applicationSlug: null,
-        startsAt: new Date().toISOString(),
-      });
-    }
   }
 
   private async send(

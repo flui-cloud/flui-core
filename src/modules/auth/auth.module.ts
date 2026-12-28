@@ -17,6 +17,8 @@ import { JwtStrategy } from './strategies/jwt.strategy';
 import { LocalJwtStrategy } from './strategies/local-jwt.strategy';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { AdminGuard } from './guards/admin.guard';
+import { WsAuthModule } from './ws-auth.module';
+import { WebSessionController } from './controllers/web-session.controller';
 import { AuthController } from './controllers/auth.controller';
 import { ApiKeysController } from './controllers/api-keys.controller';
 import { AgentSkillController } from './controllers/agent-skill.controller';
@@ -75,6 +77,7 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
   imports: [
     ConfigModule,
     MailModule,
+    WsAuthModule,
     SandboxGateModule,
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60000, limit: 100 }],
@@ -159,6 +162,7 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
   ],
   controllers: [
     AuthController,
+    WebSessionController,
     BootstrapAdminController,
     ApiKeysController,
     AgentSkillController,

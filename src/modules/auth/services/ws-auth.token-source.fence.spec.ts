@@ -27,6 +27,8 @@ function build() {
     {} as never,
     apiKeyStrategy as never,
     {} as never,
+    {} as never,
+    {} as never,
   );
   return { service, apiKeyStrategy };
 }

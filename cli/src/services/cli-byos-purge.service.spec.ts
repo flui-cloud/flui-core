@@ -24,6 +24,14 @@ describe('the BYOS purge script', () => {
     expect(s).not.toContain('rm -rf /etc/wireguard');
   });
 
+  it('takes off the rule that keeps pods apart, after what puts it back', () => {
+    const s = script();
+    expect(s).toContain('flui-server-isolation.timer');
+    expect(s.indexOf('for u in flui-server-isolation.timer')).toBeLessThan(
+      s.indexOf('-D PREROUTING -i cni0 -j DROP'),
+    );
+  });
+
   it('clears the K3s node password', () => {
     // A fresh install mints a different one and k3s refuses it.
     expect(script()).toContain('/etc/rancher/node');

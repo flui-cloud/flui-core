@@ -8,7 +8,7 @@ export interface InfrastructureAlert {
   ends_at: string | null;
 }
 
-const when = (iso: string | null): string => {
+export const when = (iso?: string | null): string => {
   if (!iso) return '-';
   const d = new Date(iso);
   return Number.isNaN(d.getTime())

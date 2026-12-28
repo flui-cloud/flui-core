@@ -1,0 +1,158 @@
+#!/usr/bin/python3 -I
+"""What is running here, as one line of JSON. Names only, never arguments.
+
+  workspace-state                 only looks
+  workspace-state keep <ref>...   first ends the terminals nobody holds any more
+"""
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+
+TMUX = {"tmux: server", "tmux: client", "tmux"}
+SHELLS = {"bash", "sh", "zsh", "fish", "dash"}
+# What Flui itself runs from outside to look in: not something being done here.
+TERMINALS = "/tmp/workspace-terminals"
+# A program that writes nothing for this long is taken to wait for somebody.
+QUIET_SECONDS = 15
+LOOKS = {"workspace-client", "workspace-folders", "workspace-flui", "workspace-state"}
+
+
+def processes():
+    found = {}
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat") as f:
+                raw = f.read()
+        except OSError:
+            continue
+        name = raw[raw.index("(") + 1 : raw.rindex(")")]
+        rest = raw[raw.rindex(")") + 2 :].split()
+        found[int(entry)] = {
+            "name": name,
+            "state": rest[0],
+            "parent": int(rest[1]),
+            "session": int(rest[3]),
+        }
+    return found
+
+
+def arguments(pid):
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return [p.decode("utf-8", "replace") for p in f.read().split(b"\0") if p]
+    except OSError:
+        return []
+
+
+def looks(all_):
+    """Entered from outside, so no parent here, and everything started by it."""
+    found = {
+        pid
+        for pid, v in all_.items()
+        if v["parent"] == 0
+        and pid != 1
+        and any(os.path.basename(a) in LOOKS for a in arguments(pid)[:3])
+    }
+    grown = True
+    while grown:
+        more = {p for p, v in all_.items() if v["parent"] in found} - found
+        found |= more
+        grown = bool(more)
+    return found
+
+
+def shown_name(pid, name):
+    """An interpreter says little: the program it runs says more."""
+    if name not in {"node", "python3", "python", "MainThread"}:
+        return name
+    for part in arguments(pid)[1:]:
+        if not part.startswith("-"):
+            return os.path.basename(part)[:40] if part.startswith("/") else name
+    return name
+
+
+def state_of(program, wrote):
+    if not program or program in SHELLS:
+        return "idle"
+    quiet = time.time() - int(wrote) if wrote.isdigit() else 0
+    return "waiting" if quiet >= QUIET_SECONDS else "working"
+
+
+def end_left_behind(held):
+    """A page that vanished leaves its end of the terminal running, one for each time."""
+    try:
+        found = os.listdir(TERMINALS)
+    except OSError:
+        return
+    all_ = processes()
+    for name in found:
+        if name.split(".")[0] in held:
+            continue
+        path = os.path.join(TERMINALS, name)
+        try:
+            if time.time() - os.path.getmtime(path) < 120:
+                continue
+            with open(path) as f:
+                pid = int(f.read(16))
+            if pid in all_ and all_[pid]["parent"] == 0 and all_[pid]["name"].startswith("tmux"):
+                os.kill(pid, signal.SIGKILL)
+            os.unlink(path)
+        except (OSError, ValueError):
+            continue
+
+
+def main():
+    if sys.argv[1:2] == ["keep"]:
+        end_left_behind(sys.argv[2:])
+    all_ = processes()
+    mine = looks(all_)
+    pid = os.getpid()
+    while pid in all_:
+        mine.add(pid)
+        pid = all_[pid]["parent"]
+    keeper = {p for p, v in all_.items() if v["session"] == 1 or p == 1}
+    parents = {v["parent"] for v in all_.values() if v["state"] != "Z"}
+    servers = {p for p, v in all_.items() if v["name"] == "tmux: server"}
+
+    busy = []
+    for pid, v in sorted(all_.items()):
+        if pid in mine or pid in keeper or v["name"] in TMUX or v["state"] == "Z":
+            continue
+        idle_shell = (
+            v["name"] in SHELLS
+            and v["parent"] in servers
+            and pid not in parents
+            and v["state"] == "S"
+        )
+        if idle_shell:
+            continue
+        if v["name"] in SHELLS and v["parent"] in servers and pid in parents:
+            continue
+        busy.append(shown_name(pid, v["name"]))
+
+    terminals = []
+    listed = subprocess.run(
+        [
+            "/usr/bin/tmux",
+            "list-sessions",
+            "-F",
+            "#{session_name}\t#{session_attached}\t#{pane_current_command}\t#{window_activity}",
+        ],
+        capture_output=True,
+        text=True,
+    )
+    for line in listed.stdout.splitlines():
+        name, attached, program, wrote = (line.split("\t") + ["", "", ""])[:4]
+        terminals.append(
+            {"name": name, "attached": attached != "0", "state": state_of(program, wrote)}
+        )
+
+    print(json.dumps({"busy": sorted(set(busy))[:20], "terminals": terminals}))
+
+
+main()

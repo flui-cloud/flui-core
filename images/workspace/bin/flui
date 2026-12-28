@@ -1,0 +1,6 @@
+#!/bin/bash
+# The Flui CLI with this Workspace's own key, read here so that no other
+# program finds it in its environment.
+file="$HOME/.flui-workspace/flui"
+[ -r "$file" ] && [ -z "${FLUI_API_KEY:-}" ] && . "$file"
+exec /usr/local/bin/flui "$@"

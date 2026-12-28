@@ -19,6 +19,7 @@ export interface EgressPolicy {
 
 export const EGRESS_POLICY_NAME = 'flui-egress';
 export const SANDBOX_LABEL = 'flui.cloud/sandbox';
+export const WORKSPACE_LABEL = 'flui.cloud/workspace';
 
 /** Platform namespaces carry this label from the installer and are never fenced. */
 export function isSystemNamespace(

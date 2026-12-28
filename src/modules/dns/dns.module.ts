@@ -43,6 +43,8 @@ import { ClusterDnsCleanupService } from './services/cluster-dns-cleanup.service
 import { EndpointModeResolverService } from './services/endpoint-mode-resolver.service';
 import { EndpointHostGuardService } from './services/endpoint-host-guard.service';
 import { SystemHostnamesService } from './services/system-hostnames.service';
+import { ISSUER_PROBE } from '../action-cycle/commands/outcome-probe';
+import { IssuerReadyProbe } from './issuer.outcome';
 import { EndpointBridgeService } from './services/endpoint-bridge.service';
 import { TenancySubdomainService } from './services/tenancy-subdomain.service';
 import { SandboxSubdomainService } from './services/sandbox-subdomain.service';
@@ -126,6 +128,8 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
     AcmeResolversService,
     CertificateStatusScheduler,
     EndpointBridgeService,
+    IssuerReadyProbe,
+    { provide: ISSUER_PROBE, useExisting: IssuerReadyProbe },
   ],
   controllers: [
     DnsZoneController,

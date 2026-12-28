@@ -25,6 +25,11 @@ import {
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
 import { AdminGuard } from '../guards/admin.guard';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
+import {
+  RequestWithWebSession,
+  currentSession,
+} from '../web-session/web-session.middleware';
+import { WebSessionService } from '../web-session/web-session.service';
 import { LocalAuthService } from '../services/local-auth.service';
 import { LoginDto, LoginResponseDto } from '../dto/login.dto';
 import { RefreshTokenDto, RefreshResponseDto } from '../dto/refresh-token.dto';
@@ -59,6 +64,7 @@ export class AuthController {
     private readonly profileSync: OidcProfileSyncService,
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
+    private readonly webSessions: WebSessionService,
   ) {}
 
   private get isLocalMode(): boolean {
@@ -172,7 +178,7 @@ export class AuthController {
   })
   @ApiUnauthorizedResponse({ description: 'Current password incorrect' })
   async changePassword(
-    @Request() req: { user: AuthenticatedUser },
+    @Request() req: RequestWithWebSession & { user: AuthenticatedUser },
     @Body() dto: ChangePasswordDto,
   ): Promise<{ success: boolean }> {
     if (!this.isLocalMode) {
@@ -181,6 +187,10 @@ export class AuthController {
       );
     }
     await this.localAuthService.changePassword(req.user.userId, dto);
+    await this.webSessions.end(
+      { userId: req.user.userId, except: currentSession(req) },
+      'password-changed',
+    );
     return { success: true };
   }
 

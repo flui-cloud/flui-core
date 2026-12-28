@@ -89,6 +89,35 @@ export class PlatformComponentsService {
     return this.buildComponentStatus(kubeconfig, definition);
   }
 
+  /** The parts of a component that can be restarted, as the cluster has them; null for one that is missing. */
+  async readWorkloads(
+    clusterId: string,
+    componentKey: string,
+  ): Promise<{ id: string; kind: string; resource: any }[]> {
+    const { cluster, kubeconfig } =
+      await this.resolveClusterAndKubeconfig(clusterId);
+    const definition = this.getComponentDefinition(
+      componentKey,
+      cluster.clusterType,
+      await this.readAuthMode(kubeconfig),
+      !!(await this.authzInstallRepo.findRunningForCluster(clusterId)),
+    );
+    return Promise.all(
+      definition.resources
+        .filter(({ workload }) => workload)
+        .map(async ({ kind, name, namespace }) => ({
+          id: `${kind}/${name}`,
+          kind,
+          resource: await this.kubernetesService.getResource(
+            kubeconfig,
+            kind,
+            name,
+            namespace,
+          ),
+        })),
+    );
+  }
+
   async redeployComponent(
     clusterId: string,
     componentKey: string,

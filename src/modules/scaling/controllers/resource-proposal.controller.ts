@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  Body,
   ConflictException,
   Controller,
   Get,
@@ -11,6 +13,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiOperation,
   ApiParam,
   ApiResponse,
@@ -27,6 +30,10 @@ import { ResourceProposalResponseDto } from '../dto/resource-proposal.dto';
 import { ResourceProposalService } from '../services/resource-proposal.service';
 import { MaintenanceService } from '../../infrastructure/maintenance/maintenance.service';
 import { DeferredActionDto } from '../../infrastructure/maintenance/maintenance.dto';
+import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import { UpdateResourcesDto } from '../../applications/dto/app-management.dto';
+import { resourcesClause } from '../../applications/utils/action-clauses';
+import { actorFromRequest } from '../../auth/utils/actor.util';
 import { byOf } from '../../infrastructure/scaling/scaling-actor';
 
 @ApiTags('Application Management')
@@ -57,24 +64,45 @@ export class ResourceProposalController {
 
   @Post('apply')
   @AppAction(IAM_PERMISSION.APP_WRITE)
+  @ActionCycle({
+    action: 'POST /applications/:appId/resources/proposal/apply',
+    bind: ['appId'],
+    sentence: 'give application {appId} the memory Flui proposes for it',
+    clause: resourcesClause,
+    consequence:
+      'Its copies are replaced to take the new amounts. With a single copy it can stop answering for a moment.',
+    outcome: 'resources',
+  })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Apply the memory change Flui proposes',
     description:
-      'Recomputes the proposal and applies it as it stands now, recording who applied it and why. The pods are replaced. Refused when nothing asks for a change any more, or when the values would be refused.',
+      'Recomputes the proposal and applies it as it stands now, recording who applied it and why. The pods are replaced. Refused when nothing asks for a change any more, or when the values would be refused. Send the `requests` and `limits` that were shown to have it refused when the proposal changed since; an agent has to.',
   })
   @ApiParam({ name: 'appId', description: 'Application ID' })
   @ApiResponse({ status: 200, type: ResourceProposalResponseDto })
-  @ApiResponse({ status: 409, description: 'Nothing to apply' })
+  @ApiBody({ type: UpdateResourcesDto, required: false })
+  @ApiResponse({
+    status: 409,
+    description: 'Nothing to apply, or no longer what was shown',
+  })
   apply(
     @Param('appId') appId: string,
     @Req() req: Request,
+    @Body() shown?: UpdateResourcesDto,
   ): Promise<ResourceProposalResponseDto> {
     const user = req.user as AuthenticatedUser | undefined;
-    return this.proposals.apply(appId, {
-      id: user?.userId,
-      name: user?.email,
-    });
+    const named = !!(shown?.requests || shown?.limits);
+    if (!named && actorFromRequest(req).kind === 'agent') {
+      throw new BadRequestException(
+        'Send the requests and limits the proposal shows, so that a person can read them.',
+      );
+    }
+    return this.proposals.apply(
+      appId,
+      { id: user?.userId, name: user?.email },
+      named ? shown : undefined,
+    );
   }
 
   @Post('defer')

@@ -59,8 +59,14 @@ export class HttpExceptionFilter implements ExceptionFilter {
       'offersAlways',
       'estimateRef',
       'consequence',
+      'nameToType',
       'decideUrl',
       'expiresAt',
+      'commandStatus',
+      'commandReason',
+      'operationId',
+      'running',
+      'jobs',
       // A refused volume copy: what was found on the disk, how many processes
       // were writing, and which overrides exist. The client builds its own
       // prompt from these — the dashboard a two-choice modal, the CLI the

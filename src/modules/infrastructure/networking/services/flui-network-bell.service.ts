@@ -3,7 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { UserEntity } from '../../../auth/entities/user.entity';
-import { UserEventsGateway } from '../../../auth/gateway/user-events.gateway';
+import { InboxBellService } from '../../../inbox/inbox-bell.service';
 import { ClusterEntity } from '../../clusters/entities/cluster.entity';
 import { HandshakeTransition } from './wireguard-peer.service';
 
@@ -29,8 +29,8 @@ export class FluiNetworkBellService {
   async ring(transitions: HandshakeTransition[]): Promise<void> {
     if (!transitions.length) return;
     try {
-      const gateway = this.moduleRef?.get(UserEventsGateway, { strict: false });
-      if (!gateway) return;
+      const bell = this.moduleRef?.get(InboxBellService, { strict: false });
+      if (!bell) return;
       const ids = [...new Set(transitions.map((t) => t.peer.clusterId))];
       const names = new Map(
         (
@@ -50,18 +50,18 @@ export class FluiNetworkBellService {
           t.kind === 'went-quiet'
             ? `${cluster} (${t.peer.managementIp}) stopped answering on the Flui network. Flui is repairing it; until then it cannot be managed over the tunnel.`
             : `${cluster} (${t.peer.managementIp}) is answering on the Flui network again.`;
-        for (const admin of admins) {
-          gateway.emitAlert(admin.id, {
+        await bell.ring(
+          admins.map((a) => a.id),
+          {
             id: `flui-network:${t.peer.id}`,
             kind: t.kind === 'went-quiet' ? 'fired' : 'resolved',
-            alertname: QUIET_ALERT,
+            title: QUIET_ALERT,
             severity: 'warning',
             summary,
-            applicationId: null,
-            applicationSlug: null,
-            startsAt: new Date().toISOString(),
-          });
-        }
+            startsAt: new Date(),
+            needs: [],
+          },
+        );
       }
     } catch (err) {
       this.logger.warn(

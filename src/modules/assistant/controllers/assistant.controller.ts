@@ -27,7 +27,10 @@ import { InferenceProviderException } from '../services/inference-error.util';
 import { ChatCompletionRequestDto } from '../dto/chat-completion-request.dto';
 import { AgentRequestDto } from '../dto/agent-request.dto';
 import { AssistantRecommendationsDto } from '../dto/assistant-recommendations.dto';
-import { AgentStreamEvent } from '../interfaces/agent-events';
+import { AgentResult } from '../interfaces/agent';
+import { AgentEmitter, AgentStreamEvent } from '../interfaces/agent-events';
+import { AssistantConversationsService } from '../services/assistant-conversations.service';
+import { personOnly } from '../services/conversation-person.util';
 import { credentialFromRequest } from '../../mcp/services/mcp-api.client';
 import { actorFromRequest } from '../../auth/utils/actor.util';
 import { AssistantInferenceService } from '../services/assistant-inference.service';
@@ -47,6 +50,7 @@ export class AssistantController {
     private readonly recommendations: AssistantRecommendationsService,
     private readonly config: ConfigService,
     private readonly inference: AssistantInferenceService,
+    private readonly conversations: AssistantConversationsService,
   ) {}
 
   @Get('info')
@@ -124,13 +128,25 @@ export class AssistantController {
     @Request() req: AuthenticatedRequest,
     @Body() dto: AgentRequestDto,
   ) {
-    return this.agent.run(
-      req.user,
-      dto,
-      undefined,
-      credentialFromRequest(req),
-      actorFromRequest(req),
-    );
+    return this.answer(req, dto);
+  }
+
+  private answer(
+    req: AuthenticatedRequest,
+    dto: AgentRequestDto,
+    emit?: AgentEmitter,
+  ): Promise<AgentResult> {
+    const run = (turn: AgentRequestDto) =>
+      this.agent.run(
+        req.user,
+        turn,
+        emit,
+        credentialFromRequest(req),
+        actorFromRequest(req),
+      );
+    return dto.conversationId
+      ? this.conversations.turn(personOnly(req), dto, run)
+      : run(dto);
   }
 
   @Post('agent/stream')
@@ -155,13 +171,7 @@ export class AssistantController {
       res.write(`data: ${JSON.stringify(event)}\n\n`);
 
     try {
-      const result = await this.agent.run(
-        req.user,
-        dto,
-        send,
-        credentialFromRequest(req),
-        actorFromRequest(req),
-      );
+      const result = await this.answer(req, dto, send);
       send({ type: 'done', result });
     } catch (error) {
       if (error instanceof InferenceProviderException) {

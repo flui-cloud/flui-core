@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  Body,
   ConflictException,
   Controller,
   Get,
@@ -8,10 +10,12 @@ import {
   ParseIntPipe,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiBody,
   ApiOperation,
   ApiQuery,
   ApiTags,
@@ -23,6 +27,11 @@ import { CrashDiagnosisStatusFilter } from '../enums/crash-diagnosis-status-filt
 import { AppAccessGuard } from '../../applications/guards/app-access.guard';
 import { AppManagementService } from '../../applications/services/app-management.service';
 import { UpdateResourcesDto } from '../../applications/dto/app-management.dto';
+import type { Request } from 'express';
+import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import { resourcesClause } from '../../applications/utils/action-clauses';
+import { actorFromRequest } from '../../auth/utils/actor.util';
+import { assertSameAmounts } from '../utils/same-amounts.util';
 import { SuggestedActionType } from '../enums/suggested-action-type.enum';
 import { OpenOnShowcase } from '../../iam/decorators/open-on-showcase.decorator';
 import { DataDoor } from '../../iam/decorators/data-door.decorator';
@@ -117,14 +126,26 @@ export class CrashDiagnosesController {
    * they go through the same change as editing the resources by hand.
    */
   @Post(':diagnosisId/apply')
+  @ActionCycle({
+    action: 'POST /applications/:id/crash-diagnoses/:diagnosisId/apply',
+    bind: ['id', 'diagnosisId'],
+    sentence: 'give application {id} the memory its last stop asks for',
+    clause: resourcesClause,
+    consequence:
+      'Its copies are replaced to take the new amounts. With a single copy it can stop answering for a moment.',
+    outcome: 'resources',
+  })
+  @ApiBody({ type: UpdateResourcesDto, required: false })
   @ApiOperation({
     summary: 'Apply the change a crash diagnosis proposes',
     description:
-      'Applies the resource change a diagnosis proposes (today: a higher memory limit after an out-of-memory kill) and marks the diagnosis resolved. Refused when the diagnosis proposes nothing Flui can apply, or was already resolved.',
+      'Applies the resource change a diagnosis proposes (today: a higher memory limit after an out-of-memory kill) and marks the diagnosis resolved. Refused when the diagnosis proposes nothing Flui can apply, or was already resolved. An agent sends the `requests` and `limits` that were shown, and they have to be the ones applied.',
   })
   async apply(
     @Param('id') applicationId: string,
     @Param('diagnosisId') id: string,
+    @Req() req: Request,
+    @Body() shown?: UpdateResourcesDto,
   ): Promise<CrashDiagnosisDto> {
     const entry = await this.crashDiagnosesRepository.findById(id);
     if (entry?.applicationId !== applicationId) {
@@ -139,6 +160,13 @@ export class CrashDiagnosesController {
     if (action?.type !== SuggestedActionType.RESOURCES || !action.payload) {
       throw new ConflictException(
         'This diagnosis proposes nothing Flui can apply. Its suggested action says what to do by hand.',
+      );
+    }
+    if (shown?.requests || shown?.limits) {
+      assertSameAmounts(shown, action.payload as UpdateResourcesDto);
+    } else if (actorFromRequest(req).kind === 'agent') {
+      throw new BadRequestException(
+        'Send the requests and limits the diagnosis proposes, so that a person can read them.',
       );
     }
     await this.appManagement.updateResources(

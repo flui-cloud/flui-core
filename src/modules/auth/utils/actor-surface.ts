@@ -22,9 +22,9 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
  * product by calling the API over loopback HTTP, and only the credential was
  * forwarded. This carries the surface across that hop.
  */
-export type AgentSurface = 'mcp' | 'assistant';
+export type AgentSurface = 'mcp' | 'assistant' | 'operator';
 
-const SURFACES = new Set<string>(['mcp', 'assistant']);
+const SURFACES = new Set<string>(['mcp', 'assistant', 'operator']);
 
 /** Where the surface rides. Lower-case: Node normalises inbound header names. */
 export const AGENT_SURFACE_HEADER = 'x-flui-agent-surface';

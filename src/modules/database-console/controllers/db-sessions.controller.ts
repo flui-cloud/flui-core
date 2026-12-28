@@ -70,6 +70,7 @@ export class DbSessionsController {
     sentence: 'cancel the query running in session {pid} of database {id}',
     consequence:
       'The statement stops with an error in the application that sent it. The connection stays open.',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: 'Cancel the statement a session is running',
@@ -101,6 +102,7 @@ export class DbSessionsController {
     sentence: 'close session {pid} of database {id}',
     consequence:
       'The connection is closed and its open transaction, if any, is rolled back. The application has to reconnect.',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: 'Close a session',

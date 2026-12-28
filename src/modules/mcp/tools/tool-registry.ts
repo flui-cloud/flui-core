@@ -23,8 +23,13 @@ import { IAM_TOOLS } from './iam.tools';
 import { OPERATING_CONTEXT_TOOLS } from './operating-context.tools';
 import { SELF_SERVICE_TOOLS } from './self-service.tools';
 import { INFRASTRUCTURE_OPERATION_TOOLS } from './infrastructure-operations.tools';
+import { SERVER_ISOLATION_TOOLS } from './server-isolation.tools';
 import { SCALING_TOOLS } from './scaling.tools';
 import { TOPOLOGY_TOOLS } from './topology.tools';
+import { REQUEST_TOOLS } from './request.tools';
+import { INBOX_TOOLS } from './inbox.tools';
+import { OPERATOR_TOOLS } from './operator.tools';
+import { WORKSPACE_TOOLS } from './workspace.tools';
 import { PLATFORM_UPDATE_TOOLS } from './platform-update.tools';
 
 /**
@@ -39,11 +44,16 @@ export const ALL_TOOLS: ToolDef[] = [
   // instructions before the specific notes.
   ...ONBOARDING_TOOLS,
   ...OPERATING_CONTEXT_TOOLS,
+  ...REQUEST_TOOLS,
+  ...INBOX_TOOLS,
+  ...OPERATOR_TOOLS,
+  ...WORKSPACE_TOOLS,
   ...CATALOG_TOOLS,
   ...SPEC_TOOLS,
   ...INFRASTRUCTURE_TOOLS,
   ...TOPOLOGY_TOOLS,
   ...INFRASTRUCTURE_OPERATION_TOOLS,
+  ...SERVER_ISOLATION_TOOLS,
   ...SCALING_TOOLS,
   ...PLATFORM_UPDATE_TOOLS,
   ...DNS_TOOLS,

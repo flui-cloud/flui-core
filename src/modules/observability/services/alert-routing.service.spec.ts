@@ -13,6 +13,7 @@ jest.mock('axios', () => {
 });
 
 import axios from 'axios';
+import { InboxBellService } from '../../inbox/inbox-bell.service';
 import { createHmac, randomBytes } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
 import { guardedRequest } from '../../../common/net/egress-guard';
@@ -65,9 +66,8 @@ function build(
   rows: AlertDestinationEntity[] = [],
   env: Record<string, string> = {},
 ) {
-  const emitAlert = jest.fn();
+  const ring = jest.fn();
   const gateway = {
-    emitAlert,
     connectedUsers: jest
       .fn()
       .mockResolvedValue([
@@ -76,8 +76,13 @@ function build(
         { userId: 'maintainer-1' },
       ]),
   } as unknown as UserEventsGateway;
-  const moduleRef = { get: jest.fn().mockReturnValue(gateway) };
+  const moduleRef = {
+    get: jest.fn((token: unknown) =>
+      token === InboxBellService ? { ring } : gateway,
+    ),
+  };
   const audience = {
+    recipients: jest.fn().mockResolvedValue(['admin-1', 'away-1']),
     mayHear: jest.fn(
       async (u: { userId: string }) => !u.userId.startsWith('guest'),
     ),
@@ -102,7 +107,7 @@ function build(
     encryption as never,
     moduleRef as never,
   );
-  return { service, emitAlert, audience, destinations, mail };
+  return { service, ring, audience, destinations, mail };
 }
 
 beforeEach(() => {
@@ -112,31 +117,34 @@ beforeEach(() => {
 
 describe('AlertRoutingService — the bell', () => {
   it('rings the owner of an application alert, and nobody else', async () => {
-    const { service, emitAlert } = build();
+    const { service, ring } = build();
     await service.deliver(
       'fired',
       event({ applicationId: 'a1', applicationSlug: 'shop' }),
       { ownerUserId: 'owner-1' },
     );
-    expect(emitAlert.mock.calls.map((c) => c[0])).toEqual(['owner-1']);
+    expect(ring.mock.calls[0][0]).toEqual(['owner-1']);
+    expect(ring.mock.calls[0][1].needs).toBeNull();
   });
 
-  it('rings whoever is signed in and runs the installation for an alert nobody owns, and no guest', async () => {
-    const { service, emitAlert, audience } = build();
+  it('rings whoever runs the installation for an alert nobody owns, signed in or not, and no guest', async () => {
+    const { service, ring, audience } = build();
     await service.deliver('fired', event(), { ownerUserId: null });
-    expect(emitAlert.mock.calls.map((c) => c[0])).toEqual([
+    expect(ring.mock.calls[0][0]).toEqual([
       'admin-1',
+      'away-1',
       'maintainer-1',
     ]);
     expect(audience.mayHear).toHaveBeenCalledWith(
       { userId: 'guest-1' },
       'FluiNodeDown',
     );
-    expect(emitAlert.mock.calls[0][1]).toEqual(
+    expect(ring.mock.calls[0][1]).toEqual(
       expect.objectContaining({
         kind: 'fired',
-        alertname: 'FluiNodeDown',
+        title: 'FluiNodeDown',
         applicationId: null,
+        needs: ['cluster:manage'],
       }),
     );
   });
@@ -319,11 +327,11 @@ describe('AlertRoutingService — webhooks', () => {
 
   it('never throws when a destination fails, and records why', async () => {
     posted.mockRejectedValue(new Error('connect ECONNREFUSED'));
-    const { service, destinations, emitAlert } = build([destination()]);
+    const { service, destinations, ring } = build([destination()]);
     await expect(
       service.deliver('fired', event(), { ownerUserId: null }),
     ).resolves.toBeUndefined();
-    expect(emitAlert).toHaveBeenCalled();
+    expect(ring).toHaveBeenCalled();
     expect(destinations.update).toHaveBeenCalledWith(
       'd1',
       expect.objectContaining({

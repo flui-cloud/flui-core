@@ -65,6 +65,7 @@ import {
 import { WorkflowGeneratorService } from './workflow-generator.service';
 import { RepoMapService } from './repo-map.service';
 import type { RepositoryMapResponseDto } from '../dto/repository-map.dto';
+import { EFFECT } from '../../action-cycle/commands/command.core';
 import {
   AppliedUnitDto,
   RepositoryApplyResponseDto,
@@ -738,6 +739,7 @@ export class RepoApplyService {
       {
         statusCode: status,
         error: 'ApplyLeftApplicationsBehind',
+        effect: EFFECT.PARTLY,
         message,
         branch: ctx.head,
         branchDeleted: ctx.branchDeleted,

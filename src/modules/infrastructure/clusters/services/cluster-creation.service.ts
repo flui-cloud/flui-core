@@ -236,7 +236,11 @@ export class ClusterCreationService {
         dto.provider !== CloudProvider.BYOS &&
         dto.sharedStorageEnabled !== false,
       sharedStorageVolumeSizeGb: dto.sharedStorageVolumeSizeGb ?? 20,
-      metadata: { ...metadata, ...ha.clusterMetadata },
+      metadata: {
+        ...metadata,
+        ...ha.clusterMetadata,
+        serverIsolation: 'on',
+      },
     });
 
     const savedCluster = await this.clusterRepository.save(cluster);

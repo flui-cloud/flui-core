@@ -24,6 +24,7 @@ import {
   UpdateScheduledJobDto,
 } from '../dto/scheduled-job.dto';
 import { describeRunFailure } from '../utils/run-failure.util';
+import { EndedRun, endedRunsOf } from '../utils/ended-runs.util';
 import {
   SCHEDULED_JOB_LABEL,
   recordToDto,
@@ -228,6 +229,18 @@ export class ScheduledJobsService {
       runs.push(run);
     }
     return runs.sort((a, b) => runStartMs(b) - runStartMs(a));
+  }
+
+  /** The runs of every schedule of an application that have ended for good, newest first. */
+  async endedRuns(appId: string): Promise<EndedRun[]> {
+    const { app, kubeconfig } = await this.resolveAppAndKubeconfig(appId);
+    const jobs = await this.kubernetesService.listResources(
+      kubeconfig,
+      'Job',
+      app.k8sNamespace,
+      `flui-app-id=${app.id},${RESOURCE_LABEL}=scheduled-job`,
+    );
+    return endedRunsOf(jobs);
   }
 
   /** Why one run failed, or null when it did not. */

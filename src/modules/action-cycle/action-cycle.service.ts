@@ -1,5 +1,8 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -7,18 +10,16 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Not, Repository } from 'typeorm';
+import { In, IsNull, Not, Repository } from 'typeorm';
 import { ActionProposalEntity } from './entities/action-proposal.entity';
 import { AgentConcessionEntity } from './entities/agent-concession.entity';
+import { AgentCommandEntity } from './entities/agent-command.entity';
 import {
-  ACTION_PROPOSAL_CODE,
-  ACTION_PROPOSAL_DENIED_CODE,
   ActionBinding,
   PROPOSAL_DECISION,
   PROPOSAL_STATUS,
   PROPOSAL_TTL_MS,
   ProposalDecision,
-  ProposalStatus,
   argsDigest,
   asksEveryTime,
   bindingOf,
@@ -26,15 +27,41 @@ import {
   concessionCovers,
   dashboardBaseUrl,
   isProposalLive,
+  nameToType,
   proposalDecisionUrl,
   renderRoute,
 } from './action-cycle.core';
+import {
+  commandRefusal,
+  denied,
+  expectedName,
+  waiting,
+} from './action-cycle.answers';
 import { ActionCycleDecl } from './action-cycle.decorator';
-import { ActionSubjectNames } from './action-subject-names';
+import { ActionSubjectNames, withNameOf } from './action-subject-names';
 import {
   InfrastructureOperationEntity,
   OperationStatus,
 } from '../infrastructure/servers/entities/infrastructure-operations.entity';
+import { ActionCycleEvents } from './commands/action-cycle.events';
+import {
+  COMMAND_CODE,
+  COMMAND_STATUS,
+  CONSENT_TTL_MS,
+  CommandArguments,
+  CommandRequester,
+  DENIAL_STANDS_MS,
+  RESULT_KEPT_MS,
+  isTerminal,
+  movedSince,
+  shownParameters,
+} from './commands/command.core';
+import { CommandCatalogService } from './commands/command-catalog.service';
+import type { ReplayedResult } from './commands/delegated-command';
+import { CommandExecutorService } from './commands/command-executor.service';
+import { CommandPrincipalService } from './commands/command-principal.service';
+import { CommandSealerService } from './commands/command-sealer.service';
+import { CommandTargetService } from './commands/command-target.service';
 
 /** What the guard hands over: everything about one attempt, and nothing about Nest. */
 export interface ActionAttempt {
@@ -45,22 +72,48 @@ export interface ActionAttempt {
   /** Concrete path, API prefix already stripped. */
   path: string;
   params?: Record<string, unknown>;
+  query?: Record<string, unknown>;
   body?: unknown;
-}
-
-function decidedStatus(decision: ProposalDecision): ProposalStatus {
-  if (decision === PROPOSAL_DECISION.DENY) return PROPOSAL_STATUS.DENIED;
-  if (decision === PROPOSAL_DECISION.ALWAYS) return PROPOSAL_STATUS.CONSUMED;
-  return PROPOSAL_STATUS.APPROVED;
+  /** The client's own name for this operation, when it sent one. */
+  operationKey?: string;
+  roles?: CommandRequester['roles'];
+  scopes?: string[];
 }
 
 /** How an attempt was allowed to proceed, for attribution on whatever it starts. */
 export interface ActionVerdict {
   /** The standing concession that removed the pause, when one did. */
   grantId?: string;
-  /** The one-time approval that was spent, when one was. */
+  /** The request this call belongs to, when it was already carried out. */
   proposalId?: string;
+  /** Set when Flui already did this: the answer it got, and nothing runs again. */
+  replay?: ReplayedResult;
 }
+
+export interface Decision {
+  proposal: ActionProposalEntity;
+  concession?: AgentConcessionEntity;
+  command?: AgentCommandEntity;
+}
+
+/** Who is answering, as their own session says. */
+export interface Decider {
+  userId: string;
+  roles?: CommandRequester['roles'];
+}
+
+export interface DecisionOptions {
+  /** What the person typed, for an action that removes something. */
+  confirmName?: string;
+  /** Days after which an "always" ends by itself. */
+  expiresInDays?: number;
+}
+
+const DAY_MS = 86_400_000;
+/** How long a named call waits for its own outcome before being told to read it later. */
+const NAMED_WAIT_MS = 10_000;
+/** Calls of one credential that may be held open at once; the others are told to read the request. */
+const HELD_PER_CREDENTIAL = 3;
 
 /**
  * The cycle itself: propose, price, approve, execute, attribute, stop.
@@ -73,6 +126,9 @@ export interface ActionVerdict {
 @Injectable()
 export class ActionCycleService {
   private readonly logger = new Logger(ActionCycleService.name);
+  /** How long a repeated call waits for the command it finds under way. */
+  repeatWaitMs = 15_000;
+  private readonly held = new Map<string, number>();
 
   constructor(
     @InjectRepository(ActionProposalEntity)
@@ -81,19 +137,39 @@ export class ActionCycleService {
     private readonly concessions: Repository<AgentConcessionEntity>,
     @InjectRepository(InfrastructureOperationEntity)
     private readonly operations: Repository<InfrastructureOperationEntity>,
+    @InjectRepository(AgentCommandEntity)
+    private readonly commands: Repository<AgentCommandEntity>,
     private readonly config: ConfigService,
+    private readonly sealer: CommandSealerService,
+    private readonly targets: CommandTargetService,
+    private readonly catalog: CommandCatalogService,
+    private readonly executor: CommandExecutorService,
+    private readonly principals: CommandPrincipalService,
+    private readonly events: ActionCycleEvents,
     @Optional() private readonly subjectNames?: ActionSubjectNames,
   ) {}
 
   /**
-   * The four questions the guard asks, in the order that makes the cheapest
-   * answer the first one.
+   * Whether this call may go ahead, has already been carried out, or has to
+   * be asked about.
    *
    * Throws the typed refusal itself rather than returning it, so a caller that
    * forgets to check a boolean fails closed instead of proceeding.
    */
   async authorize(attempt: ActionAttempt): Promise<ActionVerdict> {
     const binding = bindingOf(attempt.decl.bind, attempt.params);
+    const digest = argsDigest(
+      attempt.decl.action,
+      stringsOf(attempt.params),
+      attempt.body,
+      attempt.query,
+    );
+    const existing = await this.sameOperation(attempt, digest);
+    if (existing) {
+      const settled = await this.answerOf(attempt, existing);
+      if (settled) return settled;
+    }
+    await this.refuseWhileInDoubt(attempt, digest);
 
     const standing = await this.matchingConcession(attempt, binding);
     if (standing) {
@@ -106,64 +182,270 @@ export class ActionCycleService {
             `Could not stamp concession ${standing.id} as used: ${String(error)}`,
           ),
         );
-      return { grantId: standing.id };
+      return attempt.operationKey
+        ? this.runNamed(attempt, binding, digest, standing)
+        : { grantId: standing.id };
     }
 
-    const digest = argsDigest(attempt.decl.action, binding, attempt.body);
-    const existing = await this.proposals.findOne({
+    await this.catalog.check(attempt.decl.action, attempt.body);
+    const proposal = await this.raise(attempt, binding, digest, existing);
+    throw waiting(proposal, this.decideUrl(proposal.id));
+  }
+
+  /**
+   * The request this call repeats, if it repeats one. A client that names its
+   * operations is matched by that name, and one that does not by its arguments.
+   * The credential is part of the identity: another agent asking for the same
+   * thing asks for itself.
+   */
+  private async sameOperation(
+    attempt: ActionAttempt,
+    digest: string,
+  ): Promise<ActionProposalEntity | null> {
+    const mine = {
+      ownerUserId: attempt.ownerUserId,
+      keyId: attempt.keyId ?? IsNull(),
+    };
+    if (attempt.operationKey) {
+      const named = await this.proposals.findOne({
+        where: { ...mine, operationKey: attempt.operationKey },
+        order: { createdAt: 'DESC' },
+      });
+      if (
+        named &&
+        (named.action !== attempt.decl.action || named.argsDigest !== digest)
+      ) {
+        throw new ConflictException({
+          statusCode: 409,
+          code: COMMAND_CODE.KEY_REUSED,
+          message:
+            'This operation key already names a different call. Use a new key for a new operation.',
+          proposalId: named.id,
+        });
+      }
+      return named;
+    }
+    return this.proposals.findOne({
       where: {
-        ownerUserId: attempt.ownerUserId,
+        ...mine,
         action: attempt.decl.action,
         argsDigest: digest,
+        operationKey: IsNull(),
       },
       order: { createdAt: 'DESC' },
     });
+  }
 
-    if (existing?.status === PROPOSAL_STATUS.APPROVED) {
-      // "Allow once" is spent here and only here, so the same approval cannot
-      // be replayed by a second call carrying the same arguments.
-      const spent = await this.proposals.update(
-        { id: existing.id, status: PROPOSAL_STATUS.APPROVED },
-        { status: PROPOSAL_STATUS.CONSUMED },
-      );
-      if (spent.affected) return { proposalId: existing.id };
-    }
-
-    if (existing?.status === PROPOSAL_STATUS.DENIED) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        code: ACTION_PROPOSAL_DENIED_CODE,
-        message:
-          'This exact call was refused by the person you act for, and the answer stands. ' +
-          'Do NOT retry it: nothing about the call changes the answer. Say what was refused ' +
-          'and ask for a different course of action.',
-        proposalId: existing.id,
+  /** A new name does not make a call whose last outcome is unknown safe to send again. */
+  private async refuseWhileInDoubt(
+    attempt: ActionAttempt,
+    digest: string,
+  ): Promise<void> {
+    const same = await this.proposals.find({
+      where: {
+        ownerUserId: attempt.ownerUserId,
+        keyId: attempt.keyId ?? IsNull(),
         action: attempt.decl.action,
-      });
+        argsDigest: digest,
+        status: PROPOSAL_STATUS.APPROVED,
+      },
+      order: { createdAt: 'DESC' },
+      take: 50,
+    });
+    if (!same.length) return;
+    const command = await this.commands.findOne({
+      where: {
+        proposalId: In(same.map((p) => p.id)),
+        status: COMMAND_STATUS.UNCERTAIN,
+      },
+    });
+    const proposal = same.find((p) => p.id === command?.proposalId);
+    if (command && proposal) {
+      throw commandRefusal(
+        proposal,
+        command,
+        HttpStatus.CONFLICT,
+        COMMAND_CODE.UNCERTAIN,
+        this.decideUrl(proposal.id),
+      );
+    }
+  }
+
+  /** What a repeated call is told, or nothing when the call may be asked about again. */
+  private async answerOf(
+    attempt: ActionAttempt,
+    existing: ActionProposalEntity,
+  ): Promise<ActionVerdict | undefined> {
+    const named = !!attempt.operationKey;
+    if (existing.status === PROPOSAL_STATUS.DENIED) {
+      const since = existing.decidedAt?.getTime() ?? 0;
+      if (named || Date.now() - since < DENIAL_STANDS_MS) {
+        throw denied(existing);
+      }
+      return undefined;
+    }
+    if (existing.status !== PROPOSAL_STATUS.APPROVED) {
+      if (named && existing.status !== PROPOSAL_STATUS.PENDING) {
+        throw commandRefusal(
+          existing,
+          null,
+          HttpStatus.CONFLICT,
+          COMMAND_CODE.FAILED,
+          this.decideUrl(existing.id),
+        );
+      }
+      return undefined;
     }
 
-    const proposal = await this.raise(attempt, binding, digest, existing);
-    throw new ForbiddenException({
-      statusCode: 403,
-      code: ACTION_PROPOSAL_CODE,
-      message:
-        `This call needs a person to allow it first. It has been raised as a request: ${proposal.sentence}. ` +
-        'This is a WAIT, not a failure and not a permission problem — nothing was changed. ' +
-        'Do not vary the arguments to get around it; retry the identical call once the ' +
-        'person has answered, and it will go through.',
-      proposalId: proposal.id,
-      action: proposal.action,
-      sentence: proposal.sentence,
-      offersAlways: proposal.offersAlways,
-      estimateRef: proposal.estimateRef ?? undefined,
-      consequence: proposal.consequence ?? undefined,
-      // Where a person answers. Stated by the API rather than assembled by each
-      // surface: the MCP server turns this refusal into a URL elicitation, and a
-      // second copy of "which page decides a request" would be a second thing
-      // to keep in step with the interface.
-      decideUrl: this.decideUrl(proposal.id),
-      expiresAt: proposal.expiresAt?.toISOString(),
+    const found = await this.commands.findOne({
+      where: { proposalId: existing.id },
     });
+    if (!found) return undefined;
+    if (isTerminal(found.status) && !named && this.alreadyTold(found)) {
+      return undefined;
+    }
+    const command = await this.settledSoon(found, attempt);
+    if (command.status === COMMAND_STATUS.UNCERTAIN) {
+      throw commandRefusal(
+        existing,
+        command,
+        HttpStatus.CONFLICT,
+        COMMAND_CODE.UNCERTAIN,
+        this.decideUrl(existing.id),
+      );
+    }
+    const done = isTerminal(command.status);
+
+    const answer = this.sealer.openResult(command.resultSealed);
+    const canReplay =
+      answer &&
+      (command.status === COMMAND_STATUS.SUCCEEDED ||
+        (command.status === COMMAND_STATUS.OBSERVING && !!command.operationId));
+    if (!done && !canReplay) {
+      throw commandRefusal(
+        existing,
+        command,
+        HttpStatus.ACCEPTED,
+        COMMAND_CODE.RUNNING,
+        this.decideUrl(existing.id),
+      );
+    }
+    if (canReplay || command.status === COMMAND_STATUS.SUCCEEDED) {
+      return {
+        proposalId: existing.id,
+        grantId: command.grantId,
+        replay: {
+          value: canReplay ? answer.value : null,
+          commandId: command.id,
+          proposalId: existing.id,
+          at: command.finishedAt ?? command.dispatchedAt ?? command.updatedAt,
+        },
+      };
+    }
+    await this.collected(command.id);
+    throw commandRefusal(
+      existing,
+      command,
+      HttpStatus.CONFLICT,
+      COMMAND_CODE.FAILED,
+      this.decideUrl(existing.id),
+    );
+  }
+
+  /** The answer reached whoever asked, so the next identical call is a new request. */
+  async collected(commandId: string): Promise<void> {
+    await this.commands.update(
+      { id: commandId, collectedAt: IsNull() },
+      { collectedAt: new Date() },
+    );
+  }
+
+  private async settledSoon(
+    found: AgentCommandEntity,
+    attempt: ActionAttempt,
+  ): Promise<AgentCommandEntity> {
+    const who = `${attempt.ownerUserId}:${attempt.keyId ?? ''}`;
+    const held = this.held.get(who) ?? 0;
+    if (held >= HELD_PER_CREDENTIAL) return found;
+    this.held.set(who, held + 1);
+    try {
+      return await this.waitFor(found);
+    } finally {
+      const left = (this.held.get(who) ?? 1) - 1;
+      if (left > 0) this.held.set(who, left);
+      else this.held.delete(who);
+    }
+  }
+
+  /** A client that repeats its call as soon as the person said yes gets the answer, not "in progress". */
+  private async waitFor(
+    found: AgentCommandEntity,
+  ): Promise<AgentCommandEntity> {
+    const until = Date.now() + this.repeatWaitMs;
+    let command = found;
+    while (
+      !isTerminal(command.status) &&
+      command.status !== COMMAND_STATUS.UNCERTAIN &&
+      !(command.status === COMMAND_STATUS.OBSERVING && command.operationId) &&
+      Date.now() < until
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const now = await this.commands.findOne({ where: { id: command.id } });
+      if (!now) return command;
+      command = now;
+    }
+    return command;
+  }
+
+  /**
+   * A call already allowed by a standing permission, and named by its client:
+   * it is written down and carried out like an approved one, so the same name
+   * can come back any number of times and mean one effect.
+   */
+  private async runNamed(
+    attempt: ActionAttempt,
+    binding: ActionBinding | undefined,
+    digest: string,
+    standing: AgentConcessionEntity,
+  ): Promise<ActionVerdict> {
+    await this.catalog.check(attempt.decl.action, attempt.body);
+    const fields = await this.describe(attempt, binding, digest);
+    const now = new Date();
+    let written: Decision;
+    try {
+      written = await this.proposals.manager.transaction(async (m) => {
+        const proposal = await m.getRepository(ActionProposalEntity).save({
+          ...fields,
+          status: PROPOSAL_STATUS.APPROVED,
+          decidedAt: now,
+          decidedByUserId: attempt.ownerUserId,
+          concessionId: standing.id,
+        });
+        const command = await m
+          .getRepository(AgentCommandEntity)
+          .save(commandFor(proposal, standing.id, attempt.roles, now));
+        return { proposal, command };
+      });
+    } catch (error) {
+      if (!isDuplicate(error)) throw error;
+      const first = await this.sameOperation(attempt, digest);
+      const settled = first && (await this.answerOf(attempt, first));
+      if (settled) return settled;
+      throw error;
+    }
+    if (written.command) {
+      await this.executor.runNow(written.command.id, NAMED_WAIT_MS);
+    }
+    const settled = await this.answerOf(attempt, written.proposal);
+    if (!settled) throw new ConflictException('This operation has no answer.');
+    return settled;
+  }
+
+  /** The client has had its answer, so the next identical call means "do it again". */
+  private alreadyTold(command: AgentCommandEntity): boolean {
+    if (command.collectedAt) return true;
+    const finished = command.finishedAt?.getTime() ?? Date.now();
+    return Date.now() - finished > RESULT_KEPT_MS;
   }
 
   private decideUrl(proposalId: string): string {
@@ -186,24 +468,28 @@ export class ActionCycleService {
         revokedAt: IsNull(),
       },
     });
-    return (
-      candidates.find((c) =>
-        concessionCovers(c, {
-          method: attempt.method,
-          path: attempt.path,
-          binding,
-          keyId: attempt.keyId,
-        }),
-      ) ?? null
+    const covers = candidates.filter((c) =>
+      concessionCovers(c, {
+        method: attempt.method,
+        path: attempt.path,
+        binding,
+        keyId: attempt.keyId,
+        limits: limitsOf(attempt.decl, attempt.body),
+      }),
     );
+    if (!covers.some((c) => c.target)) return covers[0] ?? null;
+    const now = await this.targets.describe(attempt.decl.action, {
+      params: stringsOf(attempt.params),
+      query: attempt.query ?? {},
+      body: attempt.body ?? null,
+    });
+    return covers.find((c) => !movedSince(c.target, now)) ?? null;
   }
 
   /**
-   * Upsert on the digest, so an agent that retries three times asks once.
-   *
-   * An expired question is refreshed in place rather than duplicated: the id
-   * the agent already reported to its user stays the id of the thing the person
-   * is looking at.
+   * One open question per operation, so an agent that retries three times asks
+   * once. An expired one is asked again under the same id, in today's words
+   * and about the resource as it is today.
    */
   private async raise(
     attempt: ActionAttempt,
@@ -211,56 +497,103 @@ export class ActionCycleService {
     digest: string,
     existing: ActionProposalEntity | null,
   ): Promise<ActionProposalEntity> {
-    const expiresAt = new Date(Date.now() + PROPOSAL_TTL_MS);
-    if (
-      existing?.status === PROPOSAL_STATUS.PENDING &&
-      isProposalLive(existing)
-    ) {
-      return existing;
-    }
+    const open = existing?.status === PROPOSAL_STATUS.PENDING ? existing : null;
+    if (open && isProposalLive(open)) return open;
+    if (open) return this.askAgain(open, attempt, binding, digest);
 
-    // Composed here and stored, so what a person reads is what was written
-    // down: the clause is the only part of the sentence that depends on the
-    // body, and the body is hashed and dropped a line above.
-    const shown =
-      (await this.subjectNames?.label(attempt.decl.action, binding)) ?? binding;
-    const sentence = composeSentence(
-      attempt.decl.sentence,
-      shown,
-      attempt.decl.clause,
-      attempt.body,
-    );
-    const offersAlways =
-      !!binding && !!attempt.keyId && !asksEveryTime(attempt.decl.action);
-
-    // An expired question is asked again under the same id, in today's words.
-    if (existing?.status === PROPOSAL_STATUS.PENDING) {
-      existing.expiresAt = expiresAt;
-      existing.sentence = sentence;
-      existing.offersAlways = offersAlways;
-      return this.proposals.save(existing);
+    const fields = await this.describe(attempt, binding, digest);
+    try {
+      const saved = await this.proposals.save(this.proposals.create(fields));
+      this.events.emit({ what: 'raised', proposal: saved });
+      return saved;
+    } catch (error) {
+      if (!isDuplicate(error)) throw error;
+      const first = await this.sameOperation(attempt, digest);
+      if (!first) throw error;
+      return first;
     }
-    return this.proposals.save(
-      this.proposals.create({
-        ownerUserId: attempt.ownerUserId,
-        keyId: attempt.keyId ?? null,
-        action: attempt.decl.action,
-        routePath: attempt.path,
-        binding: binding ?? null,
-        argsDigest: digest,
-        sentence,
-        // The mockup's rule, mechanically: a request that cannot state its own
-        // edge is not allowed to offer a standing permission. Both halves have
-        // to hold — a declared edge, and a credential to attach it to.
-        offersAlways,
-        estimateRef: attempt.decl.estimate
-          ? (renderRoute(attempt.decl.estimate, attempt.params) ?? null)
-          : null,
-        consequence: attempt.decl.consequence ?? null,
+  }
+
+  private async askAgain(
+    lapsed: ActionProposalEntity,
+    attempt: ActionAttempt,
+    binding: ActionBinding | undefined,
+    digest: string,
+  ): Promise<ActionProposalEntity> {
+    const fields = await this.describe(attempt, binding, digest);
+    const { affected } = await this.proposals.update(
+      {
+        id: lapsed.id,
         status: PROPOSAL_STATUS.PENDING,
-        expiresAt,
-      }),
+        expiresAt: lapsed.expiresAt ?? IsNull(),
+      },
+      fields as never,
     );
+    const now = await this.proposals.findOne({ where: { id: lapsed.id } });
+    if (affected && now) this.events.emit({ what: 'raised', proposal: now });
+    return now ?? lapsed;
+  }
+
+  /** Everything about the call that is kept: the arguments sealed, the rest for a person to read. */
+  private async describe(
+    attempt: ActionAttempt,
+    binding: ActionBinding | undefined,
+    digest: string,
+  ): Promise<Partial<ActionProposalEntity>> {
+    const args: CommandArguments = {
+      params: stringsOf(attempt.params),
+      query: attempt.query ?? {},
+      body: attempt.body ?? null,
+    };
+    const { action } = attempt.decl;
+    const target = await this.targets.describe(action, args);
+    // Composed here and stored, so what a person reads is what was written
+    // down.
+    const shown =
+      withNameOf(target, await this.subjectNames?.label(action, binding)) ??
+      withNameOf(target, binding);
+    const typed = nameToType(action, args.params, target?.name);
+    return {
+      ownerUserId: attempt.ownerUserId,
+      keyId: attempt.keyId ?? null,
+      action,
+      routePath: attempt.path,
+      binding: binding ?? null,
+      argsDigest: digest,
+      operationKey: attempt.operationKey ?? null,
+      sentence: composeSentence(
+        attempt.decl.sentence,
+        shown,
+        attempt.decl.clause,
+        attempt.body,
+      ),
+      // A request that cannot state its own edge is not allowed to offer a
+      // standing permission. Both halves have to hold — a declared edge, and a
+      // credential to attach it to.
+      offersAlways:
+        !!binding &&
+        !!attempt.keyId &&
+        !asksEveryTime(action) &&
+        (!attempt.decl.limits || !!limitsOf(attempt.decl, attempt.body)),
+      estimateRef: attempt.decl.estimate
+        ? (renderRoute(attempt.decl.estimate, attempt.params) ?? null)
+        : null,
+      consequence: attempt.decl.consequence ?? null,
+      parameters: shownParameters(args),
+      target,
+      requester: {
+        userId: attempt.ownerUserId,
+        keyId: attempt.keyId,
+        keyName: await this.principals.keyName(attempt.keyId),
+        kind: 'agent',
+        roles: attempt.roles ?? {},
+        scopes: attempt.scopes,
+      },
+      confirmByName: !!typed,
+      argumentsSealed: this.sealer.sealArguments(args),
+      status: PROPOSAL_STATUS.PENDING,
+      expiresAt: new Date(Date.now() + PROPOSAL_TTL_MS),
+    };
   }
 
   // ── What a person sees and answers ──────────────────────────────────
@@ -268,11 +601,14 @@ export class ActionCycleService {
   listProposals(
     ownerUserId: string,
     status?: string,
+    keyId?: string | null,
   ): Promise<ActionProposalEntity[]> {
     return this.proposals.find({
-      where: status
-        ? { ownerUserId, status: status as never }
-        : { ownerUserId },
+      where: {
+        ownerUserId,
+        ...(status ? { status: status as never } : {}),
+        ...(keyId === undefined ? {} : { keyId: keyId ?? IsNull() }),
+      },
       order: { createdAt: 'DESC' },
       take: 200,
     });
@@ -282,9 +618,13 @@ export class ActionCycleService {
   async ownProposal(
     id: string,
     ownerUserId: string,
+    keyId?: string | null,
   ): Promise<ActionProposalEntity> {
     const proposal = await this.proposals.findOne({ where: { id } });
-    if (proposal?.ownerUserId !== ownerUserId) {
+    if (
+      proposal?.ownerUserId !== ownerUserId ||
+      (keyId !== undefined && (proposal.keyId ?? null) !== keyId)
+    ) {
       // The same 404 a missing id gets: somebody else's request must not be
       // distinguishable from one that does not exist.
       throw new NotFoundException(`Request ${id} not found`);
@@ -292,25 +632,104 @@ export class ActionCycleService {
     return proposal;
   }
 
+  /**
+   * Records the answer once. The row is locked while it is decided, and a yes
+   * is written together with the command that carries it out, so there is no
+   * moment at which one exists without the other.
+   */
   async decideProposal(
     id: string,
-    ownerUserId: string,
+    decider: Decider,
     decision: ProposalDecision,
-  ): Promise<{
-    proposal: ActionProposalEntity;
-    concession?: AgentConcessionEntity;
-  }> {
-    const proposal = await this.ownProposal(id, ownerUserId);
+    options: DecisionOptions = {},
+  ): Promise<Decision> {
+    await this.ownProposal(id, decider.userId);
+    const outcome = await this.proposals.manager.transaction(async (m) => {
+      const proposals = m.getRepository(ActionProposalEntity);
+      const proposal = await proposals.findOne({
+        where: { id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!proposal) throw new NotFoundException(`Request ${id} not found`);
+      this.assertAnswerable(proposal, decision, options);
+
+      const now = new Date();
+      if (decision === PROPOSAL_DECISION.DENY) {
+        Object.assign(proposal, {
+          status: PROPOSAL_STATUS.DENIED,
+          decidedAt: now,
+          decidedByUserId: decider.userId,
+          argumentsSealed: null,
+        });
+        return { proposal: await proposals.save(proposal) };
+      }
+
+      let concession: AgentConcessionEntity | undefined;
+      if (decision === PROPOSAL_DECISION.ALWAYS) {
+        concession = await m.getRepository(AgentConcessionEntity).save({
+          keyId: proposal.keyId ?? null,
+          ownerUserId: decider.userId,
+          action: proposal.action,
+          binding: proposal.binding ?? null,
+          limits: await this.limitsAgreedTo(
+            m.getRepository(ActionProposalEntity),
+            proposal,
+          ),
+          target: proposal.target ?? null,
+          expiresAt: options.expiresInDays
+            ? new Date(now.getTime() + options.expiresInDays * DAY_MS)
+            : null,
+          // Verbatim: the register has to show the sentence that was read, not
+          // one re-rendered later from a template that may since have changed.
+          sentence: proposal.sentence,
+          fromProposalId: proposal.id,
+        });
+      }
+      Object.assign(proposal, {
+        status: PROPOSAL_STATUS.APPROVED,
+        decidedAt: now,
+        decidedByUserId: decider.userId,
+        concessionId: concession?.id ?? null,
+      });
+      const command = await m
+        .getRepository(AgentCommandEntity)
+        .save(
+          commandFor(
+            proposal,
+            concession?.id ?? proposal.id,
+            decider.roles,
+            now,
+          ),
+        );
+      return { proposal: await proposals.save(proposal), concession, command };
+    });
+    this.events.emit({ what: 'decided', ...outcome });
+    if (outcome.command) void this.executor.kick(outcome.command.id);
+    return outcome;
+  }
+
+  private assertAnswerable(
+    proposal: ActionProposalEntity,
+    decision: ProposalDecision,
+    options: DecisionOptions,
+  ): void {
     if (proposal.status !== PROPOSAL_STATUS.PENDING) {
-      throw new ForbiddenException(
-        `This request was already answered (${proposal.status}).`,
-      );
+      throw new ConflictException({
+        statusCode: 409,
+        code: COMMAND_CODE.ALREADY_DECIDED,
+        message:
+          proposal.status === PROPOSAL_STATUS.EXPIRED
+            ? 'This request has expired. The agent has to ask again.'
+            : `This request was already answered: ${proposal.status === PROPOSAL_STATUS.DENIED ? 'refused' : 'allowed'}.`,
+        proposalId: proposal.id,
+      });
     }
     if (!isProposalLive(proposal)) {
       throw new ForbiddenException(
         'This request — and the estimate on it — has expired. The agent will raise a fresh one on its next attempt.',
       );
     }
+    if (decision === PROPOSAL_DECISION.DENY) return;
     if (
       decision === PROPOSAL_DECISION.ALWAYS &&
       (!proposal.offersAlways || asksEveryTime(proposal.action))
@@ -319,35 +738,101 @@ export class ActionCycleService {
         'This request could not state its own boundary, so it can only be allowed once.',
       );
     }
+    if (!proposal.confirmByName) return;
+    const expected = expectedName(proposal);
+    if (!expected || options.confirmName?.trim() !== expected) {
+      throw new BadRequestException({
+        statusCode: 400,
+        code: COMMAND_CODE.NAME_REQUIRED,
+        message: `This removes something. Type its name to allow it: ${expected ?? 'unknown'}.`,
+        proposalId: proposal.id,
+      });
+    }
+  }
 
-    let concession: AgentConcessionEntity | undefined;
-    if (decision === PROPOSAL_DECISION.ALWAYS) {
-      concession = await this.concessions.save(
-        this.concessions.create({
-          keyId: proposal.keyId ?? null,
-          ownerUserId,
-          action: proposal.action,
-          binding: proposal.binding ?? null,
-          // Verbatim: the register has to show the sentence that was read, not
-          // one re-rendered later from a template that may since have changed.
-          sentence: proposal.sentence,
-          fromProposalId: proposal.id,
-        }),
+  private async limitsAgreedTo(
+    proposals: Repository<ActionProposalEntity>,
+    proposal: ActionProposalEntity,
+  ): Promise<Record<string, number> | null> {
+    const decl = this.catalog.get(proposal.action)?.decl;
+    if (!decl?.limits) return null;
+    const sealed = await proposals
+      .createQueryBuilder('p')
+      .select('p.argumentsSealed', 'sealed')
+      .where('p.id = :id', { id: proposal.id })
+      .getRawOne<{ sealed: string | null }>();
+    const body = sealed?.sealed
+      ? this.sealer.openArguments(sealed.sealed).body
+      : null;
+    const limits = limitsOf(decl, body);
+    if (!limits) {
+      throw new ForbiddenException(
+        'This request does not say how far it goes, so it can only be allowed once.',
       );
     }
+    return limits;
+  }
 
-    // "Always" spends the question outright rather than leaving a one-shot
-    // approval beside the concession. Found by falsifying the revoke: with an
-    // `APPROVED` row still lying there, taking the concession back let exactly
-    // one more call through — the guard would have found the stale approval and
-    // spent it. A standing permission is the only thing that carries this shape
-    // forward, so nothing else may.
-    proposal.status = decidedStatus(decision);
-    proposal.decidedAt = new Date();
-    proposal.decidedByUserId = ownerUserId;
-    proposal.concessionId = concession?.id ?? null;
-    const saved = await this.proposals.save(proposal);
-    return { proposal: saved, concession };
+  // ── What became of it ───────────────────────────────────────────────
+
+  /** The agent that asked has read how it ended. */
+  async readByRequester(command: AgentCommandEntity): Promise<void> {
+    if (isTerminal(command.status)) await this.collected(command.id);
+  }
+
+  commandsFor(proposalIds: string[]): Promise<AgentCommandEntity[]> {
+    if (!proposalIds.length) return Promise.resolve([]);
+    return this.commands.find({ where: { proposalId: In(proposalIds) } });
+  }
+
+  /** Looks at the real state again, for a command nobody could tell the outcome of. */
+  async recheck(proposalId: string, ownerUserId: string): Promise<Decision> {
+    const { proposal, command } = await this.uncertain(proposalId, ownerUserId);
+    return { proposal, command: await this.executor.recheck(command) };
+  }
+
+  /** A person says what they found, which frees the operation to be asked again. */
+  async settle(
+    proposalId: string,
+    ownerUserId: string,
+    happened: boolean,
+  ): Promise<Decision> {
+    const { proposal, command } = await this.uncertain(proposalId, ownerUserId);
+    const patch = {
+      status: happened ? COMMAND_STATUS.SUCCEEDED : COMMAND_STATUS.FAILED,
+      reason: 'settled_by_person',
+      message: happened
+        ? 'Checked by a person: it went through.'
+        : 'Checked by a person: it did not go through.',
+      finishedAt: new Date(),
+      claimToken: null,
+      leaseUntil: null,
+    };
+    const { affected } = await this.commands.update(
+      { id: command.id, status: COMMAND_STATUS.UNCERTAIN },
+      patch,
+    );
+    if (!affected) {
+      throw new ConflictException('The outcome is known now. Read it again.');
+    }
+    await this.proposals.update({ id: proposal.id }, { argumentsSealed: null });
+    const settled = Object.assign(command, patch);
+    this.events.emit({ what: 'command', proposal, command: settled });
+    return { proposal, command: settled };
+  }
+
+  private async uncertain(
+    proposalId: string,
+    ownerUserId: string,
+  ): Promise<{ proposal: ActionProposalEntity; command: AgentCommandEntity }> {
+    const proposal = await this.ownProposal(proposalId, ownerUserId);
+    const command = await this.commands.findOne({ where: { proposalId } });
+    if (command?.status !== COMMAND_STATUS.UNCERTAIN) {
+      throw new ConflictException(
+        'The outcome of this request is not in doubt.',
+      );
+    }
+    return { proposal, command };
   }
 
   // ── Standing permissions, and taking them back ──────────────────────
@@ -456,4 +941,47 @@ export class ActionCycleService {
       take: 200,
     });
   }
+}
+
+function commandFor(
+  proposal: ActionProposalEntity,
+  grantId: string,
+  roles: CommandRequester['roles'] | undefined,
+  now: Date,
+): Partial<AgentCommandEntity> {
+  return {
+    proposalId: proposal.id,
+    ownerUserId: proposal.ownerUserId,
+    keyId: proposal.keyId ?? null,
+    action: proposal.action,
+    grantId,
+    deciderRoles: roles ?? null,
+    status: COMMAND_STATUS.AUTHORIZED,
+    consentExpiresAt: new Date(now.getTime() + CONSENT_TTL_MS),
+  };
+}
+
+function limitsOf(
+  decl: ActionCycleDecl,
+  body: unknown,
+): Record<string, number> | undefined {
+  try {
+    return decl.limits?.(body);
+  } catch {
+    return undefined;
+  }
+}
+
+function stringsOf(
+  params: Record<string, unknown> | undefined,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(params ?? {}).filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  );
+}
+
+function isDuplicate(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === '23505';
 }

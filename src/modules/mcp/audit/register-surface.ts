@@ -26,6 +26,7 @@ import { AgentSurface } from '../../auth/utils/actor-surface';
 export const REGISTER_SURFACE = {
   MCP: 'mcp',
   ASSISTANT: 'assistant',
+  OPERATOR: 'operator',
   API: 'api',
 } as const satisfies Record<string, AgentSurface | 'api'>;
 

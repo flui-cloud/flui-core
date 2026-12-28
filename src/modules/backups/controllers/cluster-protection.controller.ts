@@ -74,6 +74,7 @@ export class ClusterProtectionController {
     sentence: 'stop protecting new applications on cluster {clusterId}',
     consequence:
       'Applications installed on this cluster from now on get no backup policy unless somebody adds one. The policies already created keep running.',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: 'Stop protecting new applications on this cluster',

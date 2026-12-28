@@ -1,48 +1,34 @@
 import { ForbiddenException } from '@nestjs/common';
-import { ActionCycleService } from './action-cycle.service';
 import { ActionCycleDecl } from './action-cycle.decorator';
 import {
   ALWAYS_ASK_ACTIONS,
   PROPOSAL_DECISION,
   PROPOSAL_STATUS,
+  argsDigest,
 } from './action-cycle.core';
+import { buildCycle } from './testing/cycle.harness-spec';
 
 const REMOVE: ActionCycleDecl = {
   action: 'DELETE /applications/:id/install',
   bind: ['id'],
   sentence: 'remove application {id} for good',
+  outcome: { watch: 'operations' },
 };
 
 function service(opts: {
-  concessions?: unknown[];
-  proposal?: Record<string, unknown> | null;
+  concession?: Record<string, unknown>;
+  proposal?: Record<string, unknown>;
 }) {
-  const saved: Record<string, unknown>[] = [];
-  const proposals = {
-    findOne: jest.fn().mockResolvedValue(opts.proposal ?? null),
-    create: (p: Record<string, unknown>) => ({ ...p }),
-    save: jest.fn((p: Record<string, unknown>) => {
-      const row = { id: 'p1', ...p };
-      saved.push(row);
-      return Promise.resolve(row);
-    }),
-    update: jest.fn().mockResolvedValue({ affected: 0 }),
-  };
-  const concessions = {
-    find: jest.fn().mockResolvedValue(opts.concessions ?? []),
-    update: jest.fn().mockResolvedValue({ affected: 1 }),
-  };
-  const svc = new ActionCycleService(
-    proposals as never,
-    concessions as never,
-    {} as never,
-    { get: () => 'https://console.test' } as never,
-    {
+  const cycle = buildCycle({
+    decls: [REMOVE],
+    subjectNames: {
       label: (_action: string, binding?: Record<string, string>) =>
         Promise.resolve(binding ? { ...binding, id: 'flui-managed' } : binding),
-    } as never,
-  );
-  return { svc, saved, concessions };
+    },
+  });
+  if (opts.concession) cycle.concessions.rows.push(opts.concession);
+  if (opts.proposal) cycle.proposals.rows.push(opts.proposal);
+  return { svc: cycle.service, saved: cycle.proposals.rows, ...cycle };
 }
 
 const attempt = {
@@ -74,12 +60,13 @@ describe('an action a person answers every time', () => {
       binding: { id: 'a1' },
       revokedAt: null,
     };
-    const { svc, saved, concessions } = service({ concessions: [standing] });
+    const { svc, saved, concessions } = service({ concession: standing });
+    const looked = jest.spyOn(concessions, 'find');
 
     await expect(svc.authorize(attempt)).rejects.toBeInstanceOf(
       ForbiddenException,
     );
-    expect(concessions.find).not.toHaveBeenCalled();
+    expect(looked).not.toHaveBeenCalled();
     expect(saved[0]?.offersAlways).toBe(false);
     expect(saved[0]?.sentence).toBe('remove application flui-managed for good');
     expect(saved[0]?.binding).toEqual({ id: 'a1' });
@@ -98,7 +85,7 @@ describe('an action a person answers every time', () => {
     });
 
     await expect(
-      svc.decideProposal('p1', 'u1', PROPOSAL_DECISION.ALWAYS),
+      svc.decideProposal('p1', { userId: 'u1' }, PROPOSAL_DECISION.ALWAYS),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
@@ -107,6 +94,13 @@ describe('an action a person answers every time', () => {
       proposal: {
         id: 'p-old',
         ownerUserId: 'u1',
+        keyId: 'k1',
+        argsDigest: argsDigest(
+          REMOVE.action,
+          { id: 'a1' },
+          undefined,
+          undefined,
+        ),
         action: REMOVE.action,
         status: PROPOSAL_STATUS.PENDING,
         sentence: 'remove application a1 for good',

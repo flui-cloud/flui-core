@@ -34,6 +34,9 @@ import { AssistantGenerationService } from './services/assistant-generation.serv
 import { ActionCycleRoutes } from './services/action-cycle-routes.service';
 import { KnowledgeService } from './services/knowledge.service';
 import { AssistantRecommendationsService } from './services/assistant-recommendations.service';
+import { AssistantConversationEntity } from './entities/assistant-conversation.entity';
+import { AssistantConversationsService } from './services/assistant-conversations.service';
+import { AssistantConversationsController } from './controllers/assistant-conversations.controller';
 import { AssistantController } from './controllers/assistant.controller';
 import {
   GUEST_INFERENCE_THROTTLER,
@@ -57,6 +60,7 @@ import { sharedThrottlerStorage } from '../../common/throttling/redis-throttler.
     MailModule,
     TypeOrmModule.forFeature([
       AssistantMessageLogEntity,
+      AssistantConversationEntity,
       UserEntity,
       ClusterEntity,
     ]),
@@ -78,7 +82,7 @@ import { sharedThrottlerStorage } from '../../common/throttling/redis-throttler.
     AppMigrationModule,
     FullMigrationModule,
   ],
-  controllers: [AssistantController],
+  controllers: [AssistantController, AssistantConversationsController],
   providers: [
     ActionCycleRoutes,
     AssistantService,
@@ -94,6 +98,7 @@ import { sharedThrottlerStorage } from '../../common/throttling/redis-throttler.
     KnowledgeService,
     AssistantRecommendationsService,
     AssistantAuditRepository,
+    AssistantConversationsService,
     GuestInferenceSettingsService,
     GuestInferenceGuardService,
     {

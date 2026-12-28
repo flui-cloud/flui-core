@@ -785,6 +785,16 @@ export class CliAppService {
     );
   }
 
+  async setServerIsolation(
+    clusterId: string,
+    enabled: boolean,
+  ): Promise<NodeMaintenanceView> {
+    return this.apiClient.put<NodeMaintenanceView>(
+      `/infrastructure/clusters/${clusterId}/server-isolation`,
+      { enabled },
+    );
+  }
+
   async clusterDeferredActions(clusterId: string): Promise<DeferredAction[]> {
     return this.apiClient.get<DeferredAction[]>(
       `/infrastructure/clusters/${clusterId}/deferred-actions`,

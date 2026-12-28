@@ -12,6 +12,7 @@ import {
 } from 'typeorm';
 import {
   currentActor,
+  currentCommandId,
   currentGrantId,
 } from '../../../auth/utils/actor-context';
 import { CreateServerDto } from '../dto/create-server.dto';
@@ -590,6 +591,10 @@ export class InfrastructureOperationEntity {
   @Column({ type: 'varchar', nullable: true })
   grantId?: string | null;
 
+  /** The approved command that started it: several can share one grant. */
+  @Column({ type: 'uuid', nullable: true })
+  commandId?: string | null;
+
   /**
    * When somebody asked this operation to stop.
    *
@@ -623,6 +628,7 @@ export class InfrastructureOperationEntity {
     this.actorKind ??= actor.kind;
     this.actorKeyId ??= actor.keyId ?? null;
     this.grantId ??= currentGrantId() ?? null;
+    this.commandId ??= currentCommandId() ?? null;
   }
 
   @Column({ type: 'json', default: '{}' })

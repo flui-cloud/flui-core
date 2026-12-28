@@ -68,6 +68,15 @@ describe('which of the chat’s calls the cycle will stop', () => {
     expect(reachesActionCycle([], decorated)).toBe(false);
   });
 
+  it('leaves the reads out of the question', () => {
+    expect(
+      reachesActionCycle(
+        ['GET /applications/:id', 'POST /applications/:id/deploy'],
+        decorated,
+      ),
+    ).toBe(true);
+  });
+
   it('compares whole shapes, never prefixes', () => {
     expect(reachesActionCycle(['POST /applications/:id'], decorated)).toBe(
       false,

@@ -4,11 +4,10 @@ jest.mock('jose', () => ({}));
 
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { FindOperator } from 'typeorm';
 import { DbSessionsController } from './db-sessions.controller';
 import { DbPoolerClientsController } from './db-pooler-clients.controller';
 import { ActionCycleGuard } from '../../action-cycle/action-cycle.guard';
-import { ActionCycleService } from '../../action-cycle/action-cycle.service';
+import { buildCycle } from '../../action-cycle/testing/cycle.harness-spec';
 import {
   ACTION_CYCLE_KEY,
   ActionCycleDecl,
@@ -18,46 +17,6 @@ import { REQUIRED_PERMISSION_KEY } from '../../iam/decorators/require-permission
 import { CURRENT_API_KEY_ID } from '../../auth/strategies/api-key.strategy';
 import { AgentCallRegister } from '../../mcp/audit/agent-call-register';
 
-class Repo {
-  rows: Record<string, unknown>[] = [];
-  private seq = 0;
-  create(p: Record<string, unknown>) {
-    return { ...p };
-  }
-  save(row: Record<string, unknown>) {
-    if (!row.id) {
-      row.id = `row-${++this.seq}`;
-      row.createdAt = new Date();
-      this.rows.push(row);
-    }
-    return Promise.resolve(row);
-  }
-  find(o?: { where?: Record<string, unknown> | Record<string, unknown>[] }) {
-    const clauses = o?.where ? [o.where].flat() : [];
-    if (!clauses.length) return Promise.resolve([...this.rows]);
-    return Promise.resolve(
-      this.rows.filter((r) =>
-        clauses.some((c) =>
-          Object.entries(c).every(([k, v]) =>
-            v instanceof FindOperator
-              ? v.type === 'isNull'
-                ? r[k] == null
-                : true
-              : r[k] === v,
-          ),
-        ),
-      ),
-    );
-  }
-  async findOne(o: { where: Record<string, unknown> }) {
-    const found = await this.find(o);
-    return found.at(-1) ?? null;
-  }
-  update() {
-    return Promise.resolve({ affected: 0 });
-  }
-}
-
 const declOf = (name: 'cancel' | 'terminate'): ActionCycleDecl =>
   Reflect.getMetadata(
     ACTION_CYCLE_KEY,
@@ -65,13 +24,7 @@ const declOf = (name: 'cancel' | 'terminate'): ActionCycleDecl =>
   ) as ActionCycleDecl;
 
 function guardFor(decl: ActionCycleDecl) {
-  const proposals = new Repo();
-  const service = new ActionCycleService(
-    proposals as never,
-    new Repo() as never,
-    new Repo() as never,
-    { get: () => 'https://console.test' } as never,
-  );
+  const { service, proposals } = buildCycle({ decls: [decl] });
   const reflector = {
     getAllAndOverride: (key: string) =>
       key === REQUIRED_PERMISSION_KEY ? 'app:write' : decl,

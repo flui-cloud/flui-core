@@ -61,6 +61,7 @@ export class PostgresHaController {
     sentence: 'make database {id} highly available',
     consequence:
       "Three instances of the database are built, one in each of the cluster's three locations, and take storage there. Once they have caught up, writes stop for about ten seconds while the application moves to the new primary, and a write sent then is refused, so the application should retry it; the single instance is then kept stopped, with its data, as the way back.",
+    outcome: 'operation',
   })
   @ApiOperation({
     summary: 'Make a managed PostgreSQL highly available',

@@ -40,6 +40,7 @@ export class DbPoolerClientsController {
     sentence: 'close pooled connection {clientId} of database {id}',
     consequence:
       'The connection is closed and its open transaction, if any, is rolled back. The application has to reconnect.',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: 'Close a connection held by the pooler',

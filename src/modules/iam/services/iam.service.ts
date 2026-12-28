@@ -212,7 +212,7 @@ export class IamService {
       grantedBy: caller.email || null,
     });
     const saved = await this.bindings.save(entity);
-    accessGrantsChanged();
+    accessGrantsChanged(await this.holdersOf(saved));
     await this.notices?.granted(saved);
     return saved;
   }
@@ -228,7 +228,15 @@ export class IamService {
     const existing = await this.getGrant(id);
     await this.assertMayAdminister(caller, existing.role);
     await this.bindings.delete(id);
-    accessGrantsChanged();
+    accessGrantsChanged(await this.holdersOf(existing));
+  }
+
+  private async holdersOf(binding: IamRoleBindingEntity): Promise<string[]> {
+    if (binding.principalType !== 'group') return [binding.principalRef];
+    const group = await this.groups.findOne({
+      where: { name: binding.principalRef },
+    });
+    return group?.members ?? [];
   }
 
   /** Throws unless the caller may hand this role out. */
@@ -285,8 +293,9 @@ export class IamService {
   }
 
   async deleteGroup(name: string): Promise<void> {
+    const group = await this.groups.findOne({ where: { name } });
     const res = await this.groups.delete({ name });
-    accessGrantsChanged();
+    accessGrantsChanged(group?.members);
     if (!res.affected) throw new NotFoundException(`Group ${name} not found`);
   }
 
@@ -296,7 +305,7 @@ export class IamService {
       group.members = [...group.members, email];
     }
     const saved = await this.groups.save(group);
-    accessGrantsChanged();
+    accessGrantsChanged([email]);
     return saved;
   }
 
@@ -307,7 +316,7 @@ export class IamService {
     const group = await this.requireGroup(name);
     group.members = group.members.filter((m) => m !== email);
     const saved = await this.groups.save(group);
-    accessGrantsChanged();
+    accessGrantsChanged([email]);
     return saved;
   }
 

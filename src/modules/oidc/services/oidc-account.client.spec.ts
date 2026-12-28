@@ -1,4 +1,4 @@
-import { of, throwError } from 'rxjs';
+import { Observable, of, throwError } from 'rxjs';
 import { OidcAccountClient } from './oidc-account.client';
 
 type Reply = unknown | ((url: string) => unknown);
@@ -206,5 +206,34 @@ describe('OidcAccountClient', () => {
       externalUserId: 'c d',
     });
     expect(calls[0][1]).toBe('/v2/users/u-1/links/a%2Fb/c%20d');
+  });
+});
+
+describe('whether the sign-in address serves the pages of Flui', () => {
+  const lacks = (answer: () => Observable<unknown>) =>
+    new OidcAccountClient({ get: answer } as never).lacksPage(
+      'https://auth.example.test/api/v1/device-setup',
+    );
+
+  it.each([
+    [
+      'its page',
+      { status: 200, headers: { 'x-flui-page': 'device-setup' } },
+      false,
+    ],
+    ['the page of something else', { status: 404, headers: {} }, true],
+    [
+      'a gateway that cannot reach anything',
+      { status: 502, headers: {} },
+      false,
+    ],
+  ])('hears %s', async (_case, answer, lacking) => {
+    await expect(lacks(() => of(answer))).resolves.toBe(lacking);
+  });
+
+  it('does not stop anybody because it could not ask', async () => {
+    await expect(
+      lacks(() => throwError(() => new Error('self-signed certificate'))),
+    ).resolves.toBe(false);
   });
 });

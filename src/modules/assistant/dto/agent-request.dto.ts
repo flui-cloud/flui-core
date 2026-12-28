@@ -11,6 +11,7 @@ import {
   IsUUID,
   Max,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 import { SurfaceSnapshot } from '@flui-cloud/semantic-surface';
@@ -44,7 +45,22 @@ export class AgentMessageDto {
 }
 
 export class AgentRequestDto {
-  @ApiProperty({ type: [AgentMessageDto] })
+  @ApiPropertyOptional({
+    description:
+      'A chat kept by Flui. With it, only what was just typed is sent and Flui adds what was said before; without it, `messages` is the whole conversation and nothing is kept.',
+  })
+  @IsOptional()
+  @IsUUID()
+  conversationId?: string;
+
+  @ApiPropertyOptional({
+    type: [AgentMessageDto],
+    description:
+      'Needed unless an action of a kept chat is being allowed or refused.',
+  })
+  @ValidateIf(
+    (dto: AgentRequestDto) => !dto.conversationId || dto.messages !== undefined,
+  )
   @IsArray()
   @ArrayNotEmpty()
   @ValidateNested({ each: true })
@@ -58,6 +74,16 @@ export class AgentRequestDto {
   @IsArray()
   @IsString({ each: true })
   approvedToolCallIds?: string[];
+
+  @ApiPropertyOptional({
+    type: 'object',
+    additionalProperties: { type: 'string' },
+    description:
+      'For an approved call that removes something: the name the person typed, by tool-call id. Needed where the pending action carries `request.nameToType`.',
+  })
+  @IsOptional()
+  @IsObject()
+  typedNames?: Record<string, string>;
 
   @ApiPropertyOptional()
   @IsOptional()

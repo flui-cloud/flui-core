@@ -1,3 +1,9 @@
+import {
+  ServerIsolation,
+  isIsolated,
+  reportedIsolation,
+} from './server-isolation.core';
+
 /** One metric sample per node name, as the node status timer and node_exporter publish them. */
 export type ServerSamples = Record<string, number>;
 
@@ -17,6 +23,12 @@ export interface NodeMaintenanceRow {
    * Flui has not reached the node yet. null when the node has not reported.
    */
   memoryProtection: 'on' | 'restart' | 'off' | null;
+  /**
+   * Whether its pods are kept apart over IPv6 as well, as the node finds it:
+   * `no_tool` when it cannot be done there, `pods_have_ipv6` when it is not
+   * done because the pods use IPv6. null when the node has not reported.
+   */
+  serverIsolation: ServerIsolation | null;
   /** Marked for a reboot in the current window. */
   marked: boolean;
   schedulable: boolean;
@@ -26,7 +38,25 @@ export interface NodeMaintenanceView {
   securityUpdates: 'on' | 'off';
   window: unknown;
   nextWindow: string | null;
+  serverIsolation: {
+    /** `undecided` on a cluster older than the choice: nothing was changed there. */
+    choice: 'on' | 'off' | 'undecided';
+    /** Every node of the cluster reports it, whatever was chosen. */
+    confirmed: boolean;
+  };
   nodes: NodeMaintenanceRow[];
+}
+
+export function clusterIsolation(
+  choice: boolean | undefined,
+  nodes: string[],
+  samples: ServerSamples,
+): NodeMaintenanceView['serverIsolation'] {
+  const decided = choice ? 'on' : 'off';
+  return {
+    choice: choice === undefined ? 'undecided' : decided,
+    confirmed: isIsolated(nodes, samples),
+  };
 }
 
 const at = (seconds: number | undefined): string | null =>
@@ -47,6 +77,7 @@ export function nodeMaintenanceRows(
     boot: ServerSamples;
     memory?: ServerSamples;
     k3sRestart?: ServerSamples;
+    isolation?: ServerSamples;
   },
   kube: Record<string, { marked: boolean; schedulable: boolean }>,
 ): NodeMaintenanceRow[] {
@@ -68,6 +99,7 @@ export function nodeMaintenanceRows(
           metrics.memory?.[key],
           metrics.k3sRestart?.[key],
         ),
+        serverIsolation: reportedIsolation(metrics.isolation?.[key]),
         marked: kube[n.serverName]?.marked ?? false,
         schedulable: kube[n.serverName]?.schedulable ?? true,
       };

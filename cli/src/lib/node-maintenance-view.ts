@@ -15,6 +15,8 @@ export function printNodeMaintenance(view: NodeMaintenanceView): void {
       ? `  next maintenance window: ${view.nextWindow}`
       : chalk.dim('  no maintenance window: Flui never reboots these nodes'),
   );
+  const isolation = clusterIsolationLine(view);
+  if (isolation) console.log(`  ${isolation}`);
   for (const n of view.nodes) {
     const state = rebootState(n);
     const own =
@@ -25,6 +27,52 @@ export function printNodeMaintenance(view: NodeMaintenanceView): void {
     console.log(`  ${n.name}  ${state}${own}${boot}`);
     const memory = memoryState(n);
     if (memory) console.log(`    ${memory}`);
+    const isolated = view.serverIsolation && isolationState(n);
+    if (isolated) console.log(`    ${isolated}`);
+  }
+}
+
+/** Said from what the servers report; an API that predates it says nothing. */
+export function clusterIsolationLine(view: NodeMaintenanceView): string | null {
+  const isolation = view.serverIsolation;
+  if (!isolation) return null;
+  if (isolation.confirmed) {
+    return chalk.green(
+      'applications on the same server are kept apart, confirmed by every server',
+    );
+  }
+  switch (isolation.choice) {
+    case 'on':
+      return chalk.yellow(
+        'applications on the same server are to be kept apart, but not every server confirms it yet',
+      );
+    case 'off':
+      return chalk.yellow(
+        'applications on the same server can reach each other over IPv6, by choice; this includes guest areas',
+      );
+    default:
+      return chalk.yellow(
+        'applications on the same server can reach each other over IPv6, guest areas included; to stop it: flui env maintenance isolation on',
+      );
+  }
+}
+
+function isolationState(n: NodeMaintenanceRow): string | null {
+  switch (n.serverIsolation) {
+    case 'on':
+      return chalk.green('applications here are kept apart over IPv6');
+    case 'off':
+      return chalk.yellow('applications here reach each other over IPv6');
+    case 'no_tool':
+      return chalk.yellow(
+        'applications here reach each other over IPv6: the server has no ip6tables to stop it with',
+      );
+    case 'pods_have_ipv6':
+      return chalk.yellow(
+        'applications here use IPv6 addresses, so their IPv6 traffic is left as it is',
+      );
+    default:
+      return null;
   }
 }
 

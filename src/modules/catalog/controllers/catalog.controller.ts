@@ -528,6 +528,7 @@ export class CatalogController {
     sentence:
       'uninstall install {id} for good — every application it owns, and the ' +
       'data all of them hold',
+    outcome: 'operation',
   })
   @ApiOperation({ summary: 'Uninstall a catalog install' })
   @ApiParam({ name: 'id' })

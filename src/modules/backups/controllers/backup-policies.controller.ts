@@ -183,6 +183,7 @@ export class BackupPoliciesController {
     sentence: 'stop backup policy {id} from running',
     consequence:
       'No backup is taken under this policy until somebody resumes it, so everything written meanwhile is unprotected.',
+    outcome: 'returned',
   })
   async pause(@Param('id') id: string) {
     return this.service.pause(id);

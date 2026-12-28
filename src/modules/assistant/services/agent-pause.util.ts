@@ -4,6 +4,7 @@ import {
   PROPOSAL_DECISION,
   ProposalRefusal,
 } from '../../action-cycle/action-cycle.core';
+import type { CommandAnswer } from '../../action-cycle/commands/command.core';
 import { McpApiCaller, McpApiError } from '../../mcp/services/mcp-api.client';
 
 /**
@@ -31,6 +32,21 @@ export const AGENT_WAIT_PREFIX = 'WAITING on you';
 /** Read the action cycle's refusal off whatever a tool threw. Fail-closed. */
 export function proposalRefusalOf(error: unknown): ProposalRefusal | undefined {
   return error instanceof McpApiError ? error.proposal : undefined;
+}
+
+/** A call a person already allowed, whose outcome is Flui's to give and not this turn's. */
+export function commandAnswerOf(error: unknown): CommandAnswer | undefined {
+  return error instanceof McpApiError ? error.command : undefined;
+}
+
+/** What the model is told of a call the person allowed and that is not over yet. */
+export function underWay(command: CommandAnswer) {
+  return {
+    requestId: command.proposalId,
+    request: command.sentence,
+    status: 'in_progress',
+    note: 'Allowed, and Flui is carrying it out now. Say it has started, never that it is finished, and do not repeat it. `request_get` with this requestId tells how it ended.',
+  };
 }
 
 /** True for a tool result that says nothing was done because a person is being asked. */
@@ -165,11 +181,16 @@ export function waitingAuditRow(refusal?: ProposalRefusal): {
 export async function assentInChat(
   asPerson: McpApiCaller,
   refusal: ProposalRefusal,
+  typedName?: string,
 ): Promise<boolean> {
+  if (refusal.nameToType && !typedName) return false;
   try {
     await asPerson.post(
       `/agent/proposals/${encodeURIComponent(refusal.proposalId)}/decide`,
-      { decision: PROPOSAL_DECISION.ONCE },
+      {
+        decision: PROPOSAL_DECISION.ONCE,
+        ...(refusal.nameToType ? { confirmName: typedName } : {}),
+      },
     );
     return true;
   } catch {

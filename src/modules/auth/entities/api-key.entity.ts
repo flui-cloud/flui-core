@@ -25,6 +25,10 @@ export class ApiKeyEntity {
   @Column({ default: false })
   revoked: boolean;
 
+  /** Set while its owner stopped the Operator it belongs to: it opens nothing until then. */
+  @Column({ type: 'timestamptz', nullable: true })
+  pausedAt: Date | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

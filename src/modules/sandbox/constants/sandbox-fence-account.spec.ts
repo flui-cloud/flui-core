@@ -9,8 +9,13 @@ describe('a guest’s own account', () => {
     'POST /account/totp',
     'POST /account/totp/verify',
     'DELETE /account/totp',
+    'POST /account/devices',
+    'POST /account/devices/confirm',
     'DELETE /account/passkeys/:id',
     'DELETE /account/security-keys/:id',
+    'GET /account/sessions',
+    'DELETE /account/sessions',
+    'DELETE /account/sessions/:id',
   ];
 
   it('opens the guest’s own name, password and second factors', () => {

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import * as crypto from 'node:crypto';
 import { ApiKeyEntity } from '../entities/api-key.entity';
 import { API_KEY_PREFIX, hashApiKey } from '../utils/api-key-hash.util';
@@ -159,7 +159,7 @@ export class ApiKeyService {
     const record = await this.apiKeyRepo.findOne({
       where: { keyHash: hashApiKey(key) },
     });
-    if (!record || record.revoked) return null;
+    if (!record || record.revoked || record.pausedAt) return null;
     if (record.expiresAt && record.expiresAt < new Date()) return null;
     return record;
   }
@@ -204,6 +204,30 @@ export class ApiKeyService {
 
   async findById(id: string): Promise<ApiKeyEntity | null> {
     return this.apiKeyRepo.findOne({ where: { id } });
+  }
+
+  /**
+   * A secret for a key that keeps none, good until {@link disarm}. The row and
+   * everything attached to it stay the same, only the secret is new.
+   */
+  async arm(id: string): Promise<string | null> {
+    const key = `${API_KEY_PREFIX}${crypto.randomUUID()}`;
+    const { affected } = await this.apiKeyRepo.update(
+      { id, revoked: false, pausedAt: IsNull() },
+      { keyHash: hashApiKey(key) },
+    );
+    return affected ? key : null;
+  }
+
+  /**
+   * Nothing opens with this key any more, until it is armed again. With the
+   * secret it was armed with, only if that is still the one it has.
+   */
+  async disarm(id: string, secret?: string): Promise<void> {
+    await this.apiKeyRepo.update(
+      { id, ...(secret ? { keyHash: hashApiKey(secret) } : {}) },
+      { keyHash: `none:${crypto.randomUUID()}` },
+    );
   }
 
   async revokeById(id: string, userId: string): Promise<boolean> {

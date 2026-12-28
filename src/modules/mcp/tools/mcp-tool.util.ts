@@ -20,13 +20,22 @@ import {
   readRound,
 } from '../protocol/mrtr';
 import { describeError } from '../../shared/utils/error.util';
-import { McpApiCaller, McpApiError } from '../services/mcp-api.client';
+import {
+  McpApiCaller,
+  McpApiError,
+  ReplayedAnswer,
+  replayNote,
+} from '../services/mcp-api.client';
 import { Actor } from '../../auth/utils/actor-context';
 import { AgentSurface } from '../../auth/utils/actor-surface';
 import {
   redactToolArgs,
   startedOperationId,
 } from '../audit/tool-arg-redaction';
+import {
+  COMMAND_CODE,
+  CommandAnswer,
+} from '../../action-cycle/commands/command.core';
 import {
   ESTIMATE_WITHHELD_NOTE,
   ProposalRefusal,
@@ -422,7 +431,7 @@ export function isExecutable(ctx: McpToolContext, def: ToolDef): boolean {
  * more here than in the assistant loop — an MCP client has no UI to receive the full
  * DTO, so the model is the only consumer and the compact view is the right payload.
  */
-export function runTool(
+export async function runTool(
   ctx: McpToolContext,
   def: ToolDef,
   args: unknown,
@@ -431,8 +440,10 @@ export function runTool(
   // The round is read per call, not per connection: a retry carrying
   // inputResponses is a different round of the same conversation, and nothing
   // about the principal or its scopes changes with it.
+  let replay: ReplayedAnswer | undefined;
   const scoped: McpToolContext = {
     ...ctx,
+    api: ctx.api?.noting?.((seen) => (replay = seen)) ?? ctx.api,
     mcpReq: readRound(sdkCtx?.mcpReq),
     clientElicitsUrl: declaresUrlElicitation(sdkCtx?.mcpReq.envelope),
     mintRequestState:
@@ -440,7 +451,7 @@ export function runTool(
         ? (payload) => ctx.requestStateCodec.mint(payload, sdkCtx)
         : undefined,
   };
-  return runGated(
+  const result = await runGated(
     scoped,
     def.name,
     def.scope,
@@ -450,6 +461,9 @@ export function runTool(
     },
     { args, shape: def.inputSchema },
   );
+  if (!replay || isInputRequired(result)) return result;
+  const note = { type: 'text' as const, text: replayNote(replay) };
+  return { ...result, content: [...result.content, note] };
 }
 
 /**
@@ -550,10 +564,11 @@ export async function runGated(
     // for exactly that. Returning it as `isError` would be the one mistake the
     // multi-round-trip pattern exists to prevent: an agent that reads a failure
     // retries blindly or gives up, and here the right behaviour is neither —
-    // it is to stop, say what was asked for, and retry the identical call once
-    // the answer exists. The person's click does not execute anything; the
-    // retry does, which is what keeps the attribution honest.
+    // it is to stop, say what was asked for, and read the request once the
+    // person has answered: Flui carries it out, with or without the agent.
     const waiting = error instanceof McpApiError ? error.proposal : undefined;
+    const command = error instanceof McpApiError ? error.command : undefined;
+    const running = command?.code === COMMAND_CODE.RUNNING;
     await ctx.audit.record({
       userId: ctx.user.userId,
       actor: ctx.actor,
@@ -571,9 +586,11 @@ export async function runGated(
       // this one says what it stopped to request — and the register needs both
       // to walk a review from a question to the calls it came out of.
       proposalId: waiting?.proposalId ?? null,
-      error: message,
+      operationId: running ? command.operationId : undefined,
+      error: running ? undefined : message,
     });
     if (waiting) return awaitingApproval(ctx, waiting, message);
+    if (command && running) return underWayResult(command, message);
     return errorResult(message);
   }
 }
@@ -615,6 +632,34 @@ function awaitingApproval(
   return approvalRequiredResult(proposal, approveUrl);
 }
 
+export const APPROVED_UNDER_WAY_STATUS = 'approved_in_progress';
+
+/** Allowed and being carried out: neither an error nor a result yet. */
+export function underWayResult(
+  command: CommandAnswer,
+  message: string,
+): ToolResult {
+  return {
+    content: [
+      { type: 'text', text: message },
+      {
+        type: 'text',
+        text: JSON.stringify(
+          {
+            status: APPROVED_UNDER_WAY_STATUS,
+            requestId: command.proposalId,
+            request: command.sentence,
+            commandStatus: command.status ?? null,
+            operationId: command.operationId ?? null,
+          },
+          null,
+          2,
+        ),
+      },
+    ],
+  };
+}
+
 /** The relayable form of a pending request: a state, never an error. */
 export function approvalRequiredResult(
   proposal: ProposalRefusal,
@@ -625,25 +670,28 @@ export function approvalRequiredResult(
     `Requested: ${proposal.sentence}.`,
   ];
   if (proposal.consequence) lines.push(`If allowed: ${proposal.consequence}`);
+  if (proposal.nameToType)
+    lines.push(`They will be asked to type its name: ${proposal.nameToType}.`);
   if (proposal.estimateWithheld) lines.push(ESTIMATE_WITHHELD_NOTE);
   if (proposal.expiresAt)
     lines.push(`The request expires at ${proposal.expiresAt}.`);
   lines.push(
     '',
     'Tell the person exactly this:',
-    `"This needs your approval: open ${approveUrl} and approve it, then tell me and I will retry."`,
+    `"This needs your approval: open ${approveUrl} and approve it. Flui then does it by itself."`,
     '',
-    'Do NOT retry until they confirm they have answered. Then repeat the IDENTICAL call, same tool and same arguments: the retry is what executes it. Changing the arguments raises a second request instead.',
+    `Do NOT repeat the call to make it happen: once they approve, Flui carries it out, even if you are disconnected. To learn the outcome call \`request_get\` with requestId ${proposal.proposalId}. Repeating the identical call is harmless and returns the same outcome; changing the arguments raises a second request instead.`,
   );
   const fields = {
     status: APPROVAL_REQUIRED_STATUS,
     proposalId: proposal.proposalId,
+    requestId: proposal.proposalId,
     action: proposal.action,
     request: proposal.sentence,
     approveUrl,
     expiresAt: proposal.expiresAt ?? null,
     estimateWithheld: proposal.estimateWithheld,
-    retry: 'identical call, after the person confirms',
+    outcome: 'request_get with this requestId, after the person answers',
   };
   return {
     content: [

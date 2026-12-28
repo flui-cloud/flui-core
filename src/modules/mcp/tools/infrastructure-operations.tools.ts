@@ -98,8 +98,8 @@ function securityView(overview: unknown): unknown {
  * the guard's typed refusal into an `approval_required` result (or a URL
  * elicitation, for a client that declared one) with the page a person
  * decides on, and the agent's job is to stop, say what was asked for, and
- * **retry the identical call** once somebody has answered. The retry is what
- * executes; the click does not. See `action-cycle-wait.spec.ts`.
+ * read the outcome with `request_get` once somebody has answered: Flui carries
+ * out what was allowed. See `action-cycle-wait.spec.ts`.
  *
  * ── The estimate ───────────────────────────────────────────────────────────
  *
@@ -251,7 +251,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
     name: 'cluster_maintenance_set',
     routes: ['PUT /infrastructure/clusters/:id/maintenance-window'],
     description:
-      "Set a cluster's maintenance window: weekly slots (days, HH:MM start, minutes) in one IANA time zone. THIS ASKS A PERSON: it passes through Flui's approval cycle when an agent calls it; stop, tell the user what was asked for, and retry once they answer.",
+      "Set a cluster's maintenance window: weekly slots (days, HH:MM start, minutes) in one IANA time zone. THIS ASKS A PERSON: it passes through Flui's approval cycle when an agent calls it; stop and tell the user what was asked for. Once they allow it Flui does it by itself: read the outcome with `request_get`, do not call again.",
     scope: MCP_SCOPE.INFRA_WRITE,
     inputSchema: {
       clusterId: z.string().optional(),
@@ -493,7 +493,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
     name: 'cluster_node_maintenance',
     routes: ['GET /infrastructure/clusters/:clusterId/node-maintenance'],
     description:
-      "Each node's operating system on a cluster: whether it installs security updates on its own, whether it waits for a reboot, since when and for how many packages, its last boot, whether it is being rebooted in this window, and whether K3s runs with the memory kept for it and the system (on), will get it when K3s restarts in the window (restart), or runs without it because the pods there already reserve too much (off); with the cluster's updates switch and next maintenance window. A node that has not reported yet shows as unknown, never as up to date.",
+      "Each node's operating system on a cluster: whether it installs security updates on its own, whether it waits for a reboot, since when and for how many packages, its last boot, whether it is being rebooted in this window, and whether K3s runs with the memory kept for it and the system (on), will get it when K3s restarts in the window (restart), or runs without it because the pods there already reserve too much (off), and whether its applications are kept apart over IPv6 too; with the cluster's updates switch, next maintenance window and `serverIsolation`: what was chosen, and whether every node confirms it. `undecided` is a cluster older than that choice, where applications of the same server, guest areas included, may still reach each other over IPv6. A node that has not reported yet shows as unknown, never as up to date.",
     scope: MCP_SCOPE.INFRA_READ,
     inputSchema: clusterArg,
     run: async (args, ctx) => {
@@ -749,7 +749,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
     name: 'management_network_set',
     routes: ['PUT /infrastructure/management-network'],
     description:
-      'Switch the Flui network on or off for the whole installation. THIS ASKS A PERSON (action cycle): stop, tell the user what was asked, and retry the identical call once they have answered. Switching on is refused with the reason where it cannot work (relay `unavailable` from management_network_status first). Switching off tears nothing down, but no cluster joins it any more and clusters on another provider cannot be created.',
+      'Switch the Flui network on or off for the whole installation. THIS ASKS A PERSON (action cycle): stop, tell the user what was asked; once they allow it Flui does it by itself, so read the outcome with `request_get` instead of calling again. Switching on is refused with the reason where it cannot work (relay `unavailable` from management_network_status first). Switching off tears nothing down, but no cluster joins it any more and clusters on another provider cannot be created.',
     scope: MCP_SCOPE.INFRA_WRITE,
     inputSchema: { enabled: z.boolean() },
     run: (args, ctx) =>

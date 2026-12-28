@@ -41,6 +41,16 @@ const SANDBOX_ALLOW_ACCOUNT: SandboxAllowRule[] = [
     why: 'Confirm your own authenticator app.',
   },
   {
+    verbs: ['POST'],
+    pattern: '/account/devices',
+    why: 'Add your own device as the second step of your sign-in.',
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/account/devices/confirm',
+    why: 'Go on adding it once signed in again.',
+  },
+  {
     verbs: ['DELETE'],
     pattern: '/account/passkeys/:id',
     why: 'Remove one of your own passkeys.',
@@ -49,6 +59,61 @@ const SANDBOX_ALLOW_ACCOUNT: SandboxAllowRule[] = [
     verbs: ['DELETE'],
     pattern: '/account/security-keys/:id',
     why: 'Remove one of your own security keys.',
+  },
+  {
+    verbs: ['GET', 'DELETE'],
+    pattern: '/account/sessions',
+    why: 'See the browsers signed in to your own account, and sign the others out.',
+  },
+  {
+    verbs: ['DELETE'],
+    pattern: '/account/sessions/:id',
+    why: 'Sign one of your own browsers out.',
+  },
+  {
+    verbs: ['GET', 'PUT', 'DELETE'],
+    pattern: '/account/notifications',
+    why: 'Be told on your own browser what is new in your Inbox.',
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/account/notifications/test',
+    why: 'Send one notification to your own browser.',
+  },
+  {
+    verbs: ['DELETE'],
+    pattern: '/account/notifications/:sessionId',
+    why: 'Stop notifications on another of your own browsers.',
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/inbox',
+    why: 'What you have to know or answer about your own work.',
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/inbox/counts',
+    why: 'How much of it you have not read.',
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/inbox/read',
+    why: 'Mark your own notices as read.',
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/inbox/archive',
+    why: 'Put your own notices away.',
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/inbox/unarchive',
+    why: 'Bring your own notices back.',
+  },
+  {
+    verbs: ['GET', 'DELETE'],
+    pattern: '/inbox/:id',
+    why: 'Open or delete one of your own notices.',
   },
 ];
 
@@ -413,6 +478,16 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     visitor: true,
   },
   {
+    verbs: ['GET', 'POST', 'DELETE'],
+    pattern: '/assistant/v1/conversations',
+    why: 'Keep your chats with the assistant and find them on another device.',
+  },
+  {
+    verbs: ['GET', 'DELETE'],
+    pattern: '/assistant/v1/conversations/:id',
+    why: 'Pick up one of your chats, or delete it.',
+  },
+  {
     // What is left of the share this area came with. Its own, and read-only:
     // a ring on the screen is the only form in which "tokens" means anything
     // to somebody who did not come here to learn what a token is.
@@ -481,6 +556,16 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     verbs: ['POST'],
     pattern: '/agent/proposals/:id/decide',
     why: 'Answer your own agent: once, always, or no.',
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/agent/proposals/:id/check',
+    why: 'Look again at the result of something you allowed.',
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/agent/proposals/:id/settle',
+    why: 'Close something you allowed whose result Flui could not read.',
   },
   {
     verbs: ['GET'],

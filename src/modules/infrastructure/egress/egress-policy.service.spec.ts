@@ -8,6 +8,7 @@ describe('EgressPolicyService', () => {
     policy: { ports: Array<{ port: number; protocol: 'TCP' | 'UDP' }> } | null,
     recorded: Record<string, unknown> = {},
     reported: string[] = ['203.0.113.10', '10.0.0.2'],
+    workspaceAreas: string[] = [],
   ) => {
     const state = { policy };
     const applied: string[] = [];
@@ -16,10 +17,13 @@ describe('EgressPolicyService', () => {
       'p-team': { 'flui.cloud/tier': 'user' },
       'p-guest': { 'flui.cloud/sandbox': 'true' },
       'flui-system': { 'flui.cloud/scope': 'system' },
+      'flui-ws-1': { 'flui.cloud/workspace': 'w1' },
     };
     const clusters = {
-      findOne: jest.fn(async () => ({
-        id: 'c1',
+      find: jest.fn(async () => [{ id: 'c1' }, { id: 'c2' }]),
+      findOne: jest.fn(async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+        ...(where.id === 'c2' && { masterIpAddress: '198.51.100.9' }),
         kubeconfigEncrypted: 'enc',
         egressPolicy: state.policy,
         ...recorded,
@@ -51,9 +55,11 @@ describe('EgressPolicyService', () => {
           },
         ),
         listNodeAddresses: jest.fn(async () => reported),
-        listNamespaces: jest.fn(async () => [
-          { metadata: { name: 'p-guest' } },
-        ]),
+        listNamespaces: jest.fn(async (_kc: string, selector: string) =>
+          selector === 'flui.cloud/workspace'
+            ? workspaceAreas.map((name) => ({ metadata: { name } }))
+            : [{ metadata: { name: 'p-guest' } }],
+        ),
         getResource: jest.fn(
           async (_kc: string, _kind: string, name: string) => ({
             metadata: { name, labels: nsLabels[name] },
@@ -82,6 +88,20 @@ describe('EgressPolicyService', () => {
     expect(result.failed).toEqual([]);
     expect(applied).toHaveLength(2);
     expect(applied.join('\n')).not.toContain('flui-system');
+  });
+
+  it('fences a Workspace like a guest area, also when applications may go anywhere', async () => {
+    const { service, applied } = build(null, {}, undefined, ['flui-ws-1']);
+    const result = await service.reconcile('c1');
+    expect(result.applied).toContain('flui-ws-1');
+    const rule = applied.find((yaml) => yaml.includes('flui-ws-1'))!;
+    expect(rule).toContain('203.0.113.10/32');
+    expect(rule).toContain('10.0.0.0/8');
+    // The servers of the other clusters too: between them some doors are open.
+    expect(rule).toContain('198.51.100.9/32');
+    expect(applied.find((yaml) => yaml.includes('p-guest'))).not.toContain(
+      '198.51.100.9',
+    );
   });
 
   it('removes the fence from application namespaces when the rule opens again', async () => {

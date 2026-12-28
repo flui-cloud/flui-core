@@ -87,6 +87,7 @@ export class ClusterMaintenanceController {
     sentence: 'set the maintenance window of cluster {id}',
     consequence:
       'Changes held for the window run when it opens; the cluster itself is not restarted by this.',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: "Set a cluster's maintenance window",
@@ -111,6 +112,7 @@ export class ClusterMaintenanceController {
     sentence: 'remove the maintenance window of cluster {id}',
     consequence:
       'Changes already held keep their time; new ones can only be applied at once.',
+    outcome: 'returned',
   })
   @ApiOperation({ summary: "Remove a cluster's maintenance window" })
   @ApiParam({ name: 'id', description: 'Cluster ID' })

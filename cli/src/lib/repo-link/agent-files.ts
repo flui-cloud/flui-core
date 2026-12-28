@@ -2,6 +2,8 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { FileOutcome, isRecord, Json, readText, settle } from './repo-files';
 
+import { hasVibeServer, removeVibeServer, setVibeServer } from './vibe-config';
+
 export const SERVER_NAME = 'flui';
 export const FLUI_SERVER = { command: 'flui', args: ['mcp'] };
 
@@ -14,6 +16,7 @@ export const AGENT_IDS = [
   'pi',
   'opencode',
   'kiro',
+  'vibe',
 ] as const;
 
 export type AgentId = (typeof AGENT_IDS)[number];
@@ -251,6 +254,21 @@ function editCodex(root: string, write: boolean): FileOutcome {
   }
 }
 
+function editVibe(root: string, write: boolean): FileOutcome {
+  const path = join(root, '.vibe', 'config.toml');
+  const before = readText(path);
+  if (!write && (before === null || !hasVibeServer(before)))
+    return { path, action: 'unchanged' };
+  try {
+    const after = write
+      ? setVibeServer(before)
+      : removeVibeServer(before ?? '');
+    return settle(path, before, after.trim() ? after : null, root);
+  } catch (error) {
+    return { path, action: 'skipped', note: (error as Error).message };
+  }
+}
+
 function onlyOurSkill(dir: string): boolean {
   if (!existsSync(dir)) return true;
   for (const entry of readdirSync(dir)) {
@@ -330,6 +348,12 @@ const AGENT_FILES: Record<Exclude<AgentId, 'claude'>, AgentFile> = {
         : { path: opencodePath(root), action: 'unchanged' },
   },
   kiro: jsonAgent(['.kiro', 'settings', 'mcp.json'], 'mcpServers', ['.kiro']),
+  vibe: {
+    detect: (root) => existsSync(join(root, '.vibe')),
+    path: (root) => join(root, '.vibe', 'config.toml'),
+    write: (root) => editVibe(root, true),
+    remove: (root) => editVibe(root, false),
+  },
 };
 
 export function detectAgents(root: string): AgentId[] {

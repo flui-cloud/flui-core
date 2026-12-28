@@ -4,15 +4,19 @@ import { ActionCycleRoutes } from './action-cycle-routes.service';
 import { McpAuditRepository } from '../../mcp/repositories/mcp-audit.repository';
 import {
   assentInChat,
+  commandAnswerOf,
   proposalRefusalOf,
+  underWay,
   waitMessage,
 } from './agent-pause.util';
+import { COMMAND_CODE } from '../../action-cycle/commands/command.core';
 import {
   DESTRUCTIVE_DISABLED_MESSAGE,
   MCP_SCOPE,
   SCOPE_TIER,
 } from '../../mcp/constants/mcp-scopes';
 import { ToolDef, toolInputSchema } from '../../mcp/tools/mcp-tool.util';
+import { ReplayedAnswer, replayNote } from '../../mcp/services/mcp-api.client';
 import { findTool } from '../../mcp/tools/tool-registry';
 import { describeError } from '../../shared/utils/error.util';
 import { AgentToolStep, PendingAction } from '../interfaces/agent';
@@ -357,8 +361,8 @@ export class AssistantToolExecutionService {
    * is the whole point of assimilating the two surfaces: the person is already
    * here, and they already said yes to this exact call in the chat. That yes is
    * recorded as the answer to the request — through the API's own decision
-   * route, on their own credential — and the identical call is retried once,
-   * which is what executes it.
+   * route, on their own credential — and Flui carries it out. The identical call
+   * is then made once more to collect what it answered.
    *
    * **Answering for somebody is only legitimate where they were shown what they
    * are answering**, and that is what `cycleRoutes.reaches` is doing in the
@@ -390,7 +394,11 @@ export class AssistantToolExecutionService {
     const name = tc.function.name;
     const key = cacheKey(name, parseArgs(tc));
     try {
-      const data = await def.run(args as never, ctx);
+      let replay: ReplayedAnswer | undefined;
+      const data = await def.run(args as never, {
+        ...ctx,
+        api: ctx.api?.noting?.((seen) => (replay = seen)) ?? ctx.api,
+      });
       await recordTool(this.audit, ctx, name, def, true, undefined, {
         args,
         data,
@@ -398,8 +406,20 @@ export class AssistantToolExecutionService {
       // Full result → UI (artifact); a compact, bounded view → the model.
       steps.push({ toolCallId: tc.id, name, ok: true, result: data });
       executed.set(key, 'done');
-      return modelView(def, data);
+      const view = modelView(def, data);
+      return replay ? `${view}\n${replayNote(replay)}` : view;
     } catch (error) {
+      const command = commandAnswerOf(error);
+      if (command?.code === COMMAND_CODE.RUNNING) {
+        const result = underWay(command);
+        await recordTool(this.audit, ctx, name, def, true, undefined, {
+          args,
+          data: { operationId: command.operationId },
+        });
+        steps.push({ toolCallId: tc.id, name, ok: true, result });
+        executed.set(key, 'done');
+        return JSON.stringify(result);
+      }
       const refusal = proposalRefusalOf(error);
       if (!refusal) throw error;
       const answered =
@@ -407,7 +427,7 @@ export class AssistantToolExecutionService {
         !retried &&
         this.cycleRoutes.reaches(def.routes) &&
         !!ctx.asPerson &&
-        (await assentInChat(ctx.asPerson, refusal));
+        (await assentInChat(ctx.asPerson, refusal, ctx.typedNames?.[tc.id]));
       if (answered) {
         return this.callTool(
           { tc, ctx, def, args, steps, executed, assented: false },

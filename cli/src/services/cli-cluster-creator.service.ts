@@ -1,3 +1,4 @@
+import { serverIsolationChoice } from 'src/modules/node-maintenance/server-isolation.core';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   ClusterEntity,
@@ -301,6 +302,7 @@ export class CliClusterCreatorService {
         clusterId: cluster.id,
         clusterName: cluster.name,
         k3sToken,
+        serverIsolation: serverIsolationChoice(cluster.metadata),
         instanceId: `${cluster.name}-master`,
         instanceName: masterServerName,
         provider: cluster.provider,
@@ -574,6 +576,7 @@ export class CliClusterCreatorService {
               clusterId: cluster.id,
               clusterName: cluster.name,
               k3sToken,
+              serverIsolation: serverIsolationChoice(cluster.metadata),
               masterIp: cluster.masterIpAddress,
               instanceId: `${cluster.name}-worker-${i + 1}`,
               instanceName: workerServerName,
@@ -829,6 +832,7 @@ export class CliClusterCreatorService {
         clusterId: cluster.id,
         clusterName: cluster.name,
         k3sToken,
+        serverIsolation: serverIsolationChoice(cluster.metadata),
         instanceId: `${cluster.name}-master`,
         instanceName: masterServerName,
         provider: cluster.provider,
@@ -1144,6 +1148,7 @@ export class CliClusterCreatorService {
         clusterId: cluster.id,
         clusterName: cluster.name,
         k3sToken,
+        serverIsolation: serverIsolationChoice(cluster.metadata),
         instanceId: `${cluster.name}-master`,
         instanceName: masterNode.serverName,
         provider: cluster.provider,
@@ -1411,6 +1416,7 @@ export class CliClusterCreatorService {
       clusterId: cluster.id,
       clusterName: cluster.name,
       k3sToken,
+      serverIsolation: serverIsolationChoice(cluster.metadata),
       masterIp: opts.masterIp,
       instanceId: serverName,
       instanceName: serverName,

@@ -621,6 +621,7 @@ export class BootstrapSeeder implements OnModuleInit {
       clusterType: ClusterType.CONTROL,
       metadata: {
         source: 'bootstrap-seeder',
+        serverIsolation: 'on',
         ...(vnetConfig ? { vnetConfig } : {}),
       },
     });

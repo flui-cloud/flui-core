@@ -6,6 +6,7 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 import { ActionBinding } from '../action-cycle.core';
+import type { CommandTarget } from '../commands/command.core';
 
 /**
  * "Allow always", made a row that can be found and taken back.
@@ -58,6 +59,16 @@ export class AgentConcessionEntity {
   /** The parameters nailed down. Empty means the shape alone, which is only reachable when a route declares no edge — and such a route never offers "always". */
   @Column({ type: 'jsonb', nullable: true })
   binding?: ActionBinding | null;
+
+  /** The largest values "always" covers, e.g. `{ replicas: 3 }`. Null for an action with none. */
+  @Column({ type: 'jsonb', nullable: true })
+  limits?: Record<string, number> | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  target?: CommandTarget | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  expiresAt?: Date | null;
 
   /** The sentence read at the moment of the yes, stored as it was read. */
   @Column({ type: 'text' })

@@ -1,5 +1,6 @@
 import { SetMetadata } from '@nestjs/common';
 import { SentenceClause } from './action-cycle.core';
+import type { ActionOutcome } from './commands/command-outcome.core';
 
 export const ACTION_CYCLE_KEY = 'agent:actionCycle';
 
@@ -58,6 +59,11 @@ export interface ActionCycleDecl {
    */
   clause?: SentenceClause;
   /**
+   * The numbers "always" stops at, read off the body the person approved: a
+   * yes to three copies covers up to three, never thirty.
+   */
+  limits?: (body: unknown) => Record<string, number> | undefined;
+  /**
    * When this route's own body says the call will not act at all.
    *
    * A handful of routes are two actions on one path: `deploy-from-yaml` takes
@@ -92,6 +98,11 @@ export interface ActionCycleDecl {
    * offered was context, and context has its own field now.
    */
   estimate?: string;
+  /**
+   * How Flui knows the change is over and how it went: see {@link ActionOutcome}.
+   * Never `returned` for a route that answers while the work goes on.
+   */
+  outcome: ActionOutcome;
   /**
    * What happens if the person says yes, in one plain sentence.
    *

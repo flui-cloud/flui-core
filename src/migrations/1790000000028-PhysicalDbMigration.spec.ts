@@ -87,6 +87,13 @@ describe('PhysicalDbMigration1790000000028', () => {
       'SandboxTrialLifecycle1790000000068',
       'ScalingMemoryTrigger1790000000069',
       'SandboxSleep1790000000070',
+      'AgentCommands1790000000100',
+      'WebSessions1790000000101',
+      'AssistantConversations1790000000102',
+      'Inbox1790000000103',
+      'PushDevices1790000000104',
+      'Operators1790000000105',
+      'Workspaces1790000000106',
     ]);
     expect(migrations[at - 1].name).toMatch(/179000000002[67]$/);
   });

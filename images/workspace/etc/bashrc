@@ -1,0 +1,7 @@
+# Login shells start from the system's own path.
+export PATH="$HOME/.local/bin:/opt/workspace/bin:/usr/local/bin:/usr/bin:/bin"
+[ -r /etc/bash_completion ] && . /etc/bash_completion
+PS1='\[\e[36m\]\w\[\e[0m\] \$ '
+HISTSIZE=5000
+HISTFILESIZE=5000
+[ -r "$HOME/.bashrc.local" ] && . "$HOME/.bashrc.local"

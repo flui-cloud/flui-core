@@ -1,4 +1,8 @@
-import { overviewLines, securityInDashboard } from './account-view';
+import {
+  browserTable,
+  overviewLines,
+  securityInDashboard,
+} from './account-view';
 
 const view = {
   profile: {
@@ -43,5 +47,22 @@ describe('account view', () => {
     expect(text).toContain('Changes to your password');
     expect(text).toContain('Account page of the dashboard');
     expect(text).toContain('API key');
+  });
+
+  it('says of each browser whether it shows notifications', () => {
+    const browser = {
+      id: 'b-1',
+      device: 'Safari on iPhone',
+      createdAt: '2026-12-27T10:00:00Z',
+      lastSeenAt: '2026-12-27T11:00:00Z',
+      expiresAt: '2027-01-26T10:00:00Z',
+    };
+    const [header, first, second] = browserTable([
+      { ...browser, notifications: true },
+      { ...browser, notifications: false },
+    ]).split('\n');
+    expect(header).toContain('NOTIFICATIONS');
+    expect(first).toMatch(/2026-12-27 11:00\s+on$/);
+    expect(second).toMatch(/off$/);
   });
 });

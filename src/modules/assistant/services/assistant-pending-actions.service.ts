@@ -3,11 +3,18 @@ import type { AgentRunContext } from './assistant-agent.service';
 import { ActionCycleRoutes } from './action-cycle-routes.service';
 import { McpAuditRepository } from '../../mcp/repositories/mcp-audit.repository';
 import {
+  commandAnswerOf,
   isStandingRefusal,
   proposalRefusalOf,
   standingRefusalMessage,
+  underWay,
   waitMessage,
 } from './agent-pause.util';
+import {
+  COMMAND_CODE,
+  CommandAnswer,
+} from '../../action-cycle/commands/command.core';
+import { commandMessage } from '../../mcp/services/mcp-api.client';
 import { SCOPE_TIER } from '../../mcp/constants/mcp-scopes';
 import { ToolDef, toolInputSchema } from '../../mcp/tools/mcp-tool.util';
 import { findTool } from '../../mcp/tools/tool-registry';
@@ -199,6 +206,8 @@ export class AssistantPendingActionsService {
         );
         return { kind: 'raised', request: chatActionRequest(refusal) };
       }
+      const command = commandAnswerOf(error);
+      if (command) return this.alreadyAllowed(tc, def, ctx, args, command);
       if (isStandingRefusal(error)) {
         const message = standingRefusalMessage(describeError(error));
         // `allowed: false`, as the MCP surface records the same answer: the
@@ -219,5 +228,34 @@ export class AssistantPendingActionsService {
       }
       return undefined;
     }
+  }
+
+  /** The person allowed this very call before: how it is going, never a second question. */
+  private async alreadyAllowed(
+    tc: ToolCall,
+    def: ToolDef,
+    ctx: AgentRunContext,
+    args: unknown,
+    command: CommandAnswer,
+  ): Promise<{ kind: 'settled'; settled: SettledCall }> {
+    const name = tc.function.name;
+    const running = command.code === COMMAND_CODE.RUNNING;
+    const message = running ? undefined : commandMessage(command);
+    await recordTool(this.audit, ctx, name, def, true, message, {
+      args,
+      data: { operationId: command.operationId },
+    });
+    const result = running ? underWay(command) : undefined;
+    return {
+      kind: 'settled',
+      settled: {
+        toolCallId: tc.id,
+        name,
+        ok: running,
+        result,
+        error: message,
+        content: message ?? JSON.stringify(result),
+      },
+    };
   }
 }

@@ -4,19 +4,28 @@ import {
   Delete,
   ForbiddenException,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Req,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Request } from 'express';
 import { ActionCycleService } from './action-cycle.service';
-import { DecideProposalDto } from './dto/decide-proposal.dto';
+import { DecideProposalDto, SettleCommandDto } from './dto/decide-proposal.dto';
+import { ActionRequestDto, toRequestDto } from './dto/action-request.dto';
+import { AgentConcessionEntity } from './entities/agent-concession.entity';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { actorFromRequest } from '../auth/utils/actor.util';
 import { RequestWithApiKey } from '../auth/strategies/api-key.strategy';
-import { asksEveryTime } from './action-cycle.core';
 
 export const AGENT_MAY_NOT_DECIDE_CODE = 'AGENT_MAY_NOT_DECIDE';
 export const KEY_MAY_NOT_DECIDE_CODE = 'KEY_MAY_NOT_DECIDE';
@@ -54,41 +63,123 @@ export class ActionCycleController {
 
   @Get('proposals')
   @ApiOperation({
-    summary: 'Requests your agents have raised and are waiting on you',
+    summary: 'Requests your agents have raised, and what became of each',
   })
-  async listProposals(@Req() req: Request, @Query('status') status?: string) {
-    const proposals = await this.cycle.listProposals(this.userId(req), status);
-    return proposals.map(withAsking);
+  @ApiResponse({ status: 200, type: [ActionRequestDto] })
+  async listProposals(
+    @Req() req: Request,
+    @Query('status') status?: string,
+  ): Promise<ActionRequestDto[]> {
+    const proposals = await this.cycle.listProposals(
+      this.userId(req),
+      status,
+      askingKey(req),
+    );
+    const commands = new Map(
+      (await this.cycle.commandsFor(proposals.map((p) => p.id))).map((c) => [
+        c.proposalId,
+        c,
+      ]),
+    );
+    return proposals.map((p) => toRequestDto(p, commands.get(p.id)));
   }
 
   @Get('proposals/:id')
-  @ApiOperation({ summary: 'One request, with what "always" would concede' })
-  async getProposal(@Req() req: Request, @Param('id') id: string) {
-    return withAsking(await this.cycle.ownProposal(id, this.userId(req)));
+  @ApiOperation({
+    summary: 'One request: what was asked, the answer, and the outcome',
+    description:
+      'Reading decides nothing. After a yes, `command` says what Flui did about it: follow it until `finished`.',
+  })
+  @ApiResponse({ status: 200, type: ActionRequestDto })
+  async getProposal(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ActionRequestDto> {
+    const proposal = await this.cycle.ownProposal(
+      id,
+      this.userId(req),
+      askingKey(req),
+    );
+    const [command] = await this.cycle.commandsFor([id]);
+    if (command && askingKey(req) !== undefined) {
+      await this.cycle.readByRequester(command);
+    }
+    return toRequestDto(proposal, command);
   }
 
   @Post('proposals/:id/decide')
   @ApiOperation({
     summary: 'Answer a request: once, always, or no',
     description:
-      'The agent is not told directly. It learns the answer by retrying the ' +
-      'identical call, which is what makes the wait a state rather than a held ' +
-      'connection — and what keeps the attribution honest: the operation is ' +
-      "started by the agent's credential under a named permission, not by a click.",
+      'A yes is recorded together with the command that carries it out: Flui runs it by itself, ' +
+      'after checking again who asked, what they may do and that the resource has not changed. ' +
+      'The agent and this browser may both be gone. A second answer is refused with 409 ACTION_ALREADY_DECIDED.',
   })
   async decide(
     @Req() req: Request,
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: DecideProposalDto,
-  ) {
+  ): Promise<{
+    proposal: ActionRequestDto;
+    concession: AgentConcessionEntity | null;
+  }> {
     this.refuseAgents(req);
     this.refuseKeys(req);
-    const { proposal, concession } = await this.cycle.decideProposal(
+    const { proposal, concession, command } = await this.cycle.decideProposal(
+      id,
+      {
+        userId: this.userId(req),
+        roles: (req.user as AuthenticatedUser).roles,
+      },
+      dto.decision,
+      { confirmName: dto.confirmName, expiresInDays: dto.expiresInDays },
+    );
+    return {
+      proposal: toRequestDto(proposal, command),
+      concession: concession ?? null,
+    };
+  }
+
+  @Post('proposals/:id/check')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Look again at a request whose outcome could not be told',
+    description: 'Reads the real state. It never sends the change again.',
+  })
+  @ApiResponse({ status: 200, type: ActionRequestDto })
+  async check(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<ActionRequestDto> {
+    await this.cycle.ownProposal(id, this.userId(req), askingKey(req));
+    const { proposal, command } = await this.cycle.recheck(
       id,
       this.userId(req),
-      dto.decision,
     );
-    return { proposal, concession: concession ?? null };
+    return toRequestDto(proposal, command);
+  }
+
+  @Post('proposals/:id/settle')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Say whether a change of uncertain outcome went through',
+    description:
+      'For the person who went and looked. Until then the same change cannot be asked for again.',
+  })
+  @ApiResponse({ status: 200, type: ActionRequestDto })
+  async settle(
+    @Req() req: Request,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SettleCommandDto,
+  ): Promise<ActionRequestDto> {
+    this.refuseAgents(req);
+    this.refuseKeys(req);
+    const { proposal, command } = await this.cycle.settle(
+      id,
+      this.userId(req),
+      dto.happened,
+    );
+    return toRequestDto(proposal, command);
   }
 
   @Get('concessions')
@@ -163,8 +254,7 @@ export class ActionCycleController {
       code: AGENT_MAY_NOT_DECIDE_CODE,
       message:
         'An agent credential cannot answer its own request. Ask the person you act ' +
-        'for to allow it — you will find out by retrying the original call. Do not ' +
-        'retry this one.',
+        'for to allow it, then read the request to learn the outcome. Do not retry this one.',
     });
   }
 
@@ -185,12 +275,8 @@ export class ActionCycleController {
   }
 }
 
-/**
- * Whether "always" is withheld because the action asks every time, which a
- * person should read as the reason rather than a request that named no edge.
- */
-function withAsking<T extends { action: string }>(
-  proposal: T,
-): T & { asksEveryTime: boolean } {
-  return { ...proposal, asksEveryTime: asksEveryTime(proposal.action) };
+/** An agent reads what it asked for itself, never what the person's other agents did. */
+function askingKey(req: Request): string | null | undefined {
+  const actor = actorFromRequest(req as Request & RequestWithApiKey);
+  return actor.kind === 'agent' ? (actor.keyId ?? null) : undefined;
 }

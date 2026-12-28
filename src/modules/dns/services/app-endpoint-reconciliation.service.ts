@@ -768,11 +768,14 @@ export class AppEndpointReconciliationService {
    * longer lives on: the record answers for wherever it lives now, so DNS is
    * never touched, and the row describes the new cluster, so what to remove is
    * decided by what that cluster holds.
+   *
+   * A cluster that cannot be cleaned is answered, not thrown: the caller is
+   * usually removing the application anyway.
    */
   async deleteEndpointResources(
     endpointId: string,
     options: { clusterId?: string; keepCertificate?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<{ clusterCleaned: boolean }> {
     const endpoint = await this.appEndpointService.getEndpoint(endpointId);
     const leftBehind = options.clusterId !== undefined;
     if (leftBehind && options.clusterId === endpoint.clusterId) {
@@ -792,6 +795,7 @@ export class AppEndpointReconciliationService {
       (o) => o.k8sNamespace === endpoint.k8sNamespace,
     );
 
+    let clusterCleaned = true;
     try {
       const kubeconfig = await this.getKubeconfig(cluster);
 
@@ -830,14 +834,14 @@ export class AppEndpointReconciliationService {
 
       await this.deleteServiceIfCreatedByEndpoint(kubeconfig, endpoint);
     } catch (error) {
+      clusterCleaned = false;
       this.logger.warn(
         `Failed to delete K8s resources for endpoint ${endpointId}: ${error.message}`,
       );
     }
 
-    if (leftBehind) return;
-
-    await this.releaseHostDns(endpoint, others.length);
+    if (!leftBehind) await this.releaseHostDns(endpoint, others.length);
+    return { clusterCleaned };
   }
 
   private async shouldRemoveCertificate(

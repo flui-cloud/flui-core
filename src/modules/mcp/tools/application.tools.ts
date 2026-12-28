@@ -618,9 +618,9 @@ export const APPLICATION_TOOLS: ToolDef[] = [
   }),
   defineTool({
     name: 'app_scale',
-    routes: ['PATCH /applications/:id/replicas'],
+    routes: ['PATCH /applications/:appId/replicas'],
     description:
-      'Set the number of running replicas for an application (0–20). Use 0 to stop it, or a higher number to scale out.',
+      'Set the number of running replicas for an application (0–20). Use 0 to stop it, or a higher number to scale out. While autoscaling is on a fixed number is refused (409), because the autoscaler would undo it: change the range with app_autoscale, or turn it off first.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       id: z.string(),
@@ -640,7 +640,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
   }),
   defineTool({
     name: 'app_autoscale',
-    routes: ['PUT /applications/:id/autoscaling'],
+    routes: ['PUT /applications/:appId/autoscaling'],
     description:
       'Let an application’s replica count follow its CPU load, between `min` and `max` (1–20), or turn that off with `enabled: false`. Works for apps published from an image as well as from a repository. The cluster is changed at once. Replicas that find no room wait for a node, which is what makes the cluster’s scaling group add one — say so when the group is manual. For an app deployed from flui.yaml the range lives in its manifest (`deploy.scaling`): the call is refused (409) and you should propose the manifest change instead; only `targetCPU` can be changed here. Refused (400) for an app that keeps data on each replica.',
     scope: MCP_SCOPE.APP_WRITE,
@@ -669,7 +669,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
   }),
   defineTool({
     name: 'app_restart',
-    routes: ['POST /applications/:id/restart'],
+    routes: ['POST /applications/:appId/restart'],
     description:
       'Trigger a rolling restart of an application (recreates its pods without changing the image or config).',
     scope: MCP_SCOPE.APP_WRITE,

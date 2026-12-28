@@ -114,6 +114,27 @@
       "audit": {
         "description": "Who did what on this installation"
       },
+      "agent": {
+        "description": "What your agents asked to do, and what they may do without asking"
+      },
+      "agent:permission": {
+        "description": "What you allowed your agents to do from now on"
+      },
+      "inbox": {
+        "description": "What you have to know or answer, on every device"
+      },
+      "operators": {
+        "description": "Agents that look at a problem by themselves and ask you before they change anything"
+      },
+      "workspaces": {
+        "description": "Your own computers on this installation: files, a terminal and coding agents that stay"
+      },
+      "workspaces:jobs": {
+        "description": "What a Workspace runs by itself at a set time, even when it is off"
+      },
+      "workspaces:backups": {
+        "description": "Backups of the files of your Workspaces"
+      },
       "alerts": {
         "description": "Where alerts are sent besides the dashboard bell"
       },

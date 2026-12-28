@@ -14,10 +14,11 @@ import { routeMatches } from '../sandbox/constants/sandbox-fence-core';
  *    something the ceiling already lets through. Writing concessions in the
  *    permission vocabulary would have made "always allow" able to widen the
  *    ceiling it hangs from, which is the one thing it must never do;
- *  - **nothing here ever holds a request body.** The body reaches this file
- *    once, to be hashed, and the hash is what is stored. `catalog_install`
- *    takes `userInputs`, and that is where an administrator password lands —
- *    the same reason round X redacts tool arguments rather than recording them.
+ *  - **a request body is never readable here.** It is hashed, to recognise the
+ *    same call, and sealed with the platform key so that Flui can carry the
+ *    call out after a yes; the sealed copy is erased once the command is over.
+ *    `catalog_install` takes `userInputs`, and that is where an administrator
+ *    password lands: a person deciding sees only that a value could be secret.
  */
 
 /** Route parameters nailed down by a concession, e.g. `{ id: '<uuid>' }`. */
@@ -28,6 +29,8 @@ export const PROPOSAL_STATUS = {
   APPROVED: 'APPROVED',
   CONSUMED: 'CONSUMED',
   DENIED: 'DENIED',
+  /** Raised by a release that kept nothing to run it with. */
+  EXPIRED: 'EXPIRED',
 } as const;
 
 export type ProposalStatus =
@@ -79,13 +82,49 @@ export const ALWAYS_ASK_ACTIONS: ReadonlySet<string> = new Set([
   'POST /app-migrations/:id/destroy-source',
   'POST /full-migrations/:id/destroy-source',
   'POST /infrastructure/scaling-groups/:id/approve-removal',
+  // Each yes is to one version, or to the amounts shown: never to the next ones.
+  'POST /applications/:id/rollback',
+  'PATCH /applications/:appId/resources',
+  'POST /applications/:appId/resources/proposal/apply',
+  'POST /applications/:id/crash-diagnoses/:diagnosisId/apply',
   'PATCH /auth/api-keys/:id/scopes',
   'PATCH /auth/api-keys/:id/applications',
   'PATCH /auth/api-keys/:id/projects',
 ]);
 
 export function asksEveryTime(action: string): boolean {
-  return ALWAYS_ASK_ACTIONS.has(action);
+  return ALWAYS_ASK_ACTIONS.has(action) || DESTRUCTIVE_ACTIONS.has(action);
+}
+
+/** Actions that remove data, a server or an application: allowing one takes typing its name. */
+export const DESTRUCTIVE_ACTIONS: ReadonlySet<string> = new Set([
+  'DELETE /applications/:id',
+  'DELETE /applications/:id/install',
+  'DELETE /applications/:id/volume-backups/:backupId',
+  'DELETE /applications/:id/messaging/queues/:name',
+  'DELETE /applications/:id/schedules/:name',
+  'DELETE /catalog/installs/:id',
+  'DELETE /infrastructure/clusters/:id/workers/:nodeId',
+  'DELETE /app-migrations/:id',
+  'DELETE /db-migrations/:id',
+  'DELETE /full-migrations/:id',
+  'POST /app-migrations/:id/destroy-source',
+  'POST /full-migrations/:id/destroy-source',
+  'POST /applications/:id/volume-backups/:backupId/restore',
+  'POST /applications/:id/volume-backups/:backupId/restore-files',
+  'POST /infrastructure/scaling-groups/:id/approve-removal',
+]);
+
+/** The name a person types: the part being removed where the route names one, the resource otherwise. */
+export function nameToType(
+  action: string,
+  params: Record<string, string>,
+  targetName: string | undefined,
+): string | undefined {
+  if (!DESTRUCTIVE_ACTIONS.has(action)) return undefined;
+  if (action.endsWith('/:name')) return params.name;
+  // Unreadable is not a reason to stop asking: the id is typed instead.
+  return targetName ?? Object.values(params).at(-1);
 }
 
 /**
@@ -93,7 +132,7 @@ export function asksEveryTime(action: string): boolean {
  * rather read its name than its id. Routes that name nothing else are absent.
  */
 const SUBJECT_TABLES: readonly [RegExp, string][] = [
-  [/^[A-Z]+ \/applications\/:id(\/|$)/, 'applications'],
+  [/^[A-Z]+ \/applications\/:(id|appId)(\/|$)/, 'applications'],
   [/^[A-Z]+ \/auth\/api-keys\/:id(\/|$)/, 'api_keys'],
   [/^[A-Z]+ \/infrastructure\/clusters\/:id(\/|$)/, 'infrastructure_clusters'],
   [
@@ -211,19 +250,36 @@ function canonical(value: unknown): string {
  * three copies of the same question — the proposal is upserted on this digest,
  * so the second attempt finds the first one and gets the same id back.
  *
- * It is a hash and never a record: the arguments are read once, here, and the
- * bytes are thrown away. Storing them would put a catalog install's
- * `userInputs` — administrator passwords among them — in a table built to be
- * read by a person deciding whether to say yes.
+ * It is a hash and never a record: what Flui needs to carry the call out is
+ * kept apart, sealed.
  */
 export function argsDigest(
   shape: string,
   binding: ActionBinding | undefined,
   body: unknown,
+  query?: Record<string, unknown>,
 ): string {
+  const asked = query && Object.keys(query).length ? { query } : {};
   return createHash('sha256')
-    .update(canonical({ shape, binding: binding ?? null, body: body ?? null }))
+    .update(
+      canonical({
+        shape,
+        binding: binding ?? null,
+        body: body ?? null,
+        ...asked,
+      }),
+    )
     .digest('hex');
+}
+
+/** A call that states no value for something the permission limits is outside it. */
+export function withinLimits(
+  allowed: Record<string, number> | null | undefined,
+  asked: Record<string, number> | undefined,
+): boolean {
+  return Object.entries(allowed ?? {}).every(
+    ([name, most]) => typeof asked?.[name] === 'number' && asked[name] <= most,
+  );
 }
 
 /** A concession, as far as matching is concerned. */
@@ -232,6 +288,8 @@ export interface ConcessionLike {
   binding?: ActionBinding | null;
   keyId?: string | null;
   revokedAt?: Date | null;
+  expiresAt?: Date | null;
+  limits?: Record<string, number> | null;
 }
 
 /**
@@ -262,9 +320,13 @@ export function concessionCovers(
     path: string;
     binding?: ActionBinding;
     keyId?: string;
+    limits?: Record<string, number>;
   },
+  now = new Date(),
 ): boolean {
   if (concession.revokedAt) return false;
+  if (concession.expiresAt && concession.expiresAt <= now) return false;
+  if (!withinLimits(concession.limits, call.limits)) return false;
   if (!concession.keyId || concession.keyId !== call.keyId) return false;
   const { verb, pattern } = splitShape(concession.action);
   if (verb !== call.method.toUpperCase()) return false;
@@ -476,6 +538,8 @@ export interface ProposalRefusal {
    * one thing an agent parked on a wait is actually able to contribute.
    */
   consequence?: string;
+  /** Set when allowing it takes typing this name: the thing being removed. */
+  nameToType?: string;
 }
 
 /**
@@ -508,6 +572,7 @@ export function readProposalRefusal(
     expiresAt: typeof b.expiresAt === 'string' ? b.expiresAt : undefined,
     estimateWithheld: typeof b.estimateRef === 'string' && !!b.estimateRef,
     consequence: typeof b.consequence === 'string' ? b.consequence : undefined,
+    nameToType: typeof b.nameToType === 'string' ? b.nameToType : undefined,
   };
 }
 

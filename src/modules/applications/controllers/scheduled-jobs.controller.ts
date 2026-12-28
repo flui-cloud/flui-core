@@ -88,6 +88,7 @@ export class ScheduledJobsController {
     sentence:
       'delete the scheduled job {name} of application {id}, so it never runs ' +
       'again',
+    outcome: 'returned',
   })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Delete a scheduled job' })

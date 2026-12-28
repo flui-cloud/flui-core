@@ -11,6 +11,7 @@ import {
   EgressPort,
   buildEgressNetworkPolicy,
   SANDBOX_LABEL,
+  WORKSPACE_LABEL,
   clusterInternalCidrs,
   guestExceptions,
   describeEgress,
@@ -115,6 +116,7 @@ export class EgressPolicyService {
     clusterId: string,
     namespace: string,
     isolated: boolean,
+    alsoOut: string[] = [],
   ): Promise<void> {
     const manifest = buildEgressNetworkPolicy(
       namespace,
@@ -127,6 +129,7 @@ export class EgressPolicyService {
             [
               ...(await this.k8s.listNodeAddresses(kubeconfig)),
               ...(await this.recordedNodeAddresses(clusterId)),
+              ...alsoOut,
             ],
             process.env.FLUI_WG_POOL,
           ),
@@ -143,6 +146,22 @@ export class EgressPolicyService {
         namespace,
       );
     }
+  }
+
+  /**
+   * Every server of the installation, whatever its cluster. Between clusters
+   * some doors are open to the servers themselves, and what runs on one leaves
+   * with its address.
+   */
+  async everyServer(): Promise<string[]> {
+    const clusters = await this.clusters.find({
+      select: { id: true },
+      order: { id: 'ASC' },
+    });
+    const all = await Promise.all(
+      clusters.map(({ id }) => this.recordedNodeAddresses(id)),
+    );
+    return [...new Set(all.flat())].sort((a, b) => a.localeCompare(b));
   }
 
   /**
@@ -197,16 +216,17 @@ export class EgressPolicyService {
       where: { clusterId, systemProtected: Not(true), deletedAt: IsNull() },
       select: ['id', 'k8sNamespace'],
     });
-    const areas = await this.k8s.listNamespaces(
-      kubeconfig,
-      `${SANDBOX_LABEL}=true`,
-    );
+    const areas = [
+      ...(await this.k8s.listNamespaces(kubeconfig, `${SANDBOX_LABEL}=true`)),
+      ...(await this.k8s.listNamespaces(kubeconfig, WORKSPACE_LABEL)),
+    ];
     const namespaces = new Set<string>([
       ...rows.map((r) => r.k8sNamespace).filter(Boolean),
       ...areas.map((ns) => ns.metadata?.name).filter(Boolean),
     ]);
 
     const result: EgressReconcileResult = { applied: [], failed: [] };
+    const everyServer = await this.everyServer();
     for (const namespace of [...namespaces].sort((a, b) =>
       a.localeCompare(b),
     )) {
@@ -223,7 +243,8 @@ export class EgressPolicyService {
           kubeconfig,
           clusterId,
           namespace,
-          labels[SANDBOX_LABEL] === 'true',
+          labels[SANDBOX_LABEL] === 'true' || !!labels[WORKSPACE_LABEL],
+          labels[WORKSPACE_LABEL] ? everyServer : [],
         );
         result.applied.push(namespace);
       } catch (error) {

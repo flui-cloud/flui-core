@@ -263,6 +263,39 @@ describe('the updates switch and the view of each node', () => {
     expect(view.securityUpdates).toBe('off');
   });
 
+  it('never keeps the pods of a server apart where nobody asked, and says so', async () => {
+    const { service, applied, saved } = setup({
+      nodes: [{ name: 'master-0' }],
+    });
+    await service.tick();
+    expect(applied.join('')).not.toContain('flui-server-isolation');
+    expect(saved).toEqual([]);
+    const view = await service.view('c1', new Date('2026-12-02T10:00:00Z'));
+    expect(view.serverIsolation).toEqual({
+      choice: 'undecided',
+      confirmed: false,
+    });
+  });
+
+  it('keeps them apart once a person asks, and takes it back', async () => {
+    const { service, applied, saved } = setup({
+      nodes: [{ name: 'master-0' }],
+    });
+    const on = await service.setServerIsolation('c1', true);
+    expect(applied[0]).toContain('-I PREROUTING 1 -i cni0 -j DROP');
+    // Chosen is not confirmed: no server has said so yet.
+    expect(on.serverIsolation).toEqual({ choice: 'on', confirmed: false });
+
+    applied.length = 0;
+    const off = await service.setServerIsolation('c1', false);
+    expect(applied[0]).toContain(
+      'systemctl disable --now flui-server-isolation',
+    );
+    expect(applied[0]).not.toContain('-I PREROUTING 1 -i cni0');
+    expect(off.serverIsolation.choice).toBe('off');
+    expect(saved).toHaveLength(2);
+  });
+
   it('shows each node with what it reports and whether it is marked', async () => {
     const { service } = setup({
       nodes: [

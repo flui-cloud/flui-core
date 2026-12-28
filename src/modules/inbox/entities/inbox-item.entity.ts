@@ -1,0 +1,92 @@
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  PrimaryGeneratedColumn,
+  Unique,
+} from 'typeorm';
+import type { InboxKind, InboxState, InboxTone } from '../inbox.core';
+
+/**
+ * One thing one person has to know or answer. It says where to look; the
+ * decision, the result and the audit stay with whoever owns them, so reading,
+ * archiving or deleting an item never changes any of those.
+ */
+@Entity('inbox_items')
+@Unique('UQ_inbox_items_topic', ['topicKey', 'recipientUserId'])
+@Index('IDX_inbox_items_recipient', ['recipientUserId', 'changedAt'])
+@Index('IDX_inbox_items_changed', ['changedAt'])
+export class InboxItemEntity {
+  @PrimaryGeneratedColumn('uuid')
+  id: string;
+
+  @Column({ type: 'uuid' })
+  recipientUserId: string;
+
+  /** What it is about: every event on the same thing updates the same item. */
+  @Column({ type: 'varchar', length: 200 })
+  topicKey: string;
+
+  @Column({ type: 'varchar', length: 16 })
+  kind: InboxKind;
+
+  @Column({ type: 'varchar', length: 16 })
+  state: InboxState;
+
+  /** How far the thing has got. Within a round it only goes up. */
+  @Column({ type: 'smallint' })
+  stage: number;
+
+  /** When this episode of it began; the same thing asked again starts another. */
+  @Column({ type: 'timestamptz' })
+  round: Date;
+
+  /** After this an item that waits for an answer can no longer be answered. */
+  @Column({ type: 'timestamptz', nullable: true })
+  openUntil: Date | null;
+
+  @Column({ type: 'varchar', length: 16 })
+  tone: InboxTone;
+
+  @Column({ type: 'varchar', length: 200 })
+  title: string;
+
+  @Column({ type: 'varchar', length: 400, nullable: true })
+  body: string | null;
+
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  link: string | null;
+
+  @Column({ type: 'varchar', length: 60, nullable: true })
+  linkLabel: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  applicationId: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  projectId: string | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  clusterId: string | null;
+
+  /** Installation-wide permissions, any of which lets it be read; empty means administrators only. */
+  @Column({ type: 'jsonb', nullable: true })
+  needs: string[] | null;
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt: Date;
+
+  @Column({ type: 'timestamptz', default: () => 'now()' })
+  changedAt: Date;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  readAt: Date | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  archivedAt: Date | null;
+
+  /** Kept until it is old, so that the sweep does not bring it back. */
+  @Column({ type: 'timestamptz', nullable: true })
+  removedAt: Date | null;
+}

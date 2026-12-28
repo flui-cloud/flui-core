@@ -1,3 +1,4 @@
+import { serverIsolationChoice } from '../../../node-maintenance/server-isolation.core';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -252,6 +253,7 @@ export class ClusterOrchestrationService {
       clusterId: cluster.id,
       clusterName: cluster.name,
       k3sToken,
+      serverIsolation: serverIsolationChoice(cluster.metadata),
       k3sVersion: cluster.k3sVersion,
       instanceId: serverName,
       instanceName: serverName,
@@ -868,6 +870,7 @@ export class ClusterOrchestrationService {
       clusterId: cluster.id,
       clusterName: cluster.name,
       k3sToken: this.encryptionService.decrypt(cluster.k3sTokenEncrypted),
+      serverIsolation: serverIsolationChoice(cluster.metadata),
       masterIp,
       k3sRole: k3sRoleOf(null),
       joinLater: false,
@@ -1048,6 +1051,7 @@ export class ClusterOrchestrationService {
       clusterId: cluster.id,
       clusterName: cluster.name,
       k3sToken,
+      serverIsolation: serverIsolationChoice(cluster.metadata),
       masterIp,
       k3sRole,
       joinLater,

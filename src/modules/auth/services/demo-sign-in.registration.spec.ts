@@ -80,6 +80,7 @@ const policyOf = (p: Partial<Policy>) => ({
   ...closed(),
   isDefault: false,
   settings: {},
+  factors: { secondFactors: [], multiFactors: [] },
   ...p,
 });
 

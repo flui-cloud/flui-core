@@ -474,8 +474,8 @@ describe('every place that turns a request body into a key passes who is asking'
   const spenders = calls.filter((c) => c.receiver === 'this.inference');
   const others = calls.filter((c) => c.receiver !== 'this.inference');
 
-  it('finds ten of them, in eight files', () => {
-    expect(spenders).toHaveLength(10);
+  it('finds eleven of them, in nine files', () => {
+    expect(spenders).toHaveLength(11);
     expect([...new Set(spenders.map((c) => c.file))].sort()).toEqual([
       'assistant/services/assistant-agent.service.ts',
       'assistant/services/assistant.service.ts',
@@ -485,6 +485,7 @@ describe('every place that turns a request body into a key passes who is asking'
       'database-console/services/kafka-assist.service.ts',
       'database-console/services/kv-assist.service.ts',
       'database-console/services/search-assist.service.ts',
+      'operators/operator-runner.service.ts',
     ]);
   });
 

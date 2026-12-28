@@ -52,7 +52,10 @@ describe('asking for data and answering', () => {
     };
     const projects = { findOne: jest.fn(async () => ({ slug: 'shop' })) };
     const iam = { createGrant: jest.fn(async () => ({ id: 'g1' })) };
-    const notices = { requested: jest.fn(async () => undefined) };
+    const notices = {
+      requested: jest.fn(async () => undefined),
+      answered: jest.fn(async () => undefined),
+    };
     const service = new AccessRequestService(
       requests as never,
       applications as never,

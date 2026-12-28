@@ -68,6 +68,7 @@ describe('VisitorEntranceSetupService', () => {
     expect(t.loginClient.ensure).toHaveBeenCalledWith({
       pat: 'service-pat',
       host: 'auth.example.test',
+      issuer: 'https://auth.example.test',
     });
     const [web, cli] = t.login.ensureTryApp.mock.calls.map(
       (c) => c[3] as unknown as Record<string, unknown>,

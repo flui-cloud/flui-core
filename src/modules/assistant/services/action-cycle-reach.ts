@@ -22,6 +22,14 @@ import {
  * whether it is inside the cycle. This is the join, and nothing else.
  */
 
+/** Routes that work out an answer from a body and write nothing. */
+const LOOKS_BY_POST: ReadonlySet<string> = new Set([
+  'POST /applications/:appId/resources/consequence',
+]);
+
+const onlyLooks = (route: string): boolean =>
+  route.startsWith('GET ') || LOOKS_BY_POST.has(route);
+
 /**
  * Is every route this tool's call can land on inside the action cycle?
  *
@@ -35,13 +43,18 @@ import {
  * `every`, not `some`, for the same reason: `cluster_power` names both `stop`
  * and `start`, and the branch is chosen inside the tool body from an argument.
  * A tool half of whose landings are outside the cycle is outside it.
+ *
+ * Reads are left out of the question: a tool that looks before it writes, to
+ * send back the amounts it was shown, changes nothing by looking. A tool that
+ * only reads is never inside.
  */
 export function reachesActionCycle(
   routes: readonly string[] | undefined,
   decorated: ReadonlySet<string>,
 ): boolean {
-  if (!routes?.length) return false;
-  return routes.every((route) => decorated.has(route));
+  const writes = (routes ?? []).filter((route) => !onlyLooks(route));
+  if (!writes.length) return false;
+  return writes.every((route) => decorated.has(route));
 }
 
 /**
@@ -70,6 +83,8 @@ export interface ChatActionRequest {
    * model, which is the one thing wrong with it here — see GIRO_P §5.
    */
   estimateNote?: string;
+  /** Allowing it takes typing this name: the thing being removed. */
+  nameToType?: string;
   /** The page that resolves the price and holds the same request. */
   decideUrl?: string;
 }
@@ -79,6 +94,7 @@ export function chatActionRequest(refusal: ProposalRefusal): ChatActionRequest {
     proposalId: refusal.proposalId,
     sentence: refusal.sentence,
     estimateNote: refusal.estimateWithheld ? ESTIMATE_WITHHELD_NOTE : undefined,
+    nameToType: refusal.nameToType,
     decideUrl: refusal.decideUrl,
   };
 }

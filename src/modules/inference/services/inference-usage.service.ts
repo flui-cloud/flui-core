@@ -109,6 +109,22 @@ export class InferenceUsageService {
     return Number(row?.n ?? 0);
   }
 
+  /** What one person has spent through one part of the product since a moment. */
+  async tokensOn(
+    surface: string,
+    userId: string,
+    since: Date,
+  ): Promise<number> {
+    const row = await this.events
+      .createQueryBuilder('u')
+      .select(TOKENS_SQL, 'n')
+      .where('u."userId" = :userId', { userId })
+      .andWhere('u.surface = :surface', { surface })
+      .andWhere(SINCE_SQL, { since })
+      .getRawOne<{ n: string }>();
+    return Number(row?.n ?? 0);
+  }
+
   /** Everything everyone has spent since a moment. The number spend alerts read. */
   async totalSince(since: Date): Promise<number> {
     const row = await this.events
