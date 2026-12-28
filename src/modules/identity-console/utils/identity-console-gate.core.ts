@@ -118,7 +118,7 @@ export function consoleGateHash(target: ConsoleGateTarget): string {
   return createHash('sha256')
     .update(
       JSON.stringify({
-        v: 2,
+        v: 3,
         namespace: target.namespace,
         hosts: target.hosts,
         service: target.service,
@@ -139,6 +139,10 @@ export function consoleGateHash(target: ConsoleGateTarget): string {
  * no application behind them end on the console, or admits no source when no
  * dashboard address is known; the second admits no source, so a request the
  * first lets through is still refused. Sign-in paths are untouched.
+ *
+ * The kind the first middleware is not is sent as null: applying merges, and
+ * Traefik drops a middleware left with both kinds and the whole route with it,
+ * which opens the console.
  */
 export function consoleGateManifests(
   target: ConsoleGateTarget,
@@ -184,8 +188,12 @@ export function consoleGateManifests(
               replacement: target.redirectTo,
               permanent: false,
             },
+            ipAllowList: null,
           }
-        : { ipAllowList: { sourceRange: CONSOLE_GATE_SOURCE_RANGE } },
+        : {
+            ipAllowList: { sourceRange: CONSOLE_GATE_SOURCE_RANGE },
+            redirectRegex: null,
+          },
     },
     {
       apiVersion: TRAEFIK,

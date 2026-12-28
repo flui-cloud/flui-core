@@ -132,7 +132,7 @@ describe('IdentityConsoleService', () => {
       kubernetes.applyManifest.mock.calls[0] as unknown[]
     )[1] as string;
     expect(applied).toContain('ipAllowList');
-    expect(applied).not.toContain('redirectRegex');
+    expect(applied).toContain('"redirectRegex":null');
     await expect(service.status(NOW)).resolves.toMatchObject({
       redirectTo: null,
     });
