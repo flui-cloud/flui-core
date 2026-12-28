@@ -9,13 +9,14 @@ function axiosError(opts: {
   status?: number;
   headers?: Record<string, string>;
   code?: string;
+  data?: unknown;
 }): AxiosError {
   const err = new AxiosError('upstream boom', opts.code);
   if (opts.status !== undefined) {
     err.response = {
       status: opts.status,
       statusText: '',
-      data: { message: 'raw provider body' },
+      data: opts.data ?? { message: 'raw provider body' },
       headers: opts.headers ?? {},
       config: {} as never,
     } as never;
@@ -40,6 +41,30 @@ describe('toInferenceError', () => {
     expect(ex.code).toBe('rate_limit');
     expect(ex.retryAfter).toBeUndefined();
     expect(ex.message).toContain('wait a moment');
+  });
+
+  it.each([
+    [402, { message: 'Payment needed' }],
+    [429, { error: { message: 'x', code: 'insufficient_quota' } }],
+    [429, { error: { message: 'Insufficient balance', code: '1113' } }],
+    [429, { error: { message: 'You exceeded your current quota' } }],
+    [403, { error: { message: 'Your credit balance is too low' } }],
+  ])('tells an empty account from too many requests (%s)', (status, data) => {
+    const ex = toInferenceError(axiosError({ status, data }));
+    expect(ex.code).toBe('credit');
+    expect(ex.message).toContain('Choose another model');
+    expect(ex.message).not.toContain('wait');
+  });
+
+  it('believes a provider that says when to come back', () => {
+    const ex = toInferenceError(
+      axiosError({
+        status: 429,
+        headers: { 'retry-after': '20' },
+        data: { error: { message: 'You exceeded your current quota' } },
+      }),
+    );
+    expect(ex.code).toBe('rate_limit');
   });
 
   it('maps 401/403 to an auth error (502)', () => {

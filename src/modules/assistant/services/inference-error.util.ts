@@ -4,6 +4,7 @@ import { describeError } from '../../shared/utils/error.util';
 
 export type InferenceErrorCode =
   | 'rate_limit'
+  | 'credit'
   | 'auth'
   | 'timeout'
   | 'upstream'
@@ -44,9 +45,39 @@ function parseRetryAfter(error: AxiosError): number | undefined {
   return undefined;
 }
 
+/** Many providers refuse an empty account with the same 429 as too many requests. */
+const OUT_OF_CREDIT = [
+  /insufficient[_ ](account )?(balance|quota|credit|fund)/i,
+  /exceeded[_ ](your )?current[_ ]quota/i,
+  /(out of|no|not enough) credits?\b/i,
+  /credit balance|payment required/i,
+];
+
+function outOfCredit(error: AxiosError): boolean {
+  const status = error.response?.status;
+  if (status === 402) return true;
+  if (status !== 429 && status !== 403) return false;
+  return (
+    parseRetryAfter(error) === undefined &&
+    OUT_OF_CREDIT.some((says) => says.test(describeError(error)))
+  );
+}
+
 export function toInferenceError(error: unknown): InferenceProviderException {
   if (axios.isAxiosError(error)) {
     const status = error.response?.status;
+
+    if (outOfCredit(error)) {
+      return new InferenceProviderException(
+        {
+          message:
+            'The AI provider says there is no credit left, or the quota is used up. Choose another model, or add credit with the provider.',
+          error: 'InferenceError',
+          code: 'credit',
+        },
+        HttpStatus.BAD_GATEWAY,
+      );
+    }
 
     if (status === 429) {
       const retryAfter = parseRetryAfter(error);
