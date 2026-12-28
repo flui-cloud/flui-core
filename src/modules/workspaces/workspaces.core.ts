@@ -313,31 +313,6 @@ export function idleAnswer(facts: IdleFacts, now: Date): IdleAnswer {
   return idleFor >= facts.idleMinutes * 60_000 ? 'stop' : 'wait';
 }
 
-/**
- * A server keeps this much free beside what a Workspace reserves. Below it the
- * applications already there are the ones that would pay.
- */
-export const HEADROOM_MI = 512;
-
-export interface RoomFacts {
-  /** What pods may still reserve on the server, in MiB and millicores. */
-  reservableMi: number;
-  reservableCpu: number;
-  /** Memory really free now; null when the server does not report. */
-  freeMi: number | null;
-}
-
-export function hasRoom(
-  facts: RoomFacts,
-  need: { memoryMi: number; cpu: number },
-): boolean {
-  return (
-    facts.reservableMi >= need.memoryMi &&
-    facts.reservableCpu >= need.cpu &&
-    (facts.freeMi === null || facts.freeMi >= need.memoryMi + HEADROOM_MI)
-  );
-}
-
 export const AGENTS = {
   claude: { label: 'Claude Code', maker: 'Anthropic', command: 'claude' },
   codex: { label: 'Codex', maker: 'OpenAI', command: 'codex' },

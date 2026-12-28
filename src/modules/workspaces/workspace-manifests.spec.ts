@@ -95,6 +95,24 @@ describe('what a Workspace is made of', () => {
     }
   });
 
+  it('is held to the servers with room for it, any one of them', () => {
+    const podOn = (servers?: string[]) =>
+      (load(buildWorkspaceMachine(spec, 1, servers)) as any).spec.template.spec;
+    const terms = podOn(['a', 'b']).affinity.nodeAffinity
+      .requiredDuringSchedulingIgnoredDuringExecution.nodeSelectorTerms;
+    expect(terms.map((t: any) => t.matchFields[0].values)).toEqual([
+      ['a'],
+      ['b'],
+    ]);
+    expect(podOn().affinity).toBeUndefined();
+  });
+
+  it('reserves almost no memory, so it is the first to go when a server runs short', () => {
+    const { resources } = (load(buildWorkspaceMachine(spec, 1)) as any).spec
+      .template.spec.containers[0];
+    expect(resources.requests.memory).toBe('1Mi');
+  });
+
   it('gives way to applications and pushes nothing out', () => {
     const priority = base().find((d) => d.kind === 'PriorityClass');
     expect(priority.value).toBeLessThan(0);

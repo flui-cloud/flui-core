@@ -1269,6 +1269,26 @@ export class KubernetesService {
     return response.items ?? [];
   }
 
+  async listPodsEverywhere(
+    kubeconfigContent: string,
+    labelSelector: string,
+  ): Promise<k8s.V1Pod[]> {
+    const { coreApi } = this.getKubeClient(kubeconfigContent);
+    const response = await coreApi.listPodForAllNamespaces({ labelSelector });
+    return response.items ?? [];
+  }
+
+  async listDeploymentsEverywhere(
+    kubeconfigContent: string,
+    labelSelector: string,
+  ): Promise<k8s.V1Deployment[]> {
+    const { appsApi } = this.getKubeClient(kubeconfigContent);
+    const response = await appsApi.listDeploymentForAllNamespaces({
+      labelSelector,
+    });
+    return response.items ?? [];
+  }
+
   /** Events naming this object, whatever kind it is (involvedObject.name). */
   async listEventsFor(
     kubeconfigContent: string,

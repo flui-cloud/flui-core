@@ -15,14 +15,21 @@ export const FIRST_UID = 200_000;
 export const LAST_UID = 999_999;
 
 export const WORKSPACE_SIZES = {
-  small: { label: 'Small', cpu: 1000, memoryMi: 1536, reservedMi: 256 },
-  medium: { label: 'Medium', cpu: 2000, memoryMi: 3072, reservedMi: 512 },
-  large: { label: 'Large', cpu: 4000, memoryMi: 6144, reservedMi: 1024 },
+  small: { label: 'Small', cpu: 1000, memoryMi: 1280 },
+  medium: { label: 'Medium', cpu: 2000, memoryMi: 3072 },
+  large: { label: 'Large', cpu: 4000, memoryMi: 6144 },
 } as const;
 
 export type WorkspaceSize = keyof typeof WORKSPACE_SIZES;
 
 export const RESERVED_CPU = 50;
+/**
+ * Next to nothing, on purpose. A server short of memory first gives up what
+ * uses more than it reserved, and only among those looks at the priority: a
+ * Workspace still inside a larger reserve outlived the programs that reserve
+ * none, and those were put out in its place.
+ */
+const RESERVED_MI = 1;
 
 export interface WorkspaceSpec {
   id: string;
@@ -98,7 +105,7 @@ export function buildWorkspaceBase(spec: WorkspaceSpec): string[] {
       spec: {
         hard: {
           pods: '3',
-          'requests.memory': `${size.reservedMi + 1024}Mi`,
+          'requests.memory': `${RESERVED_MI + 1024}Mi`,
           'limits.memory': `${size.memoryMi + 2048}Mi`,
           'limits.cpu': `${size.cpu + 2000}m`,
           persistentvolumeclaims: '4',
@@ -192,9 +199,21 @@ export function buildFluiDoor(
   });
 }
 
+const onlyOn = (servers: string[]) => ({
+  nodeAffinity: {
+    requiredDuringSchedulingIgnoredDuringExecution: {
+      nodeSelectorTerms: servers.map((name) => ({
+        matchFields: [{ key: 'metadata.name', operator: 'In', values: [name] }],
+      })),
+    },
+  },
+});
+
 export function buildWorkspaceMachine(
   spec: WorkspaceSpec,
   replicas: 0 | 1,
+  /** The servers it may be placed on. None named means its files decide. */
+  servers: string[] = [],
 ): string {
   const { id, namespace, uid } = spec;
   const size = WORKSPACE_SIZES[spec.size];
@@ -220,6 +239,7 @@ export function buildWorkspaceMachine(
           hostname: 'workspace',
           terminationGracePeriodSeconds: 15,
           priorityClassName: WORKSPACE_PRIORITY_CLASS,
+          ...(servers.length ? { affinity: onlyOn(servers) } : {}),
           securityContext: {
             runAsNonRoot: true,
             runAsUser: uid,
@@ -242,7 +262,7 @@ export function buildWorkspaceMachine(
               resources: {
                 requests: {
                   cpu: `${RESERVED_CPU}m`,
-                  memory: `${size.reservedMi}Mi`,
+                  memory: `${RESERVED_MI}Mi`,
                   'ephemeral-storage': '256Mi',
                 },
                 limits: {

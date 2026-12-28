@@ -1,11 +1,9 @@
 import {
-  HEADROOM_MI,
   IdleFacts,
   activitySaid,
   agentsSaid,
   foldersSaid,
   copyDue,
-  hasRoom,
   idleAnswer,
   namedRunning,
   nextOccurrence,
@@ -121,24 +119,6 @@ describe('Whether an unused Workspace is turned off', () => {
     ['it is not on', { status: 'starting' }, 'wait'],
   ])('%s', (_name, over, answer) => {
     expect(idleAnswer({ ...facts, ...over }, now)).toBe(answer);
-  });
-});
-
-describe('Whether a server has room for one', () => {
-  const need = { memoryMi: 512, cpu: 100 };
-  const room = { reservableMi: 4_000, reservableCpu: 1_000, freeMi: 4_000 };
-
-  it('leaves memory free beside what the Workspace reserves', () => {
-    expect(hasRoom(room, need)).toBe(true);
-    expect(hasRoom({ ...room, freeMi: 512 + HEADROOM_MI - 1 }, need)).toBe(
-      false,
-    );
-    expect(hasRoom({ ...room, reservableMi: 511 }, need)).toBe(false);
-    expect(hasRoom({ ...room, reservableCpu: 99 }, need)).toBe(false);
-  });
-
-  it('goes by what is reserved when the server does not report', () => {
-    expect(hasRoom({ ...room, freeMi: null }, need)).toBe(true);
   });
 });
 

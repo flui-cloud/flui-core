@@ -15,7 +15,6 @@ import { ClustersModule } from '../infrastructure/clusters/clusters.module';
 import { EgressModule } from '../infrastructure/egress/egress.module';
 import { SharedInfrastructureModule } from '../infrastructure/shared/shared-infrastructure.module';
 import { NodeMaintenanceModule } from '../node-maintenance/node-maintenance.module';
-import { ObservabilityModule } from '../observability/observability.module';
 import { ProjectEntity } from '../projects/entities/project.entity';
 import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { WorkspaceCopyEntity } from './entities/workspace-copy.entity';
@@ -51,7 +50,6 @@ import { WorkspacesService } from './workspaces.service';
     IamModule,
     InboxModule,
     NodeMaintenanceModule,
-    ObservabilityModule,
     SharedInfrastructureModule,
     WsAuthModule,
     TypeOrmModule.forFeature([

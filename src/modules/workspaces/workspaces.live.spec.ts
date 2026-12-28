@@ -44,7 +44,12 @@ class Lab {
 
   runtime = {
     isolated: () => Promise.resolve(this.isolated),
-    roomFor: () => Promise.resolve(this.room),
+    roomFor: () =>
+      Promise.resolve(
+        this.room
+          ? { fits: true, servers: ['one'] }
+          : { fits: false, reason: 'not_now' },
+      ),
     prepare: () => Promise.resolve(),
     fence: () => Promise.resolve(),
     removeAll: () => {
@@ -318,6 +323,52 @@ live('Workspaces on Postgres', () => {
       });
       expect((await now(w)).status).toBe('stopped');
       expect(lab.starts).toBe(0);
+    });
+
+    it('says memory is short when another one took it meanwhile', async () => {
+      const w = await workspace();
+      const { lifecycle } = copy();
+      await lifecycle.takeUp(w.id);
+      lab.room = false;
+      await lifecycle.idle();
+      expect(await now(w)).toMatchObject({
+        status: 'failed',
+        reason: 'no_room',
+      });
+      expect(lab.starts).toBe(0);
+    });
+
+    it('gives the last place to one of two that start together', async () => {
+      const [a, b] = [await workspace(), await workspace()];
+      const { lifecycle } = copy();
+      // One place, and a look at the server that takes a while.
+      const placed = new Map<string, number>();
+      Object.assign(lab.runtime, {
+        roomFor: async (_c: string, _s: string, namespace: string) => {
+          const free = [...placed].every(([n, g]) => !g || n === namespace);
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          return free
+            ? { fits: true, servers: ['one'] }
+            : { fits: false, reason: 'not_now' };
+        },
+        setMachine: async (row: WorkspaceEntity, on: boolean) => {
+          placed.set(row.namespace, on ? row.generation : 0);
+        },
+        machine: async (row: WorkspaceEntity) =>
+          placed.get(row.namespace)
+            ? {
+                state: 'ready',
+                pod: 'p',
+                generation: placed.get(row.namespace),
+                restarts: 0,
+              }
+            : { state: 'none' },
+      });
+      await Promise.all([lifecycle.takeUp(a.id), lifecycle.takeUp(b.id)]);
+      await lifecycle.idle();
+      expect([...placed.values()].filter(Boolean)).toHaveLength(1);
+      const ends = [(await now(a)).status, (await now(b)).status].sort();
+      expect(ends).toEqual(['failed', 'running']);
     });
 
     it('stays off while whoever runs the installation holds it', async () => {

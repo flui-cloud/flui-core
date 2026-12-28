@@ -8,13 +8,13 @@ import { Repository } from 'typeorm';
 import { workspaceImage } from '../../config/workspace-image.config';
 import { publicApiBaseUrl } from '../../config/public-urls';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
+import { WORKSPACE_LABEL } from '../infrastructure/egress/egress-policy.core';
 import { EgressPolicyService } from '../infrastructure/egress/egress-policy.service';
 import { KubernetesService } from '../infrastructure/shared/services/kubernetes.service';
+import { withTimeout } from '../infrastructure/shared/utils/with-timeout.util';
 import { ServerIsolationService } from '../node-maintenance/server-isolation.service';
 import { FluiStorageClass } from '../infrastructure/clusters/constants/storage-conventions';
 import { isPublicIpv4 } from '../dns/utils/ingress-addresses.core';
-import { PrometheusQueryService } from '../observability/services/prometheus-query.service';
-import { promString } from '../observability/utils/promql';
 import { EncryptionService } from '../shared/encryption/services/encryption.service';
 import {
   WorkspaceActivity,
@@ -22,10 +22,8 @@ import {
 } from './entities/workspace.entity';
 import {
   FILES_CLAIM,
-  RESERVED_CPU,
   WORKSPACE_APP,
   WORKSPACE_SELECTOR,
-  WORKSPACE_SIZES,
   WorkspaceSize,
   WorkspaceSpec,
   buildFluiDoor,
@@ -37,8 +35,17 @@ import {
   WORKSPACE_REASON,
   activitySaid,
   WorkspaceReason,
-  hasRoom,
 } from './workspaces.core';
+import {
+  Room,
+  ServerRoom,
+  isShort,
+  neighbours,
+  takesNew,
+  promisedOn,
+  roomFor,
+  totalMemoryMi,
+} from './workspace-room.core';
 
 const LOOK_LIMIT_MS = 15_000;
 const ANSWER_MAX = 256 * 1_024;
@@ -89,7 +96,6 @@ export class WorkspaceRuntimeService {
     private readonly encryption: EncryptionService,
     private readonly egress: EgressPolicyService,
     private readonly isolation: ServerIsolationService,
-    private readonly metrics: PrometheusQueryService,
     private readonly config: ConfigService,
   ) {}
 
@@ -113,40 +119,42 @@ export class WorkspaceRuntimeService {
     );
   }
 
+  /** Which servers can take it: only its own once it has files on one. */
   async roomFor(
     clusterId: string,
     size: WorkspaceSize,
-    namespace?: string,
-  ): Promise<boolean> {
+    namespace: string,
+  ): Promise<Room> {
     const kubeconfig = await this.kubeconfigOf(clusterId);
-    const need = {
-      memoryMi: WORKSPACE_SIZES[size].reservedMi,
-      cpu: RESERVED_CPU,
-    };
-    const home = namespace
-      ? await this.serverOfFiles(kubeconfig, namespace)
-      : null;
-    const names = home
-      ? [home]
-      : (await this.kube.listNodes(kubeconfig))
-          .filter((n) => !n.spec?.unschedulable)
-          .map((n) => n.metadata?.name)
-          .filter((n): n is string => !!n);
-    const free = await this.freeMemory(clusterId);
-    for (const name of names) {
+    const home = await this.serverOfFiles(kubeconfig, namespace);
+    const nodes = (await this.kube.listNodes(kubeconfig)).filter((n) =>
+      home ? n.metadata?.name === home : takesNew(n),
+    );
+    const metrics = new k8s.Metrics(this.kube.makeKubeConfig(kubeconfig));
+    const [inUse, useByNamespace, pods, machines] = await Promise.all([
+      this.memoryOfServers(metrics),
+      this.memoryByNamespace(metrics),
+      this.kube.listPodsEverywhere(kubeconfig, WORKSPACE_LABEL),
+      this.kube.listDeploymentsEverywhere(kubeconfig, WORKSPACE_LABEL),
+    ]);
+    const others = neighbours(pods, machines, namespace);
+    const servers: ServerRoom[] = [];
+    for (const node of nodes) {
+      const name = node.metadata?.name ?? '';
       const capacity = await this.kube.getNodeCapacityByName(kubeconfig, name);
       if (!capacity) continue;
-      const fits = hasRoom(
-        {
-          reservableMi: capacity.allocatable.memory - capacity.requested.memory,
-          reservableCpu: capacity.allocatable.cpu - capacity.requested.cpu,
-          freeMi: free.get(name) ?? null,
-        },
-        need,
-      );
-      if (fits) return true;
+      const totalMi = totalMemoryMi(node);
+      servers.push({
+        name,
+        totalMi,
+        allocatable: capacity.allocatable,
+        requested: capacity.requested,
+        short: isShort(node),
+        freeMi: inUse.has(name) ? totalMi - inUse.get(name)! : null,
+        ...promisedOn(name, others, useByNamespace),
+      });
     }
-    return false;
+    return roomFor(size, servers);
   }
 
   async prepare(workspace: WorkspaceEntity): Promise<void> {
@@ -188,12 +196,17 @@ export class WorkspaceRuntimeService {
     );
   }
 
-  async setMachine(workspace: WorkspaceEntity, on: boolean): Promise<void> {
+  /** `servers` are the ones found to have room. Left out, a machine already there stays where it is. */
+  async setMachine(
+    workspace: WorkspaceEntity,
+    on: boolean,
+    servers?: string[],
+  ): Promise<void> {
     const kubeconfig = await this.kubeconfigOf(workspace.clusterId);
     if (on) {
       await this.kube.applyManifest(
         kubeconfig,
-        buildWorkspaceMachine(specOf(workspace), 1),
+        buildWorkspaceMachine(specOf(workspace), 1, servers),
       );
       return;
     }
@@ -449,21 +462,36 @@ export class WorkspaceRuntimeService {
     );
   }
 
-  private async freeMemory(clusterId: string): Promise<Map<string, number>> {
-    const free = new Map<string, number>();
-    try {
-      const { data } = await this.metrics.queryInstant(
-        `min by (node) (node_memory_MemAvailable_bytes{cluster_id="${promString(clusterId)}"})`,
+  /**
+   * Not what Linux calls available: the kubelet also counts files it could let
+   * go of, and is the one that decides when pods have to leave.
+   */
+  private async memoryOfServers(
+    metrics: k8s.Metrics,
+  ): Promise<Map<string, number>> {
+    const said = await withTimeout(metrics.getNodeMetrics(), LOOK_LIMIT_MS);
+    return new Map(
+      (said?.items ?? []).map(({ metadata, usage }) => [
+        metadata?.name ?? '',
+        this.kube.parseMemory(usage?.memory ?? '0'),
+      ]),
+    );
+  }
+
+  private async memoryByNamespace(
+    metrics: k8s.Metrics,
+  ): Promise<Map<string, number>> {
+    const said = await withTimeout(metrics.getPodMetrics(), LOOK_LIMIT_MS);
+    const use = new Map<string, number>();
+    for (const { metadata, containers } of said?.items ?? []) {
+      const key = metadata?.namespace ?? '';
+      const mi = (containers ?? []).reduce(
+        (sum, c) => sum + this.kube.parseMemory(c.usage?.memory ?? '0'),
+        0,
       );
-      for (const { metric, value } of data?.result ?? []) {
-        if (metric?.node) {
-          free.set(metric.node, Math.floor(Number(value?.[1]) / 1_048_576));
-        }
-      }
-    } catch (error) {
-      this.logger.debug(`Free memory could not be read: ${String(error)}`);
+      use.set(key, (use.get(key) ?? 0) + mi);
     }
-    return free;
+    return use;
   }
 
   private async fluiAddresses(): Promise<string[]> {
@@ -505,9 +533,7 @@ function problemOf(pod: k8s.V1Pod): WorkspaceReason | null {
     (c) => c.type === 'PodScheduled',
   );
   if (scheduled?.status !== 'False') return null;
-  return /volume|PersistentVolumeClaim|node affinity/i.test(
-    scheduled.message ?? '',
-  )
+  return /volume/i.test(scheduled.message ?? '')
     ? WORKSPACE_REASON.VOLUME
     : WORKSPACE_REASON.NO_ROOM;
 }

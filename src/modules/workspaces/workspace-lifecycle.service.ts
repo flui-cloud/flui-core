@@ -215,16 +215,18 @@ export class WorkspaceLifecycleService implements BeforeApplicationShutdown {
         'The servers of this cluster do not confirm that they keep what runs on them apart, so a Workspace cannot run here. Whoever runs the installation can turn that on in the maintenance settings of the cluster.',
       );
     }
-    const fits = await this.runtime.roomFor(
+    const room = await this.runtime.roomFor(
       workspace.clusterId,
       workspace.size,
       workspace.namespace,
     );
-    if (!fits) {
-      const { label } = WORKSPACE_SIZES[workspace.size];
+    if (room.fits === false) {
+      const { label, memoryMi } = WORKSPACE_SIZES[workspace.size];
       throw refused(
         WORKSPACE_CODE.NO_ROOM,
-        `There is not enough free memory for ${workspace.name} (${label}) without slowing down the applications that are running. Stop something, choose a smaller size, or add a server.`,
+        room.reason === 'too_big'
+          ? `${workspace.name} (${label}) can use up to ${memoryMi / 1024} GB of memory, more than the server can give it. Choose a smaller size, or a cluster with bigger servers.`
+          : `There is not enough free memory for ${workspace.name} (${label}) without slowing down the applications that are running. Stop something, choose a smaller size, or add a server.`,
       );
     }
   }
@@ -307,10 +309,40 @@ export class WorkspaceLifecycleService implements BeforeApplicationShutdown {
       made.generation !== row.generation
     ) {
       await this.runtime.prepare(row);
-      await this.runtime.setMachine(row, true);
-      made.generation = row.generation;
+      if (await this.putOn(row, machine.state === 'none')) {
+        made.generation = row.generation;
+      }
     }
     return true;
+  }
+
+  /**
+   * One Workspace of a cluster at a time: two that start together would both be
+   * given the same free memory. False when it is another one's turn.
+   */
+  private async putOn(row: WorkspaceEntity, fresh: boolean): Promise<boolean> {
+    const turn = await withAdvisoryLock(
+      this.db,
+      `workspaces:room:${row.clusterId}`,
+      async () => {
+        const room = fresh
+          ? await this.runtime.roomFor(row.clusterId, row.size, row.namespace)
+          : null;
+        if (room?.fits === false) {
+          await this.failed(row, {
+            state: 'none',
+            problem: WORKSPACE_REASON.NO_ROOM,
+          });
+          return;
+        }
+        await this.runtime.setMachine(
+          row,
+          true,
+          room?.fits ? room.servers : undefined,
+        );
+      },
+    );
+    return turn.ran;
   }
 
   private async ready(row: WorkspaceEntity): Promise<void> {

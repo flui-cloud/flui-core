@@ -151,6 +151,7 @@ export class NodeMaintenanceService {
       baselineManifest(now, {
         securityUpdates: cluster.metadata?.securityUpdates !== 'off',
         serverIsolation: serverIsolationChoice(cluster.metadata),
+        chosenAt: cluster.metadata?.nodeChoiceAt,
       }),
     );
     const nodes = await this.kube.listNodes(kubeconfig);
@@ -422,7 +423,11 @@ export class NodeMaintenanceService {
         `Flui does not hold the kubeconfig of ${cluster.name}, so it cannot reach its nodes to change their ${what}.`,
       );
     }
-    cluster.metadata = { ...cluster.metadata, ...choice };
+    cluster.metadata = {
+      ...cluster.metadata,
+      ...choice,
+      nodeChoiceAt: Math.floor(Date.now() / 1000),
+    };
     await this.clusters.save(cluster);
     if (cluster.status === ClusterStatus.READY) {
       await this.reconcile(cluster, new Date()).catch((error) =>
