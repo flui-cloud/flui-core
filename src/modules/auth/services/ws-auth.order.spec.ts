@@ -15,7 +15,7 @@ describe('which sign-in of a browser a socket goes by', () => {
     process.env = { ...env };
   });
 
-  const build = (state: 'live' | 'ended') => {
+  const build = (state: 'live' | 'ended' | 'unavailable') => {
     const verifyAsync = jest.fn(async (token: string) => ({
       sub: token,
       email: 'a@example.com',
@@ -59,6 +59,13 @@ describe('which sign-in of a browser a socket goes by', () => {
       expect(s.data).toEqual({ olderSignIn: true });
     },
   );
+
+  it('is the older one too while the sign-in service does not answer', async () => {
+    const s = socket('flui_session=old; flui_web=secret');
+    expect(await build('unavailable').authenticate(s)).toMatchObject({
+      userId: 'old',
+    });
+  });
 
   it('never takes a key in that cookie for a person who signed in', async () => {
     const s = socket('flui_session=flui_key');

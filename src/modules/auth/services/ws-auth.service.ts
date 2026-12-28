@@ -140,7 +140,7 @@ export class WsAuthService implements OnModuleInit {
     if (!secret || !isDashboardOrigin(headers.origin)) return null;
     const credential = await this.webSessions.credentialFor(secret);
     if (
-      credential.state === 'ended' &&
+      credential.state !== 'live' &&
       this.extractSessionCookie(headers.cookie ?? '')
     ) {
       return null;
