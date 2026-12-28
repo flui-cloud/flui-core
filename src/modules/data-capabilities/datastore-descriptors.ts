@@ -159,7 +159,7 @@ export const DATASTORES = {
   mariadbOtherVersion: {
     key: 'mariadb-other-version',
     label: 'MariaDB',
-    versions: ['11'],
+    versions: ['10.11', '11'],
     holdsData: true,
     movesToFluiVersion: true,
     modes: { ...MARIADB_COMMON, ...CONTINUOUS_RESTORE },

@@ -23,6 +23,7 @@ function build(existing?: Record<string, any>) {
   return {
     runner: new AppOperationRunner(repo as any, gateway as any),
     repo,
+    gateway,
     saved,
   };
 }
@@ -99,6 +100,22 @@ describe('an operation opened before its work runs', () => {
       status: OperationStatus.FAILED,
       metadata: { error: { code: 'VOLUME_COPY_REFUSED', options: ['pause'] } },
     });
+  });
+
+  it('says a failure in the words of whoever runs it, and still throws what came', async () => {
+    const { runner, saved, gateway } = build(null);
+    const raw = new Error('kopia Job shop/kopia-snap-1 failed');
+    const why = () => 'data: not finished.';
+    await expect(
+      runner.run({ ...ctx, why }, async () => {
+        throw raw;
+      }),
+    ).rejects.toBe(raw);
+    expect(saved.at(-1)).toMatchObject({ errorMessage: 'data: not finished.' });
+    expect(gateway.emitOperationFailed).toHaveBeenCalledWith(
+      'a1',
+      expect.objectContaining({ error: 'data: not finished.' }),
+    );
   });
 
   it('closes a pending operation whose work never started, and leaves a finished one alone', async () => {

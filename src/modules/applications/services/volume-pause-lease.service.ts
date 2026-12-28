@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import {
@@ -557,8 +558,8 @@ export class VolumePauseLeaseService {
       if (holders?.length === 0) return;
       await new Promise((resolve) => setTimeout(resolve, 3000));
     }
-    throw new Error(
-      `Timed out waiting for the pods holding ${namespace}/${pvcName} to stop. ${WHILE_THEY_STOP}`,
+    throw new ServiceUnavailableException(
+      `The application did not stop in time, so ${pvcName} was not copied. ${WHILE_THEY_STOP}`,
     );
   }
 }

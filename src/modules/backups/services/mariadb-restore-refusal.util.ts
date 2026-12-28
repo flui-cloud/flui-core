@@ -10,9 +10,9 @@ import {
 
 export const RESTORE_CONTAINER = 'flui-mariadb-restore';
 
-const FULL_DISK = /no space left on device|errno:? 28/i;
-const NO_ANSWER =
-  /StatusCode: 5\d\d|\b50[0234]\b|SlowDown|connection re(fused|set)|no such host|i\/o timeout|deadline exceeded/i;
+export const FULL_DISK = /no space left on device|errno:? 28/i;
+export const NO_ANSWER =
+  /StatusCode: 5\d\d|\b50[0234]\b|SlowDown|connection re(fused|set)|no such host|no route to host|i\/o timeout|deadline exceeded/i;
 
 const READING = 'could not be read from the backup storage';
 /** A companion that says it has listed the storage; an older one hides that it could not. */

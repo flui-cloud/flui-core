@@ -18,6 +18,7 @@ import { VolumeBackupsService } from '../../applications/services/volume-backups
 import { ApplicationVolumeClaimsService } from '../../applications/services/application-volume-claims.service';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
+import { backupFailureFrom } from '../services/backup-failure.util';
 import { VOLUME_COPY_REFUSED } from '../../applications/services/volume-copy-preflight.service';
 import { KopiaReplicationService } from '../services/kopia-replication.service';
 import { triesAgainAt } from '../../stacks/release-hold';
@@ -99,7 +100,7 @@ export class RunVolumeCopyProcessor {
       this.logger.error(`[volume-copy] Failed: ${err?.message}`);
       await this.jobsService.update(backupJobId, {
         status: BackupJobStatus.FAILED,
-        errorMessage: err?.message ?? String(err),
+        errorMessage: backupFailureFrom(err),
         finishedAt: new Date(),
       });
       throw err;
@@ -200,8 +201,8 @@ export class RunVolumeCopyProcessor {
       ...(failed.length > 0 || needsDecision.length > 0
         ? {
             errorMessage: [...failed, ...needsDecision]
-              .map((v) => `${v.volume}: ${v.reason}`)
-              .join('; ')
+              .map((v) => `${v.volume}: ${v.reason.replace(/\.$/, '')}.`)
+              .join(' ')
               .slice(0, 500),
           }
         : {}),
@@ -289,10 +290,10 @@ export class RunVolumeCopyProcessor {
           });
           continue;
         }
-        failed.push({
-          volume: volumeName,
-          reason: err?.message ?? String(err),
-        });
+        this.logger.error(
+          `[volume-copy] app=${app.slug} volume=${volumeName}: ${err?.message ?? err}`,
+        );
+        failed.push({ volume: volumeName, reason: backupFailureFrom(err) });
       }
     }
   }

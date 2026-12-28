@@ -6,6 +6,7 @@ import {
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { volumeBackupFailureFrom } from '../../backups/services/backup-failure.util';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -154,7 +155,11 @@ export class VolumeBackupsService {
     } catch (err) {
       // Refusals before the copy started never reached the operation.
       if (queued.request.operationId) {
-        await this.runner.failIfPending(queued.request.operationId, err);
+        await this.runner.failIfPending(
+          queued.request.operationId,
+          err,
+          (error) => volumeBackupFailureFrom(queued.request.volumeName, error),
+        );
       }
       this.logger.warn(
         `[backup] queued backup of ${queued.request.applicationId} failed: ${(err as Error)?.message}`,
@@ -211,6 +216,7 @@ export class VolumeBackupsService {
         metadata: { pvcName, bucket: destination.bucket, keyPrefix },
         userId: request.userId,
         operationId: request.operationId,
+        why: (error) => volumeBackupFailureFrom(pvcName, error),
       },
       async (): Promise<BackupResponse> => {
         const pausedAt = Date.now();

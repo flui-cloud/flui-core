@@ -408,6 +408,11 @@ export function parsePgbackrestInfo(json: string): PgBackupInfo {
   };
 }
 
+export const PG_KEYS_REFUSED =
+  /failed with 40[13]\b|AccessDenied|InvalidAccessKeyId|SignatureDoesNotMatch/;
+export const PG_NO_ANSWER =
+  /failed with (5\d\d|429)\b|HostConnectError|unable to connect|unable to get address|timed? ?out|TlsError|ServiceError/i;
+
 /** The errors of pgBackRest a person can act on, never as it printed them. */
 const PG_SAID: Array<[RegExp, string]> = [
   // An encrypted repository read without its key fails on the first file it
@@ -421,13 +426,10 @@ const PG_SAID: Array<[RegExp, string]> = [
     'There is no room for the data on the new database.',
   ],
   [
-    /failed with 40[13]\b|AccessDenied|InvalidAccessKeyId|SignatureDoesNotMatch/,
+    PG_KEYS_REFUSED,
     'The backup storage refused the keys that Flui has for it. Nothing in it was changed: check them, then restore again.',
   ],
-  [
-    /failed with (5\d\d|429)\b|HostConnectError|unable to connect|unable to get address|timed? ?out|TlsError|ServiceError/i,
-    STORAGE_UNREAD,
-  ],
+  [PG_NO_ANSWER, STORAGE_UNREAD],
   [
     /CryptoError|cipher/i,
     'The key of this encrypted backup could not open it.',

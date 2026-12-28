@@ -33,6 +33,7 @@ import { BACKUP_QUEUE, BACKUP_JOB_TYPES } from '../backups.constants';
 import { EncryptionMode } from '../enums/destination-health.enum';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { BackupSource, backupSourceOf } from '../utils/restore-entry.util';
+import { backupFailureFrom } from '../services/backup-failure.util';
 import { DatabaseHaBackupHandoverService } from '../services/database-ha-backup-handover.service';
 import {
   BackupOrigin,
@@ -264,17 +265,18 @@ export class RunDbBackupProcessor {
         );
     } catch (err: any) {
       this.logger.error(`[run-db-backup] Failed: ${err?.message}`);
+      const reason = backupFailureFrom(err);
       // Storage that does not answer is what fills the disk.
       const notice = await noticeOf();
       await this.jobsService.update(backupJobId, {
         status: BackupJobStatus.FAILED,
-        errorMessage: err?.message ?? String(err),
+        errorMessage: reason,
         finishedAt: new Date(),
         ...(notice ? { metadata: { notice } } : {}),
       });
       await this.opRepo.update(operationId, {
         status: OperationStatus.FAILED,
-        errorMessage: err?.message ?? String(err),
+        errorMessage: reason,
         completedAt: new Date(),
       });
       throw err;

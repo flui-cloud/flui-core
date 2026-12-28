@@ -428,7 +428,9 @@ describe('VolumePauseLeaseService', () => {
       const { service, k8s, asItWas } = cluster();
       k8s.findPodsMountingPvc.mockResolvedValue(['web-1']);
       const acquired = service.acquire('kc', 'ns', 'data');
-      const refused = expect(acquired).rejects.toThrow(/Timed out/);
+      const refused = expect(acquired).rejects.toThrow(
+        /did not stop in time.*Within an hour/,
+      );
       await jest.advanceTimersByTimeAsync(6 * 60_000);
       await refused;
       asItWas();
@@ -482,7 +484,7 @@ describe('VolumePauseLeaseService', () => {
         k8s.findPodsMountingPvc.mockResolvedValue(['web-1']);
         const refused = expect(
           service.acquire('kc', 'ns', 'data'),
-        ).rejects.toThrow(/Timed out/);
+        ).rejects.toThrow(/did not stop in time.*Within an hour/);
         await jest.advanceTimersByTimeAsync(8 * 60_000);
         await refused;
         expect(runs('web')).toBe(atOnce);

@@ -6,7 +6,9 @@ jest.mock('@kubernetes/client-node', () => ({
   PatchStrategy: { MergePatch: 'application/merge-patch+json' },
 }));
 
+import { Logger } from '@nestjs/common';
 import { RunDbBackupProcessor } from './run-db-backup.processor';
+import { NOT_FINISHED } from '../services/backup-failure.util';
 import { BackupEngineClass } from '../enums/backup-engine-class.enum';
 import {
   BackupJobStatus,
@@ -46,8 +48,13 @@ function make(
 ) {
   const saved: any[] = [];
   const jobUpdates: any[] = [];
+  const opUpdates: any[] = [];
   const processor = new RunDbBackupProcessor(
-    { update: jest.fn(async () => ({})) } as any,
+    {
+      update: jest.fn(async (_id: string, patch: any) => {
+        opUpdates.push(patch);
+      }),
+    } as any,
     {
       findById: jest.fn(async () => ({
         id: 'job-1',
@@ -86,7 +93,7 @@ function make(
     processor.handle({
       data: { backupJobId: 'job-1', operationId: 'op-1' },
     } as any);
-  return { run, saved, jobUpdates };
+  return { run, saved, jobUpdates, opUpdates };
 }
 
 describe('RunDbBackupProcessor base cadence', () => {
@@ -243,9 +250,36 @@ describe('RunDbBackupProcessor base cadence', () => {
         await expect(run()).rejects.toThrow('503');
         expect(jobUpdates.at(-1)).toMatchObject({
           status: BackupJobStatus.FAILED,
-          errorMessage: '503',
+          errorMessage: NOT_FINISHED,
           metadata: { notice },
         });
+      },
+    );
+  });
+
+  describe('when a run fails on what a program printed', () => {
+    const printed =
+      'exec failed: command terminated with non-zero exit code: command terminated with exit code 1 — 2026/01/02 12:31:32 NOTICE: Config file "/root/.config/rclone/rclone.conf" not found - using defaults\n' +
+      '2026/01/02 12:41:08 CRITICAL: Failed to create file system for "flui_crypt:backups/flui/mariadb/app-1/g20260102122728/base/base-2026-01-02T1231/": is a file not a directory';
+
+    it.each(['postgres', 'postgres-ha', 'postgres-dump', 'mariadb'])(
+      'says why in words for people, and keeps the rest for the log: %s',
+      async (name) => {
+        const log = jest.spyOn(Logger.prototype, 'error').mockReturnValue();
+        const { run, jobUpdates, opUpdates } = make(
+          engine(name, {
+            baseBackup: jest.fn(async () => {
+              throw new Error(printed);
+            }),
+          }),
+        );
+        await expect(run()).rejects.toThrow();
+        const said =
+          'The backup storage did not answer, so this backup was not finished.';
+        expect(jobUpdates.at(-1).errorMessage).toBe(said);
+        expect(opUpdates.at(-1).errorMessage).toBe(said);
+        expect(log).toHaveBeenCalledWith(expect.stringContaining(printed));
+        log.mockRestore();
       },
     );
   });

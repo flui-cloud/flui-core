@@ -102,6 +102,30 @@ describe('a backup a person asks for is answered with an operation', () => {
         destination: { bucket: 'b' },
       }),
     );
-    expect(r.runner.failIfPending).toHaveBeenCalledWith('op-1', refusal);
+    expect(r.runner.failIfPending).toHaveBeenCalledWith(
+      'op-1',
+      refusal,
+      expect.any(Function),
+    );
+  });
+
+  it('says why in words for people when what fails is not a refusal', async () => {
+    const { service, r } = make();
+    const raw = new Error('HTTP-Code: 500 Message: pods is forbidden');
+    jest.spyOn(service, 'createForApp').mockRejectedValue(raw);
+    await service.runQueued({
+      request: {
+        applicationId: 'app-1',
+        volumeName: 'data-web',
+        operationId: 'op-1',
+      },
+    });
+    const [, , why] = r.runner.failIfPending.mock.calls[0];
+    expect(why(raw)).toBe(
+      'data-web: This backup was not finished. The log of Flui has the details.',
+    );
+    expect(r.logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining(raw.message),
+    );
   });
 });

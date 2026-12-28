@@ -19,6 +19,8 @@ export interface AppOperationContext {
   userId?: string;
   /** An operation `open` already recorded; the work reports into it instead of a new one. */
   operationId?: string;
+  /** Says a failure for people, instead of the message of what was thrown. */
+  why?: (error: unknown) => string;
 }
 
 @Injectable()
@@ -114,7 +116,7 @@ export class AppOperationRunner {
       });
       return { result, operationId: saved.id };
     } catch (err: any) {
-      const message = err?.message ?? String(err);
+      const message = ctx.why?.(err) ?? err?.message ?? String(err);
       saved.status = OperationStatus.FAILED;
       saved.errorMessage = message;
       // A structured refusal keeps its shape, so a caller that learns of the
@@ -140,14 +142,18 @@ export class AppOperationRunner {
   }
 
   /** Closes an operation whose work failed before it started reporting. */
-  async failIfPending(operationId: string, err: unknown): Promise<void> {
+  async failIfPending(
+    operationId: string,
+    err: unknown,
+    why?: AppOperationContext['why'],
+  ): Promise<void> {
     const op = await this.operationRepository.findOne({
       where: { id: operationId },
     });
     if (op?.status !== OperationStatus.PENDING) return;
     const e = err as { message?: string; response?: any };
     op.status = OperationStatus.FAILED;
-    op.errorMessage = e?.message ?? describeError(err);
+    op.errorMessage = why?.(err) ?? e?.message ?? describeError(err);
     op.completedAt = new Date();
     if (e?.response && typeof e.response === 'object' && e.response.code) {
       op.metadata = { ...op.metadata, error: e.response };

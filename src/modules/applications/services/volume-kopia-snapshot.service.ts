@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { volumeBackupFailureFrom } from '../../backups/services/backup-failure.util';
 import { v4 as uuid } from 'uuid';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
@@ -116,6 +117,7 @@ export class VolumeKopiaSnapshotService {
         },
         userId: request.userId,
         operationId: request.operationId,
+        why: (error) => volumeBackupFailureFrom(pvcName, error),
       },
       async (): Promise<BackupResponse> => {
         const pausedAt = Date.now();

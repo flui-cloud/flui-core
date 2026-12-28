@@ -1,6 +1,8 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
 import { RunVolumeCopyProcessor } from './run-volume-copy.processor';
+import { Logger } from '@nestjs/common';
+import { NOT_FINISHED } from '../services/backup-failure.util';
 import { originalStopped } from '../../stacks/stack-errors';
 import { BackupJobStatus } from '../enums/backup-job.enum';
 
@@ -52,7 +54,7 @@ describe('RunVolumeCopyProcessor — a run that cannot finish', () => {
       'job-1',
       expect.objectContaining({
         status: BackupJobStatus.FAILED,
-        errorMessage: 'Policy for job job-1 not found',
+        errorMessage: NOT_FINISHED,
       }),
     );
   });
@@ -64,15 +66,17 @@ describe('RunVolumeCopyProcessor — a run that cannot finish', () => {
       BackupJobStatus.RUNNING,
       BackupJobStatus.FAILED,
     ]);
-    expect(jobsService.update.mock.calls[1][1].errorMessage).toContain(
-      'no kubeconfig',
-    );
+    expect(jobsService.update.mock.calls[1][1].errorMessage).toBe(NOT_FINISHED);
   });
 
   describe('when the application is stopped for another copy', () => {
     const until = new Date(Date.now() + 10 * 60_000).toISOString();
 
-    function held({ from = 'data', queueFails = false } = {}) {
+    function held({
+      from = 'data',
+      queueFails = false,
+      broken = new Error('kopia Job shop/kopia-snap-1 failed: rows'),
+    } = {}) {
       const waiting: Array<{ name: string; data: never; delay: number }> = [];
       const states: Array<Record<string, any>> = [];
       const taken: string[] = [];
@@ -98,7 +102,7 @@ describe('RunVolumeCopyProcessor — a run that cannot finish', () => {
             if (state.isStopped && volumeName === from) {
               throw originalStopped(until);
             }
-            if (volumeName === 'broken') throw new Error('no space');
+            if (volumeName === 'broken') throw broken;
             taken.push(volumeName);
             return { interruptionSeconds: 7 };
           },
@@ -158,12 +162,47 @@ describe('RunVolumeCopyProcessor — a run that cannot finish', () => {
       expect(taken).toEqual(['data', 'more']);
       expect(states.at(-1)).toMatchObject({
         status: BackupJobStatus.PARTIALLY_COMPLETED,
-        errorMessage: 'broken: no space',
+        errorMessage: `broken: ${NOT_FINISHED}`,
         metadata: {
           volumesCopied: ['data', 'more'],
           stoppedSeconds: { data: 7, more: 7 },
         },
       });
+    });
+
+    it('tells of each volume apart, and keeps what was printed for the log', async () => {
+      const log = jest.spyOn(Logger.prototype, 'error').mockReturnValue();
+      const refusal = Object.assign(new Error('refused'), {
+        response: {
+          code: 'VOLUME_COPY_REFUSED',
+          dataDirectoryDetected: 'postgres',
+        },
+      });
+      const { processor, states } = held({ broken: refusal, from: 'none' });
+      const { volumeBackups } = processor as never as {
+        volumeBackups: { createForApp: (r: never) => Promise<unknown> };
+      };
+      const copy = volumeBackups.createForApp;
+      const printed =
+        'kopia Job shop/kopia-snap-1 failed: /flui/volumes/data/ada.txt';
+      volumeBackups.createForApp = async (request: never) => {
+        const { volumeName } = request as { volumeName: string };
+        if (volumeName === 'data') throw new Error(printed);
+        return copy(request);
+      };
+      await processor.handle(job);
+      const waits = 'holds a postgres data directory and is being written to';
+      expect(states.at(-1)).toMatchObject({
+        status: BackupJobStatus.PARTIALLY_COMPLETED,
+        errorMessage: `data: ${NOT_FINISHED} broken: ${waits}.`,
+        metadata: {
+          volumesCopied: ['more'],
+          volumesFailed: [{ volume: 'data', reason: NOT_FINISHED }],
+          volumesNeedingDecision: [{ volume: 'broken', reason: waits }],
+        },
+      });
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(printed));
+      log.mockRestore();
     });
 
     it('fails when it cannot be put off, and does not wait for ever', async () => {
