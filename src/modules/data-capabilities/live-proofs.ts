@@ -245,9 +245,9 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     version: '3',
     mode: 'live_clone',
     reach: 'same_cluster',
-    testedAt: '2026-12-27',
+    testedAt: '2026-12-28',
     release: '0.16.0',
-    note: 'Copied into a temporary instance on a test cluster of one server: 63,000 documents in three indexes with their settings, mappings, aliases, a pipeline and a template equal, a password of its own, all of it unchanged in the source. It ended the same after Flui was killed during the copy. When the source stopped halfway, the reason was given and nothing of the copy was left.',
+    note: 'Copied into a temporary instance on a test cluster of one server: 63,000 documents in three indexes with their settings, mappings, aliases, a pipeline and a template equal, a password of its own, all of it unchanged in the source. It ended the same after Flui was killed during the copy. When the source stopped halfway, the reason was given and nothing of the copy was left. Between two servers outside a cluster, 60 indexes of 100 shards in all, with 840,000 documents, were copied equal while the source was searched, and the source was unchanged.',
   },
   {
     descriptor: 'postgres-documentdb',

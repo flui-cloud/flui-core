@@ -116,6 +116,13 @@ const REASONS: Record<string, (rest: string) => string> = {
     'The original, or the database of the copy, stopped answering while the data was copied.',
 };
 
+const NAMED = 5;
+function aFewOf(rest: string): string {
+  const names = rest.split(', ');
+  if (names.length <= NAMED) return rest;
+  return `${names.slice(0, NAMED).join(', ')} and ${names.length - NAMED} more`;
+}
+
 const NOTES: Record<string, (rest: string) => CopyNote> = {
   dotted: (rest) =>
     noteOf(
@@ -130,7 +137,7 @@ const NOTES: Record<string, (rest: string) => CopyNote> = {
   unmeasured: (rest) =>
     noteOf(
       'copy_may_stop',
-      `How long ${rest} takes to read could not be estimated this time. If it turns out to be too long, the copy stops by itself and nothing of it is kept.`,
+      `How long ${aFewOf(rest)} takes to read could not be estimated this time. If it turns out to be too long, the copy stops by itself and nothing of it is kept.`,
     ),
 };
 

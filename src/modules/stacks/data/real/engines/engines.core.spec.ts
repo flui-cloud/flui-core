@@ -166,6 +166,23 @@ it('says what the look found that will not be copied, and nothing else it printe
   expect(notesIn('FLUI_COPY_TABLES=1')).toEqual([]);
 });
 
+it('names a few of those it could not estimate, and counts the others', () => {
+  const of = (many: number) =>
+    codedWords(
+      notesIn(
+        `FLUI_COPY_NOTE=unmeasured ${Array.from({ length: many }, (_, i) => `i${i}`).join(', ')}`,
+      ),
+    );
+  expect(of(5)).toEqual([
+    expect.stringMatching(/^How long i0, i1, i2, i3, i4 takes to read/),
+  ]);
+  expect(of(100)).toEqual([
+    expect.stringMatching(
+      /^How long i0, i1, i2, i3, i4 and 95 more takes to read/,
+    ),
+  ]);
+});
+
 describe('which engine an application is copied with', () => {
   const as = (imageRef: string) =>
     engineCopyOf({ imageRef, volumes: [{}] } as never);

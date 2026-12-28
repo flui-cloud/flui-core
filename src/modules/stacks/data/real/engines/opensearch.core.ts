@@ -14,8 +14,8 @@ const MOST = `${MOST_BYTES / 1024 ** 2} MB or ${MOST_DOCUMENTS.toLocaleString('e
 const MOST_MINUTES = 15;
 /** Once the pace of these servers is known, there is less to be wrong about. */
 const MOST_AT_ITS_PACE = 27;
-/** Each is held open until it is read. A server allows 300 of them, for everybody: seven at once are what was tried. */
-const MOST_SHARDS = 7;
+/** Each is held open until it is read. A server allows 300 of them, for everybody: a hundred at once are what was tried. */
+const MOST_SHARDS = 100;
 
 /**
  * What both the look and the copy begin with. Its image has a Python and no

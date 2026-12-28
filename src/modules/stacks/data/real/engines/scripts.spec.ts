@@ -218,19 +218,26 @@ ${then ?? "ended(lambda: say('MAJOR', look()[0]))"}
   });
 
   it('refuses more shards than leave room for whoever else reads it', () => {
-    const many = { a: index({ shards: 4 }), b: index({ shards: 4 }) };
-    expect(look({ indexes: many }).said).toContain('REFUSED=big 7 shards');
-    const fewer = {
+    const lets = (most: string) => ({
       '/_cluster/settings': [
         200,
-        { persistent: { search: { max_open_pit_context: '15' } } },
+        { persistent: { search: { max_open_pit_context: most } } },
       ] as [number, object],
-    };
-    const six = { a: index({ shards: 6 }) };
-    expect(look({ indexes: six }).said).toContain('MAJOR');
-    expect(look({ indexes: six, answers: fewer }).said).toContain(
-      'REFUSED=big 5 shards',
+    });
+    const holding = (shards: number) => ({
+      a: index({ shards: shards - 60 }),
+      b: index({ shards: 60 }),
+    });
+    const said = (shards: number, most: string) =>
+      look({ indexes: holding(shards), answers: lets(most) }).said;
+    expect(look({ indexes: holding(100) }).said).toContain('MAJOR');
+    expect(look({ indexes: holding(101) }).said).toContain(
+      'REFUSED=big 100 shards',
     );
+    expect(said(100, '300')).toContain('MAJOR');
+    expect(said(101, '1000')).toContain('REFUSED=big 100 shards');
+    expect(said(80, '240')).toContain('MAJOR');
+    expect(said(81, '240')).toContain('REFUSED=big 80 shards');
   });
 
   it('refuses what fits on the disk and could not be read in time', () => {

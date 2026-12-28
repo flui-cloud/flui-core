@@ -246,7 +246,7 @@ export const DATASTORES = {
         'Its documents, with their indexes and aliases,',
         'Its documents are read once, a few thousand a second, and large ones more slowly. The source can refuse a request now and then while large ones are read.',
         [
-          'At most 700 MB, 850,000 documents, counting nested ones, or 7 shards, and every index keeping whole documents.',
+          'At most 700 MB, 850,000 documents, counting nested ones, or 100 shards, and every index keeping whole documents.',
           'Documents that can be read in a quarter of an hour, as Flui estimates before it begins.',
         ],
       ),
