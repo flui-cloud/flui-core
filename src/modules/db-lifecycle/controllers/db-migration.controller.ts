@@ -96,6 +96,7 @@ export class DbMigrationController {
     clause: dbMigrationClause,
     consequence:
       'A second database is built on the destination and takes storage there. Unless the request asked for a manual cutover, a live migration then finishes by itself: the destination is promoted and the source stops taking writes, without asking again. Applications that use the source are not repointed by this call. A restore-mode migration replicates nothing and repoints nothing — it rebuilds the database from the backup repository beside the live one.',
+    outcome: 'migration',
   })
   @ApiOperation({
     summary:
@@ -140,6 +141,7 @@ export class DbMigrationController {
     sentence: 'cut database migration {id} over to its destination',
     consequence:
       'The destination database is promoted and the source stops taking writes. Applications that use the source are not repointed by this call.',
+    outcome: 'migration',
   })
   @ApiOperation({ summary: 'Fire the cutover of a SYNCED manual migration' })
   async cutover(@Req() req: Request, @Param('id') id: string) {
@@ -156,6 +158,7 @@ export class DbMigrationController {
     sentence:
       'abort database migration {id}, and tear down the destination ' +
       'database it had already built',
+    outcome: 'migration',
   })
   @ApiOperation({
     summary: 'Abort a pre-cutover migration (tears the replication link down)',

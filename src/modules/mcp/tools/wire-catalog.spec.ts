@@ -336,6 +336,13 @@ const ARGS: Record<string, Record<string, unknown>> = {
   operating_context_read: {},
   get_started: {},
   my_permissions: {},
+  request_get: { requestId: '5b0f3f8e-6f3c-4e0e-9f61-0d9d2a4f0c11' },
+  request_list: {},
+  inbox_list: {},
+  operator_list: {},
+  operator_runs: {},
+  workspace_list: {},
+  workspace_jobs: { workspace_id: '5b0f3f8e-6f3c-4e0e-9f61-0d9d2a4f0c11' },
   credential_scope_request: { scopes: ['mcp:not:yet'], reason: 'test' },
   // An explicit revision on purpose: without one the tool reads the revision
   // history first, and the stand-in API answers every unlisted path with one
@@ -564,6 +571,14 @@ function replyFor(path: string): unknown {
   }
   if (path.startsWith('/variables/')) {
     return { data: {}, sensitiveKeys: [], pendingKeys: ['STRIPE_SECRET_KEY'] };
+  }
+  if (path.endsWith('/resources/proposal')) {
+    return { proposal: { consequence: { limits: { memory: '512Mi' } } } };
+  }
+  if (path.endsWith('/crash-diagnoses/d1')) {
+    return {
+      suggestedAction: { payload: { limits: { memory: '512Mi' } } },
+    };
   }
   if (path === '/applications/a1') return { id: 'a1', slug: 'my-api' };
   if (path.endsWith('/install') && path.startsWith('/catalog/')) {
@@ -835,6 +850,11 @@ describe('strada B — the whole tool catalogue goes over the wire', () => {
     ['audit_event_list', 'GET /audit/events'],
     ['operating_context_read', 'GET /operating-context/advice'],
     ['get_started', 'GET /auth/agent-skill'],
+    [
+      'request_get',
+      'GET /agent/proposals/5b0f3f8e-6f3c-4e0e-9f61-0d9d2a4f0c11',
+    ],
+    ['request_list', 'GET /agent/proposals'],
     // The machine room. Every write here lands on a route carrying
     // `@ActionCycle`, which is where the pause is — never in the tool.
     ['cluster_capacity_plan', 'GET /infrastructure/clusters/c1/capacity-plan'],

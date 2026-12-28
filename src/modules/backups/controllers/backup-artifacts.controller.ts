@@ -35,6 +35,7 @@ import {
   isUnfinishedLastBackup,
 } from '../utils/last-backup.util';
 import { personUserIdOf } from '../utils/person-user-id.util';
+import { restoreOperation } from '../restore.outcome';
 
 /**
  * One read surface over the ledger, covering every engine: a cluster snapshot,
@@ -123,6 +124,7 @@ export class BackupArtifactsController {
     sentence: 'restore backup {id} into a new database',
     consequence:
       'A new database is made of it. Nothing that exists is changed.',
+    outcome: { operation: restoreOperation },
     everyTime: FROM_TEMPORARY_INSTANCE_ASKS,
   })
   @ApiOperation({

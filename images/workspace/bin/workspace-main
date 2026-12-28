@@ -1,0 +1,13 @@
+#!/bin/bash
+# Keeps the Workspace on. Terminals and jobs are started from outside.
+set -u
+mkdir -p "$HOME/.local/bin" "$HOME/.config" "$HOME/.ssh" "$HOME/.flui-workspace/jobs"
+chmod 700 "$HOME/.ssh" "$HOME/.flui-workspace"
+[ -e "$HOME/.bashrc" ] || printf '. /opt/workspace/etc/bashrc\n' > "$HOME/.bashrc"
+[ -e "$HOME/.bash_profile" ] || printf '. "$HOME/.bashrc"\n' > "$HOME/.bash_profile"
+
+# Programs are asked to close before the machine goes, so they can save.
+trap 'tmux kill-server 2>/dev/null; sleep 2; exit 0' TERM INT
+touch /tmp/workspace-ready
+sleep infinity &
+wait $!

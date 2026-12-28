@@ -6,6 +6,10 @@ import {
   agentSurfaceOf,
 } from './actor-surface';
 import {
+  DELEGATED_COMMAND,
+  RequestWithCommand,
+} from '../../action-cycle/commands/delegated-command';
+import {
   CURRENT_API_KEY_ID,
   RequestWithApiKey,
 } from '../strategies/api-key.strategy';
@@ -55,8 +59,11 @@ export function actorFromRequest(
   req: {
     user?: ScopedCredential;
     headers?: Record<string, unknown>;
-  } & RequestWithApiKey,
+  } & RequestWithApiKey &
+    RequestWithCommand,
 ): Actor {
+  const command = req[DELEGATED_COMMAND];
+  if (command) return command.actor;
   return actorOf(
     req.user,
     req[CURRENT_API_KEY_ID],

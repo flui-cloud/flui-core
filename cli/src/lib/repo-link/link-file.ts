@@ -241,9 +241,23 @@ function storedProfileConfig(profile: string): Record<string, unknown> | null {
   }
 }
 
+/** An address and a key given together stand in for the active profile, as they do for every command. */
+function givenAddress(): string | null {
+  const { FLUI_API_URL: url, FLUI_API_KEY: key } = process.env;
+  return url && key ? url : null;
+}
+
 export const localProfiles: ProfileSource = {
-  list: () => ProfileManager.listProfiles(),
+  list: () => {
+    const stored = ProfileManager.listProfiles();
+    const active = ProfileManager.getActiveProfile();
+    return givenAddress() && !stored.includes(active)
+      ? [...stored, active]
+      : stored;
+  },
   apiUrlOf: (profile) => {
+    const given = givenAddress();
+    if (given && profile === ProfileManager.getActiveProfile()) return given;
     const url = storedProfileConfig(profile)?.apiUrl;
     return typeof url === 'string' && url ? url : null;
   },

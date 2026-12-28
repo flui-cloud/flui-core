@@ -85,6 +85,7 @@ export class AppProtectionController {
     sentence: 'decide that application {id} is not backed up',
     clause: backupDecisionClause,
     consequence: NOT_BACKED_UP_CONSEQUENCE,
+    outcome: 'saved',
   })
   @ApiOperation({
     summary:

@@ -26,6 +26,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../guards/jwt-auth.guard';
+import { LentKeyGuard } from '../guards/lent-key.guard';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
 import { ApiKeyService } from '../services/api-key.service';
 import {
@@ -88,7 +89,7 @@ export class ApiKeysController {
   ) {}
 
   @Post('api-keys')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, LentKeyGuard)
   @HttpCode(HttpStatus.CREATED)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Create a new API key (OIDC mode only)' })
@@ -413,7 +414,7 @@ export class ApiKeysController {
   }
 
   @Delete('api-keys/:id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, LentKeyGuard)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Revoke an API key' })
@@ -431,10 +432,11 @@ export class ApiKeysController {
   }
 
   @Patch('api-keys/:id/applications')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, LentKeyGuard)
   @ActionCycle({
     action: 'PATCH /auth/api-keys/:id/applications',
     bind: ['id'],
+    outcome: 'returned',
     sentence: 'change which applications API key {id} may act on',
     consequence:
       'Whatever holds the key keeps working, now against the new list, until you change it again in Settings.',
@@ -475,10 +477,11 @@ export class ApiKeysController {
   }
 
   @Patch('api-keys/:id/projects')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, LentKeyGuard)
   @ActionCycle({
     action: 'PATCH /auth/api-keys/:id/projects',
     bind: ['id'],
+    outcome: 'returned',
     sentence: 'change which projects API key {id} may act on',
     consequence:
       'Whatever holds the key keeps working, now against the new list, until you change it again in Settings.',
@@ -517,10 +520,11 @@ export class ApiKeysController {
   }
 
   @Patch('api-keys/:id/temporary-instances')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, LentKeyGuard)
   @ActionCycle({
     action: 'PATCH /auth/api-keys/:id/temporary-instances',
     bind: ['id'],
+    outcome: 'returned',
     sentence: 'change whether API key {id} works only on temporary instances',
     consequence:
       'Whatever holds the key keeps working, now within the new limit, until you change it again in Settings.',
@@ -559,10 +563,11 @@ export class ApiKeysController {
   }
 
   @Patch('api-keys/:id/scopes')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, LentKeyGuard)
   @ActionCycle({
     action: 'PATCH /auth/api-keys/:id/scopes',
     bind: ['id'],
+    outcome: 'returned',
     sentence: 'change what API key {id} may do',
     consequence:
       'Whatever holds the key can then use the tools those scopes open, on everything the key reaches, until you take them back in Settings. An agent reconnects to see them.',

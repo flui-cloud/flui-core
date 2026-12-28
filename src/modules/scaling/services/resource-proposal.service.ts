@@ -16,6 +16,7 @@ import {
 import { CrashDiagnosesRepository } from '../repositories/crash-diagnoses.repository';
 import { CrashDiagnosisStatusFilter } from '../enums/crash-diagnosis-status-filter.enum';
 import { SuggestedActionType } from '../enums/suggested-action-type.enum';
+import { assertSameAmounts } from '../utils/same-amounts.util';
 import {
   ResourceProposalDto,
   ResourceProposalResponseDto,
@@ -115,6 +116,7 @@ export class ResourceProposalService {
   async apply(
     appId: string,
     actor: { id?: string; name?: string },
+    shown?: UpdateResourcesDto,
   ): Promise<ResourceProposalResponseDto> {
     const { proposal } = await this.proposalOf(appId);
     if (!proposal) {
@@ -122,6 +124,7 @@ export class ResourceProposalService {
         'Nothing asks for a change any more; the application fits what it has.',
       );
     }
+    if (shown) assertSameAmounts(shown, proposal.consequence);
     if (proposal.consequence.problem) {
       throw new ConflictException(proposal.consequence.problem);
     }

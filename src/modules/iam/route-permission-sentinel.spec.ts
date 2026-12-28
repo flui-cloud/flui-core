@@ -358,9 +358,32 @@ describe('destructive routes the ceiling cannot see', () => {
     'DELETE /account/passkeys/:id',
     'DELETE /account/security-keys/:id',
     'DELETE /account/links/:idpId/:externalUserId',
+    // Signing out one's own browsers: the rows are matched on the caller's own
+    // userId, an agent credential is refused, and nothing is lost but a session.
+    'DELETE /account/sessions',
+    'DELETE /account/sessions/:id',
+    // Being told on one's own browsers, matched on the caller's own userId; an
+    // agent credential is refused.
+    'DELETE /account/notifications',
+    'DELETE /account/notifications/:sessionId',
+    // One's own chats with the assistant, matched on the caller's own userId;
+    // an agent credential is refused.
+    'DELETE /assistant/v1/conversations',
+    'DELETE /assistant/v1/conversations/:id',
+    // A notice in one's own Inbox, matched on the caller's own userId; an agent
+    // credential is refused, and what it was about stays in the audit.
+    'DELETE /inbox/:id',
+    // One's own Operator, matched on the caller's own userId; an agent or a key
+    // kept to some applications is refused. It takes powers back, never away.
+    'DELETE /operators/:id',
+    // One's own Workspace, its scheduled jobs and its backups, matched on the
+    // caller's own userId; an agent, a key and a guest are refused.
+    'DELETE /workspaces/:id',
+    'DELETE /workspaces/:id/jobs/:jobId',
+    'DELETE /workspaces/backups/:backupId',
   ];
 
-  it('leaves only the nine named here with no permission at all', () => {
+  it('leaves only the ones named here with no permission at all', () => {
     const ungated = invisible
       .filter((r) => !r.section)
       .map((r) => `${r.method} ${r.path}`)
@@ -371,12 +394,18 @@ describe('destructive routes the ceiling cannot see', () => {
   it('names the files they live in, so a new one shows up as a new file', () => {
     const files = [...new Set(invisible.map((r) => r.file))].sort();
     expect(files).toEqual([
+      'modules/account/account-sessions.controller.ts',
       'modules/account/account.controller.ts',
       'modules/action-cycle/action-cycle.controller.ts',
+      'modules/assistant/controllers/assistant-conversations.controller.ts',
       'modules/auth/controllers/api-keys.controller.ts',
+      'modules/inbox/inbox.controller.ts',
       'modules/inference/controllers/inference.controller.ts',
       'modules/mcp/mcp.controller.ts',
+      'modules/operators/operators.controller.ts',
+      'modules/push/push.controller.ts',
       'modules/repositories/controllers/github-app-oauth.controller.ts',
+      'modules/workspaces/workspaces.controller.ts',
     ]);
   });
 });
@@ -609,15 +638,32 @@ describe('server-sent event routes', () => {
  * stay silent goes in `ON_PURPOSE`, with the reason.
  */
 describe('a route that writes', () => {
+  /** About the caller's own things: `personal-routes.spec.ts` sees each refuse an agent and a limited key. */
+  const personal: string[] = JSON.parse(
+    readFileSync(
+      join(__dirname, '__fixtures__', 'personal-writes.json'),
+      'utf8',
+    ),
+  );
   const ON_PURPOSE: Record<'withoutPermission' | 'withoutAsking', string[]> = {
     // The caller's own key, as the other limits of a key: the service looks it
     // up by owner, and a limited caller cannot widen it.
-    withoutPermission: ['PATCH /auth/api-keys/:id/temporary-instances'],
+    // The check of a request reads what became of it, and sends nothing again.
+    withoutPermission: [
+      'PATCH /auth/api-keys/:id/temporary-instances',
+      'POST /agent/proposals/:id/check',
+      // These two name one: a person who runs the installation turns them.
+      ...personal.filter(
+        (r) => !/^POST \/workspaces\/:id\/(un)?block$/.test(r),
+      ),
+    ],
     // The last changes nothing: it gives what opens addresses the caller can
     // already open, bound to the credential it is asked with.
     // The installation's own keys: `installation:keys` on top of the permission,
     // and no agent tool calls them.
     withoutAsking: [
+      ...personal,
+      'POST /agent/proposals/:id/check',
       'POST /management/providers/hetzner/object-storage/update-destinations',
       'POST /management/providers/scaleway/object-storage/connect',
       'POST /management/providers/scaleway/object-storage/update-destinations',

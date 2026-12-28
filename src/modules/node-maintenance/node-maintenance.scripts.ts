@@ -96,6 +96,8 @@ export interface BaselineOptions {
   securityUpdates: boolean;
   /** Absent while nobody decided for this cluster: its nodes are left as they are. */
   serverIsolation?: boolean;
+  /** When a person last changed one of these, in seconds. */
+  chosenAt?: number;
 }
 
 /**
@@ -293,9 +295,18 @@ export function scriptDigest(script: string): string {
   return createHash('sha256').update(script).digest('hex').slice(0, 12);
 }
 
-/** Changes every day, so the baseline runs again and the node status stays fresh. */
-export function baselineVersion(script: string, now: Date): string {
-  return `${scriptDigest(script)}-${now.toISOString().slice(0, 10).replaceAll('-', '')}`;
+/**
+ * Changes every day, so the baseline runs again and the node status stays fresh.
+ * And at every choice: a job that ended is kept for 15 minutes, and one asked
+ * for again within them, on, off and on, would not run until it goes.
+ */
+export function baselineVersion(
+  script: string,
+  now: Date,
+  chosenAt?: number,
+): string {
+  const day = now.toISOString().slice(0, 10).replaceAll('-', '');
+  return [scriptDigest(script), day, chosenAt].filter(Boolean).join('-');
 }
 
 /** One reboot round per day the window is open. */

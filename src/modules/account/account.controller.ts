@@ -10,9 +10,10 @@ import {
   Post,
   Put,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
-import { Request } from 'express';
+import type { Request, Response } from 'express';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import {
   ApiBearerAuth,
@@ -24,6 +25,21 @@ import {
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { actorFromRequest } from '../auth/utils/actor.util';
 import { RequestWithApiKey } from '../auth/strategies/api-key.strategy';
+import {
+  RequestWithWebSession,
+  currentSession,
+} from '../auth/web-session/web-session.middleware';
+import {
+  readSignInCookie,
+  setSignInCookie,
+} from '../auth/web-session/web-session.cookies';
+import {
+  isDashboardOrigin,
+  secretValue,
+} from '../auth/web-session/web-session.core';
+import { WebSessionService } from '../auth/web-session/web-session.service';
+import { FinishSignInDto, SignInAddressDto } from '../auth/dto/web-session.dto';
+import { DeviceSetupService } from './device-setup/device-setup.service';
 import { AccountService } from './account.service';
 import {
   AccountDoneDto,
@@ -56,7 +72,11 @@ const PASSWORD_THROTTLE = { default: { ttl: 60000, limit: 5 } };
 @ApiBearerAuth()
 @Controller('account')
 export class AccountController {
-  constructor(private readonly account: AccountService) {}
+  constructor(
+    private readonly account: AccountService,
+    private readonly sessions: WebSessionService,
+    private readonly devices: DeviceSetupService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Your profile and how your account signs in' })
@@ -93,13 +113,18 @@ export class AccountController {
   @ApiBody({ type: ChangeAccountPasswordDto })
   @ApiOkResponse({ type: AccountDoneDto })
   async changePassword(
-    @Req() req: Request,
+    @Req() req: RequestWithWebSession,
     @Body() dto: ChangeAccountPasswordDto,
   ): Promise<AccountDoneDto> {
+    const person = this.signedIn(req);
     await this.account.changePassword(
-      this.signedIn(req),
+      person,
       dto.currentPassword,
       dto.newPassword,
+    );
+    await this.sessions.end(
+      { userId: person.userId, except: currentSession(req) },
+      'password-changed',
     );
     return { success: true };
   }
@@ -148,6 +173,48 @@ export class AccountController {
   ): Promise<AccountDoneDto> {
     await this.account.removeTotp(this.signedIn(req), dto.currentPassword);
     return { success: true };
+  }
+
+  @Post('devices')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(ThrottlerGuard)
+  @Throttle(PASSWORD_THROTTLE)
+  @ApiOperation({
+    summary:
+      'Start adding this device as the second step of your sign-in: you sign in once more at the address returned',
+  })
+  @ApiBody({ type: ConfirmWithPasswordDto })
+  @ApiOkResponse({ type: SignInAddressDto })
+  addDevice(
+    @Req() req: RequestWithWebSession,
+    @Body() dto: ConfirmWithPasswordDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<SignInAddressDto> {
+    const { person, dashboard } = this.atTheDashboard(req);
+    const browser = readSignInCookie(req.headers.cookie) ?? secretValue();
+    setSignInCookie(res, browser);
+    return this.devices.start(person, dashboard, browser, dto.currentPassword);
+  }
+
+  @Post('devices/confirm')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(ThrottlerGuard)
+  @Throttle(PASSWORD_THROTTLE)
+  @ApiOperation({
+    summary:
+      'Go on adding this device once you signed in again, at the address returned',
+  })
+  @ApiOkResponse({ type: SignInAddressDto })
+  confirmDevice(
+    @Req() req: RequestWithWebSession,
+    @Body() dto: FinishSignInDto,
+  ): Promise<SignInAddressDto> {
+    const { person, dashboard } = this.atTheDashboard(req);
+    return this.devices.confirm(person, dashboard, {
+      state: dto.state,
+      code: dto.code,
+      browser: readSignInCookie(req.headers.cookie),
+    });
   }
 
   @Delete('passkeys/:id')
@@ -237,5 +304,19 @@ export class AccountController {
       });
     }
     return user;
+  }
+
+  private atTheDashboard(req: RequestWithWebSession): {
+    person: AuthenticatedUser;
+    dashboard: string;
+  } {
+    const person = this.signedIn(req);
+    const { origin } = req.headers;
+    if (!currentSession(req) || !origin || !isDashboardOrigin(origin)) {
+      throw new ForbiddenException(
+        'A device is added from the dashboard, signed in as yourself.',
+      );
+    }
+    return { person, dashboard: origin };
   }
 }

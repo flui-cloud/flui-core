@@ -727,7 +727,7 @@ describe('what the descriptions promise', () => {
 
   it('tells the agent what an input_required answer means and what to do', () => {
     expect(APPLY.description).toContain('input_required');
-    expect(APPLY.description).toMatch(/IDENTICAL call/);
+    expect(APPLY.description).toMatch(/request_get/);
   });
 });
 

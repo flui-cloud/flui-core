@@ -1,3 +1,4 @@
+import { startingCount } from '../applications/utils/autoscaled-replicas';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 
@@ -176,10 +177,12 @@ describe('a consequence says what the code does', () => {
       'await this.applicationsRepository.update(appId, { replicas });',
     );
     expect(service).toContain('this.applyReplicas(appId, 0)');
-    expect(service).toContain('current.replicas > 0 ? current.replicas : 1');
+    expect(service).toContain('startingCount(current)');
+    expect(startingCount({ replicas: 0 })).toBe(1);
 
     const stop = consequenceOf('POST /applications/:id/stop');
     expect(stop).toContain('a single replica');
+    expect(stop).toContain('the least its autoscaling allows');
     expect(stop).not.toMatch(/count it had|replica count it/);
   });
 

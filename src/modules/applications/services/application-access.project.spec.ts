@@ -122,6 +122,33 @@ describe('a permission asked of one project', () => {
     ]);
   });
 
+  it('does not take a permission on one’s own things for all that others put in the project', async () => {
+    const own = accessWith(grant({ owner: 'u' }));
+    expect(await own.canInWholeProject(PERSON as never, READ, 'mine')).toBe(
+      false,
+    );
+    const whole = accessWith(grant({ project: 'shop' }));
+    expect(await whole.canInWholeProject(PERSON as never, READ, 'a')).toBe(
+      true,
+    );
+    expect(await whole.canInWholeProject(PERSON as never, READ, 'b')).toBe(
+      false,
+    );
+  });
+
+  it.each([
+    ['another project', { projectIds: ['b'] }],
+    ['applications', { applicationIds: ['app-1'] }],
+    ['reading', { scopes: ['mcp:app:read'] }],
+    ['temporary instances', { temporaryInstancesOnly: true }],
+  ])(
+    'does not give all of a project to a key limited to %s, an administrator’s too',
+    async (_, limits) => {
+      const key = { ...ADMIN, ...limits } as never;
+      expect(await accessWith().canInWholeProject(key, WRITE, 'a')).toBe(false);
+    },
+  );
+
   it('refuses a caller nobody authenticated', async () => {
     await expect(
       accessWith().assertCanInProject(undefined, READ, { projectId: 'a' }),

@@ -8,6 +8,7 @@ describe('EgressPolicyService', () => {
     policy: { ports: Array<{ port: number; protocol: 'TCP' | 'UDP' }> } | null,
     recorded: Record<string, unknown> = {},
     reported: string[] = ['203.0.113.10', '10.0.0.2'],
+    workspaceAreas: string[] = [],
   ) => {
     const state = { policy };
     const applied: string[] = [];
@@ -16,10 +17,13 @@ describe('EgressPolicyService', () => {
       'p-team': { 'flui.cloud/tier': 'user' },
       'p-guest': { 'flui.cloud/sandbox': 'true' },
       'flui-system': { 'flui.cloud/scope': 'system' },
+      'flui-ws-1': { 'flui.cloud/workspace': 'w1' },
     };
     const clusters = {
-      findOne: jest.fn(async () => ({
-        id: 'c1',
+      find: jest.fn(async () => [{ id: 'c1' }, { id: 'c2' }]),
+      findOne: jest.fn(async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+        ...(where.id === 'c2' && { masterIpAddress: '198.51.100.9' }),
         kubeconfigEncrypted: 'enc',
         egressPolicy: state.policy,
         ...recorded,
@@ -51,9 +55,11 @@ describe('EgressPolicyService', () => {
           },
         ),
         listNodeAddresses: jest.fn(async () => reported),
-        listNamespaces: jest.fn(async () => [
-          { metadata: { name: 'p-guest' } },
-        ]),
+        listNamespaces: jest.fn(async (_kc: string, selector: string) =>
+          selector === 'flui.cloud/workspace'
+            ? workspaceAreas.map((name) => ({ metadata: { name } }))
+            : [{ metadata: { name: 'p-guest' } }],
+        ),
         getResource: jest.fn(
           async (_kc: string, _kind: string, name: string) => ({
             metadata: { name, labels: nsLabels[name] },
@@ -93,6 +99,20 @@ describe('EgressPolicyService', () => {
       applied.find((y) => y.includes(`namespace: ${space}`))!;
     expect(of('p-team')).toContain(
       '{"key":"flui.cloud/clone-data","operator":"DoesNotExist"}',
+    );
+  });
+
+  it('fences a Workspace like a guest area, also when applications may go anywhere', async () => {
+    const { service, applied } = build(null, {}, undefined, ['flui-ws-1']);
+    const result = await service.reconcile('c1');
+    expect(result.applied).toContain('flui-ws-1');
+    const rule = applied.find((yaml) => yaml.includes('flui-ws-1'))!;
+    expect(rule).toContain('203.0.113.10/32');
+    expect(rule).toContain('10.0.0.0/8');
+    // The servers of the other clusters too: between them some doors are open.
+    expect(rule).toContain('198.51.100.9/32');
+    expect(applied.find((yaml) => yaml.includes('p-guest'))).not.toContain(
+      '198.51.100.9',
     );
   });
 
@@ -213,6 +233,81 @@ describe('EgressPolicyService', () => {
     expect(applied['i-shop-1']).toContain('198.51.100.9/32');
     expect(applied['i-shop-1']).toContain('port: 443');
     expect(applied['i-shop-2']).toContain('egress: []');
+  });
+
+  it('closes a Workspace and a temporary instance each by its own rule, over IPv6 too', async () => {
+    const labels: Record<string, Record<string, string>> = {
+      'i-closed': { 'flui.cloud/instance': 'closed' },
+      'i-open': { 'flui.cloud/instance': 'open' },
+      'flui-ws-1': { 'flui.cloud/workspace': 'w1' },
+      'p-team': { 'flui.cloud/tier': 'user' },
+    };
+    const applied: Record<string, string> = {};
+    const service = new EgressPolicyService(
+      {
+        find: async () => [{ id: 'c1' }, { id: 'c2' }],
+        findOne: async ({ where }: { where: { id: string } }) => ({
+          id: where.id,
+          kubeconfigEncrypted: 'enc',
+          egressPolicy: null,
+          ...(where.id === 'c2' && { masterIpAddress: '198.51.100.9' }),
+        }),
+      } as never,
+      {
+        find: async () =>
+          ['i-closed', 'i-open', 'p-team'].map((k8sNamespace) => ({
+            k8sNamespace,
+          })),
+      } as never,
+      {
+        applyManifest: async (_kc: string, yaml: string) => {
+          applied[/namespace: (\S+)/.exec(yaml)![1]] = yaml;
+        },
+        deleteResource: async () => undefined,
+        listNodeAddresses: async () => ['203.0.113.10', '2001:db8::10'],
+        listNamespaces: async (_kc: string, selector: string) =>
+          selector === 'flui.cloud/workspace'
+            ? [{ metadata: { name: 'flui-ws-1' } }]
+            : [],
+        getResource: async (_kc: string, _kind: string, name: string) => ({
+          metadata: { name, labels: labels[name] },
+        }),
+      } as never,
+      { decrypt: () => 'kc' } as never,
+      {
+        read: async () => ({
+          addresses: ['203.0.113.10', '198.51.100.9'],
+          unknown: [],
+        }),
+        networks: async () => [],
+      } as never,
+      {
+        findOne: async ({ where }: { where: { id: string } }) => ({
+          settings: { network: { mode: where.id } },
+          origin: {},
+          versions: [],
+        }),
+      } as never,
+    );
+    await service.reconcile('c1');
+
+    // An application has no rule while the cluster has none; these two always do.
+    expect(Object.keys(applied).sort((a, b) => a.localeCompare(b))).toEqual([
+      'flui-ws-1',
+      'i-closed',
+      'i-open',
+    ]);
+    expect(applied['i-closed']).toContain('egress: []');
+    for (const space of ['flui-ws-1', 'i-open']) {
+      const rule = applied[space];
+      expect(rule).toMatch(/policyTypes:\n\s+- Egress/);
+      expect(rule).toContain('198.51.100.9/32');
+      expect(rule).toContain('10.0.0.0/8');
+      expect(rule).not.toContain('::/0');
+    }
+    expect(applied['flui-ws-1']).toContain('podSelector: {}');
+    // Jobs on the data of an instance have only the fence of its space.
+    expect(applied['i-open']).toContain('"operator":"DoesNotExist"');
   });
 
   describe('with a network chosen for the instance', () => {

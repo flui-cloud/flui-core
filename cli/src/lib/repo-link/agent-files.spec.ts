@@ -373,7 +373,7 @@ describe('repo link agent files', () => {
 
     it('parses --agents', () => {
       expect(parseAgents('codex, cursor')).toEqual(['codex', 'cursor']);
-      expect(parseAgents('all')).toHaveLength(8);
+      expect(parseAgents('all')).toHaveLength(9);
       expect(() => parseAgents('vim')).toThrow(/Unknown agent vim/);
     });
 

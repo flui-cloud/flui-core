@@ -1,8 +1,6 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { FindOperator } from 'typeorm';
 import { ActionCycleGuard } from './action-cycle.guard';
-import { ActionCycleService } from './action-cycle.service';
 import { ActionCycleController } from './action-cycle.controller';
 import { ActionCycleDecl } from './action-cycle.decorator';
 import {
@@ -11,8 +9,9 @@ import {
   PROPOSAL_DECISION,
   PROPOSAL_STATUS,
 } from './action-cycle.core';
-import { ActionProposalEntity } from './entities/action-proposal.entity';
 import { AgentConcessionEntity } from './entities/agent-concession.entity';
+import { CycleHarness, Route, buildCycle } from './testing/cycle.harness-spec';
+import { REPLAYED_RESULT } from './commands/delegated-command';
 import { CURRENT_API_KEY_ID } from '../auth/strategies/api-key.strategy';
 import {
   AGENT_SURFACE_HEADER,
@@ -34,7 +33,7 @@ import {
 
 /**
  * The cycle, exercised end to end against in-memory rows: an agent asks, a
- * person answers, the agent's own retry executes.
+ * person answers, Flui carries it out and the agent reads the outcome.
  *
  * The division the suite is built to make is the one the series insists on:
  * the cases that go RED when the guard is taken out are the ones that prove the
@@ -42,96 +41,28 @@ import {
  * taken away from people, from the CLI, or from undecorated routes.
  */
 
-// ── A repository that behaves enough like TypeORM's ──────────────────
-
-function matches(row: Record<string, unknown>, where: Record<string, unknown>) {
-  return Object.entries(where).every(([key, expected]) => {
-    const actual = row[key];
-    if (expected instanceof FindOperator)
-      return operatorMatches(expected, actual);
-    return actual === expected;
-  });
-}
-
-function operatorMatches(op: FindOperator<unknown>, actual: unknown): boolean {
-  switch (op.type) {
-    case 'isNull':
-      return actual === null || actual === undefined;
-    case 'not':
-      return op.value instanceof FindOperator
-        ? !operatorMatches(op.value, actual)
-        : actual !== op.value;
-    default:
-      throw new Error(`fake repository does not know operator ${op.type}`);
-  }
-}
-
-class FakeRepo<T extends { id?: string }> {
-  rows: T[] = [];
-  private seq = 0;
-
-  create(partial: Partial<T>): T {
-    return { ...partial } as T;
-  }
-
-  save(entity: T): Promise<T> {
-    const row = entity as Record<string, unknown>;
-    if (!row.id) {
-      row.id = `row-${++this.seq}`;
-      row.createdAt = row.createdAt ?? new Date();
-      this.rows.push(row as T);
-    } else if (!this.rows.includes(row as T)) {
-      this.rows.push(row as T);
-    }
-    return Promise.resolve(row as T);
-  }
-
-  find(options?: {
-    where?: Record<string, unknown> | Record<string, unknown>[];
-  }): Promise<T[]> {
-    const where = options?.where;
-    if (!where) return Promise.resolve([...this.rows]);
-    const clauses = Array.isArray(where) ? where : [where];
-    return Promise.resolve(
-      this.rows.filter((row) =>
-        clauses.some((clause) =>
-          matches(row as Record<string, unknown>, clause),
-        ),
-      ),
-    );
-  }
-
-  async findOne(options: {
-    where: Record<string, unknown>;
-  }): Promise<T | null> {
-    const found = await this.find(options);
-    return found.length ? found[found.length - 1] : null;
-  }
-
-  update(
-    criteria: string | Record<string, unknown>,
-    patch: Partial<T>,
-  ): Promise<{ affected: number }> {
-    const where = typeof criteria === 'string' ? { id: criteria } : criteria;
-    const hits = this.rows.filter((row) =>
-      matches(row as Record<string, unknown>, where),
-    );
-    for (const row of hits) Object.assign(row, patch);
-    return Promise.resolve({ affected: hits.length });
-  }
-}
-
 // ── The cast, assembled once per test ────────────────────────────────
 
 const DEPLOY: ActionCycleDecl = {
   action: 'POST /applications/:id/deploy',
   bind: ['id'],
   sentence: 'deploy application {id} whenever it asks',
+  outcome: 'returned',
 };
 
 const NO_EDGE: ActionCycleDecl = {
   action: 'POST /applications/deploy-from-yaml',
   sentence: 'deploy anything described in a manifest',
+  outcome: 'returned',
+};
+
+/** A response that reaches its client as soon as it is written. */
+const delivered = {
+  headers: {} as Record<string, string>,
+  setHeader(name: string, value: string) {
+    this.headers[name] = value;
+  },
+  once: (_event: string, done: () => void) => done(),
 };
 
 /** The register's own store, so a row can be asked for by hand. */
@@ -146,36 +77,19 @@ class FakeAudit {
   }
 }
 
-interface Cast {
+interface Cast extends CycleHarness {
   guard: ActionCycleGuard;
   audit: FakeAudit;
-  service: ActionCycleService;
   controller: ActionCycleController;
-  proposals: FakeRepo<ActionProposalEntity>;
-  concessions: FakeRepo<AgentConcessionEntity>;
-  operations: FakeRepo<{
-    id?: string;
-    grantId?: string | null;
-    status?: OperationStatus;
-    cancelRequestedAt?: Date | null;
-  }>;
 }
 
-function build(decl: ActionCycleDecl | undefined, permission?: string): Cast {
-  const proposals = new FakeRepo<ActionProposalEntity>();
-  const concessions = new FakeRepo<AgentConcessionEntity>();
-  const operations = new FakeRepo<{
-    id?: string;
-    grantId?: string | null;
-    status?: OperationStatus;
-    cancelRequestedAt?: Date | null;
-  }>();
-  const service = new ActionCycleService(
-    proposals as never,
-    concessions as never,
-    operations as never,
-    { get: () => 'https://console.test' } as never,
-  );
+function build(
+  decl: ActionCycleDecl | undefined,
+  permission?: string,
+  route?: Route,
+): Cast {
+  const harness = buildCycle({ decls: decl ? [decl] : [], route });
+  const { service } = harness;
   const reflector = {
     getAllAndOverride: (key: string) =>
       key === REQUIRED_PERMISSION_KEY ? permission : decl,
@@ -188,11 +102,8 @@ function build(decl: ActionCycleDecl | undefined, permission?: string): Cast {
       new AgentCallRegister(audit as never),
     ),
     audit,
-    service,
     controller: new ActionCycleController(service),
-    proposals,
-    concessions,
-    operations,
+    ...harness,
   };
 }
 
@@ -251,7 +162,10 @@ function contextFor(req: unknown): ExecutionContext {
     getType: () => 'http',
     getHandler: () => undefined,
     getClass: () => undefined,
-    switchToHttp: () => ({ getRequest: () => req }),
+    switchToHttp: () => ({
+      getRequest: () => req,
+      getResponse: () => delivered,
+    }),
   } as unknown as ExecutionContext;
 }
 
@@ -263,6 +177,19 @@ async function refusalOf(promise: Promise<unknown>) {
     if (!(error instanceof ForbiddenException)) throw error;
     return error.getResponse() as Record<string, unknown>;
   }
+}
+
+/** Says "always" to what an agent asked, and lets it collect the first answer. */
+async function allowAlways(cast: Cast, ask = agentRequest) {
+  const raised = await refusalOf(cast.guard.canActivate(contextFor(ask())));
+  const decided = await cast.service.decideProposal(
+    raised.proposalId as string,
+    { userId: 'owner-1' },
+    PROPOSAL_DECISION.ALWAYS,
+  );
+  await cast.executor.idle();
+  await cast.guard.canActivate(contextFor(ask()));
+  return { raised, ...decided };
 }
 
 describe('the action cycle', () => {
@@ -401,77 +328,103 @@ describe('the action cycle', () => {
   });
 
   describe('allow once', () => {
-    it("lets the agent's own retry through, and spends the approval", async () => {
-      const { guard, service, proposals } = build(DEPLOY);
+    it('is carried out by Flui, with the agent gone', async () => {
+      const { guard, service, executor, ran, commands } = build(DEPLOY);
       const raised = await refusalOf(
         guard.canActivate(contextFor(agentRequest())),
       );
       await service.decideProposal(
         raised.proposalId as string,
-        'owner-1',
+        { userId: 'owner-1' },
         PROPOSAL_DECISION.ONCE,
       );
+      await executor.idle();
 
-      await expect(guard.canActivate(contextFor(agentRequest()))).resolves.toBe(
-        true,
+      expect(ran).toHaveLength(1);
+      expect(ran[0].args).toEqual({
+        params: { id: 'app-1' },
+        query: {},
+        body: { branch: 'main' },
+      });
+      expect(commands.rows[0].status).toBe('SUCCEEDED');
+    });
+
+    it("gives the agent's own retry the answer, without doing it twice", async () => {
+      const { guard, service, executor, ran } = build(
+        DEPLOY,
+        undefined,
+        () => ({
+          deployed: 'app-1',
+        }),
       );
-      expect(proposals.rows[0].status).toBe(PROPOSAL_STATUS.CONSUMED);
+      const raised = await refusalOf(
+        guard.canActivate(contextFor(agentRequest())),
+      );
+      await service.decideProposal(
+        raised.proposalId as string,
+        { userId: 'owner-1' },
+        PROPOSAL_DECISION.ONCE,
+      );
+      await executor.idle();
 
-      // And only once: the second identical call is a new question.
+      const retry = agentRequest() as Record<PropertyKey, unknown>;
+      await guard.canActivate(contextFor(retry));
+      expect(retry[REPLAYED_RESULT]).toMatchObject({
+        value: { deployed: 'app-1' },
+      });
+      expect(ran).toHaveLength(1);
+
+      // The answer was collected, so the same call now means "do it again".
       const again = await refusalOf(
         guard.canActivate(contextFor(agentRequest())),
       );
       expect(again.code).toBe(ACTION_PROPOSAL_CODE);
       expect(again.proposalId).not.toBe(raised.proposalId);
+      expect(ran).toHaveLength(1);
     });
 
-    it('attributes what it starts to the approval that was spent', async () => {
-      const { guard, service } = build(DEPLOY);
+    it('attributes what it starts to the approval', async () => {
+      let seen: string | undefined;
+      const { guard, service, executor } = build(DEPLOY, undefined, () => {
+        seen = currentGrantId();
+        return {};
+      });
       const raised = await refusalOf(
         guard.canActivate(contextFor(agentRequest())),
       );
       await service.decideProposal(
         raised.proposalId as string,
-        'owner-1',
+        { userId: 'owner-1' },
         PROPOSAL_DECISION.ONCE,
       );
-
-      const seen = await runWithActorContext(async () => {
-        await guard.canActivate(contextFor(agentRequest()));
-        return currentGrantId();
-      });
+      await executor.idle();
       expect(seen).toBe(raised.proposalId);
     });
   });
 
   describe('allow always', () => {
     it('records what was read, and lets that resource through from then on', async () => {
-      const { guard, service, concessions } = build(DEPLOY);
-      const raised = await refusalOf(
-        guard.canActivate(contextFor(agentRequest())),
-      );
-      const { concession } = await service.decideProposal(
-        raised.proposalId as string,
-        'owner-1',
-        PROPOSAL_DECISION.ALWAYS,
-      );
+      const cast = build(DEPLOY);
+      const { concession } = await allowAlways(cast);
+      const { guard, concessions, ran } = cast;
 
       expect(concession?.sentence).toBe(
         'deploy application app-1 whenever it asks',
       );
       expect(concession?.binding).toEqual({ id: 'app-1' });
       expect(concessions.rows).toHaveLength(1);
+      expect(ran).toHaveLength(1);
 
-      await expect(guard.canActivate(contextFor(agentRequest()))).resolves.toBe(
-        true,
-      );
       // Different arguments, same resource: a standing permission is about the
       // resource, not about one set of arguments.
-      await expect(
-        guard.canActivate(
-          contextFor(agentRequest({ body: { branch: 'release' } })),
-        ),
-      ).resolves.toBe(true);
+      for (const branch of ['main', 'release']) {
+        const next = agentRequest({ body: { branch } }) as Record<
+          PropertyKey,
+          unknown
+        >;
+        await expect(guard.canActivate(contextFor(next))).resolves.toBe(true);
+        expect(next[REPLAYED_RESULT]).toBeUndefined();
+      }
     });
 
     it('opens a door and not a floor — a second application still asks', async () => {
@@ -481,7 +434,7 @@ describe('the action cycle', () => {
       );
       await service.decideProposal(
         raised.proposalId as string,
-        'owner-1',
+        { userId: 'owner-1' },
         PROPOSAL_DECISION.ALWAYS,
       );
 
@@ -500,15 +453,10 @@ describe('the action cycle', () => {
     });
 
     it('attributes what it starts to the concession, so a revoke can be informed', async () => {
-      const { guard, service, concessions } = build(DEPLOY);
-      const raised = await refusalOf(
-        guard.canActivate(contextFor(agentRequest())),
-      );
-      await service.decideProposal(
-        raised.proposalId as string,
-        'owner-1',
-        PROPOSAL_DECISION.ALWAYS,
-      );
+      const cast = build(DEPLOY);
+      await allowAlways(cast);
+      const { guard, concessions, commands } = cast;
+      expect(commands.rows[0].grantId).toBe(concessions.rows[0].id);
 
       const seen = await runWithActorContext(async () => {
         await guard.canActivate(contextFor(agentRequest()));
@@ -533,7 +481,7 @@ describe('the action cycle', () => {
       await expect(
         service.decideProposal(
           raised.proposalId as string,
-          'owner-1',
+          { userId: 'owner-1' },
           PROPOSAL_DECISION.ALWAYS,
         ),
       ).rejects.toThrow(/only be allowed once/);
@@ -548,7 +496,7 @@ describe('the action cycle', () => {
       );
       await service.decideProposal(
         raised.proposalId as string,
-        'owner-1',
+        { userId: 'owner-1' },
         PROPOSAL_DECISION.DENY,
       );
 
@@ -606,7 +554,8 @@ describe('the action cycle', () => {
         raised.proposalId as string,
         { decision: PROPOSAL_DECISION.ALWAYS },
       );
-      expect(answered.proposal.status).toBe(PROPOSAL_STATUS.CONSUMED);
+      expect(answered.proposal.status).toBe(PROPOSAL_STATUS.APPROVED);
+      expect(answered.proposal.command?.status).toBeDefined();
       expect(concessions.rows).toHaveLength(1);
     });
 
@@ -662,7 +611,7 @@ describe('the action cycle', () => {
     });
 
     it('lets the person answer it, and then stops asking', async () => {
-      const { guard, controller, concessions } = build(DEPLOY);
+      const { guard, controller, concessions, executor } = build(DEPLOY);
       const raised = await refusalOf(
         guard.canActivate(contextFor(assistantRequest())),
       );
@@ -676,6 +625,7 @@ describe('the action cycle', () => {
       );
       expect(concessions.rows).toHaveLength(1);
       expect(concessions.rows[0].keyId).toBe(ASSISTANT_AGENT_KEY_ID);
+      await executor.idle();
 
       await expect(
         guard.canActivate(contextFor(assistantRequest())),
@@ -752,15 +702,9 @@ describe('the action cycle', () => {
 
   describe('taking a permission back', () => {
     it('stops the next departure immediately', async () => {
-      const { guard, service, concessions } = build(DEPLOY);
-      const raised = await refusalOf(
-        guard.canActivate(contextFor(agentRequest())),
-      );
-      await service.decideProposal(
-        raised.proposalId as string,
-        'owner-1',
-        PROPOSAL_DECISION.ALWAYS,
-      );
+      const cast = build(DEPLOY);
+      const { raised } = await allowAlways(cast);
+      const { guard, service, concessions } = cast;
       await expect(guard.canActivate(contextFor(agentRequest()))).resolves.toBe(
         true,
       );
@@ -771,9 +715,6 @@ describe('the action cycle', () => {
         guard.canActivate(contextFor(agentRequest())),
       );
       expect(after.code).toBe(ACTION_PROPOSAL_CODE);
-      // Not even one more. Falsifying this is what found the leak: saying
-      // "always" used to leave a spendable one-off approval beside the
-      // concession, and the guard would have found it after the revoke.
       expect(after.proposalId).not.toBe(raised.proposalId);
     });
 
@@ -840,6 +781,7 @@ describe('what the body adds to the sentence', () => {
     bind: ['id'],
     sentence: 'write a note on {id}',
     clause,
+    outcome: 'returned' as const,
   });
 
   const posting = () =>
@@ -878,7 +820,7 @@ describe('what the body adds to the sentence', () => {
     says = 'only you read it';
     const { proposal, concession } = await service.decideProposal(
       raised.proposalId as string,
-      'owner-1',
+      { userId: 'owner-1' },
       PROPOSAL_DECISION.ALWAYS,
     );
 
@@ -970,15 +912,16 @@ describe('what the door writes down', () => {
   });
 
   it('records the departure under a spent "allow once", and names it', async () => {
-    const { guard, service, audit } = build(DEPLOY, 'app:write');
+    const { guard, service, audit, executor } = build(DEPLOY, 'app:write');
     const raised = await refusalOf(
       guard.canActivate(contextFor(agentRequest())),
     );
     await service.decideProposal(
       raised.proposalId as string,
-      'owner-1',
+      { userId: 'owner-1' },
       PROPOSAL_DECISION.ONCE,
     );
+    await executor.idle();
     await guard.canActivate(contextFor(agentRequest()));
 
     expect(audit.rows).toHaveLength(2);
@@ -997,15 +940,16 @@ describe('what the door writes down', () => {
   });
 
   it('records the departure under a standing permission, and names that', async () => {
-    const { guard, service, audit } = build(DEPLOY, 'app:write');
+    const { guard, service, audit, executor } = build(DEPLOY, 'app:write');
     const raised = await refusalOf(
       guard.canActivate(contextFor(agentRequest())),
     );
     const { concession } = await service.decideProposal(
       raised.proposalId as string,
-      'owner-1',
+      { userId: 'owner-1' },
       PROPOSAL_DECISION.ALWAYS,
     );
+    await executor.idle();
     await guard.canActivate(contextFor(agentRequest()));
 
     expect(audit.rows[1]).toMatchObject({
@@ -1021,7 +965,7 @@ describe('what the door writes down', () => {
     );
     await service.decideProposal(
       raised.proposalId as string,
-      'owner-1',
+      { userId: 'owner-1' },
       PROPOSAL_DECISION.DENY,
     );
     const again = await refusalOf(
@@ -1088,9 +1032,10 @@ describe('what the door writes down', () => {
     );
     await allowed.service.decideProposal(
       raised.proposalId as string,
-      'owner-1',
+      { userId: 'owner-1' },
       PROPOSAL_DECISION.ONCE,
     );
+    await allowed.executor.idle();
     await expect(
       allowed.guard.canActivate(contextFor(agentRequest())),
     ).resolves.toBe(true);

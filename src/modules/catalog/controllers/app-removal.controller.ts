@@ -150,6 +150,7 @@ export class AppRemovalController {
       'remove application {id} for good — every application installed alongside ' +
       'it, if it came from the catalog — with the databases created for them ' +
       'and the data all of them hold',
+    outcome: { watch: 'operations' },
   })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({

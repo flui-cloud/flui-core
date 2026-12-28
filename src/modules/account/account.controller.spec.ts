@@ -1,9 +1,12 @@
+jest.mock('@kubernetes/client-node', () => ({}));
+
 import { ForbiddenException } from '@nestjs/common';
 import {
   ACCOUNT_SECURITY_NEEDS_SIGN_IN_CODE,
   AccountController,
   AGENT_MAY_NOT_MANAGE_ACCOUNT_CODE,
 } from './account.controller';
+import { WEB_SESSION } from '../auth/web-session/web-session.middleware';
 import { CURRENT_API_KEY_ID } from '../auth/strategies/api-key.strategy';
 import { auditEntryFor } from '../audit/audit.middleware';
 import { SensitivityRegistry } from '../mask/sensitivity.registry';
@@ -28,7 +31,23 @@ const build = () => {
     removeSecurityKey: jest.fn().mockResolvedValue(undefined),
     unlink: jest.fn().mockResolvedValue(undefined),
   };
-  return { controller: new AccountController(account as never), account };
+  const sessions = { end: jest.fn().mockResolvedValue(1) };
+  const devices = {
+    start: jest.fn().mockResolvedValue({ url: 'https://auth.example.test/x' }),
+    confirm: jest
+      .fn()
+      .mockResolvedValue({ url: 'https://auth.example.test/y' }),
+  };
+  return {
+    controller: new AccountController(
+      account as never,
+      sessions as never,
+      devices as never,
+    ),
+    devices,
+    account,
+    sessions,
+  };
 };
 
 describe('AccountController', () => {
@@ -76,6 +95,8 @@ describe('AccountController', () => {
       () => controller.startTotp(key, pw),
       () => controller.verifyTotp(key, { code: '123456' }),
       () => controller.removeTotp(key, pw),
+      () => controller.addDevice(key, pw, {} as never),
+      () => controller.confirmDevice(key, { state: 's', code: 'c' }),
       () => controller.removePasskey(key, 'pk', pw),
       () => controller.removeSecurityKey(key, 'sk', pw),
       () => controller.removeLink(key, 'idp', 'ext', pw),
@@ -104,6 +125,51 @@ describe('AccountController', () => {
       currentPassword: 'pw',
     });
     expect(account.startTotp).toHaveBeenCalledWith(person, 'pw');
+  });
+
+  it('adds a device only from the dashboard, for the browser it left from', async () => {
+    const { controller, devices } = build();
+    const from = (origin: string, session = true) =>
+      ({
+        user: person,
+        headers: { origin, cookie: 'flui_sign_in=this-browser' },
+        ...(session
+          ? { [WEB_SESSION]: { state: 'live', sessionId: 's' } }
+          : {}),
+      }) as never;
+    const res = { cookie: jest.fn() } as never;
+    const before = process.env.FRONTEND_URL;
+    process.env.FRONTEND_URL = 'https://app.example.test';
+    const answer = { state: 'device.s', code: 'c' };
+    const pw = { currentPassword: 'pw' };
+    try {
+      await controller.addDevice(from('https://app.example.test'), pw, res);
+      await controller.confirmDevice(from('https://app.example.test'), answer);
+      for (const elsewhere of [
+        from('https://shop.example.test'),
+        from('https://app.example.test', false),
+      ]) {
+        expect(() => controller.addDevice(elsewhere, pw, res)).toThrow(
+          ForbiddenException,
+        );
+        expect(() => controller.confirmDevice(elsewhere, answer)).toThrow(
+          ForbiddenException,
+        );
+      }
+    } finally {
+      if (before === undefined) delete process.env.FRONTEND_URL;
+      else process.env.FRONTEND_URL = before;
+    }
+    expect(devices.start.mock.calls).toEqual([
+      [person, 'https://app.example.test', 'this-browser', 'pw'],
+    ]);
+    expect(devices.confirm.mock.calls).toEqual([
+      [
+        person,
+        'https://app.example.test',
+        { ...answer, browser: 'this-browser' },
+      ],
+    ]);
   });
 
   it('passes the link named in the path, for the caller’s own account only', async () => {

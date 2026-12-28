@@ -6,6 +6,7 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { EFFECT } from '../../action-cycle/commands/command.core';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, IsNull, Not, Repository } from 'typeorm';
 import { withAdvisoryLockWaiting } from '../../common/leadership/advisory-lock';
@@ -141,9 +142,11 @@ export class RegistryModeService {
     try {
       await this.deployment.reconcile(candidate);
     } catch (error) {
-      throw new ServiceUnavailableException(
-        `The Flui registry could not be put in place, so nothing was changed: ${describeError(error)}`,
-      );
+      throw new ServiceUnavailableException({
+        statusCode: 503,
+        effect: EFFECT.NONE,
+        message: `The Flui registry could not be put in place, so nothing was changed: ${describeError(error)}`,
+      });
     }
     await this.setting.record(
       { mode: 'flui', storageBackend: backend },

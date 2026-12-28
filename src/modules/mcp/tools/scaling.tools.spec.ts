@@ -1039,7 +1039,7 @@ describe('what the descriptions teach a model', () => {
     ['scaling_why', 'WHICH gate refused it'],
     ['scaling_group_set', 'counts the whole fleet'],
     ['scaling_group_set', 'REMOVES the monthly ceiling'],
-    ['scaling_group_set', 'retry the identical call'],
+    ['scaling_group_set', 'read the outcome with `request_get`'],
     ['scaling_group_set', 'what makes a group act without asking again'],
     [
       'scaling_group_set',

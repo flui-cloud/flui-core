@@ -1,0 +1,11 @@
+#!/bin/bash
+# Keeps how this Workspace reaches Flui, readable by its own user only.
+set -eu
+PATH=/usr/bin:/bin
+umask 077
+file="$HOME/.flui-workspace/flui"
+case "${1:-}" in
+  remember) mkdir -p "${file%/*}"; cat > "$file.new"; mv "$file.new" "$file" ;;
+  forget) rm -f "$file" ;;
+  *) exit 2 ;;
+esac

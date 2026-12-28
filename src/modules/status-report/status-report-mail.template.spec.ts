@@ -73,7 +73,7 @@ describe('the weekly report mail', () => {
     );
     expect(mail.text).toContain('0.16.0-rc.21 · 0.16.0-rc.22 available');
     expect(mail.text).toContain(
-      '55 firing: FluiBackupFailed ×54, FluiNodeRebootPending ×1',
+      '55 firing: Backup failed ×54, Node reboot pending ×1',
     );
     expect(mail.text).toContain(
       'Cluster         control-cluster-staging-hz · ready · 1 node · 1 waiting for a reboot · maintenance window set',

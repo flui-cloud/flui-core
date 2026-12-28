@@ -5,6 +5,7 @@ import {
   LinkFileError,
   ProfileSource,
   findLink,
+  localProfiles,
   normaliseInstallation,
   parseLink,
   repoRoot,
@@ -218,5 +219,36 @@ describe('resolveProfile', () => {
         'FLUI_PROFILE=staging-flui flui config set api-url https://api.staging.acme.eu/api/v1 && ' +
         'flui auth login --profile staging-flui',
     });
+  });
+});
+
+describe('an address and a key given to the command', () => {
+  const before = { ...process.env };
+  afterEach(() => {
+    process.env = { ...before };
+  });
+
+  it('answer for the active profile, and only together', () => {
+    process.env.FLUI_PROFILE = 'given-only-here';
+    process.env.FLUI_API_URL = 'https://api.staging.acme.eu/api/v1';
+    delete process.env.FLUI_API_KEY;
+    expect(localProfiles.list()).not.toContain('given-only-here');
+    expect(localProfiles.apiUrlOf('given-only-here')).toBeNull();
+
+    process.env.FLUI_API_KEY = 'a-key';
+    expect(
+      resolveProfile('staging', LINK.environments.staging, localProfiles),
+    ).toMatchObject({
+      status: 'found',
+      profile: 'given-only-here',
+      apiUrl: 'https://api.staging.acme.eu/api/v1',
+    });
+    expect(
+      resolveProfile(
+        'other',
+        { installation: 'https://api.elsewhere.eu', app: 'shop' },
+        localProfiles,
+      ).status,
+    ).toBe('unresolved');
   });
 });

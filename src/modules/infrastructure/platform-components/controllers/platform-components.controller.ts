@@ -120,6 +120,7 @@ export class PlatformComponentsController {
     // does is interrupt one.
     consequence:
       'The component restarts and is briefly unavailable while it does.',
+    outcome: { watch: 'component' },
   })
   @ApiOperation({
     summary: 'Redeploy/fix a platform component',

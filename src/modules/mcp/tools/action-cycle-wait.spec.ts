@@ -120,7 +120,9 @@ describe('a pending request, seen from the agent side', () => {
   it('still tells a client with no round-trip channel what to do, in words', () => {
     // The assistant surface has no `mcpReq`, so the sentence is all it gets.
     expect(pending().agentMessage).toMatch(/Waiting on a person/);
-    expect(pending().agentMessage).toMatch(/retry the IDENTICAL call/);
+    expect(pending().agentMessage).toMatch(
+      /read the outcome with `request_get`/,
+    );
     expect(pending().isAccessRefusal).toBe(false);
   });
 
@@ -177,11 +179,11 @@ describe('a pending request, seen from the agent side', () => {
       expect(isInputRequired(result)).toBe(false);
       expect((result as ToolResult).isError).toBeUndefined();
       expect(text(result)).toContain(
-        '"This needs your approval: open https://console.test/agents/requests/p-1 and approve it, then tell me and I will retry."',
+        '"This needs your approval: open https://console.test/agents/requests/p-1 and approve it. Flui then does it by itself."',
       );
       expect(text(result)).toContain('Requested: deploy application app-1');
-      expect(text(result)).toMatch(/Do NOT retry until they confirm/);
-      expect(text(result)).toMatch(/IDENTICAL call/);
+      expect(text(result)).toMatch(/Do NOT repeat the call to make it happen/);
+      expect(text(result)).toMatch(/`request_get` with requestId p-1/);
     });
 
     it('keeps the fields a program reads', async () => {
@@ -223,6 +225,59 @@ describe('a pending request, seen from the agent side', () => {
         () => Promise.reject(pending(true)),
       );
       expect(text(result)).toContain('cost estimate attached');
+    });
+  });
+
+  describe('once the person has answered', () => {
+    const answer = (code: string, status = 409) =>
+      new McpApiError(
+        status,
+        'It was interrupted.',
+        'POST',
+        '/applications/app-1/deploy',
+        code,
+        undefined,
+        undefined,
+        {
+          code,
+          proposalId: 'p-1',
+          sentence: 'deploy application app-1',
+          message: 'It was interrupted.',
+          status: 'RUNNING',
+          operationId: 'op-1',
+        },
+      );
+    const call = (error: McpApiError, c = ctx()) =>
+      runGated(c, 'app_deploy', MCP_SCOPE.APP_WRITE, () =>
+        Promise.reject(error),
+      );
+
+    it('tells a call under way as under way, never as an error or a result', async () => {
+      const c = ctx();
+      const result = await call(answer('ACTION_COMMAND_RUNNING', 202), c);
+      expect((result as ToolResult).isError).toBeUndefined();
+      expect(fields(result)).toMatchObject({
+        status: 'approved_in_progress',
+        requestId: 'p-1',
+        operationId: 'op-1',
+      });
+      expect(text(result)).toMatch(/NOT finished/);
+      expect(c.audit.record).toHaveBeenCalledWith(
+        expect.objectContaining({
+          allowed: true,
+          operationId: 'op-1',
+          error: undefined,
+        }),
+      );
+    });
+
+    it.each([
+      ['ACTION_COMMAND_FAILED', /did not happen/],
+      ['ACTION_COMMAND_UNCERTAIN', /Do NOT call it again/],
+    ])('tells %s for what it is', async (code, says) => {
+      const result = await call(answer(code));
+      expect((result as ToolResult).isError).toBe(true);
+      expect(text(result)).toMatch(says);
     });
   });
 

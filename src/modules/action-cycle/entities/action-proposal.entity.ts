@@ -7,23 +7,22 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { ActionBinding, ProposalStatus } from '../action-cycle.core';
+import type {
+  CommandRequester,
+  CommandTarget,
+  ShownParameter,
+} from '../commands/command.core';
 
 /**
  * One thing an agent tried to do and was told to ask about first.
  *
- * **The wait is a row, never a held request.** No socket stays open while a
- * person makes up their mind: the call is refused with this row's id, the agent
- * carries on with everything that does not depend on it, and the *retry* — not
- * the person's click — is what executes once the answer exists. That is the
- * shape the MCP specification prescribes for a multi-round-trip call, and it is
- * also the only shape that survives `curl`: the same agent key on the command
- * line meets the same guard and gets the same id back, with no client
- * cooperation required at all.
+ * **The wait is a row, never a held request.** The call is refused with this
+ * row's id and the agent may leave: once a person says yes Flui carries the
+ * command out itself, and a later call with the same arguments is given its
+ * outcome instead of a second effect.
  *
- * What is deliberately absent is the request body. Only its digest is kept, so
- * two identical attempts collapse onto one question, while a catalog install's
- * `userInputs` — where an administrator password lands — never reaches a table
- * that exists to be read by a person.
+ * The arguments are kept sealed, only until the command has run. What a person
+ * reads is `parameters`, where a value that could be a secret is never shown.
  */
 @Entity('action_proposals')
 @Index(['ownerUserId', 'status'])
@@ -91,6 +90,26 @@ export class ActionProposalEntity {
   /** The price, once somebody with a credential has fetched it. */
   @Column({ type: 'jsonb', nullable: true })
   estimate?: Record<string, unknown> | null;
+
+  /** The client's own name for this operation; the same name never means a second one. */
+  @Column({ type: 'varchar', nullable: true })
+  operationKey?: string | null;
+
+  @Column({ type: 'text', nullable: true, select: false })
+  argumentsSealed?: string | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  parameters?: ShownParameter[] | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  target?: CommandTarget | null;
+
+  @Column({ type: 'jsonb', nullable: true })
+  requester?: CommandRequester | null;
+
+  /** Allowing it takes typing the resource's name. */
+  @Column({ type: 'boolean', default: false })
+  confirmByName: boolean;
 
   @Column({ type: 'varchar', default: 'PENDING' })
   status: ProposalStatus;

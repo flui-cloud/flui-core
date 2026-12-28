@@ -190,7 +190,7 @@ export class AccessRequestService {
     return request;
   }
 
-  private decide(
+  private async decide(
     request: AccessRequestEntity,
     status: AccessRequestEntity['status'],
     caller: IamPrincipal,
@@ -202,7 +202,9 @@ export class AccessRequestService {
     request.decidedAt = new Date();
     request.decisionNote = note?.trim() || null;
     request.grantId = grantId ?? null;
-    return this.requests.save(request);
+    const saved = await this.requests.save(request);
+    await this.notices.answered(saved);
+    return saved;
   }
 
   private async resolveScope(

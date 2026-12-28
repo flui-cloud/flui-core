@@ -35,6 +35,7 @@ import { RequireSection } from '../../../iam/decorators/require-section.decorato
 import { RequirePermission } from '../../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../../iam/constants/iam-permissions';
 import { ActionCycle } from '../../../action-cycle/action-cycle.decorator';
+import { firewallEnabled, hostLayerSet } from '../firewall.outcome';
 
 @ApiTags('Firewalls')
 @ApiBearerAuth()
@@ -222,6 +223,7 @@ export class ClusterFirewallsController {
     sentence: 'enable and apply the firewall of cluster {clusterId}',
     consequence:
       'Traffic that the rules do not permit stops reaching the cluster, including, if the rules are wrong, your own access to it.',
+    outcome: { read: firewallEnabled },
   })
   @ApiOperation({
     summary: 'Enable firewall for a cluster',
@@ -253,6 +255,7 @@ export class ClusterFirewallsController {
     sentence: 'turn the host firewall of cluster {clusterId} on or off',
     consequence:
       'When on, each node refuses on its own every port the cluster firewall does not open, including traffic between nodes that does not come over the private network.',
+    outcome: { read: hostLayerSet },
   })
   @ApiOperation({
     summary: 'Turn the host firewall of a workload cluster on or off',

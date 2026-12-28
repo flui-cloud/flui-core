@@ -3,6 +3,7 @@ import { ApiKeyEntity } from '../../auth/entities/api-key.entity';
 import { IamRoleBindingEntity } from '../../iam/entities/iam-role-binding.entity';
 import { InferenceUsageEventEntity } from '../../inference/entities/inference-usage-event.entity';
 import { ActionProposalEntity } from '../../action-cycle/entities/action-proposal.entity';
+import { AgentCommandEntity } from '../../action-cycle/entities/agent-command.entity';
 import { AgentConcessionEntity } from '../../action-cycle/entities/agent-concession.entity';
 import { SandboxGuestEnrolmentService } from '../gate/sandbox-guest-enrolment';
 import { loadSandboxConfig } from '../sandbox.config';
@@ -47,6 +48,7 @@ const fakeManager = (bindings: Binding[]) => {
     [IamRoleBindingEntity, 'bindings'],
     [InferenceUsageEventEntity, 'usage'],
     [ActionProposalEntity, 'proposals'],
+    [AgentCommandEntity, 'commands'],
     [AgentConcessionEntity, 'concessions'],
     [SandboxVisitorEntity, 'visitors'],
   ]);
@@ -179,6 +181,7 @@ describe('foldVisitorInto', () => {
       ['keys', 'update', { userId: 'v1' }, { userId: 'r1' }],
       ['usage', 'update', { userId: 'v1' }, { userId: 'r1' }],
       ['proposals', 'update', { ownerUserId: 'v1' }, { ownerUserId: 'r1' }],
+      ['commands', 'update', { ownerUserId: 'v1' }, { ownerUserId: 'r1' }],
       ['concessions', 'update', { ownerUserId: 'v1' }, { ownerUserId: 'r1' }],
       ['bindings', 'delete', { principalType: 'user', principalRef: 'v1' }],
       [

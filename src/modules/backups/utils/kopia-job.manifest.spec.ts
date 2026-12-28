@@ -51,6 +51,16 @@ function snapshotInput(
   };
 }
 
+const restoreInput = {
+  jobName: 'kopia-restore-abc',
+  namespace: 'ns',
+  repositoryAppId: APP,
+  location,
+  targetPvcName: 'data-web-restored',
+  primarySnapshotId: 'aaaa0000bbbb1111cccc2222dddd3333',
+  labels: {},
+};
+
 function container(job: any): any {
   return job.spec.template.spec.containers[0];
 }
@@ -253,18 +263,8 @@ describe('a snapshot taken before a deploy', () => {
 });
 
 describe('the kopia restore Job', () => {
-  const base = {
-    jobName: 'kopia-restore-abc',
-    namespace: 'ns',
-    repositoryAppId: APP,
-    location,
-    targetPvcName: 'data-web-restored',
-    primarySnapshotId: 'aaaa0000bbbb1111cccc2222dddd3333',
-    labels: {},
-  };
-
   it('reads read-only as the API identity, which can never run maintenance', () => {
-    const job: any = renderKopiaRestoreJob(base);
+    const job: any = renderKopiaRestoreJob(restoreInput);
     const script = scriptOf(job);
     shellParses(script);
     expect(script).toContain('"--override-username=flui-api"');
@@ -283,7 +283,7 @@ describe('the kopia restore Job', () => {
   it('passes selected paths encoded, never as shell', () => {
     const paths = ['uploads/a b.pdf', 'db/app.sqlite', '$(reboot)'];
     const job: any = renderKopiaRestoreJob({
-      ...base,
+      ...restoreInput,
       paths,
       targetDirectory: 'restored',
       sqliteSnapshotId: 'eeee0000ffff1111',
@@ -303,6 +303,35 @@ describe('the kopia restore Job', () => {
       'kopia snapshot restore "$FLUI_KOPIA_SQLITE/$p" "$dst"',
     );
     expect(script).toContain('rm -f "$f-wal" "$f-shm" "$f-journal"');
+  });
+});
+
+describe('A volume that belongs to one person', () => {
+  const owner = { uid: 200_123, priorityClassName: 'low' };
+
+  it.each([
+    ['backup', () => renderKopiaSnapshotJob(snapshotInput({ owner }))],
+    ['return', () => renderKopiaRestoreJob({ ...restoreInput, owner })],
+  ])('is read by its owner, without privileges: %s', (_name, render) => {
+    const pod = (render() as any).spec.template.spec;
+    expect(pod).toMatchObject({
+      priorityClassName: 'low',
+      automountServiceAccountToken: false,
+      securityContext: { runAsNonRoot: true, runAsUser: 200_123 },
+    });
+    for (const c of [...pod.containers, ...(pod.initContainers ?? [])]) {
+      expect(c.securityContext).toEqual({
+        allowPrivilegeEscalation: false,
+        capabilities: { drop: ['ALL'] },
+      });
+    }
+  });
+
+  it('changes nothing for the others', () => {
+    const pod = (renderKopiaSnapshotJob(snapshotInput()) as any).spec.template
+      .spec;
+    expect(pod.priorityClassName).toBeUndefined();
+    expect(pod.securityContext?.runAsNonRoot).toBeUndefined();
   });
 });
 

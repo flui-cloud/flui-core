@@ -1,13 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import * as crypto from 'node:crypto';
 import { ApiKeyEntity } from '../entities/api-key.entity';
 import {
   API_KEY_PREFIX,
+  hasNoSecret,
   hashApiKey,
   storedForm,
   storedForms,
+  withoutSecret,
 } from '../utils/api-key-hash.util';
 import { outreachesLimits } from '../utils/credential-ceiling.util';
 import {
@@ -209,8 +211,9 @@ export class ApiKeyService {
   }
 
   private ifValid(record: ApiKeyEntity | null): ApiKeyEntity | null {
-    if (!record || record.revoked) return null;
+    if (!record || record.revoked || record.pausedAt) return null;
     const { keyHash, temporaryInstancesOnly } = record;
+    if (hasNoSecret(keyHash)) return null;
     if (keyHash !== storedForm(keyHash, !!temporaryInstancesOnly)) return null;
     if (record.expiresAt && record.expiresAt < new Date()) return null;
     return record;
@@ -257,6 +260,43 @@ export class ApiKeyService {
 
   async findById(id: string): Promise<ApiKeyEntity | null> {
     return this.apiKeyRepo.findOne({ where: { id } });
+  }
+
+  /**
+   * A secret for a key that keeps none, good until {@link disarm}. The row and
+   * everything attached to it stay the same, only the secret is new.
+   */
+  async arm(id: string): Promise<string | null> {
+    const key = `${API_KEY_PREFIX}${crypto.randomUUID()}`;
+    const opens = { id, revoked: false, pausedAt: IsNull() };
+    const row = await this.apiKeyRepo.findOne({ where: opens });
+    if (!row) return null;
+    const { affected } = await this.apiKeyRepo.update(opens, {
+      keyHash: storedForm(hashApiKey(key), !!row.temporaryInstancesOnly),
+    });
+    return affected ? key : null;
+  }
+
+  /**
+   * Nothing opens with this key any more, until it is armed again. With the
+   * secret it was armed with, only if that is still the one it has.
+   */
+  async disarm(id: string, secret?: string): Promise<void> {
+    const { affected } = await this.apiKeyRepo.update(
+      { id, ...(secret ? { keyHash: In(storedForms(secret)) } : {}) },
+      { keyHash: withoutSecret() },
+    );
+    if (affected) closeSocketsOfKey(id);
+  }
+
+  /** Whether it is the key of a Workspace or of an Operator, which stops with it. */
+  async isLent(id: string): Promise<boolean> {
+    const [{ lent }] = await this.apiKeyRepo.query(
+      `SELECT EXISTS (SELECT 1 FROM "agent_operators" WHERE "keyId" = $1)
+           OR EXISTS (SELECT 1 FROM "workspaces" WHERE "keyId" = $1) AS lent`,
+      [id],
+    );
+    return lent;
   }
 
   async revokeById(id: string, userId: string): Promise<boolean> {

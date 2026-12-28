@@ -303,9 +303,20 @@ describe('AppEndpointReconciliationService.deleteEndpointResources', () => {
 
     await expect(
       service.deleteEndpointResources('endpoint-1'),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ clusterCleaned: true });
     expect(deleteRecord).toHaveBeenCalledWith('zone-1', 'guest/A:192.0.2.10');
     expect(appEndpoints.clearDnsRecord).toHaveBeenCalledWith('endpoint-1');
+  });
+
+  it('answers that the cluster was not cleaned when it refuses, and still lets the DNS go', async () => {
+    const deleteRecord = jest.fn().mockResolvedValue(undefined);
+    const { service, k8s } = build(deleteRecord);
+    k8s.deleteResource.mockRejectedValue(new Error('no route to host'));
+
+    await expect(
+      service.deleteEndpointResources('endpoint-1'),
+    ).resolves.toEqual({ clusterCleaned: false });
+    expect(deleteRecord).toHaveBeenCalled();
   });
 
   it('keeps the host’s DNS while another route still answers on it', async () => {

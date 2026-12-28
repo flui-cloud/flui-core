@@ -41,6 +41,7 @@ export class NodeMaintenanceController {
       'turn the operating system security updates of cluster {clusterId} on or off',
     consequence:
       'Off leaves every node unpatched until they are turned on again, and the alerts report it all along.',
+    outcome: 'saved',
   })
   @ApiOperation({
     summary:
@@ -63,6 +64,7 @@ export class NodeMaintenanceController {
       'turn the isolation of applications on the same server of cluster {clusterId} on or off',
     consequence:
       'Off lets an application reach the others on its server, whatever their network rules say. On stops traffic between applications that use local IPv6 addresses.',
+    outcome: 'saved',
   })
   @ApiOperation({
     summary:

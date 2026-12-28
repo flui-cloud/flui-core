@@ -141,7 +141,7 @@ export const instanceInput = {
     .datetime({ offset: true })
     .optional()
     .describe(
-      'When it goes away by itself, as an ISO date and time. When left out, after the hours its stack says, else three days from now, or sooner if the limits say so. Send the same one again after an approval.',
+      'When it goes away by itself, as an ISO date and time. When left out, after the hours its stack says, else three days from now, or sooner if the limits say so. To repeat a request, send the same one.',
     ),
   originKey: z
     .string()

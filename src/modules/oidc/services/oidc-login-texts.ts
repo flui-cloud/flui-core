@@ -18,12 +18,89 @@ interface Override {
   to: string;
 }
 
+const EN_APP = 'Authenticator App (e.g Google/Microsoft Authenticator, Authy)';
+const EN_DEVICE = 'Device dependent (e.g FaceID, Windows Hello, Fingerprint)';
+const IT_APP =
+  'App Autenticatore (ad esempio Google/Microsoft Authenticator, Authy)';
+const IT_DEVICE =
+  'Dipende dal dispositivo (ad es. FaceID, Windows Hello, impronta digitale)';
+
 /** `language → screen → field`, applied only while the text is still the provider's wording. */
 export const LOGIN_TEXT_OVERRIDES: Record<
   string,
   Record<string, Record<string, Override>>
 > = {
+  en: {
+    initMfaPromptText: {
+      title: { from: '2-Factor Setup', to: 'Protect your account' },
+      description: {
+        from: '2-factor authentication gives you an additional security for your user account. This ensures that only you have access to your account.',
+        to: 'Asked after your password, so that only you get in.',
+      },
+      otpOption: { from: EN_APP, to: 'Authenticator app' },
+      u2fOption: { from: EN_DEVICE, to: 'Fingerprint, face or PIN' },
+    },
+    initMfaU2fText: {
+      title: { from: 'Add Security Key', to: 'Add this device' },
+      description: {
+        from: "A security key is a verification method that can be built into your phone, use Bluetooth, or plug directly into your computer's USB port.",
+        to: 'Confirm with the fingerprint, face or PIN you unlock it with.',
+      },
+      tokenNameLabel: {
+        from: 'Name of the security key / device',
+        to: 'Name of this device',
+      },
+      registerTokenButtonText: { from: 'Add security key', to: 'Add' },
+    },
+    mfaProvidersText: {
+      otp: { from: EN_APP, to: 'Authenticator app' },
+      u2f: { from: EN_DEVICE, to: 'Fingerprint, face or PIN' },
+    },
+    verifyMfaU2fText: {
+      title: { from: '2-Factor Verification', to: 'Confirm it is you' },
+      description: {
+        from: 'Verify your 2-Factor with the registered device (e.g FaceID, Windows Hello, Fingerprint)',
+        to: 'Use the fingerprint, face or PIN of this device.',
+      },
+      validateTokenText: { from: 'Verify 2-Factor', to: 'Continue' },
+    },
+  },
   it: {
+    initMfaPromptText: {
+      title: {
+        from: 'Impostazione a 2 fattori',
+        to: 'Proteggi il tuo account',
+      },
+      description: {
+        from: "L'autenticazione a due fattori offre un'ulteriore sicurezza al vostro account utente. Questo garantisce che solo voi possiate accedere al vostro account.",
+        to: 'Richiesto dopo la password, così entri solo tu.',
+      },
+      otpOption: { from: IT_APP, to: 'App di autenticazione' },
+      u2fOption: { from: IT_DEVICE, to: 'Impronta, volto o PIN' },
+      skipButtonText: { from: 'salta', to: 'Salta' },
+    },
+    initMfaU2fText: {
+      title: {
+        from: 'Aggiungi chiave di sicurezza',
+        to: 'Aggiungi questo dispositivo',
+      },
+      description: {
+        from: 'Una chiave di sicurezza è un metodo di verifica che può essere integrato nel telefono, utilizzare il Bluetooth o collegarlo direttamente alla porta USB del computer.',
+        to: "Conferma con l'impronta, il volto o il PIN con cui lo sblocchi.",
+      },
+      tokenNameLabel: {
+        from: 'Nome del dispositivo a due fattori',
+        to: 'Nome del dispositivo',
+      },
+      registerTokenButtonText: { from: 'Aggiungi chiave', to: 'Aggiungi' },
+    },
+    initMfaDoneText: {
+      title: { from: 'Chiave aggiunta con successo', to: 'Fatto' },
+    },
+    mfaProvidersText: {
+      otp: { from: IT_APP, to: 'App di autenticazione' },
+      u2f: { from: IT_DEVICE, to: 'Impronta, volto o PIN' },
+    },
     loginText: {
       registerButtonText: { from: 'registrare', to: 'Registrati' },
     },
@@ -49,7 +126,12 @@ export const LOGIN_TEXT_OVERRIDES: Record<
       title: { from: 'Verificazione fattore', to: 'Verifica del fattore' },
     },
     verifyMfaU2fText: {
-      title: { from: 'Verificazione fattore', to: 'Verifica del fattore' },
+      title: { from: 'Verificazione fattore', to: 'Conferma che sei tu' },
+      description: {
+        from: 'Verifica il tuo fattore con il dispositivo registrato (ad es. FaceID, Windows Hello, impronta digitale).',
+        to: "Usa l'impronta, il volto o il PIN di questo dispositivo.",
+      },
+      validateTokenText: { from: 'Verifica', to: 'Continua' },
     },
     registrationOptionText: {
       externalLoginDescription: {

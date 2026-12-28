@@ -31,6 +31,7 @@ import {
   ApiParam,
   ApiQuery,
 } from '@nestjs/swagger';
+import { startingCount } from '../utils/autoscaled-replicas';
 import { ApplicationService } from '../services/application.service';
 import { ApplicationGroupingService } from '../services/application-grouping.service';
 import { ApplicationGroupDto } from '../dto/application-group.dto';
@@ -71,6 +72,7 @@ import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { SECTION } from '../../iam/constants/iam-sections';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
+import { rollbackClause } from '../utils/action-clauses';
 import { AppAccessGuard, AppAction } from '../guards/app-access.guard';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
 import { deployFromYamlClause, deployValidatesOnly } from '../deploy-clause';
@@ -128,6 +130,7 @@ export class ApplicationsController {
     sentence: 'create applications in cluster {clusterId}',
     consequence:
       'The applications are scheduled onto the cluster and start consuming its capacity.',
+    outcome: { watch: 'release' },
   })
   @ApiOperation({
     summary: 'Create a new application in a cluster',
@@ -355,10 +358,17 @@ export class ApplicationsController {
     @Req() req: Request,
     @Query('refresh') refresh?: string,
   ): Promise<ApplicationResponseDto> {
+    const stored = await this.applicationService.findById(id);
     if (refresh === 'true') {
-      await this.reconciliationService.reconcileOne(id);
+      // A cluster that cannot be read leaves what was last known, not an error page.
+      await this.reconciliationService
+        .reconcileOne(id)
+        .catch((error: Error) => {
+          this.logger.warn(
+            `Could not refresh application ${id}: ${error.message}`,
+          );
+        });
     } else {
-      const stored = await this.applicationService.findById(id);
       await this.lostOperations.settle(id, stored.status);
     }
     const app = await this.applicationService.findById(id);
@@ -495,6 +505,7 @@ export class ApplicationsController {
     sentence:
       'delete application {id} for good, with the databases it created for ' +
       'itself and the data all of them hold',
+    outcome: 'operation',
   })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
@@ -633,6 +644,7 @@ export class ApplicationsController {
     dryRun: deployValidatesOnly,
     consequence:
       'A build workflow is committed to the repository and a build and deploy start; where the application already exists, the running version is replaced by what this manifest builds.',
+    outcome: { watch: 'release' },
   })
   @ApiOperation({
     summary: 'Deploy from source using a flui.yaml (kind: Application)',
@@ -687,6 +699,7 @@ export class ApplicationsController {
     sentence: 'deploy application {id} whenever it asks',
     consequence:
       'The running version is replaced by the one being built; if that build is broken, the application is down until it is rolled back.',
+    outcome: { watch: 'release' },
   })
   @ApiOperation({ summary: 'Trigger deployment for an application' })
   @ApiParam({ name: 'id', description: 'Application ID' })
@@ -709,11 +722,13 @@ export class ApplicationsController {
   @ActionCycle({
     action: 'POST /applications/:id/rollback',
     bind: ['id'],
-    sentence:
-      'put application {id} back on an earlier version whenever it asks',
+    sentence: 'put application {id} back on an earlier version',
+    clause: rollbackClause,
     consequence:
-      'The running version is replaced by an earlier one, with the variables and resources it had then. ' +
+      'The running version is replaced by the earlier one, with the variables and resources it had then. ' +
+      'Data the application wrote since then stays as it is. ' +
       ROLLBACK_KEEPS,
+    outcome: 'operation',
   })
   @ApiOperation({
     summary: 'Rollback to a previous revision',
@@ -848,11 +863,11 @@ export class ApplicationsController {
     action: 'POST /applications/:id/stop',
     bind: ['id'],
     sentence: 'stop application {id}',
-    // "At one replica" and not "at the count it had": stopping writes
-    // `replicas: 0` to the row, so `start()` finds nothing to restore and
-    // brings the application back at one however many it was running.
+    // Stopping writes `replicas: 0` to the row, so `start()` finds no count
+    // to restore: one copy, or the least its autoscaling allows.
     consequence:
-      'It scales to zero and stops answering; nothing it holds is deleted, and starting it again brings it back at a single replica, whatever it was running before.',
+      'It scales to zero and stops answering; nothing it holds is deleted, and starting it again brings it back at a single replica, or at the least its autoscaling allows, whatever it was running before.',
+    outcome: 'stop',
   })
   @ApiOperation({ summary: 'Stop an application (scale to 0)' })
   @ApiParam({ name: 'id', description: 'Application ID' })
@@ -873,12 +888,20 @@ export class ApplicationsController {
   @Post('applications/:id/start')
   @AppAction(IAM_PERMISSION.SCALE_EXECUTE)
   @HttpCode(HttpStatus.OK)
+  @ActionCycle({
+    action: 'POST /applications/:id/start',
+    bind: ['id'],
+    sentence: 'start application {id}',
+    consequence:
+      'It starts running again and uses the CPU and memory it is set to use.',
+    outcome: 'start',
+  })
   @ApiOperation({ summary: 'Start a stopped application' })
   @ApiParam({ name: 'id', description: 'Application ID' })
   @ApiResponse({ status: 200, type: ApplicationResponseDto })
   async start(@Param('id') id: string): Promise<ApplicationResponseDto> {
     const current = await this.applicationService.findById(id);
-    const replicas = current.replicas > 0 ? current.replicas : 1;
+    const replicas = startingCount(current);
     const { app } = await this.appManagementService.applyReplicas(id, replicas);
     await this.applicationService.updateStatus(id, ApplicationStatus.RUNNING);
     await this.appRevisionsRepository.createAuditEvent({

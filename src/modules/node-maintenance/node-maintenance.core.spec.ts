@@ -108,6 +108,20 @@ describe('the baseline plan', () => {
       baselineVersion(`${script}\n`, now),
     );
   });
+
+  it('runs again when a choice goes back to what it was a moment ago', () => {
+    const version = (chosenAt?: number) =>
+      docsOf(
+        baselineManifest(now, {
+          securityUpdates: true,
+          serverIsolation: true,
+          chosenAt,
+        }),
+      ).find((d) => d.kind === 'Plan')!.spec.version;
+    expect(version(1_798_450_000)).not.toBe(version(1_798_450_060));
+    expect(version(1_798_450_000)).toBe(version(1_798_450_000));
+    expect(version()).toMatch(/^[a-f0-9]{12}-20261202$/);
+  });
 });
 
 describe('the reboot plans', () => {

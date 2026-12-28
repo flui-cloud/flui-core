@@ -1,7 +1,7 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
 import { GrantNoticeService, sentenceFor } from './grant-notice.service';
-import { UserEventsGateway } from '../../auth/gateway/user-events.gateway';
+import { InboxBellService } from '../../inbox/inbox-bell.service';
 import { MailSendService } from '../../mail/services/mail-send.service';
 import { IamRoleBindingEntity } from '../entities/iam-role-binding.entity';
 
@@ -63,12 +63,12 @@ function harness(rows: IamRoleBindingEntity[]) {
     find: async () => [{ id: 'admin-1', email: 'admin@customer.example' }],
     findOne: async () => ({ id: 'owner-1', email: 'owner@customer.example' }),
   };
-  const emitAlert = jest.fn();
+  const ring = jest.fn();
   const send = jest.fn().mockResolvedValue({});
   const moduleRef = {
     get: (token: unknown) =>
-      token === UserEventsGateway
-        ? { emitAlert }
+      token === InboxBellService
+        ? { ring }
         : token === MailSendService
           ? { send }
           : undefined,
@@ -86,13 +86,13 @@ function harness(rows: IamRoleBindingEntity[]) {
     config as never,
     moduleRef as never,
   );
-  return { svc, emitAlert, send, updates, bindings };
+  return { svc, ring, send, updates, bindings };
 }
 
 describe('GrantNoticeService', () => {
   it('warns the day before a grant lent for longer than a day ends, the person holding it included, once', async () => {
     const row = grant({});
-    const { svc, send, emitAlert } = harness([row]);
+    const { svc, send, ring } = harness([row]);
     await svc.sweep(NOW);
     await svc.sweep(NOW);
     expect(send).toHaveBeenCalledTimes(1);
@@ -106,7 +106,8 @@ describe('GrantNoticeService', () => {
         'op@support.example',
       ]),
     );
-    expect(emitAlert).toHaveBeenCalledTimes(2);
+    expect(ring).toHaveBeenCalledTimes(1);
+    expect(ring.mock.calls[0][0]).toEqual(['admin-1', 'owner-1']);
   });
 
   it('does not warn ahead of a grant lent for less than a day: the grant notice already said when', async () => {
@@ -166,7 +167,7 @@ describe('GrantNoticeService', () => {
   });
 
   it('asks for an answer with a link to the request, in the same card as the alerts', async () => {
-    const { svc, send, emitAlert } = harness([]);
+    const { svc, send, ring } = harness([]);
     await svc.requested({
       id: 'r1',
       requesterEmail: 'op@support.example',
@@ -183,7 +184,7 @@ describe('GrantNoticeService', () => {
       'href="https://app.customer.example/management/access/temporary?request=r1"',
     );
     expect(message.reference).toBe('access-request:r1');
-    expect(emitAlert.mock.calls[0][1].summary).toContain('for 45 min');
+    expect(ring.mock.calls[0][1].summary).toContain('for 45 min');
   });
 
   it('says who, what and until when', () => {
@@ -197,5 +198,34 @@ describe('GrantNoticeService', () => {
     ).toBe(
       'op@x was given Platform operator access until 2026-10-01T00:00:00.000Z.',
     );
+  });
+});
+
+describe('an access request on the bell', () => {
+  const request = {
+    id: 'r1',
+    requesterEmail: 'op@support.example',
+    scopeLabel: 'application shop-api',
+    reason: 'Checkout fails',
+    durationMinutes: 45,
+    createdAt: new Date('2026-12-02T13:16:00Z'),
+  };
+
+  it('waits for an answer, and one answer closes it for everyone it was put to', async () => {
+    const { svc, ring } = harness([]);
+    await svc.requested(request as never);
+    await svc.answered({ ...request, status: 'approved' } as never);
+    const [asked, closed, told] = ring.mock.calls;
+    expect(asked[1]).toMatchObject({ kind: 'fired', needs: [] });
+    expect(asked[1].waitsUntil.getTime()).toBeGreaterThan(
+      request.createdAt.getTime(),
+    );
+    expect(closed[0]).toEqual(['admin-1']);
+    expect(closed[1]).toMatchObject({
+      id: asked[1].id,
+      kind: 'resolved',
+      startsAt: asked[1].startsAt,
+    });
+    expect(told[1]).toMatchObject({ title: 'Access approved', notice: true });
   });
 });

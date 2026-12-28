@@ -238,6 +238,7 @@ export class ScalingController {
     sentence: 'let cluster {clusterId} decide its own size and spend',
     clause: scalingConsequenceClause,
     consequence: SCALING_CONSEQUENCE,
+    outcome: 'saved',
   })
   @ApiOperation({
     summary: 'Write a scaling group',
@@ -284,6 +285,7 @@ export class ScalingController {
     sentence: 'change what scaling group {id} may grow to and spend',
     clause: scalingConsequenceClause,
     consequence: SCALING_CONSEQUENCE,
+    outcome: 'saved',
   })
   @ApiOperation({
     summary: 'Change a scaling group',
@@ -313,6 +315,7 @@ export class ScalingController {
     sentence: 'change how many nodes scaling group {id} holds at least',
     clause: floorClause,
     consequence: FLOOR_CONSEQUENCE,
+    outcome: 'saved',
   })
   @ApiOperation({
     summary:
@@ -344,6 +347,7 @@ export class ScalingController {
     sentence:
       'let scaling group {id} add nodes again after a node failed to join',
     consequence: RETRY_PURCHASE_CONSEQUENCE,
+    outcome: 'saved',
   })
   @HttpCode(200)
   @ApiOperation({
@@ -390,6 +394,7 @@ export class ScalingController {
     clause: purchaseClause,
     estimate: '/infrastructure/scaling-groups/:id/next-purchase',
     consequence: APPROVE_PURCHASE_CONSEQUENCE,
+    outcome: 'operation',
   })
   @HttpCode(200)
   @ApiOperation({
@@ -425,6 +430,7 @@ export class ScalingController {
     bind: ['id'],
     sentence: 'remove the node scaling group {id} names, once',
     consequence: APPROVE_REMOVAL_CONSEQUENCE,
+    outcome: 'operation',
   })
   @HttpCode(200)
   @ApiOperation({

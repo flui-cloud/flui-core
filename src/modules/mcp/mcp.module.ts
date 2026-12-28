@@ -17,6 +17,7 @@ import { BackupsModule } from '../backups/backups.module';
 import { DbLifecycleModule } from '../db-lifecycle/db-lifecycle.module';
 import { AppMigrationModule } from '../app-migration/app-migration.module';
 import { FullMigrationModule } from '../full-migration/full-migration.module';
+import { ActionCycleModule } from '../action-cycle/action-cycle.module';
 import { McpController } from './mcp.controller';
 import { MCP_THROTTLER } from './mcp-rate-limit';
 import { sharedThrottlerStorage } from '../../common/throttling/redis-throttler.storage';
@@ -67,6 +68,7 @@ import { AgentConcessionEntity } from '../action-cycle/entities/agent-concession
     DbLifecycleModule,
     AppMigrationModule,
     FullMigrationModule,
+    ActionCycleModule,
   ],
   controllers: [McpController, AgentActivityController],
   providers: [

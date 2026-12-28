@@ -1,0 +1,63 @@
+#!/usr/bin/python3 -I
+"""The folders of this Workspace, and separate copies of a repository.
+
+  workspace-folders list
+  workspace-folders copy <folder> <name>   a Git worktree beside the folder
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+
+ROOT = "/work"
+# The tools of the system, not one of the same name that somebody put first.
+os.environ["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+
+
+def git(folder, *args):
+    done = subprocess.run(
+        ["git", "-C", folder, *args], capture_output=True, text=True, timeout=20
+    )
+    return done.stdout.strip() if done.returncode == 0 else None
+
+
+def described(path):
+    marker = os.path.join(path, ".git")
+    if not os.path.exists(marker):
+        return {"path": path, "repository": False, "branch": None, "copyOf": None}
+    copy_of = None
+    if os.path.isfile(marker):
+        common = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        copy_of = os.path.dirname(common) if common else None
+    return {
+        "path": path,
+        "repository": True,
+        "branch": git(path, "branch", "--show-current") or None,
+        "copyOf": copy_of,
+    }
+
+
+def main():
+    if sys.argv[1:2] == ["copy"]:
+        folder, name = os.path.realpath(sys.argv[2]), sys.argv[3]
+        if not folder.startswith(ROOT + "/") or not re.fullmatch(r"[a-z0-9-]{1,30}", name):
+            sys.exit("Not a folder of this Workspace, or not a name")
+        target = f"{folder}--{name}"
+        if not os.path.isdir(target):
+            made = subprocess.run(
+                ["git", "-C", folder, "worktree", "add", "-b", name, target],
+                capture_output=True,
+                text=True,
+            )
+            if made.returncode:
+                sys.exit(made.stderr.strip().splitlines()[-1][:200])
+        print(json.dumps(described(target)))
+        return
+    found = sorted(
+        e.path for e in os.scandir(ROOT) if e.is_dir(follow_symlinks=False) and not e.name.startswith(".")
+    )
+    print(json.dumps([described(p) for p in found[:100] if os.path.basename(p) != "lost+found"]))
+
+
+main()

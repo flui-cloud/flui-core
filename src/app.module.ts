@@ -16,6 +16,11 @@ import { AppIdentityModule } from './modules/app-identity/app-identity.module';
 import { MessagingModule } from './modules/messaging/messaging.module';
 import { DbImportModule } from './modules/db-import/db-import.module';
 import { DataCapabilitiesModule } from './modules/data-capabilities/data-capabilities.module';
+import { InboxModule } from './modules/inbox/inbox.module';
+import { DashboardContractModule } from './common/dashboard-contract/dashboard-contract.module';
+import { WorkspacesModule } from './modules/workspaces/workspaces.module';
+import { OperatorsModule } from './modules/operators/operators.module';
+import { PushModule } from './modules/push/push.module';
 import { AssistantModule } from './modules/assistant/assistant.module';
 import { McpModule } from './modules/mcp/mcp.module';
 import { InfrastructureModule } from './modules/infrastructure/infrastructure.module';
@@ -47,6 +52,7 @@ import { PermissionsGuard } from './modules/iam/guards/permissions.guard';
 import { SectionAccessGuard } from './modules/iam/guards/section-access.guard';
 import { ActionCycleGuard } from './modules/action-cycle/action-cycle.guard';
 import { ActionCycleModule } from './modules/action-cycle/action-cycle.module';
+import { CommandReplayModule } from './modules/action-cycle/commands/command-replay.module';
 import { OperatingContextModule } from './modules/operating-context/operating-context.module';
 import { PreviewBuildsModule } from './modules/preview-builds/preview-builds.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
@@ -160,6 +166,11 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     DataCapabilitiesModule,
     IdentityConsoleModule,
     AssistantModule,
+    InboxModule,
+    PushModule,
+    OperatorsModule,
+    WorkspacesModule,
+    DashboardContractModule,
     McpModule,
     InfrastructureModule,
     TerminalModule,
@@ -218,6 +229,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     LeftoversModule,
     ScheduleModule.forRoot(),
     LeadershipModule,
+    CommandReplayModule,
   ],
   providers: [
     {

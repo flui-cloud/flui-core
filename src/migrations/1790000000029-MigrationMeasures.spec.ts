@@ -97,6 +97,13 @@ describe('MigrationMeasures1790000000029', () => {
       'CloneRealData1790000000094',
       'PreviewClosedAt1790000000095',
       'InstanceSettings1790000000096',
+      'AgentCommands1790000000100',
+      'WebSessions1790000000101',
+      'AssistantConversations1790000000102',
+      'Inbox1790000000103',
+      'PushDevices1790000000104',
+      'Operators1790000000105',
+      'Workspaces1790000000106',
     ]);
   });
 });

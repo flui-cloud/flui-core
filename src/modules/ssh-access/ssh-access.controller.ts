@@ -17,6 +17,7 @@ import { IAM_PERMISSION } from '../iam/constants/iam-permissions';
 import { RequirePermission } from '../iam/decorators/require-permission.decorator';
 import { RequireSection } from '../iam/decorators/require-section.decorator';
 import { ActionCycle } from '../action-cycle/action-cycle.decorator';
+import { sshKeyAdded, passwordLoginSet } from './ssh-access.outcome';
 import { SshAccessService } from './ssh-access.service';
 import {
   AddSshKeyDto,
@@ -55,6 +56,7 @@ export class SshAccessController {
       'add an SSH key that logs in to every server of cluster {clusterId}',
     consequence:
       'Whoever holds the matching private key can log in to these servers whenever their SSH is open to them.',
+    outcome: { read: sshKeyAdded },
   })
   @ApiOperation({
     summary: 'Add a personal public key to every server of the cluster',
@@ -77,6 +79,7 @@ export class SshAccessController {
       'turn SSH password login on or off on the servers of cluster {clusterId}',
     consequence:
       'Off leaves keys and Flui’s certificates as the only way in over SSH; the provider console still takes the root password. On puts back each server’s own setting.',
+    outcome: { read: passwordLoginSet },
   })
   @ApiOperation({
     summary:

@@ -188,7 +188,7 @@ describe.each([
     expect(chosenDataClause({ databases: chosen(held) })).toContain(
       held === 'messages'
         ? `the messages of "${PART}" included, whose work the copy may do again`
-        : `every secret in "${PART}" included`,
+        : `every secret in "${PART}" included, which whoever may use the copy can read`,
     );
     expect(chosenDataClause({ databases: chosen() })).not.toContain(held);
   });

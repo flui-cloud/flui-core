@@ -3,6 +3,8 @@ import {
   type DataUse,
   type Held,
   momentLabel,
+  riskOf,
+  stopsOriginal,
 } from '../data/real/real-data.core';
 import { MOST_STOPPED_MINUTES } from '../data/real/original-stop.core';
 import type { RecreateWithDataDto } from './stack-real-data.dto';
@@ -37,8 +39,8 @@ const backupClause = ({ from, fresh, artifactId, at, takenAt }: SaidOfData) => {
 
 /** That the original stops meanwhile, for whoever approves it. */
 const stopClause = (body: unknown): string | undefined => {
-  const { stopOriginal: minutes } = (body ?? {}) as { stopOriginal?: unknown };
-  if (minutes === undefined || minutes === null) return undefined;
+  if (!stopsOriginal(body)) return undefined;
+  const { stopOriginal: minutes } = body as { stopOriginal?: unknown };
   const long = Number.isInteger(minutes)
     ? ` for about ${Number(minutes)} minutes`
     : '';
@@ -83,13 +85,15 @@ function choicesClause(body: unknown): string | undefined {
     holding('secrets'),
     holding('approximate'),
   ];
+  const risk = (held: Held) => {
+    const said = riskOf(held, stopsOriginal(body));
+    return said ? `, ${said}` : '';
+  };
   return [
     `copying the data of ${which('copy') || 'nothing'}`,
-    messages &&
-      `the messages of ${messages} included, whose work the copy may do again`,
-    secrets && `every secret in ${secrets} included`,
-    files &&
-      `the files of ${files} included${stopClause(body) ? '' : ', taken while it goes on using them and so not of one moment'}`,
+    messages && `the messages of ${messages} included${risk('messages')}`,
+    secrets && `every secret in ${secrets} included${risk('secrets')}`,
+    files && `the files of ${files} included${risk('approximate')}`,
     empty && `with ${empty} empty`,
   ]
     .filter(Boolean)
@@ -130,7 +134,7 @@ export function takesItAsItIs(body: unknown): boolean {
   const asked = body as Partial<RecreateWithDataDto> | null | undefined;
   return (
     !!asked?.withoutAnonymization ||
-    (asked?.stopOriginal ?? null) !== null ||
+    stopsOriginal(asked) ||
     (asked?.dataKeys ?? []).some((k) => k.use === 'original')
   );
 }

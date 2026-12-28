@@ -41,7 +41,7 @@ export const UNDER_ABSENT_REASON: Record<UnderAbsent, string> = {
   [UNDER_ABSENT.REFUSED]:
     'Nothing was allowed, so there is no permission to name: this call was refused before it could act.',
   [UNDER_ABSENT.WAITING]:
-    'This call did not go through — it stopped to ask a person, and `raisedProposalId` names what it asked for. Whatever answer it gets applies to the retry, which is its own row.',
+    'This call did not go through — it stopped to ask a person, and `raisedProposalId` names what it asked for. Once a person allows it Flui carries it out by itself; the request says what came of it.',
   [UNDER_ABSENT.NO_OPERATION]:
     'This call started no operation, and the operation row is where an answer is recorded. A read, or a write that finished inline, leaves nothing to name here.',
   [UNDER_ABSENT.OPERATION_WITHHELD]:

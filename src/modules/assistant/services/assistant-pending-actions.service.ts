@@ -3,11 +3,18 @@ import type { AgentRunContext } from './assistant-agent.service';
 import { ActionCycleRoutes } from './action-cycle-routes.service';
 import { McpAuditRepository } from '../../mcp/repositories/mcp-audit.repository';
 import {
+  commandAnswerOf,
   isStandingRefusal,
   proposalRefusalOf,
   standingRefusalMessage,
+  underWay,
   waitMessage,
 } from './agent-pause.util';
+import {
+  COMMAND_CODE,
+  CommandAnswer,
+} from '../../action-cycle/commands/command.core';
+import { McpApiError, commandMessage } from '../../mcp/services/mcp-api.client';
 import { SCOPE_TIER } from '../../mcp/constants/mcp-scopes';
 import { ToolDef, toolInputSchema } from '../../mcp/tools/mcp-tool.util';
 import { findTool } from '../../mcp/tools/tool-registry';
@@ -16,8 +23,15 @@ import { PendingAction } from '../interfaces/agent';
 import { ToolCall } from '../interfaces/chat-completion';
 import { ChatActionRequest, chatActionRequest } from './action-cycle-reach';
 import { cacheKey, modelView, parseArgs, recordTool } from './tool-call.util';
-import { describePending } from './assistant-turn.util';
+import { NamedApplication, describePending } from './assistant-turn.util';
+import { applicationOf } from './action-title';
 import { isOfferedToGuest } from '../../mcp/services/sandbox-tool-visibility';
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const NOT_AN_ID =
+  'That is not the id of an application, so nothing was changed and nobody was asked. Look the application up with app_list and call again with the id it gives.';
+const GONE =
+  'Flui does not manage this application any more: it was removed, or the id is wrong. Nothing was changed and nobody was asked. Do not try another action on it. If another read says it is still running on the cluster, tell the person that it is a leftover; answer with what you already know.';
 
 /**
  * A call the cycle settled while it was being asked about, so there is nothing
@@ -80,6 +94,13 @@ export class AssistantPendingActionsService {
       if (executed.has(cacheKey(tc.function.name, args))) {
         continue;
       }
+      const appId = applicationOf(def.routes, args);
+      const app = await this.applicationNamed(appId, ctx);
+      if (app === 'gone') {
+        const why = UUID.test(appId) ? GONE : NOT_AN_ID;
+        settled.push(await this.aboutNothing(tc, def, ctx, args, why));
+        continue;
+      }
       const answer = await this.raiseRequest(tc, def, ctx, executed, approved);
       // The cycle answered this call outright — it ran under a yes the person
       // had already given, or it stands refused under a no they had already
@@ -88,22 +109,52 @@ export class AssistantPendingActionsService {
         settled.push(answer.settled);
         continue;
       }
-      const { label, groupKey } = await describePending(
+      const described = await describePending(
         tc.function.name,
         args,
         ctx,
+        appId,
+        app,
       );
       pending.push({
         toolCallId: tc.id,
         name: tc.function.name,
         arguments: args,
         tier,
-        label,
-        groupKey,
+        ...described,
         request: answer?.request,
       });
     }
     return { pending, settled };
+  }
+
+  private async applicationNamed(
+    id: string | undefined,
+    ctx: AgentRunContext,
+  ): Promise<NamedApplication | 'gone' | undefined> {
+    if (!id) return undefined;
+    try {
+      return await ctx.api.get<NamedApplication>(
+        `/applications/${encodeURIComponent(id)}`,
+      );
+    } catch (error) {
+      return error instanceof McpApiError && error.status === 404
+        ? 'gone'
+        : undefined;
+    }
+  }
+
+  /** Nobody is asked to allow something on an application that is not there. */
+  private async aboutNothing(
+    tc: ToolCall,
+    def: ToolDef,
+    ctx: AgentRunContext,
+    args: unknown,
+    why: string,
+  ): Promise<SettledCall> {
+    const name = tc.function.name;
+    await recordTool(this.audit, ctx, name, def, true, why, { args });
+    return { toolCallId: tc.id, name, ok: false, error: why, content: why };
   }
 
   /**
@@ -199,6 +250,8 @@ export class AssistantPendingActionsService {
         );
         return { kind: 'raised', request: chatActionRequest(refusal) };
       }
+      const command = commandAnswerOf(error);
+      if (command) return this.alreadyAllowed(tc, def, ctx, args, command);
       if (isStandingRefusal(error)) {
         const message = standingRefusalMessage(describeError(error));
         // `allowed: false`, as the MCP surface records the same answer: the
@@ -219,5 +272,34 @@ export class AssistantPendingActionsService {
       }
       return undefined;
     }
+  }
+
+  /** The person allowed this very call before: how it is going, never a second question. */
+  private async alreadyAllowed(
+    tc: ToolCall,
+    def: ToolDef,
+    ctx: AgentRunContext,
+    args: unknown,
+    command: CommandAnswer,
+  ): Promise<{ kind: 'settled'; settled: SettledCall }> {
+    const name = tc.function.name;
+    const running = command.code === COMMAND_CODE.RUNNING;
+    const message = running ? undefined : commandMessage(command);
+    await recordTool(this.audit, ctx, name, def, true, message, {
+      args,
+      data: { operationId: command.operationId },
+    });
+    const result = running ? underWay(command) : undefined;
+    return {
+      kind: 'settled',
+      settled: {
+        toolCallId: tc.id,
+        name,
+        ok: running,
+        result,
+        error: message,
+        content: message ?? JSON.stringify(result),
+      },
+    };
   }
 }

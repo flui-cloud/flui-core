@@ -128,6 +128,15 @@ export class BackupDestinationsService {
     const held = await this.locationRepo.count({
       where: { destinationId: id },
     });
+    const [{ files }] = await this.locationRepo.manager.query(
+      `SELECT count(*)::int AS files FROM "workspace_copies" WHERE "destinationId" = $1 AND "status" = 'done'`,
+      [id],
+    );
+    if (files > 0) {
+      throw new ConflictException(
+        `This destination still holds the files of Workspaces (${files} ${files === 1 ? 'backup' : 'backups'}). Their owners have to delete them first.`,
+      );
+    }
     if (held > 0) {
       throw new ConflictException(
         `This destination still holds ${held} backup${held === 1 ? '' : 's'}. Delete or expire them first — removing the destination now would leave them unreachable.`,

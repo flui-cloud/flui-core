@@ -84,21 +84,30 @@ export class AlertAudienceService {
    * but cannot be looked up for an email.
    */
   async mailRecipients(alertname: string): Promise<string[]> {
+    const people = await this.hearers(alertname);
+    return people.flatMap((p) => (p.email ? [p.email] : []));
+  }
+
+  /** The same people, by id: whether or not they are signed in now. */
+  async recipients(alertname: string): Promise<string[]> {
+    return (await this.hearers(alertname)).map((p) => p.id);
+  }
+
+  private async hearers(alertname: string): Promise<UserEntity[]> {
     const permissions = permissionsToHear(alertname);
     const people = await this.users.find({
       where: { blockedAt: IsNull(), kind: USER_KIND.PERSON },
       select: { id: true, email: true, isAdmin: true, role: true },
     });
-    const out: string[] = [];
+    const out: UserEntity[] = [];
     for (const person of people) {
-      if (!person.email) continue;
       const access = await this.policy.resolveAccess({
         userId: person.id,
         email: person.email,
         role: person.role,
         isAdmin: person.isAdmin,
       });
-      if (hears(access, permissions)) out.push(person.email);
+      if (hears(access, permissions)) out.push(person);
     }
     return out;
   }

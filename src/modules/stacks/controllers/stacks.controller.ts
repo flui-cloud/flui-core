@@ -49,6 +49,7 @@ import {
 } from '../dto/stack-response.dto';
 import { importStackClause, importsPlanOnly } from '../stack-import-clause';
 import { StackManifestService } from '../services/stack-manifest.service';
+import { importEnded } from './stack-outcomes';
 import { StacksService } from '../services/stacks.service';
 
 /**
@@ -142,6 +143,7 @@ export class StacksController {
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/import',
+    outcome: { read: importEnded },
     sentence: 'create the applications of a stack file',
     clause: importStackClause,
     dryRun: importsPlanOnly,
@@ -176,6 +178,7 @@ export class StacksController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks',
+    outcome: 'returned',
     bind: ['projectId'],
     sentence: 'group applications into stacks in project {projectId}',
     consequence:
@@ -204,6 +207,7 @@ export class StacksController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'PATCH /projects/:projectId/stacks/:stackId',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence: 'rename stack {stackId}',
     consequence: 'Only the name of the group changes.',
@@ -224,6 +228,7 @@ export class StacksController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'PUT /projects/:projectId/stacks/:stackId/components',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence: 'change which applications are in stack {stackId}',
     consequence:
@@ -254,6 +259,7 @@ export class StacksController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'DELETE /projects/:projectId/stacks/:stackId',
+    outcome: { watch: 'instances-gone' },
     bind: ['projectId', 'stackId'],
     sentence: 'dissolve stack {stackId}, keeping its applications',
     consequence:

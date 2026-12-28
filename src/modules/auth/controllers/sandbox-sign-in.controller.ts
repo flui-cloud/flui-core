@@ -107,6 +107,7 @@ export class SandboxSignInController {
   @ActionCycle({
     action: 'DELETE /sandbox/sign-in/providers/:provider',
     bind: ['provider'],
+    outcome: 'returned',
     sentence: 'take {provider} sign-in off the demo',
     consequence:
       'Guests can no longer sign in with that provider, including the ones who already did; its credentials are deleted from the identity provider.',

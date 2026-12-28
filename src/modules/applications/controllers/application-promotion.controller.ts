@@ -74,6 +74,7 @@ export class ApplicationPromotionController {
     sentence:
       'release on application {id} the image application {sourceId} ran, whenever it asks',
     consequence: CONSEQUENCE,
+    outcome: 'operation',
     everyTime: {
       asks: (body) =>
         !!(body as PromoteApplicationDto)?.acceptUnknownBuildValues,

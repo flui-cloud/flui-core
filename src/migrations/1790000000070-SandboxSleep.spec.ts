@@ -21,8 +21,8 @@ describe('SandboxSleep1790000000070', () => {
     }
   });
 
-  it('runs right after the scaling memory trigger migration', () => {
+  it('runs after the migrations written before it', () => {
     const at = migrations.indexOf(SandboxSleep1790000000070);
-    expect(migrations[at - 1].name).toBe('ScalingMemoryTrigger1790000000069');
+    expect(migrations[at - 1]?.name).toBe('ScalingMemoryTrigger1790000000069');
   });
 });

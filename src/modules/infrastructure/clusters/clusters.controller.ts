@@ -335,6 +335,7 @@ export class ClustersController {
       'get back into node {nodeId} of cluster {id} through its provider',
     consequence:
       'On OVH the node is rebooted twice: once into a rescue system that resets its host firewall on its own disk, once back into itself, and the firewall is applied again. On Hetzner and Scaleway port 22 is opened on the provider firewall to the one address given, until you remove it.',
+    outcome: 'operation',
   })
   @ApiOperation({
     summary:
@@ -372,6 +373,7 @@ export class ClustersController {
     bind: ['id', 'nodeId'],
     sentence: 'drain and delete worker node {nodeId} of cluster {id}',
     estimate: '/infrastructure/clusters/:id/capacity-plan',
+    outcome: 'operation',
   })
   @ApiOperation({
     summary: 'Detach a machine you attached yourself',
@@ -444,6 +446,7 @@ export class ClustersController {
       'control cluster with its database and volumes restored from the latest backups, ' +
       'and its published names are moved here; one that fails keeps where it got to and ' +
       'a second run continues it, nothing is rolled back',
+    outcome: 'operation',
   })
   @ApiOperation({
     summary:
@@ -862,6 +865,7 @@ export class ClustersController {
     bind: ['id'],
     sentence: 'change how cluster {id} scales itself',
     estimate: '/infrastructure/clusters/:id/capacity-plan',
+    outcome: 'saved',
   })
   @ApiOperation({
     deprecated: true,
@@ -936,6 +940,7 @@ export class ClustersController {
     sentence: 'create a new cluster at a cloud provider',
     consequence:
       'Servers are bought at the provider and billed from the moment they boot.',
+    outcome: 'operation',
   })
   @ApiOperation({
     summary: 'Create a new K3s cluster',
@@ -1092,6 +1097,7 @@ export class ClustersController {
     sentence: 'make node {nodeId} of cluster {id} schedulable again',
     consequence:
       'Workloads start being placed on that node again, including ones that moved off it.',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: 'Mark a cluster node schedulable again',
@@ -1118,6 +1124,7 @@ export class ClustersController {
     sentence:
       'resize node {nodeId} of cluster {id}, taking it down while it runs',
     estimate: '/infrastructure/clusters/:id/nodes/:nodeId/scale/preview',
+    outcome: 'operation',
   })
   @ApiOperation({
     summary:
@@ -1157,6 +1164,7 @@ export class ClustersController {
     // No estimate: `GET .../storage` reports the storage in use now, which is
     // not what expanding it will cost.
     consequence: 'The cluster volume grows and cannot be shrunk again.',
+    outcome: { watch: 'storage-growth' },
   })
   @ApiOperation({
     summary: 'Expand the cluster shared-storage backing volume',
@@ -1562,6 +1570,7 @@ export class ClustersController {
     // was the wrong half of that.
     consequence:
       'Every application on the cluster stops answering until somebody powers it back on.',
+    outcome: 'operation',
   })
   @ApiOperation({
     summary: 'Stop all cluster servers (async)',
@@ -1605,6 +1614,7 @@ export class ClustersController {
     // No estimate, for the same reason as powering off.
     consequence:
       'The servers boot and start being charged again; applications come back as their nodes rejoin.',
+    outcome: 'operation',
   })
   @ApiOperation({
     summary: 'Start all cluster servers (async)',

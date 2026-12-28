@@ -56,6 +56,7 @@ export class BuildReportingController {
   @ActionCycle({
     action: 'POST /applications/:id/build-reporting/repair',
     bind: ['id'],
+    outcome: 'returned',
     sentence:
       'replace the build secret shared by the repository of application {id}',
     consequence:

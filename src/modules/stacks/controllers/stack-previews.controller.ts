@@ -70,6 +70,7 @@ export class StackPreviewsController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/previews/plan',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence:
       'see what the preview settings of stack {stackId} would do before saving them',
@@ -97,6 +98,7 @@ export class StackPreviewsController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'PUT /projects/:projectId/stacks/:stackId/previews',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence: 'change the preview settings of stack {stackId}',
     consequence:
@@ -133,6 +135,7 @@ export class StackPreviewsController {
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/previews/pull-requests',
+    outcome: 'saved',
     bind: ['projectId', 'stackId'],
     sentence:
       'make temporary instances of the pull requests of stack {stackId}',

@@ -33,6 +33,7 @@ describe('the identity console refusal', () => {
         replacement: 'https://console.example.com/',
         permanent: false,
       },
+      ipAllowList: null,
     });
     const regex = new RegExp(
       (
@@ -89,6 +90,19 @@ describe('the identity console refusal', () => {
         { name: 'identity-console-gate-refuse' },
       ]);
     }
+  });
+
+  it('clears the other kind when the refusal changes between a redirect and a 403', () => {
+    const [redirect] = consoleGateManifests({
+      ...target,
+      redirectTo: 'https://console.example.com/',
+    });
+    const merged = (from: unknown, to: unknown) =>
+      Object.entries({ ...(from as object), ...(to as object) })
+        .filter(([, v]) => v !== null)
+        .map(([k]) => k);
+    expect(merged(middleware.spec, redirect.spec)).toEqual(['redirectRegex']);
+    expect(merged(redirect.spec, middleware.spec)).toEqual(['ipAllowList']);
   });
 
   it('refuses every source on the console path, and nothing else, when no dashboard address is known', () => {

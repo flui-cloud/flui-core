@@ -7,6 +7,7 @@ import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { PrometheusQueryService } from '../observability/services/prometheus-query.service';
 import { NodeMaintenanceService } from './node-maintenance.service';
 import { NodeMaintenanceController } from './node-maintenance.controller';
+import { ServerIsolationService } from './server-isolation.service';
 
 @Module({
   imports: [
@@ -15,7 +16,11 @@ import { NodeMaintenanceController } from './node-maintenance.controller';
     EncryptionModule,
   ],
   controllers: [NodeMaintenanceController],
-  providers: [NodeMaintenanceService, PrometheusQueryService],
-  exports: [NodeMaintenanceService],
+  providers: [
+    NodeMaintenanceService,
+    ServerIsolationService,
+    PrometheusQueryService,
+  ],
+  exports: [NodeMaintenanceService, ServerIsolationService],
 })
 export class NodeMaintenanceModule {}

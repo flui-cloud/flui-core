@@ -33,6 +33,22 @@ export const momentLabel = (at: string): string =>
 export const HELD = ['messages', 'secrets', 'approximate'] as const;
 export type Held = (typeof HELD)[number];
 
+/** What each of those can bring about, in the words of every question about it. */
+export const HELD_RISK: Record<Held, string> = {
+  messages: 'whose work the copy may do again',
+  secrets: 'which whoever may use the copy can read',
+  approximate:
+    'taken while it goes on using them and so not of one moment, which may not match its database',
+};
+
+/** With the original stopped, its files are all of one moment. */
+export const riskOf = (held: Held, originalStops: boolean): string | null =>
+  held === 'approximate' && originalStops ? null : HELD_RISK[held];
+
+export const stopsOriginal = (body: unknown): boolean =>
+  ((body as { stopOriginal?: unknown } | null | undefined)?.stopOriginal ??
+    null) !== null;
+
 export const DATA_USES = ['copy', 'empty'] as const;
 export type DataUse = (typeof DATA_USES)[number];
 

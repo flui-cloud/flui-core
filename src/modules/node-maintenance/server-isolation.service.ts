@@ -2,7 +2,11 @@ import { Injectable, Logger } from '@nestjs/common';
 import { KubernetesService } from '../infrastructure/shared/services/kubernetes.service';
 import { PrometheusQueryService } from '../observability/services/prometheus-query.service';
 import { promString } from '../observability/utils/promql';
-import { ISOLATION_METRIC, isIsolated } from './server-isolation.core';
+import {
+  ISOLATION_METRIC,
+  type IsolationAnswer,
+  isolationOf,
+} from './server-isolation.core';
 
 /** Whether the servers of a cluster keep their pods apart over IPv6 too, by their own account. */
 @Injectable()
@@ -16,6 +20,13 @@ export class ServerIsolationService {
 
   /** False too when nobody can tell: a server that does not report counts as open. */
   async confirmedOn(clusterId: string, kubeconfig: string): Promise<boolean> {
+    return (await this.answerOf(clusterId, kubeconfig)) === 'on';
+  }
+
+  async answerOf(
+    clusterId: string,
+    kubeconfig: string,
+  ): Promise<IsolationAnswer> {
     try {
       const [nodes, result] = await Promise.all([
         this.kube.listNodes(kubeconfig),
@@ -27,7 +38,7 @@ export class ServerIsolationService {
       for (const { metric, value } of result.data?.result ?? []) {
         if (metric?.node) samples[metric.node] = Number(value?.[1]);
       }
-      return isIsolated(
+      return isolationOf(
         nodes.map((n) => n.metadata?.name ?? ''),
         samples,
       );
@@ -35,7 +46,7 @@ export class ServerIsolationService {
       this.logger.warn(
         `Whether the servers of cluster ${clusterId} are isolated could not be read: ${error instanceof Error ? error.message : String(error)}`,
       );
-      return false;
+      return 'unknown';
     }
   }
 }

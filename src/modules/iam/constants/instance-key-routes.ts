@@ -145,12 +145,35 @@ export const INSTANCE_KEY_ROUTES: Readonly<Record<string, InstanceKeyReach>> =
   ]);
 
 /**
- * Reads closed to such a key although the permission they name is one it has:
- * who receives the mail this installation sends, and who asked for what access.
+ * Reads closed to such a key although nothing else refuses them: who receives
+ * the mail this installation sends, who asked for what access, and what belongs
+ * to the person who made the key.
  */
 export const INSTANCE_KEY_CLOSED_READS: ReadonlySet<string> = new Set([
   'GET /mail/events',
   'GET /iam/access-requests',
+  'GET /account/notifications',
+  'GET /account/sessions',
+  'GET /assistant/v1/conversations',
+  'GET /assistant/v1/conversations/:id',
+  'GET /inbox',
+  'GET /inbox/:id',
+  'GET /inbox/counts',
+  'GET /operators',
+  'GET /operators/:id/applications',
+  'GET /operators/options',
+  'GET /operators/runs',
+  'GET /operators/runs/:id',
+  'GET /workspaces',
+  'GET /workspaces/:id',
+  'GET /workspaces/:id/agents',
+  'GET /workspaces/:id/folders',
+  'GET /workspaces/:id/jobs',
+  'GET /workspaces/:id/jobs/runs',
+  'GET /workspaces/all',
+  'GET /workspaces/backups',
+  'GET /workspaces/backups/destinations',
+  'GET /workspaces/options',
 ]);
 
 /** The verb and path of a handler as its decorators declare them, or null when they do not. */

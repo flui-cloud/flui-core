@@ -17,6 +17,7 @@ import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.inte
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { ArtifactAccessService } from '../services/artifact-access.service';
 import { personUserIdOf } from '../utils/person-user-id.util';
+import { restoreOperation } from '../restore.outcome';
 
 @ApiTags('Backups')
 @ApiBearerAuth()
@@ -52,6 +53,7 @@ export class RestoreJobsController {
     sentence: 'restore a backup into a new database',
     consequence:
       'A new database is made of it. Nothing that exists is changed.',
+    outcome: { operation: restoreOperation },
     everyTime: FROM_TEMPORARY_INSTANCE_ASKS,
   })
   async create(@Req() req: Request, @Body() dto: CreateRestoreJobDto) {

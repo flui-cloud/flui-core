@@ -167,6 +167,33 @@ const MASK_EXEMPT: string[] = [
   'AcmeOrderInfoDto.reason', // modules/dns/dto/cert-diagnostics-response.dto.ts
   'AcmeOrderInfoDto.state', // modules/dns/dto/cert-diagnostics-response.dto.ts
   'AcmeOrderInfoDto.url', // modules/dns/dto/cert-diagnostics-response.dto.ts
+  'ActionRequestDto.action', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.asksEveryTime', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.binding', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.command', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.concessionId', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.confirmByName', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.consequence', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.createdAt', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.decidedAt', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.decidedByUserId', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.estimate', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.estimateRef', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.expiresAt', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.id', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.keyId', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.nameToType', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.offersAlways', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.open', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.operationKey', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.ownerUserId', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.parameters', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.requester', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.routePath', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.sentence', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.status', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.target', // modules/action-cycle/dto/action-request.dto.ts
+  'ActionRequestDto.updatedAt', // modules/action-cycle/dto/action-request.dto.ts
   'AddFluiTagDto.tag', // modules/image-registry/dto/image-registry.dto.ts
   'AddGatewayRouteDto.allowIps', // modules/applications/dto/gateway-route.dto.ts
   'AddGatewayRouteDto.auth', // modules/applications/dto/gateway-route.dto.ts
@@ -285,6 +312,7 @@ const MASK_EXEMPT: string[] = [
   'AgentMessageDto.tool_calls', // modules/assistant/dto/agent-request.dto.ts
   'AgentRequestDto.approvedToolCallIds', // modules/assistant/dto/agent-request.dto.ts
   'AgentRequestDto.connectionId', // modules/assistant/dto/agent-request.dto.ts
+  'AgentRequestDto.conversationId', // modules/assistant/dto/agent-request.dto.ts
   'AgentRequestDto.maxTokens', // modules/assistant/dto/agent-request.dto.ts
   'AgentRequestDto.messages', // modules/assistant/dto/agent-request.dto.ts
   'AgentRequestDto.model', // modules/assistant/dto/agent-request.dto.ts
@@ -292,6 +320,7 @@ const MASK_EXEMPT: string[] = [
   'AgentRequestDto.surface', // modules/assistant/dto/agent-request.dto.ts
   'AgentRequestDto.surfaceRevision', // modules/assistant/dto/agent-request.dto.ts
   'AgentRequestDto.temperature', // modules/assistant/dto/agent-request.dto.ts
+  'AgentRequestDto.typedNames', // modules/assistant/dto/agent-request.dto.ts
   'AgentSkillDto.content', // modules/auth/dto/agent-skill.dto.ts
   'AgentSkillDto.digest', // modules/auth/dto/agent-skill.dto.ts
   'AgentSkillDto.filename', // modules/auth/dto/agent-skill.dto.ts
@@ -1381,6 +1410,15 @@ const MASK_EXEMPT: string[] = [
   'ContainerResourcesDto.memory', // modules/applications/dto/application-response.dto.ts
   'ContainerResourceSpecDto.cpu', // modules/applications/dto/app-management.dto.ts
   'ContainerResourceSpecDto.memory', // modules/applications/dto/app-management.dto.ts
+  'ConversationDto.messages', // modules/assistant/dto/conversation.dto.ts
+  'ConversationDto.pending', // modules/assistant/dto/conversation.dto.ts
+  'ConversationScopeDto.projectId', // modules/assistant/dto/conversation.dto.ts
+  'ConversationSummaryDto.answering', // modules/assistant/dto/conversation.dto.ts
+  'ConversationSummaryDto.id', // modules/assistant/dto/conversation.dto.ts
+  'ConversationSummaryDto.lastUsedAt', // modules/assistant/dto/conversation.dto.ts
+  'ConversationSummaryDto.projectId', // modules/assistant/dto/conversation.dto.ts
+  'ConversationSummaryDto.title', // modules/assistant/dto/conversation.dto.ts
+  'ConversationSummaryDto.waiting', // modules/assistant/dto/conversation.dto.ts
   'CpuMetricsDto.cores', // modules/observability/dto/server-metrics-response.dto.ts
   'CpuMetricsDto.usage_percent', // modules/observability/dto/server-metrics-response.dto.ts
   'CrashDiagnosisDto.applicationId', // modules/scaling/dto/crash-diagnosis.dto.ts
@@ -1534,6 +1572,16 @@ const MASK_EXEMPT: string[] = [
   'CreateDbMigrationDto.srcAppId', // modules/db-lifecycle/dto/create-db-migration.dto.ts
   'CreateDbMigrationDto.targetClusterId', // modules/db-lifecycle/dto/create-db-migration.dto.ts
   'CreateDbMigrationDto.verifyRowCounts', // modules/db-lifecycle/dto/create-db-migration.dto.ts
+  'CreateOperatorDto.actions', // modules/operators/dto/operator.dto.ts
+  'CreateOperatorDto.applicationIds', // modules/operators/dto/operator.dto.ts
+  'CreateOperatorDto.connectionId', // modules/operators/dto/operator.dto.ts
+  'CreateOperatorDto.instructions', // modules/operators/dto/operator.dto.ts
+  'CreateOperatorDto.limits', // modules/operators/dto/operator.dto.ts
+  'CreateOperatorDto.model', // modules/operators/dto/operator.dto.ts
+  'CreateOperatorDto.name', // modules/operators/dto/operator.dto.ts
+  'CreateOperatorDto.projectIds', // modules/operators/dto/operator.dto.ts
+  'CreateOperatorDto.provider', // modules/operators/dto/operator.dto.ts
+  'CreateOperatorDto.watches', // modules/operators/dto/operator.dto.ts
   'CreateQueueDto.deadLetter', // modules/messaging/dto/app-messaging.dto.ts
   'CreateQueueDto.maxAgeHours', // modules/messaging/dto/app-messaging.dto.ts
   'CreateQueueDto.maxDeliver', // modules/messaging/dto/app-messaging.dto.ts
@@ -1652,7 +1700,9 @@ const MASK_EXEMPT: string[] = [
   'DbPitrRestoreDto.clusterId', // modules/backups/dto/db-pitr-restore.dto.ts
   'DbPitrRestoreDto.name', // modules/backups/dto/db-pitr-restore.dto.ts
   'DbPitrRestoreDto.recoveryTargetTime', // modules/backups/dto/db-pitr-restore.dto.ts
+  'DecideProposalDto.confirmName', // modules/action-cycle/dto/decide-proposal.dto.ts
   'DecideProposalDto.decision', // modules/action-cycle/dto/decide-proposal.dto.ts
+  'DecideProposalDto.expiresInDays', // modules/action-cycle/dto/decide-proposal.dto.ts
   'DeleteApplicationResponseDto.operation', // modules/applications/dto/application-response.dto.ts
   'DeleteClusterDto.force', // modules/infrastructure/clusters/dto/delete-cluster.dto.ts
   'DeleteServerDto.force', // modules/infrastructure/servers/dto/delete-server.dto.ts
@@ -1846,6 +1896,7 @@ const MASK_EXEMPT: string[] = [
   'EnableReplicatedVolumesDto.force', // modules/replicated-volumes/dto/enable-replicated-volumes.dto.ts
   'EnableReplicatedVolumesDto.nodes', // modules/replicated-volumes/dto/enable-replicated-volumes.dto.ts
   'EnableReplicatedVolumesDto.sizeGiB', // modules/replicated-volumes/dto/enable-replicated-volumes.dto.ts
+  'EndedSessionsDto.ended', // modules/auth/dto/web-session.dto.ts
   'EnsureByosVNetDto.ipRange', // modules/infrastructure/clusters/dto/byos-vnet.dto.ts
   'EnvVarCandidateDto.detectedPattern', // modules/frameworks/env-var-detection/dto/env-var-detection.dto.ts
   'EnvVarCandidateDto.sourceFile', // modules/frameworks/env-var-detection/dto/env-var-detection.dto.ts
@@ -1875,6 +1926,8 @@ const MASK_EXEMPT: string[] = [
   'ExtractedEnvVarDto.suggestedSecret', // modules/repositories/dto/extract-env.dto.ts
   'ExtractEnvDto.branch', // modules/repositories/dto/extract-env.dto.ts
   'ExtractEnvDto.framework', // modules/repositories/dto/extract-env.dto.ts
+  'FinishSignInDto.code', // modules/auth/dto/web-session.dto.ts
+  'FinishSignInDto.state', // modules/auth/dto/web-session.dto.ts
   'FirewallClusterInfoDto.clusterName', // modules/infrastructure/firewalls/dto/cluster-firewall.dto.ts
   'FirewallClusterInfoDto.clusterStatus', // modules/infrastructure/firewalls/dto/cluster-firewall.dto.ts
   'FirewallClusterInfoDto.nodes', // modules/infrastructure/firewalls/dto/cluster-firewall.dto.ts
@@ -2010,15 +2063,156 @@ const MASK_EXEMPT: string[] = [
   'CreateAccessRequestDto.scope', // modules/iam/dto/access-request.dto.ts
   'CreateAccessRequestDto.reason', // modules/iam/dto/access-request.dto.ts
   'CreateAccessRequestDto.durationMinutes', // modules/iam/dto/access-request.dto.ts
+  'CreateWorkspaceDto.clusterId', // modules/workspaces/dto/workspace.dto.ts
+  'CreateWorkspaceDto.filesGb', // modules/workspaces/dto/workspace.dto.ts
+  'CreateWorkspaceDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'CreateWorkspaceJobDto.command', // modules/workspaces/dto/workspace.dto.ts
+  'CreateWorkspaceJobDto.enabled', // modules/workspaces/dto/workspace.dto.ts
+  'CreateWorkspaceJobDto.folder', // modules/workspaces/dto/workspace.dto.ts
+  'CreateWorkspaceJobDto.lateMinutes', // modules/workspaces/dto/workspace.dto.ts
+  'CreateWorkspaceJobDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'CreateWorkspaceJobDto.schedule', // modules/workspaces/dto/workspace.dto.ts
+  'CreateWorkspaceJobDto.timeoutMinutes', // modules/workspaces/dto/workspace.dto.ts
+  'CreateWorkspaceJobDto.timezone', // modules/workspaces/dto/workspace.dto.ts
   'DecideAccessRequestDto.durationMinutes', // modules/iam/dto/access-request.dto.ts
   'DecideAccessRequestDto.note', // modules/iam/dto/access-request.dto.ts
+  'InboxCountsDto.unread', // modules/inbox/dto/inbox.dto.ts
+  'InboxCountsDto.waiting', // modules/inbox/dto/inbox.dto.ts
+  'InboxDto.items', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.applicationId', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.archived', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.body', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.changedAt', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.clusterId', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.createdAt', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.id', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.kind', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.link', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.linkLabel', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.openUntil', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.projectId', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.read', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.sentence', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.state', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.title', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.tone', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemsDto.ids', // modules/inbox/dto/inbox.dto.ts
+  'InboxQueryDto.view', // modules/inbox/dto/inbox.dto.ts
+  'InboxReadDto.ids', // modules/inbox/dto/inbox.dto.ts
+  'LookedAtDto.at', // modules/operators/dto/operator.dto.ts
+  'LookedAtDto.label', // modules/operators/dto/operator.dto.ts
+  'LookedAtDto.ok', // modules/operators/dto/operator.dto.ts
+  'NamedDto.id', // modules/operators/dto/operator.dto.ts
+  'NamedDto.name', // modules/operators/dto/operator.dto.ts
+  'OperatorBoundDto.max', // modules/operators/dto/operator.dto.ts
+  'OperatorBoundDto.min', // modules/operators/dto/operator.dto.ts
+  'OperatorBoundDto.name', // modules/operators/dto/operator.dto.ts
+  'OperatorBoundDto.usual', // modules/operators/dto/operator.dto.ts
+  'OperatorChoiceDto.label', // modules/operators/dto/operator.dto.ts
+  'OperatorChoiceDto.name', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.actions', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.applications', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.connectionId', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.createdAt', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.id', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.instructions', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.lastRunAt', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.limits', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.model', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.name', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.projects', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.provider', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.suspendedAt', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.suspendedReason', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.today', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.watches', // modules/operators/dto/operator.dto.ts
+  'OperatorDto.working', // modules/operators/dto/operator.dto.ts
+  'OperatorLimitsDto.pauseMinutes', // modules/operators/dto/operator.dto.ts
+  'OperatorLimitsDto.runsPerDay', // modules/operators/dto/operator.dto.ts
+  'OperatorLimitsDto.tokensPerDay', // modules/operators/dto/operator.dto.ts
+  'OperatorLimitsDto.triesPerProblem', // modules/operators/dto/operator.dto.ts
+  'OperatorLimitsInputDto.pauseMinutes', // modules/operators/dto/operator.dto.ts
+  'OperatorLimitsInputDto.runsPerDay', // modules/operators/dto/operator.dto.ts
+  'OperatorLimitsInputDto.tokensPerDay', // modules/operators/dto/operator.dto.ts
+  'OperatorLimitsInputDto.triesPerProblem', // modules/operators/dto/operator.dto.ts
+  'OperatorOptionsDto.actions', // modules/operators/dto/operator.dto.ts
+  'OperatorOptionsDto.limits', // modules/operators/dto/operator.dto.ts
+  'OperatorOptionsDto.max', // modules/operators/dto/operator.dto.ts
+  'OperatorOptionsDto.watches', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.application', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.conclusion', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.createdAt', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.finishedAt', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.id', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.looked', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.operatorId', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.operatorName', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.reason', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.request', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.startedAt', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.status', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.tokens', // modules/operators/dto/operator.dto.ts
+  'OperatorRunDto.trigger', // modules/operators/dto/operator.dto.ts
+  'OperatorRunsQueryDto.applicationId', // modules/operators/dto/operator.dto.ts
+  'OperatorRunsQueryDto.limit', // modules/operators/dto/operator.dto.ts
+  'OperatorRunsQueryDto.operatorId', // modules/operators/dto/operator.dto.ts
+  'OperatorTodayDto.runs', // modules/operators/dto/operator.dto.ts
+  'OperatorTodayDto.tokens', // modules/operators/dto/operator.dto.ts
+  'PushStateDto.available', // modules/push/dto/push.dto.ts
+  'PushStateDto.browser', // modules/push/dto/push.dto.ts
+  'PushStateDto.everything', // modules/push/dto/push.dto.ts
+  'PushStateDto.on', // modules/push/dto/push.dto.ts
+  'PushStateDto.publicKey', // modules/push/dto/push.dto.ts
+  'PushTestDto.sent', // modules/push/dto/push.dto.ts
+  'RequestCommandDto.finished', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestCommandDto.finishedAt', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestCommandDto.id', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestCommandDto.message', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestCommandDto.observed', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestCommandDto.operationId', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestCommandDto.reason', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestCommandDto.startedAt', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestCommandDto.status', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestParameterDto.name', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestParameterDto.value', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestRequesterDto.keyId', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestRequesterDto.keyName', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestTargetDto.clusterId', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestTargetDto.clusterName', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestTargetDto.id', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestTargetDto.name', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestTargetDto.projectId', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestTargetDto.projectName', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestTargetDto.type', // modules/action-cycle/dto/action-request.dto.ts
+  'RequestTargetDto.version', // modules/action-cycle/dto/action-request.dto.ts
+  'RunConclusionDto.advice', // modules/operators/dto/operator.dto.ts
+  'RunConclusionDto.cause', // modules/operators/dto/operator.dto.ts
+  'RunConclusionDto.headline', // modules/operators/dto/operator.dto.ts
+  'RunConclusionDto.verdict', // modules/operators/dto/operator.dto.ts
+  'RunOperatorDto.applicationId', // modules/operators/dto/operator.dto.ts
+  'RunOperatorDto.question', // modules/operators/dto/operator.dto.ts
+  'RunTriggerDto.at', // modules/operators/dto/operator.dto.ts
+  'RunTriggerDto.detail', // modules/operators/dto/operator.dto.ts
+  'RunTriggerDto.kind', // modules/operators/dto/operator.dto.ts
+  'RunTriggerDto.severity', // modules/operators/dto/operator.dto.ts
+  'RunTriggerDto.title', // modules/operators/dto/operator.dto.ts
+  'ServerIsolationDto.enabled', // modules/node-maintenance/node-maintenance.dto.ts
+  'SettleCommandDto.happened', // modules/action-cycle/dto/decide-proposal.dto.ts
+  'SignInAddressDto.url', // modules/auth/dto/web-session.dto.ts
+  'SignedInDto.returnTo', // modules/auth/dto/web-session.dto.ts
+  'SignedOutDto.url', // modules/auth/dto/web-session.dto.ts
+  'StartSignInDto.returnTo', // modules/auth/dto/web-session.dto.ts
+  'StartSignInDto.switchAccount', // modules/auth/dto/web-session.dto.ts
   'StatusReportDestinationDto.url', // modules/status-report/status-report.dto.ts
   'StatusReportDestinationDto.token', // modules/status-report/status-report.dto.ts
   'SecurityUpdatesDto.enabled', // modules/node-maintenance/node-maintenance.dto.ts
-  'ServerIsolationDto.enabled', // modules/node-maintenance/node-maintenance.dto.ts
   'StartCaRotationDto.publicKey', // modules/access/ca-rotation/ca-rotation.dto.ts
   'SetSandboxClusterDto.clusterId', // modules/sandbox/dto/sandbox-settings.dto.ts
   'SetSandboxClusterDto.force', // modules/sandbox/dto/sandbox-settings.dto.ts
+  'TurnOnPushDto.auth', // modules/push/dto/push.dto.ts
+  'TurnOnPushDto.endpoint', // modules/push/dto/push.dto.ts
+  'TurnOnPushDto.everything', // modules/push/dto/push.dto.ts
+  'TurnOnPushDto.p256dh', // modules/push/dto/push.dto.ts
   'UpdateSandboxSettingsDto.acceptingClaims', // modules/sandbox/dto/sandbox-settings.dto.ts
   'UpdateSandboxSettingsDto.maxSlots', // modules/sandbox/dto/sandbox-settings.dto.ts
   'UpdateSandboxSettingsDto.trialRequestToken', // modules/sandbox/dto/sandbox-settings.dto.ts
@@ -3262,6 +3456,17 @@ const MASK_EXEMPT: string[] = [
   'DecisionOperationDto.step', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'DecisionOperationDto.error', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'DecisionOperationDto.finishedAt', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'DeleteWorkspaceDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'InstallationWorkspaceDto.blocked', // modules/workspaces/dto/workspace.dto.ts
+  'InstallationWorkspaceDto.cluster', // modules/workspaces/dto/workspace.dto.ts
+  'InstallationWorkspaceDto.id', // modules/workspaces/dto/workspace.dto.ts
+  'InstallationWorkspaceDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'InstallationWorkspaceDto.owner', // modules/workspaces/dto/workspace.dto.ts
+  'InstallationWorkspaceDto.size', // modules/workspaces/dto/workspace.dto.ts
+  'InstallationWorkspaceDto.sizeHeld', // modules/workspaces/dto/workspace.dto.ts
+  'InstallationWorkspaceDto.status', // modules/workspaces/dto/workspace.dto.ts
+  'InstallationWorkspaceDto.statusSince', // modules/workspaces/dto/workspace.dto.ts
+  'KeepWorkspaceCopiesDto.destinationId', // modules/workspaces/dto/workspace-copy.dto.ts
   'NextPurchaseDto.price', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'NextPurchaseDto.reason', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'NextPurchaseDto.region', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
@@ -3465,6 +3670,7 @@ const MASK_EXEMPT: string[] = [
   'StandingOrderResponseDto.replaces', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'StandingOrderResponseDto.shape', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'StandingOrderResponseDto.wanted', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'StopWorkspaceDto.force', // modules/workspaces/dto/workspace.dto.ts
   'SubnetListResponseDto.subnets', // modules/infrastructure/vnets/dto/subnet-response.dto.ts
   'SubnetListResponseDto.total', // modules/infrastructure/vnets/dto/subnet-response.dto.ts
   'SubnetResponseDto.attachedServerIds', // modules/infrastructure/vnets/dto/subnet-response.dto.ts
@@ -3648,6 +3854,7 @@ const MASK_EXEMPT: string[] = [
   'UpdateSSHKeyDto.syncProviders', // modules/access/dto/update-ssh-key.dto.ts
   'UpdateSSHKeyDto.tags', // modules/access/dto/update-ssh-key.dto.ts
   'UpdateSSHKeyDto.unsyncProviders', // modules/access/dto/update-ssh-key.dto.ts
+  'UpdateWorkspaceDto.name', // modules/workspaces/dto/workspace.dto.ts
   'UpsertClusterVariablesDto.data', // modules/applications/dto/app-config.dto.ts
   'UpsertVariablesDto.data', // modules/applications/dto/app-config.dto.ts
   'UpsertVariablesDto.deleteKeys', // modules/applications/dto/app-config.dto.ts
@@ -3722,7 +3929,95 @@ const MASK_EXEMPT: string[] = [
   'WebDomainSyncResultDto.authDomain', // modules/dns/dto/web-domain-sync-result.dto.ts
   'WebDomainSyncResultDto.configMapUpdated', // modules/dns/dto/web-domain-sync-result.dto.ts
   'WebDomainSyncResultDto.deploymentRestarted', // modules/dns/dto/web-domain-sync-result.dto.ts
+  'WebSessionDto.createdAt', // modules/auth/dto/web-session.dto.ts
+  'WebSessionDto.current', // modules/auth/dto/web-session.dto.ts
+  'WebSessionDto.device', // modules/auth/dto/web-session.dto.ts
+  'WebSessionDto.expiresAt', // modules/auth/dto/web-session.dto.ts
+  'WebSessionDto.id', // modules/auth/dto/web-session.dto.ts
+  'WebSessionDto.lastSeenAt', // modules/auth/dto/web-session.dto.ts
+  'WebSessionDto.notifications', // modules/auth/dto/web-session.dto.ts
   'WorkloadProviderResponseDto.environmentNetwork', // modules/infrastructure/clusters/dto/workload-provider.dto.ts
+  'WorkspaceAgentDto.label', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceAgentDto.maker', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceAgentDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceAgentDto.version', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceClusterDto.ready', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceCopyDto.broughtBack', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceCopyDto.broughtBackTo', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceCopyDto.createdAt', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceCopyDto.destination', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceCopyDto.finishedAt', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceCopyDto.id', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceCopyDto.sizeBytes', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceCopyDto.status', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceCopyDto.trigger', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceCopyDto.workspaceId', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceCopyDto.workspaceName', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceDestinationDto.id', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceDestinationDto.name', // modules/workspaces/dto/workspace-copy.dto.ts
+  'WorkspaceDto.backupDestinationId', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.blocked', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.cluster', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.createdAt', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.filesGb', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.id', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.idleMinutes', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.jobsPaused', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.keepOn', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.lastBackupAt', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.lastBackupError', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.nextOnAt', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.offAt', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.projects', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.reason', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.running', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.size', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.status', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.statusSince', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.terminals', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceFolderDto.branch', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceFolderDto.copyOf', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceFolderDto.path', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceFolderDto.repository', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.command', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.enabled', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.folder', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.id', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.last', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.lateMinutes', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.nextAt', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.schedule', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.timeoutMinutes', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobDto.timezone', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobRunDto.dueAt', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobRunDto.exitCode', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobRunDto.finishedAt', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobRunDto.id', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobRunDto.jobId', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobRunDto.jobName', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobRunDto.reason', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobRunDto.skipped', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobRunDto.startedAt', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceJobRunDto.status', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceNamedDto.id', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceNamedDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceOptionsDto.allowed', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceOptionsDto.clusters', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceOptionsDto.max', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceOptionsDto.sizes', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSettingsDto.idleMinutes', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSettingsDto.keepOn', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSettingsDto.projectIds', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSettingsDto.size', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSizeDto.cpus', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSizeDto.label', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSizeDto.memoryMi', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSizeDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceTerminalDto.attached', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceTerminalDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceTerminalDto.state', // modules/workspaces/dto/workspace.dto.ts
 ];
 
 describe('every response-DTO field carries a Sensitivity, or is named on MASK_EXEMPT', () => {

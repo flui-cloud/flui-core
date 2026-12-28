@@ -66,6 +66,7 @@ export class ManagementNetworkController {
     action: 'PUT /infrastructure/management-network',
     sentence: 'switch the Flui network of this installation on or off',
     consequence: SWITCH_CONSEQUENCE,
+    outcome: 'saved',
   })
   @ApiOperation({
     summary: 'Switch the Flui network on or off for this installation',
@@ -89,6 +90,7 @@ export class ManagementNetworkController {
       'move the API address of cluster {id} back off the Flui network, onto its public address',
     consequence:
       'Flui reaches the cluster on its public address again, and the public API port reopens to the control nodes. It stays there until the hold is released.',
+    outcome: 'saved',
   })
   @ApiOperation({
     summary:
@@ -118,6 +120,7 @@ export class ManagementNetworkController {
       'release the hold that keeps cluster {id} on its public address, off the Flui network',
     consequence:
       'The regular sweep moves the cluster’s API address back onto the Flui network once every control node reaches it there.',
+    outcome: 'saved',
   })
   @ApiOperation({
     summary: 'Release the hold that keeps a cluster off the Flui network',

@@ -1,3 +1,4 @@
+import { hasTitle } from './action-title';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { MetadataScanner } from '@nestjs/core';
@@ -6,6 +7,7 @@ import { ActionCycleRoutes } from './action-cycle-routes.service';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
 import { reachesActionCycle } from './action-cycle-reach';
 import { ALL_TOOLS } from '../../mcp/tools/tool-registry';
+import { OPERATOR_ACTIONS } from '../../operators/operator-tools';
 import { SCOPE_TIER } from '../../mcp/constants/mcp-scopes';
 
 @Controller()
@@ -14,6 +16,7 @@ class PausedController {
     action: 'POST /things/:id/deploy',
     bind: ['id'],
     sentence: 'deploy thing {id} whenever it asks',
+    outcome: 'returned',
   })
   @Post(':id/deploy')
   deploy(): void {}
@@ -104,6 +107,11 @@ describe('the tools whose request the chat can show', () => {
 
   it.each([
     'app_deploy',
+    'app_restart',
+    'app_start',
+    'app_scale',
+    'app_autoscale',
+    'app_rollback',
     'cluster_create',
     'cluster_node_remove',
     'cluster_power',
@@ -185,6 +193,14 @@ describe('the tools whose request the chat can show', () => {
 
   /** Every write tool the cycle governs today. Losing one of these is a regression. */
   const GOVERNED = [
+    'app_autoscale',
+    'app_crash_apply',
+    'app_resource_proposal_apply',
+    'app_restart',
+    'app_rollback',
+    'app_scale',
+    'app_set_resources',
+    'app_start',
     'access_grant_add',
     'access_grant_remove',
     'access_request_decide',
@@ -249,12 +265,10 @@ describe('the tools whose request the chat can show', () => {
   const UNGOVERNED = [
     // Asks; nothing opens until somebody approves it, and approving is in the cycle.
     'access_request_create',
-    'app_autoscale',
     'app_auto_deploy',
     // Adds a backup to a deploy, or stops adding one; the backups already
     // taken and the policies behind them are untouched either way.
     'app_backup_before_deploy',
-    'app_crash_apply',
     'app_deferred_cancel',
     'app_identity_connect',
     'app_identity_disconnect',
@@ -265,12 +279,7 @@ describe('the tools whose request the chat can show', () => {
     'app_messaging_scale',
     'app_queue_create',
     'app_reconcile',
-    'app_resource_proposal_apply',
     'app_resource_proposal_defer',
-    'app_restart',
-    'app_scale',
-    'app_set_resources',
-    'app_start',
     'app_variable_request',
     'app_variable_set',
     'backup_destination_set_cost',
@@ -322,8 +331,19 @@ describe('the tools whose request the chat can show', () => {
     ]);
   });
 
+  it('has a title in words for every write the cycle has no sentence for', () => {
+    const silent = [...sorted().outside, 'user_invite_request'];
+    expect(silent.filter((name) => !hasTitle(name))).toEqual([]);
+  });
+
   it('never loses a write the cycle already governs', () => {
     expect(sorted().inside).toEqual(expect.arrayContaining(GOVERNED));
+  });
+
+  it('asks a person for every change an Operator can propose', () => {
+    const tools = OPERATOR_ACTIONS.flatMap((action) => action.tools);
+    expect(tools.length).toBeGreaterThan(4);
+    expect(sorted().inside).toEqual(expect.arrayContaining(tools));
   });
 
   it('publishes no write outside the cycle that is not named here', () => {
@@ -342,11 +362,11 @@ describe('the tools whose request the chat can show', () => {
   });
 
   /**
-   * The other side of the same line. `app_restart` writes and is not inside the
+   * The other side of the same line. `app_install` writes and is not inside the
    * cycle, so the chat keeps its own card for it — and, because the predicate
    * says no, must not answer a request on the person's behalf either.
    */
-  it.each(['app_restart', 'app_scale'])(
+  it.each(['app_install', 'schedule_create'])(
     '%s stays with the chat’s own confirmation',
     (name) => {
       const tool = ALL_TOOLS.find((t) => t.name === name);

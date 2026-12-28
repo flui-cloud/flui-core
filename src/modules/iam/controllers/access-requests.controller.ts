@@ -82,6 +82,7 @@ export class AccessRequestsController {
     sentence: 'approve access request {id}',
     consequence:
       'Whoever asked reads the data it names until the grant ends on its own.',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: 'Approve: a viewer grant on what was asked, ending on its own',
@@ -102,6 +103,7 @@ export class AccessRequestsController {
     bind: ['id'],
     sentence: 'turn down access request {id}',
     consequence: 'Whoever asked is told no, and nothing opens.',
+    outcome: 'returned',
   })
   @ApiOperation({ summary: 'Turn a request down' })
   reject(

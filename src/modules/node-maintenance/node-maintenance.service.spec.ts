@@ -155,6 +155,28 @@ describe('node maintenance on a cluster', () => {
     expect(applied).toEqual([]);
   });
 
+  it('starts on a new cluster within a minute, once', async () => {
+    const { service, applied } = setup({});
+    await service.startNew();
+    const after = applied.length;
+    expect(after).toBeGreaterThan(0);
+    await service.startNew();
+    expect(applied).toHaveLength(after);
+  });
+
+  it('never costs the hourly pass its turn', async () => {
+    const { service, kube } = setup({});
+    await Promise.all([service.startNew(), service.tick()]);
+    expect(kube.readObject).toHaveBeenCalledTimes(2);
+  });
+
+  it('tries a new cluster again while it lacks the upgrade controller', async () => {
+    const { service, kube } = setup({ crd: false });
+    await service.startNew();
+    await service.startNew();
+    expect(kube.readObject).toHaveBeenCalledTimes(2);
+  });
+
   it('applies the baseline to every cluster it reaches', async () => {
     const { service, cluster, applied } = setup({});
     await service.reconcile(cluster as never, now);

@@ -10,7 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as http from 'node:http';
 import { JwksClient } from 'jwks-rsa';
-import { Socket } from 'socket.io';
+import { Server, Socket } from 'socket.io';
 import { ApiKeyStrategy } from '../strategies/api-key.strategy';
 import { AuthenticatedUser } from '../interfaces/authenticated-user.interface';
 import { JwtPayload } from '../interfaces/jwt-payload.interface';
@@ -18,7 +18,14 @@ import { IdentityRole, UserEntity } from '../entities/user.entity';
 import { FLUI_SESSION_COOKIE } from '../utils/cookie-extractor.util';
 import { projectRolesOf } from '../utils/credential-ceiling.util';
 import { followKey } from '../utils/key-sockets.util';
+import { isDashboardOrigin } from '../web-session/web-session.core';
+import { readSessionCookie } from '../web-session/web-session.cookies';
+import { LiveSocketsService } from '../web-session/live-sockets.service';
+import { WebSessionService } from '../web-session/web-session.service';
 import { carriesFluiAudience } from '../utils/oidc-audience.util';
+
+/** Read by the dashboard, which then asks the person to sign in again. */
+export const SESSION_ENDED_MESSAGE = 'Session ended';
 
 const ROLE_PRECEDENCE: IdentityRole[] = [
   IdentityRole.ADMIN,
@@ -39,7 +46,14 @@ export class WsAuthService implements OnModuleInit {
     private readonly apiKeyStrategy: ApiKeyStrategy,
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
+    private readonly webSessions: WebSessionService,
+    private readonly sockets: LiveSocketsService,
   ) {}
+
+  /** Sockets of this gateway close with the session or the access behind them. */
+  watch(server: Server): void {
+    this.sockets.watch(server);
+  }
 
   onModuleInit(): void {
     const rawIssuer =
@@ -76,7 +90,8 @@ export class WsAuthService implements OnModuleInit {
   }
 
   async authenticate(socket: Socket): Promise<AuthenticatedUser> {
-    const token = this.extractToken(socket);
+    const token =
+      this.extractToken(socket) ?? (await this.dashboardToken(socket));
     if (!token) {
       throw new UnauthorizedException('Missing authentication token');
     }
@@ -110,6 +125,23 @@ export class WsAuthService implements OnModuleInit {
       return this.extractSessionCookie(cookieHeader);
     }
     return null;
+  }
+
+  /** The dashboard's own session, only for a page of the dashboard. */
+  private async dashboardToken(socket: Socket): Promise<string | null> {
+    const { headers } = socket.handshake;
+    const secret = readSessionCookie(headers.cookie);
+    if (!secret || !isDashboardOrigin(headers.origin)) return null;
+    const credential = await this.webSessions.credentialFor(secret);
+    if (credential.state !== 'live') {
+      throw new UnauthorizedException(
+        credential.state === 'ended'
+          ? SESSION_ENDED_MESSAGE
+          : 'The sign-in service does not answer',
+      );
+    }
+    socket.data.webSessionId = credential.sessionId;
+    return credential.token;
   }
 
   private extractSessionCookie(cookieHeader: string): string | null {
@@ -166,11 +198,11 @@ export class WsAuthService implements OnModuleInit {
     }
   }
 
-  private async verifyOidc(token: string): Promise<AuthenticatedUser> {
+  /** The claims of an access token this installation's provider issued for Flui. */
+  async oidcPayload(token: string): Promise<JwtPayload> {
     if (!this.jwksClient) {
       throw new UnauthorizedException('OIDC not configured');
     }
-    let payload: JwtPayload;
     try {
       const decoded = this.jwtService.decode(token, { complete: true }) as {
         header?: { kid?: string };
@@ -181,7 +213,7 @@ export class WsAuthService implements OnModuleInit {
       }
       const signingKey = await this.jwksClient.getSigningKey(kid);
       const publicKey = signingKey.getPublicKey();
-      payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
+      const payload = await this.jwtService.verifyAsync<JwtPayload>(token, {
         secret: publicKey,
         algorithms: ['RS256'],
         issuer: this.issuer,
@@ -189,12 +221,17 @@ export class WsAuthService implements OnModuleInit {
       if (!carriesFluiAudience(payload.aud)) {
         throw new Error('Token not issued for Flui');
       }
+      return payload;
     } catch (err) {
       this.logger.debug(
         `OIDC verify failed: ${err instanceof Error ? err.message : String(err)}`,
       );
       throw new UnauthorizedException('Invalid OIDC JWT');
     }
+  }
+
+  private async verifyOidc(token: string): Promise<AuthenticatedUser> {
+    const payload = await this.oidcPayload(token);
 
     // Both claim shapes, the same way `JwtStrategy` reads them (decision 115).
     // This door used to read only the human one, and a machine identity — which

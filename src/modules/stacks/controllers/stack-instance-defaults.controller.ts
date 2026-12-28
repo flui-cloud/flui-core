@@ -35,6 +35,7 @@ export class StackInstanceDefaultsController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'PUT /projects/:projectId/stacks/:stackId/instance-defaults',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence:
       'change what the temporary instances of stack {stackId} start from',

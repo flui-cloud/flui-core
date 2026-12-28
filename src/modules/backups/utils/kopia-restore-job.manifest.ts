@@ -6,6 +6,7 @@ import {
 import {
   KOPIA_JOB_RESOURCES,
   KOPIA_WORK_VOLUME,
+  KopiaJobOwner,
   kopiaConnectScript,
   kopiaJobDeadlineSeconds,
   kopiaJobPlacement,
@@ -31,6 +32,7 @@ export interface KopiaRestoreJobInput {
   nodeName?: string;
   sizeGb?: number;
   labels: Record<string, string>;
+  owner?: KopiaJobOwner;
 }
 
 function restoreScript(input: KopiaRestoreJobInput): string {
@@ -98,6 +100,7 @@ export function renderKopiaRestoreJob(
     namespace: input.namespace,
     labels: input.labels,
     deadlineSeconds: kopiaJobDeadlineSeconds(input.sizeGb),
+    owner: input.owner,
     podSpec: {
       ...kopiaJobPlacement(input.nodeName),
       containers: [

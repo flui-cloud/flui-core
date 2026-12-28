@@ -89,7 +89,17 @@ export interface LoginPolicy {
   idpIds: string[];
   /** Every writable field as the provider returned it, to send back unchanged. */
   settings: Record<string, unknown>;
+  /** What may be asked after the password. The provider takes them only with a new policy. */
+  factors: { secondFactors: string[]; multiFactors: string[] };
 }
+
+const SECOND_FACTORS_MARK = 'flui.sign-in.second-factors';
+
+const SECOND_FACTORS = [
+  { path: 'second_factors', type: 'SECOND_FACTOR_TYPE_OTP' },
+  { path: 'second_factors', type: 'SECOND_FACTOR_TYPE_U2F' },
+  { path: 'multi_factors', type: 'MULTI_FACTOR_TYPE_U2F_WITH_VERIFICATION' },
+];
 
 const LOGIN_POLICY_READ_ONLY = new Set([
   'details',
@@ -205,6 +215,8 @@ export interface CreateHumanUserParams {
  * Kept behind a generic name so the implementation can be swapped later
  * without touching callers.
  */
+const REFRESH_GRANT = 'OIDC_GRANT_TYPE_REFRESH_TOKEN';
+
 @Injectable()
 export class OidcProviderAdminClient {
   private readonly logger = new Logger(OidcProviderAdminClient.name);
@@ -254,6 +266,10 @@ export class OidcProviderAdminClient {
         .map((i) => i.idpId)
         .filter((id): id is string => !!id),
       settings: policySettings(policy),
+      factors: {
+        secondFactors: (policy.secondFactors as string[]) ?? [],
+        multiFactors: (policy.multiFactors as string[]) ?? [],
+      },
     };
   }
 
@@ -265,7 +281,7 @@ export class OidcProviderAdminClient {
   async openSelfRegistration(
     pat: string,
     hostHeader: string,
-    current: Pick<LoginPolicy, 'isDefault' | 'settings'>,
+    current: Pick<LoginPolicy, 'isDefault' | 'settings' | 'factors'>,
   ): Promise<void> {
     await this.writeLoginPolicy(pat, hostHeader, current, {
       allowUsernamePassword: true,
@@ -278,7 +294,7 @@ export class OidcProviderAdminClient {
   async writeLoginPolicy(
     pat: string,
     hostHeader: string,
-    current: Pick<LoginPolicy, 'isDefault' | 'settings'>,
+    current: Pick<LoginPolicy, 'isDefault' | 'settings' | 'factors'>,
     changes: Partial<
       Record<
         'allowUsernamePassword' | 'allowRegister' | 'allowExternalIdp',
@@ -288,8 +304,13 @@ export class OidcProviderAdminClient {
   ): Promise<void> {
     // The provider replaces the whole policy: anything left out goes back to
     // zero, and a password check that lives 0s sends every sign-in back to
-    // the password page.
-    const body = { ...current.settings, ...changes };
+    // the password page. The factors go only with a new one, and without them
+    // nobody is asked for the second step they set up.
+    const body = {
+      ...current.settings,
+      ...(current.isDefault ? current.factors : {}),
+      ...changes,
+    };
     const url = `${resolveProviderBaseUrl()}/management/v1/policies/login`;
     const options = { headers: this.headers(pat, hostHeader) };
     await firstValueFrom(
@@ -297,6 +318,46 @@ export class OidcProviderAdminClient {
         ? this.httpService.post(url, body, options)
         : this.httpService.put(url, body, options),
     );
+  }
+
+  /**
+   * Puts back what may be asked after the password, where a policy of ours
+   * lost it. Once: whoever empties the list later means it.
+   */
+  async restoreSecondFactors(
+    pat: string,
+    hostHeader: string,
+  ): Promise<boolean> {
+    const mark = (value: string) =>
+      this.setOrgMetadata(pat, hostHeader, SECOND_FACTORS_MARK, value);
+    const before = await this.findOrgMetadata(
+      pat,
+      hostHeader,
+      SECOND_FACTORS_MARK,
+    );
+    if (before === 'kept') return false;
+    const { isDefault, factors } = await this.getLoginPolicy(pat, hostHeader);
+    if (isDefault) return false;
+    if (before === null) {
+      if (Object.values(factors).some((list) => list.length)) {
+        await mark('kept');
+        return false;
+      }
+      await mark('restoring');
+    }
+    for (const { path, type } of SECOND_FACTORS) {
+      await firstValueFrom(
+        this.httpService.post(
+          `${resolveProviderBaseUrl()}/management/v1/policies/login/${path}`,
+          { type },
+          { headers: this.headers(pat, hostHeader) },
+        ),
+      ).catch((error) => {
+        if (error?.response?.status !== 409) throw error;
+      });
+    }
+    await mark('kept');
+    return true;
   }
 
   /** The organisation's own identity providers, never the instance-wide ones. */
@@ -584,7 +645,7 @@ export class OidcProviderAdminClient {
           redirectUris: params.redirectUris,
           postLogoutRedirectUris: params.postLogoutRedirectUris,
           responseTypes: ['OIDC_RESPONSE_TYPE_CODE'],
-          grantTypes: ['OIDC_GRANT_TYPE_AUTHORIZATION_CODE'],
+          grantTypes: ['OIDC_GRANT_TYPE_AUTHORIZATION_CODE', REFRESH_GRANT],
           appType: 'OIDC_APP_TYPE_USER_AGENT',
           authMethodType: 'OIDC_AUTH_METHOD_TYPE_NONE',
           accessTokenType: 'OIDC_TOKEN_TYPE_JWT',
@@ -715,6 +776,49 @@ export class OidcProviderAdminClient {
         { headers: this.headers(pat, hostHeader) },
       ),
     );
+  }
+
+  /**
+   * Lets the app renew a sign-in without the person, which the dashboard's
+   * session does on the server. True when the app had to be changed.
+   */
+  async ensureRefreshGrant(
+    pat: string,
+    hostHeader: string,
+    projectId: string,
+    appId: string,
+  ): Promise<boolean> {
+    const at = `${resolveProviderBaseUrl()}/management/v1/projects/${projectId}/apps/${appId}`;
+    const options = { headers: this.headers(pat, hostHeader) };
+    const existing = await firstValueFrom(this.httpService.get(at, options));
+    const oidc = existing.data?.app?.oidcConfig ?? {};
+    const grants: string[] = oidc.grantTypes ?? [];
+    if (grants.includes(REFRESH_GRANT)) return false;
+    await firstValueFrom(
+      this.httpService.put(
+        `${at}/oidc_config`,
+        {
+          redirectUris: oidc.redirectUris,
+          postLogoutRedirectUris: oidc.postLogoutRedirectUris,
+          responseTypes: oidc.responseTypes,
+          grantTypes: [
+            ...(grants.length
+              ? grants
+              : ['OIDC_GRANT_TYPE_AUTHORIZATION_CODE']),
+            REFRESH_GRANT,
+          ],
+          appType: oidc.appType,
+          authMethodType: oidc.authMethodType,
+          accessTokenType: oidc.accessTokenType,
+          accessTokenRoleAssertion: oidc.accessTokenRoleAssertion,
+          idTokenRoleAssertion: oidc.idTokenRoleAssertion,
+          idTokenUserinfoAssertion: oidc.idTokenUserinfoAssertion,
+          devMode: oidc.devMode,
+        },
+        options,
+      ),
+    );
+    return true;
   }
 
   /**

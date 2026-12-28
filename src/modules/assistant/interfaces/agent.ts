@@ -42,6 +42,8 @@ export interface PendingAction {
    * confirmation, but must still approve every toolCallId in the group on confirm.
    */
   groupKey: string;
+  /** Arguments the label already tells in words, so their ids need not be read. */
+  told?: string[];
   /**
    * The action cycle's own request, when this call raised one.
    *

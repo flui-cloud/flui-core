@@ -14,7 +14,10 @@ describe('the ceiling a workload namespace carries', () => {
   const build = (labels: Record<string, string> | undefined) => {
     const applied: string[] = [];
     const patched: Array<Record<string, any>> = [];
-    const fenced: Array<{ namespace: string; isolated: boolean }> = [];
+    const fenced: Array<{
+      namespace: string;
+      labels: Record<string, string>;
+    }> = [];
     const service = new WorkloadNamespaceService(
       {
         ensureNamespaceExists: jest.fn().mockResolvedValue(undefined),
@@ -29,14 +32,14 @@ describe('the ceiling a workload namespace carries', () => {
         ),
       } as never,
       {
-        applyTo: jest.fn(
+        applyByLabels: jest.fn(
           async (
             _kc: string,
             _c: string,
             namespace: string,
-            isolated: boolean,
+            labels: Record<string, string>,
           ) => {
-            fenced.push({ namespace, isolated });
+            fenced.push({ namespace, labels });
           },
         ),
       } as never,
@@ -147,13 +150,17 @@ describe('the ceiling a workload namespace carries', () => {
     it('is written into an application namespace', async () => {
       const { service, fenced } = build({ 'flui.cloud/tier': 'user' });
       await service.ensure('kc', 'p-team', {}, 'c1');
-      expect(fenced).toEqual([{ namespace: 'p-team', isolated: false }]);
+      expect(fenced).toEqual([
+        { namespace: 'p-team', labels: { 'flui.cloud/tier': 'user' } },
+      ]);
     });
 
-    it('takes the guest-area shape in a guest area', async () => {
+    it('goes by the labels the space has, in a guest area too', async () => {
       const { service, fenced } = build({ 'flui.cloud/sandbox': 'true' });
       await service.ensure('kc', 'p-guest', {}, 'c1');
-      expect(fenced).toEqual([{ namespace: 'p-guest', isolated: true }]);
+      expect(fenced).toEqual([
+        { namespace: 'p-guest', labels: { 'flui.cloud/sandbox': 'true' } },
+      ]);
     });
 
     it('never reaches a platform namespace, nor a deploy that names no cluster', async () => {

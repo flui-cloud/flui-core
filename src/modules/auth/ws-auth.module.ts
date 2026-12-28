@@ -8,6 +8,7 @@ import { ApiKeyEntity } from './entities/api-key.entity';
 import { ApiKeyService } from './services/api-key.service';
 import { SandboxVisitorEntity } from '../sandbox/entities/sandbox-visitor.entity';
 import { ApiKeyStrategy } from './strategies/api-key.strategy';
+import { WebSessionModule } from './web-session/web-session.module';
 import { WsAuthService } from './services/ws-auth.service';
 
 /**
@@ -18,6 +19,7 @@ import { WsAuthService } from './services/ws-auth.service';
 @Module({
   imports: [
     ConfigModule,
+    WebSessionModule,
     TypeOrmModule.forFeature([UserEntity, ApiKeyEntity, SandboxVisitorEntity]),
     JwtModule.registerAsync({
       imports: [ConfigModule],
@@ -29,6 +31,6 @@ import { WsAuthService } from './services/ws-auth.service';
     }),
   ],
   providers: [ApiKeyService, ApiKeyStrategy, WsAuthService],
-  exports: [WsAuthService],
+  exports: [WsAuthService, WebSessionModule],
 })
 export class WsAuthModule {}

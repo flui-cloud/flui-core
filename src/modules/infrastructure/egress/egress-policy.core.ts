@@ -31,6 +31,7 @@ export const CLONE_DATA_LABEL = 'flui.cloud/clone-data';
 
 /** On a space made for one load of a backup, with its run: it goes when the load is over. */
 export const COPY_SPACE_LABEL = 'flui.cloud/copy-space';
+export const WORKSPACE_LABEL = 'flui.cloud/workspace';
 
 /** Platform namespaces carry this label from the installer and are never fenced. */
 export function isSystemNamespace(

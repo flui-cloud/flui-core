@@ -33,6 +33,8 @@ describe('a blocked account on a websocket', () => {
       jwt as never,
       { validate: jest.fn() } as never,
       users as never,
+      {} as never,
+      {} as never,
     );
     service.onModuleInit();
     (service as unknown as { jwksClient: unknown }).jwksClient = {

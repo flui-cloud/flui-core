@@ -321,6 +321,15 @@ export class AppRuntimeResponseDto {
     type: String,
     nullable: true,
     description:
+      'Set while autoscaling chooses the number of copies: a fixed number other than 0 is refused (409), because it would be undone within seconds. Stopping and starting still work.',
+  })
+  fixedCountRefusal?: string | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description:
       'Set while some copies are refused by a limit of where the application runs (a trial area, a namespace quota): what is used and of how much. Those copies will not start until something is removed or less is asked for.',
   })
   refused?: string | null;

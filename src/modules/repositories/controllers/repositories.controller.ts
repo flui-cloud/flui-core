@@ -37,6 +37,7 @@ import { PublicRepositoryAnalyzeDto } from '../dto/public-repository-analyze.dto
 import { RepositoryManifestsDto } from '../dto/repository-manifest.dto';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import { repositoriesImported } from '../repository-import.outcome';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { ExtractEnvDto, ExtractedEnvVarDto } from '../dto/extract-env.dto';
 import { RepositoryMapResponseDto } from '../dto/repository-map.dto';
@@ -93,6 +94,7 @@ export class RepositoriesController {
     sentence: 'connect GitHub repositories to this instance',
     consequence:
       'Each one is stored here together with a credential that can read it, and applications can then be built and deployed from its code.',
+    outcome: { read: repositoriesImported },
   })
   @ApiOperation({ summary: 'Import selected repositories from GitHub' })
   @ApiResponse({
@@ -473,6 +475,7 @@ export class RepositoriesController {
     clause: mapApplyClause,
     consequence:
       'A new branch flui/deploy-<sha7> is created in the repository at the commit that was read — the branch you name is read and never written to — and one commit lands on it carrying a flui.yaml and a build workflow per unit. That commit starts a GitHub Actions build for each, which spends this repository’s Actions minutes, and one application is created per unit on the Flui branch.',
+    outcome: { watch: 'release' },
   })
   @ApiOperation({
     summary: 'Apply the map: cut a Flui branch, commit the manifests, build',

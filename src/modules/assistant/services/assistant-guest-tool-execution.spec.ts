@@ -204,8 +204,12 @@ describe('a guest resuming a conversation it wrote itself', () => {
         'stack_rename',
         'stack_set_components',
         'stack_suggest',
+        'operator_list',
+        'operator_runs',
         'template_get',
         'topology_get',
+        'workspace_jobs',
+        'workspace_list',
       ].sort((a, b) => a.localeCompare(b)),
     );
   });

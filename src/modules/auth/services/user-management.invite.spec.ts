@@ -12,6 +12,7 @@ import { UserManagementService } from './user-management.service';
 import { IamRoleBindingEntity } from '../../iam/entities/iam-role-binding.entity';
 import { IamGroupEntity } from '../../iam/entities/iam-group.entity';
 import { ApiKeyService } from './api-key.service';
+import { LiveSocketsService } from '../web-session/live-sockets.service';
 import { InviteMailService } from '../../mail/services/invite-mail.service';
 // Type-only: erased at compile time, so the jest.mock above still governs runtime.
 import type { InviteMailOutcome } from '../../mail/services/invite-mail.service';
@@ -33,6 +34,10 @@ async function build(
   const moduleRef = await Test.createTestingModule({
     providers: [
       UserManagementService,
+      {
+        provide: LiveSocketsService,
+        useValue: { signOutEverywhere: jest.fn(), closePerson: jest.fn() },
+      },
       { provide: IDENTITY_DIRECTORY, useValue: directory },
       {
         provide: getRepositoryToken(UserEntity),

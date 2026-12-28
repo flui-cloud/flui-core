@@ -49,6 +49,7 @@ import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import { mailDomainPublished } from '../mail.outcome';
 
 const WINDOWS: MailWindow[] = ['24h', '7d', '14d', '30d'];
 
@@ -284,6 +285,7 @@ export class MailController {
     sentence: 'claim {domain} as a sending domain and publish its DNS records',
     consequence:
       'Records are written into the DNS zone for that domain, replacing any that share their names.',
+    outcome: { read: mailDomainPublished },
   })
   @ApiOperation({
     summary: 'Register a sending domain and publish the records it needs',

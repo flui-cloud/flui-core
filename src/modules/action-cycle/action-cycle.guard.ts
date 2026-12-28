@@ -1,11 +1,17 @@
 import {
+  BadRequestException,
   CanActivate,
   ExecutionContext,
   ForbiddenException,
   Injectable,
+  Logger,
+  Optional,
+  Type,
 } from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
-import { Request } from 'express';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { ModuleRef, Reflector } from '@nestjs/core';
+import { isObservable, lastValueFrom } from 'rxjs';
+import { Request, Response } from 'express';
 import { ACTION_CYCLE_KEY, ActionCycleDecl } from './action-cycle.decorator';
 import { ActionAttempt, ActionCycleService } from './action-cycle.service';
 import {
@@ -14,6 +20,17 @@ import {
   bodyAsksEveryTime,
   stripApiPrefix,
 } from './action-cycle.core';
+import { OPERATION_KEY_MAX, operationKeyOf } from './commands/command.core';
+import {
+  DELEGATED_COMMAND,
+  DelegatedCommand,
+  REPLAYED_AT_HEADER,
+  REPLAYED_REQUEST_HEADER,
+  REPLAYED_RESULT,
+  ReplayedResult,
+  RequestWithCommand,
+  RequestWithReplay,
+} from './commands/delegated-command';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { actorFromRequest } from '../auth/utils/actor.util';
 import { setCurrentGrant } from '../auth/utils/actor-context';
@@ -67,19 +84,29 @@ import {
  */
 @Injectable()
 export class ActionCycleGuard implements CanActivate {
+  private readonly logger = new Logger(ActionCycleGuard.name);
+
   constructor(
     private readonly reflector: Reflector,
     private readonly cycle: ActionCycleService,
     private readonly register: AgentCallRegister,
+    @Optional() private readonly modules?: ModuleRef,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const command = commandOf(context);
+    if (command) {
+      setCurrentGrant(command.grantId);
+      return true;
+    }
     const attempt = this.attemptOf(context);
     if (!attempt) return true;
     const entry = this.entryOf(context, attempt);
 
     try {
+      await this.askTheRouteFirst(context);
       const verdict = await this.cycle.authorize(attempt);
+      if (verdict.replay) this.replay(context, verdict.replay);
 
       // Attribution rides the context the previous round opened, rather than a
       // second mechanism beside it: the operation row this call is about to
@@ -94,6 +121,49 @@ export class ActionCycleGuard implements CanActivate {
     } catch (error) {
       if (entry) await this.recordRefusal(entry, error);
       throw error;
+    }
+  }
+
+  private replay(context: ExecutionContext, replay: ReplayedResult): void {
+    requestOf(context)[REPLAYED_RESULT] = replay;
+    const response = context.switchToHttp().getResponse<Response>();
+    response.setHeader(REPLAYED_REQUEST_HEADER, replay.proposalId);
+    if (replay.at) {
+      response.setHeader(REPLAYED_AT_HEADER, replay.at.toISOString());
+    }
+    response.once('finish', () => {
+      this.cycle
+        .collected(replay.commandId)
+        .catch((error) =>
+          this.logger.warn(
+            `Could not note that request ${replay.proposalId} was answered: ${String(error)}`,
+          ),
+        );
+    });
+  }
+
+  /**
+   * The route's own guards, before anybody is asked: nobody should be asked to
+   * allow what this caller could never do, nor read its name in the question.
+   */
+  private async askTheRouteFirst(context: ExecutionContext): Promise<void> {
+    if (!this.modules) return;
+    const guards = [context.getClass(), context.getHandler()].flatMap(
+      (target) =>
+        (Reflect.getMetadata(GUARDS_METADATA, target) ?? []) as unknown[],
+    );
+    for (const guard of guards) {
+      const instance =
+        typeof guard === 'function'
+          ? this.modules.get<CanActivate>(guard as Type<CanActivate>, {
+              strict: false,
+            })
+          : (guard as CanActivate);
+      const allowed = instance.canActivate(context);
+      const passed = isObservable(allowed)
+        ? await lastValueFrom(allowed)
+        : await allowed;
+      if (!passed) throw new ForbiddenException('Forbidden resource');
     }
   }
 
@@ -179,6 +249,13 @@ export class ActionCycleGuard implements CanActivate {
     if (isDryRun(decl, req.body)) return null;
     if (decl.everyTime?.only && !bodyAsksEveryTime(decl, req.body)) return null;
 
+    const operationKey = operationKeyOf(req.headers as Record<string, unknown>);
+    if (operationKey && operationKey.length > OPERATION_KEY_MAX) {
+      throw new BadRequestException(
+        `The operation key is too long: use at most ${OPERATION_KEY_MAX} characters.`,
+      );
+    }
+
     return {
       decl,
       ownerUserId: user.userId,
@@ -189,14 +266,25 @@ export class ActionCycleGuard implements CanActivate {
       // stored under.
       path: stripApiPrefix(req.path),
       params: req.params as Record<string, unknown>,
+      query: req.query as Record<string, unknown> | undefined,
       body: req.body,
+      operationKey,
+      roles: user.roles,
+      scopes: user.scopes,
     };
   }
 }
 
 type GuardedRequest = Request & {
   user?: AuthenticatedUser;
-} & RequestWithApiKey;
+} & RequestWithApiKey &
+  RequestWithCommand &
+  RequestWithReplay;
+
+function commandOf(context: ExecutionContext): DelegatedCommand | undefined {
+  if (context.getType() !== 'http') return undefined;
+  return requestOf(context)?.[DELEGATED_COMMAND];
+}
 
 function requestOf(context: ExecutionContext): GuardedRequest {
   return context.switchToHttp().getRequest<GuardedRequest>();

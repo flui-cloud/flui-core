@@ -43,6 +43,7 @@ export class SanCertificateController {
     // No estimate: that route lists the certificates that exist.
     consequence:
       'A certificate is requested from the issuing authority for these names.',
+    outcome: { watch: 'san-certificate' },
   })
   @ApiOperation({
     summary:

@@ -85,6 +85,7 @@ export class StackInstanceController {
   @RequirePermission(IAM_PERMISSION.APP_DEPLOY)
   @ActionCycle({
     action: 'PATCH /projects/:projectId/stack-instances/:instanceId',
+    outcome: { watch: 'instance-ready' },
     bind: ['projectId', 'instanceId'],
     sentence:
       'change the versions or the end of temporary instance {instanceId}',
@@ -116,6 +117,7 @@ export class StackInstanceController {
   @RequirePermission(IAM_PERMISSION.APP_DEPLOY)
   @ActionCycle({
     action: 'POST /projects/:projectId/stack-instances/:instanceId/retry',
+    outcome: { watch: 'instance-ready' },
     bind: ['projectId', 'instanceId'],
     sentence: 'try again to prepare temporary instance {instanceId}',
     consequence:
@@ -152,6 +154,7 @@ export class StackInstanceController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stack-instances/:instanceId/data/recreate',
+    outcome: { watch: 'instance-ready' },
     bind: ['projectId', 'instanceId'],
     sentence:
       'make the data of temporary instance {instanceId} again from nothing',
@@ -183,6 +186,7 @@ export class StackInstanceController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stack-instances/:instanceId/data/restore',
+    outcome: { watch: 'instance-ready' },
     bind: ['projectId', 'instanceId'],
     sentence: 'put back the saved data of temporary instance {instanceId}',
     consequence:
@@ -215,6 +219,7 @@ export class StackInstanceController {
   @RequirePermission(IAM_PERMISSION.APP_DEPLOY)
   @ActionCycle({
     action: 'POST /projects/:projectId/stack-instances/:instanceId/sleep',
+    outcome: 'returned',
     bind: ['projectId', 'instanceId'],
     sentence: 'put temporary instance {instanceId} to sleep',
     consequence:
@@ -244,6 +249,7 @@ export class StackInstanceController {
   @RequirePermission(IAM_PERMISSION.APP_DEPLOY)
   @ActionCycle({
     action: 'POST /projects/:projectId/stack-instances/:instanceId/wake',
+    outcome: { watch: 'instance-ready' },
     bind: ['projectId', 'instanceId'],
     sentence: 'wake temporary instance {instanceId}',
     consequence:
@@ -273,6 +279,7 @@ export class StackInstanceController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stack-instances/:instanceId/recreate-from-production/plan',
+    outcome: 'returned',
     bind: ['projectId', 'instanceId'],
     sentence:
       'see what copying real data into temporary instance {instanceId} would be',
@@ -303,6 +310,7 @@ export class StackInstanceController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stack-instances/:instanceId/recreate-from-production',
+    outcome: { watch: 'instance-ready' },
     bind: ['projectId', 'instanceId'],
     sentence:
       'replace the data of temporary instance {instanceId} with the real data of its stack',
@@ -368,6 +376,7 @@ export class StackInstanceController {
   @RequirePermission(IAM_PERMISSION.APP_DELETE)
   @ActionCycle({
     action: 'DELETE /projects/:projectId/stack-instances/:instanceId',
+    outcome: { watch: 'instances-gone' },
     bind: ['projectId', 'instanceId'],
     sentence: 'remove temporary instance {instanceId}',
     consequence:
@@ -407,6 +416,7 @@ export class StackInstanceController {
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stack-instances/:instanceId/abandon',
+    outcome: 'returned',
     bind: ['projectId', 'instanceId'],
     sentence: 'stop waiting for the removal of temporary instance {instanceId}',
     consequence:

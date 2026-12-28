@@ -46,6 +46,7 @@ export class VeleroUninstallController {
     sentence: 'remove Velero from cluster {clusterId}',
     consequence:
       'Its controller, node agent, bucket credentials, cluster-wide binding, resource definitions and namespace are deleted from the cluster. The backups it wrote stay in their destinations, and nothing on the cluster can restore them any more.',
+    outcome: 'operation',
   })
   @ApiOperation({
     summary: 'Remove the retired Velero engine from this cluster',

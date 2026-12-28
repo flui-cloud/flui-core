@@ -45,7 +45,7 @@ export function baselineManifest(
     hostPlanSecret(BASELINE_SECRET, { 'baseline.sh': script }),
     hostPlan(BASELINE_PLAN, MAINTENANCE, {
       concurrency: 1,
-      version: baselineVersion(script, now),
+      version: baselineVersion(script, now, options.chosenAt),
       nodeSelector: {
         matchExpressions: [
           { key: 'kubernetes.io/os', operator: 'In', values: ['linux'] },

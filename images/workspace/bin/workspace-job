@@ -1,0 +1,180 @@
+#!/usr/bin/python3 -I
+"""Runs one occurrence of a scheduled job, once.
+
+  workspace-job start <occurrence> <seconds> <folder>   the command on stdin
+  workspace-job read  <occurrence>
+
+The folder of the occurrence is made before anything runs and stays on the
+person's volume: a second start of the same occurrence, from another copy of
+Flui or after a restart, finds it and runs nothing.
+"""
+import json
+import os
+import re
+import select
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = os.path.join(os.environ["HOME"], ".flui-workspace", "jobs")
+KEEP = 64 * 1024
+
+
+def boot():
+    with open("/proc/1/stat") as f:
+        started = f.read().rsplit(")", 1)[1].split()[19]
+    with open("/proc/sys/kernel/random/boot_id") as f:
+        return f"{f.read().strip()}:{started}:{os.uname().nodename}"
+
+
+def write(folder, name, value):
+    path = os.path.join(folder, name)
+    with open(path + ".new", "w") as f:
+        f.write(value)
+        f.flush()
+        os.fsync(f.fileno())
+    os.rename(path + ".new", path)
+
+
+def read(folder, name):
+    try:
+        with open(os.path.join(folder, name)) as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+def report(folder):
+    if not os.path.isdir(folder):
+        return {"state": "absent"}
+    done = read(folder, "done")
+    if done:
+        return {**json.loads(done), "output": tail(folder)}
+    started = read(folder, "started")
+    if not started:
+        return {"state": "unknown"}
+    was = json.loads(started)
+    alive = was["boot"] == boot() and os.path.exists(f"/proc/{was['pid']}")
+    return {
+        "state": "running" if alive else "interrupted",
+        "startedAt": was["at"],
+        "output": tail(folder),
+    }
+
+
+def tail(folder):
+    try:
+        with open(os.path.join(folder, "output"), "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4096))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def forget_old():
+    limit = time.time() - 14 * 86400
+    for name in os.listdir(ROOT):
+        folder = os.path.join(ROOT, name)
+        if os.path.getmtime(folder) < limit:
+            for f in os.listdir(folder):
+                os.unlink(os.path.join(folder, f))
+            os.rmdir(folder)
+
+
+def run(folder, seconds, where, command):
+    os.setsid()
+    write(
+        folder,
+        "started",
+        json.dumps({"pid": os.getpid(), "boot": boot(), "at": int(time.time())}),
+    )
+    env = {**os.environ, "FLUI_WORKSPACE_JOB": "1"}
+    child = subprocess.Popen(
+        ["bash", "-lc", "ulimit -c 0 -u 2048\n" + command],
+        cwd=where,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    kept = b""
+    timed_out = False
+    begun = time.monotonic()
+    out = child.stdout.fileno()
+    drained = 0
+    # Something it left behind may hold the output open: it is over when it ends.
+    while True:
+        over = child.poll() is not None
+        if not over and time.monotonic() - begun >= seconds:
+            timed_out = True
+            os.killpg(child.pid, signal.SIGKILL)
+            child.wait()
+            over = True
+        if over:
+            drained = drained or time.monotonic() + 1
+        ready, _, _ = select.select([out], [], [], 0 if over else 1)
+        chunk = os.read(out, 65536) if ready else b""
+        if chunk:
+            kept = (kept + chunk)[-KEEP:]
+            with open(os.path.join(folder, "output"), "wb") as f:
+                f.write(kept)
+        if over and (not chunk or time.monotonic() > drained):
+            break
+        if ready and not chunk:
+            time.sleep(0.2)
+    code = child.returncode
+    write(
+        folder,
+        "done",
+        json.dumps(
+            {
+                "state": "done",
+                "code": code,
+                "timedOut": timed_out,
+                "finishedAt": int(time.time()),
+            }
+        ),
+    )
+
+
+def main():
+    what, occurrence = sys.argv[1], sys.argv[2]
+    if not re.fullmatch(r"[0-9a-f-]{8,64}", occurrence):
+        sys.exit("Not an occurrence")
+    folder = os.path.join(ROOT, occurrence)
+    if what == "start":
+        seconds, where = int(sys.argv[3]), sys.argv[4]
+        command = sys.stdin.read()
+        os.makedirs(ROOT, exist_ok=True)
+        forget_old()
+        try:
+            os.mkdir(folder)
+        except FileExistsError:
+            print(json.dumps({**report(folder), "again": True}))
+            return
+        if not os.path.isdir(where):
+            write(folder, "done", json.dumps({"state": "done", "code": 127, "timedOut": False, "finishedAt": int(time.time())}))
+            with open(os.path.join(folder, "output"), "w") as f:
+                f.write("The folder is not there any more.")
+            print(json.dumps(report(folder)))
+            return
+        sys.stdout.flush()
+        if os.fork() == 0:
+            null = os.open(os.devnull, os.O_RDWR)
+            for fd in (0, 1, 2):
+                os.dup2(null, fd)
+            try:
+                run(folder, seconds, where, command)
+            finally:
+                os._exit(0)
+        for _ in range(50):
+            if read(folder, "started"):
+                break
+            time.sleep(0.1)
+    print(json.dumps(report(folder)))
+
+
+main()

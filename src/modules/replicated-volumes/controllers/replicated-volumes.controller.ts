@@ -48,6 +48,7 @@ export class ReplicatedVolumesController {
     sentence: 'enable replicated volumes on cluster {id}',
     consequence:
       'A node in each of two locations sets aside disk space for copies of replicated volumes and the volume engine is installed on the cluster. Existing volumes do not change; only volumes created later with `replicated: true` are copied.',
+    outcome: 'operation',
   })
   @ApiOperation({
     summary: 'Enable replicated volumes on a cluster',

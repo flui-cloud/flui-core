@@ -34,7 +34,7 @@ export interface ReleaseManifest {
 }
 
 export const RELEASE: ReleaseManifest = {
-  version: '0.16.0-rc.32',
+  version: '0.17.0-rc.4',
   // A commit ref, not a tag: the manifests pinned by digest, nodes kept patched
   // with pods off the metadata service, the updated platform components,
   // cert-manager with its DNS webhooks in a module the platform update runs on
@@ -42,15 +42,16 @@ export const RELEASE: ReleaseManifest = {
   // every node counted with alerts on them, K3s started with memory and
   // threads kept for the system and itself, the node status in a folder
   // node_exporter can read on own servers, and an alert on a node that keeps
-  // failing image downloads, and a final marker the CLI waits for before it
-  // calls an installation ready.
-  bootstrapRef: '102affe',
+  // failing image downloads, a final marker the CLI waits for before it calls
+  // an installation ready, new servers that keep their pods apart over IPv6 from
+  // the first boot, and a sign-in page where nobody can register on their own.
+  bootstrapRef: '8b2b34c',
   images: {
     // Release tags: the tag build is what makes an image exist under the
-    // release's own name. Both repositories are tagged `v0.16.0-rc.32`, so a
+    // release's own name. Both repositories are tagged `v0.17.0-rc.4`, so a
     // rollout never waits on a pull that cannot succeed.
-    fluiApi: '0.16.0-rc.32',
-    fluiWeb: '0.16.0-rc.32',
+    fluiApi: '0.17.0-rc.4',
+    fluiWeb: '0.17.0-rc.4',
     // Pinned by its own version, not the platform's: 0.8.x is the sign-in
     // relay that asks the API and serves the trial notice page, which this
     // API's gateway and sandbox installs expect.

@@ -10,7 +10,7 @@ import {
   argsDigest,
   bindingOf,
 } from '../../action-cycle/action-cycle.core';
-import { ActionProposalEntity } from '../../action-cycle/entities/action-proposal.entity';
+import { buildCycle } from '../../action-cycle/testing/cycle.harness-spec';
 
 /**
  * **Every act this product already calls destructive goes through the action
@@ -23,8 +23,7 @@ import { ActionProposalEntity } from '../../action-cycle/entities/action-proposa
  * this assertion — and a second hand-kept list of "what counts as destroying
  * something" never comes into existence.
  *
- * The cut is deliberately narrower than "writes": restarting, starting,
- * scaling and installing are not here, and the last block below pins their
+ * The cut is deliberately narrower than "writes": installing is not here, and the last block below pins their
  * absence — together with what a later round moved in by name — so that
  * widening the cut has to be a decision somebody takes out loud.
  */
@@ -212,29 +211,43 @@ describe('an approval is about one resource, and binding is what makes it so', (
     );
   });
 
-  it('spends an unbound "allow once" on an application it was never about', async () => {
-    const { service, proposals } = cycle();
+  it('never spends an approval on another application, even unbound', async () => {
+    const { service, proposals, executor, ran } = buildCycle();
     const decl: ActionCycleDecl = {
-      action: shape,
-      sentence: 'remove an application and the data it holds',
+      action: 'POST /applications/:id/deploy',
+      sentence: 'deploy an application',
+      outcome: 'returned',
     };
     const raised = await refusal(service, decl, A);
-    await service.decideProposal(raised, 'owner', PROPOSAL_DECISION.ONCE);
+    await service.decideProposal(
+      raised,
+      { userId: 'owner' },
+      PROPOSAL_DECISION.ONCE,
+    );
+    await executor.idle();
 
-    // Same declaration, a different application, and no refusal at all.
-    await expect(service.authorize(attempt(decl, B))).resolves.toBeDefined();
-    expect(proposals.rows).toHaveLength(1);
+    await expect(service.authorize(attempt(decl, B))).rejects.toMatchObject({
+      response: { code: ACTION_PROPOSAL_CODE },
+    });
+    expect(proposals.rows).toHaveLength(2);
+    expect(ran.map((r) => r.args.params)).toEqual([A]);
   });
 
   it('raises a second question for the second application when bound', async () => {
-    const { service, proposals } = cycle();
+    const { service, proposals } = buildCycle();
     const decl: ActionCycleDecl = {
       action: shape,
       bind: ['id'],
       sentence: 'remove application {id} and the data it holds',
+      outcome: 'returned',
     };
     const raised = await refusal(service, decl, A);
-    await service.decideProposal(raised, 'owner', PROPOSAL_DECISION.ONCE);
+    await service.decideProposal(
+      raised,
+      { userId: 'owner' },
+      PROPOSAL_DECISION.ONCE,
+      { confirmName: A.id },
+    );
 
     await expect(service.authorize(attempt(decl, B))).rejects.toMatchObject({
       response: { code: ACTION_PROPOSAL_CODE },
@@ -264,17 +277,29 @@ describe('the declarations this round shipped, against the same machinery', () =
  * a later one moved eleven more by name — stopping an application, connecting a
  * repository, setting a gateway policy, pausing a backup policy, starting a
  * database or a full migration, cutting one over and administering access.
- * What is still outside is what neither round took: restarting, starting,
- * scaling, installing, creating or firing a schedule, adding a gateway route,
+ * What is still outside is what no round took: installing, creating or firing a schedule, adding a gateway route,
  * running a backup and starting an application migration all still reach a
  * person only through the surface they were called from. Pinned so that
  * widening the cut is a decision, never a drift.
  */
-describe('and only the destructive ones', () => {
+describe('what changes a running application waits too', () => {
   it.each([
     'app_restart',
-    'app_scale',
     'app_start',
+    'app_stop',
+    'app_scale',
+    'app_autoscale',
+    'app_rollback',
+  ])('%s is inside the cycle', (name) => {
+    const routes = ALL_TOOLS.find((t) => t.name === name)?.routes ?? [];
+    const writes = routes.filter((route) => !route.startsWith('GET '));
+    expect(writes.length).toBeGreaterThan(0);
+    expect(writes.filter((route) => !CYCLED.has(route))).toEqual([]);
+  });
+});
+
+describe('and only the destructive ones', () => {
+  it.each([
     'app_install',
     'schedule_create',
     'schedule_trigger',
@@ -297,69 +322,6 @@ describe('and only the destructive ones', () => {
     }
   });
 });
-
-// ── Enough of a repository to run the cycle against ──────────────────
-
-class Rows<T extends { id?: string }> {
-  rows: T[] = [];
-  private seq = 0;
-
-  create(partial: Partial<T>): T {
-    return { ...partial } as T;
-  }
-
-  save(entity: T): Promise<T> {
-    const row = entity as Record<string, unknown>;
-    if (!row.id) {
-      row.id = `row-${++this.seq}`;
-      row.createdAt = new Date();
-      this.rows.push(row as T);
-    }
-    return Promise.resolve(row as T);
-  }
-
-  find(): Promise<T[]> {
-    return Promise.resolve([]);
-  }
-
-  findOne(options: { where: Record<string, unknown> }): Promise<T | null> {
-    const hit = this.rows.filter((row) =>
-      Object.entries(options.where).every(
-        ([key, value]) => (row as Record<string, unknown>)[key] === value,
-      ),
-    );
-    return Promise.resolve(hit.length ? hit[hit.length - 1] : null);
-  }
-
-  update(
-    criteria: Record<string, unknown> | string,
-    patch: Partial<T>,
-  ): Promise<{ affected: number }> {
-    const where =
-      typeof criteria === 'string' ? { id: criteria } : (criteria ?? {});
-    const hits = this.rows.filter((row) =>
-      Object.entries(where).every(
-        ([key, value]) => (row as Record<string, unknown>)[key] === value,
-      ),
-    );
-    for (const row of hits) Object.assign(row as object, patch);
-    return Promise.resolve({ affected: hits.length });
-  }
-}
-
-function cycle(): {
-  service: ActionCycleService;
-  proposals: Rows<ActionProposalEntity>;
-} {
-  const proposals = new Rows<ActionProposalEntity>();
-  const service = new ActionCycleService(
-    proposals as never,
-    new Rows() as never,
-    new Rows() as never,
-    { get: () => 'https://console.test' } as never,
-  );
-  return { service, proposals };
-}
 
 function attempt(decl: ActionCycleDecl, params: Record<string, string>) {
   return {

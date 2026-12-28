@@ -128,6 +128,7 @@ export class AppMigrationController {
     sentence: 'cut application migration {id} over to the destination cluster',
     consequence:
       'The application is served from the destination cluster and its name is repointed there. With the bridge, the source cluster forwards the clients that still resolve it and its workload stops; without it, the source workload stops taking traffic as DNS caches expire.',
+    outcome: 'migration',
   })
   @ApiOperation({
     summary: 'Fire the cutover of a READY manual migration (rebind + DNS flip)',
@@ -149,6 +150,7 @@ export class AppMigrationController {
       'away from — it does not come back',
     consequence:
       'An open bridge is closed first: clients still resolving the old cluster stop being forwarded. The source workload and its routes are removed.',
+    outcome: 'migration',
   })
   @ApiOperation({
     summary:
@@ -176,6 +178,7 @@ export class AppMigrationController {
     sentence:
       'abort application migration {id}, and tear down the destination ' +
       'workload it had already built',
+    outcome: 'migration',
   })
   @ApiOperation({
     summary:

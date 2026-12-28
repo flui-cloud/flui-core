@@ -49,6 +49,7 @@ export class StackForkPreviewsController {
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/previews/forks/plan',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence:
       'see what it would mean to run pull requests of other repositories for stack {stackId}',
@@ -78,6 +79,7 @@ export class StackForkPreviewsController {
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ActionCycle({
     action: 'PUT /projects/:projectId/stacks/:stackId/previews/forks',
+    outcome: 'returned',
     bind: ['projectId', 'stackId', 'clusterId'],
     sentence:
       'let pull requests of other repositories run for stack {stackId}, on cluster {clusterId}',
@@ -109,6 +111,7 @@ export class StackForkPreviewsController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'DELETE /projects/:projectId/stacks/:stackId/previews/forks',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence:
       'stop running pull requests of other repositories for stack {stackId}',

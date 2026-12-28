@@ -74,6 +74,7 @@ export class AskingPersonService {
     if (
       !key ||
       key.revoked ||
+      key.pausedAt ||
       key.userId !== by ||
       (key.expiresAt && key.expiresAt <= new Date())
     ) {

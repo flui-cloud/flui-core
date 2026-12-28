@@ -14,6 +14,8 @@ import { RegistryStorageEntity } from './entities/registry-storage.entity';
 import { RegistrySettingEntity } from './entities/registry-setting.entity';
 import { RegistryModeService } from './services/registry-mode.service';
 import { RegistrySettingService } from './services/registry-setting.service';
+import { REGISTRY_PROBE } from '../action-cycle/commands/outcome-probe';
+import { RegistryReadyProbe } from './registry.outcome';
 import { RegistryModeController } from './controllers/registry-mode.controller';
 import { StorageModule } from '../storage/storage.module';
 import { RegistryStorageService } from './services/registry-storage.service';
@@ -80,6 +82,8 @@ import { PrometheusQueryService } from '../observability/services/prometheus-que
     RegistryStorageService,
     RegistrySettingService,
     RegistryModeService,
+    RegistryReadyProbe,
+    { provide: REGISTRY_PROBE, useExisting: RegistryReadyProbe },
     ScalewayRegistryStorageProvisioner,
     RegistryUsageService,
     RegistryTrafficService,

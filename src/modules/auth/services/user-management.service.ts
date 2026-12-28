@@ -29,6 +29,7 @@ import {
   SandboxSlotGate,
 } from '../../sandbox/gate/sandbox-slot-gate';
 import { accessGrantsChanged } from '../../iam/services/access-grants-changed';
+import { LiveSocketsService } from '../web-session/live-sockets.service';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -47,6 +48,7 @@ export class UserManagementService {
     private readonly groups: Repository<IamGroupEntity>,
     private readonly apiKeys: ApiKeyService,
     private readonly inviteMail: InviteMailService,
+    private readonly open: LiveSocketsService,
     @Optional()
     @Inject(SANDBOX_SLOT_GATE)
     private readonly sandboxGate?: SandboxSlotGate,
@@ -79,6 +81,7 @@ export class UserManagementService {
       { id: local.id },
       { blockedAt: new Date(), blockedReason: reason?.trim() || null },
     );
+    await this.open.signOutEverywhere(local.id, 'blocked');
     if (local.oidcSub) await this.directory.setActive(local.oidcSub, false);
     await this.sandboxGate?.releaseAreaOf(local.id);
     return this.findLocal(local.id);
@@ -95,10 +98,14 @@ export class UserManagementService {
   }
 
   /** By local id or by identity-provider id, whichever the caller holds. */
-  private async findLocal(id: string): Promise<UserEntity> {
-    const local = await this.userRepo.findOne({
+  private localOf(id: string): Promise<UserEntity | null> {
+    return this.userRepo.findOne({
       where: [{ oidcSub: id }, ...(UUID.test(id) ? [{ id }] : [])],
     });
+  }
+
+  private async findLocal(id: string): Promise<UserEntity> {
+    const local = await this.localOf(id);
     if (!local) throw new NotFoundException(`User ${id} not found`);
     return local;
   }
@@ -253,6 +260,7 @@ export class UserManagementService {
     });
     if (!local) return;
 
+    await this.open.signOutEverywhere(local.id, 'deleted');
     const revoked = await this.apiKeys.revokeAllForUser(local.id);
     const bindingCount = await this.detachRoleBindings(local);
     const groups = await this.groups.find();
@@ -295,9 +303,11 @@ export class UserManagementService {
       );
     }
     await this.directory.setRole(id, role);
+    const local = await this.localOf(id);
+    if (local) this.open.closePerson(local.id);
   }
 
-  resetPassword(
+  async resetPassword(
     id: string,
     sendInvite: boolean,
   ): Promise<{
@@ -305,7 +315,10 @@ export class UserManagementService {
     inviteLink?: string;
     inviteCode?: string;
   }> {
-    return this.directory.resetPassword(id, sendInvite);
+    const reset = await this.directory.resetPassword(id, sendInvite);
+    const local = await this.localOf(id);
+    if (local) await this.open.signOutEverywhere(local.id, 'password-reset');
+    return reset;
   }
 
   /**

@@ -110,11 +110,11 @@ export class WorkloadNamespaceService {
       await this.refuseForeignSpace(kubeconfig, namespace, holder);
     }
     if (current && clusterId && !isSystemNamespace(current)) {
-      await this.egress.applyTo(
+      await this.egress.applyByLabels(
         kubeconfig,
         clusterId,
         namespace,
-        current[SANDBOX_LABEL] === 'true',
+        current,
       );
     }
     if (!current || current[SANDBOX_LABEL] === 'true') {

@@ -29,6 +29,7 @@ import {
 } from '../../iam/interfaces/policy-engine.interface';
 import { principalOf } from '../../iam/interfaces/iam.types';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import { updateOperationOf } from '../platform-update.outcome';
 import { PlatformUpdatesService } from '../services/platform-updates.service';
 import {
   DeclaredImageOutcome,
@@ -213,6 +214,7 @@ export class PlatformUpdatesController {
     sentence: 'resume the stopped platform update {id}',
     consequence:
       'The update carries on from the phase and cluster it stopped at; nothing done before is repeated or undone.',
+    outcome: { operation: updateOperationOf },
   })
   @ApiOperation({
     summary: 'Resume a planned update that stopped',
@@ -241,6 +243,7 @@ export class PlatformUpdatesController {
     clause: targetVersionClause,
     consequence:
       'The control plane is replaced and applies database migrations a rollback does not undo; the API is unavailable while it restarts.',
+    outcome: { operation: updateOperationOf },
   })
   @ApiOperation({
     summary: 'Apply a platform release',

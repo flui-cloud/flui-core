@@ -129,6 +129,8 @@ function knowledgeCap(endpoint: InferenceEndpoint): KnowledgeCap | undefined {
  */
 export type AgentRunContext = McpToolContext & {
   asPerson?: McpApiCaller;
+  /** What the person typed to allow removing something, by tool call. */
+  typedNames?: Record<string, string>;
   /**
    * The compact, audit-safe shape of this turn's Semantic Surface (spec Annex
    * A.4, item 5) — never the full snapshot. Named apart from `surface` on
@@ -234,6 +236,7 @@ export class AssistantAgentService {
       principalFromUser(user),
     );
     const ctx = this.buildContext(user, credential, isSandbox, actor, surface);
+    ctx.typedNames = dto.typedNames;
     const approved = new Set(dto.approvedToolCallIds ?? []);
     const conversation: ChatCompletionMessage[] = dto.messages
       .filter((m) => m.role !== 'system')

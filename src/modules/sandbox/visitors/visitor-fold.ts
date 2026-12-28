@@ -4,6 +4,7 @@ import { ApiKeyEntity } from '../../auth/entities/api-key.entity';
 import { IamRoleBindingEntity } from '../../iam/entities/iam-role-binding.entity';
 import { InferenceUsageEventEntity } from '../../inference/entities/inference-usage-event.entity';
 import { ActionProposalEntity } from '../../action-cycle/entities/action-proposal.entity';
+import { AgentCommandEntity } from '../../action-cycle/entities/agent-command.entity';
 import { AgentConcessionEntity } from '../../action-cycle/entities/agent-concession.entity';
 import { SandboxGuestEnrolment } from '../gate/sandbox-guest-enrolment';
 import { SandboxVisitorEntity } from '../entities/sandbox-visitor.entity';
@@ -87,6 +88,9 @@ export async function foldVisitorInto(
     .update({ userId: from }, { userId: targetUserId });
   await m
     .getRepository(ActionProposalEntity)
+    .update({ ownerUserId: from }, { ownerUserId: targetUserId });
+  await m
+    .getRepository(AgentCommandEntity)
     .update({ ownerUserId: from }, { ownerUserId: targetUserId });
   await m
     .getRepository(AgentConcessionEntity)

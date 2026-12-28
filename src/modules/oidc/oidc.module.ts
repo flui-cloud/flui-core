@@ -8,6 +8,7 @@ import { OidcLoginTextsClient } from './services/oidc-login-texts.client';
 import { OidcIdentityDirectory } from './services/oidc-identity-directory.service';
 import { OidcVisitorLoginClient } from './services/oidc-visitor-login.client';
 import { OidcVisitorUpgradeClient } from './services/oidc-visitor-upgrade.client';
+import { OidcSecondFactors } from './services/oidc-second-factors.service';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
 import { UserEntity } from '../auth/entities/user.entity';
 
@@ -24,6 +25,7 @@ import { UserEntity } from '../auth/entities/user.entity';
     OidcIdentityDirectory,
     OidcVisitorLoginClient,
     OidcVisitorUpgradeClient,
+    OidcSecondFactors,
   ],
   exports: [
     OidcProviderAdminClient,

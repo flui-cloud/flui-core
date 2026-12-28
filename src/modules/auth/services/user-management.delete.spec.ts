@@ -72,6 +72,7 @@ describe('deleting a person, and what Flui still knew about them', () => {
       revokeAllForUser: jest.fn().mockResolvedValue(3),
     } as unknown as jest.Mocked<Pick<ApiKeyService, 'revokeAllForUser'>>;
 
+    const open = { signOutEverywhere: jest.fn(), closePerson: jest.fn() };
     const service = new UserManagementService(
       directory as unknown as IIdentityDirectory,
       userRepo,
@@ -79,9 +80,19 @@ describe('deleting a person, and what Flui still knew about them', () => {
       groups as never,
       apiKeys as never,
       {} as InviteMailService,
+      open as never,
     );
-    return { service, directory, userRepo, bindings, groups, apiKeys };
+    return { service, directory, userRepo, bindings, groups, apiKeys, open };
   }
+
+  it('signs every browser of the person out', async () => {
+    const { service, open } = build();
+    await service.deleteUser('target-oidc-sub', CALLER);
+    expect(open.signOutEverywhere).toHaveBeenCalledWith(
+      'local-uuid',
+      'deleted',
+    );
+  });
 
   it('revokes the keys instead of deleting them', async () => {
     const { service, apiKeys } = build();

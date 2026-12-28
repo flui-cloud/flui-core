@@ -47,6 +47,7 @@ export class OidcBootstrapSeeder implements OnApplicationBootstrap {
       this.logger.debug(`OIDC_AUDIENCE already set — skipping OIDC bootstrap`);
       await this.ensureCliApp();
       await this.reconcileProjectRoles();
+      await this.reconcileDashboardSignIn();
       await this.reconcileBranding();
       return;
     }
@@ -102,6 +103,17 @@ export class OidcBootstrapSeeder implements OnApplicationBootstrap {
       this.logger.warn(
         `Could not reconcile provider project roles: ${message}`,
       );
+    }
+  }
+
+  private async reconcileDashboardSignIn(): Promise<void> {
+    try {
+      if (await this.oidcBootstrapService.reconcileDashboardSignIn()) {
+        this.logger.log('Dashboard sign-in can now be renewed by the API');
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`Could not update the dashboard sign-in: ${message}`);
     }
   }
 

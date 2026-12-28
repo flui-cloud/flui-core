@@ -80,6 +80,7 @@ export class AppMessagingController {
     sentence: 'delete queue {name} of application {id}, with its messages',
     consequence:
       'The queue, its dead letters and every message in them are gone; the application’s other queues are unaffected.',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: 'Delete a queue and its dead letters, with every message in them',

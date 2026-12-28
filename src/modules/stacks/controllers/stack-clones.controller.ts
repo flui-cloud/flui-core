@@ -68,6 +68,7 @@ export class StackClonesController {
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/clone/plan',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence: 'see what a permanent copy of stack {stackId} would be',
     dryRun: () => true,
@@ -101,6 +102,7 @@ export class StackClonesController {
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/clone',
+    outcome: { watch: 'copy-made' },
     bind: ['projectId', 'stackId'],
     sentence: 'make permanent copies of stack {stackId}',
     clause: cloneClause,
@@ -137,6 +139,7 @@ export class StackClonesController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stacks/:stackId/clone/from-production/plan',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence:
       'see what a permanent copy of stack {stackId} with its real data would be',
@@ -170,6 +173,7 @@ export class StackClonesController {
   @RequirePermission(IAM_PERMISSION.DATA_COPY)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/clone/from-production',
+    outcome: { watch: 'copy-made' },
     bind: ['projectId', 'stackId'],
     sentence: 'make a permanent copy of stack {stackId} with its real data',
     clause: cloneWithDataClause,
@@ -229,6 +233,7 @@ export class StackClonesController {
   @RequirePermission(IAM_PERMISSION.APP_DEPLOY)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/cloning/retry',
+    outcome: { watch: 'copy-made' },
     bind: ['projectId', 'stackId'],
     sentence: 'go on making stack {stackId}, a permanent copy that stopped',
     consequence: 'What stopped is started again, on the data the copy has now.',
@@ -270,6 +275,7 @@ export class StackClonesController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stacks/:stackId/cloning/retry-from-production/plan',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence:
       'see what copying the real data of the original again into stack {stackId} would be',
@@ -314,6 +320,7 @@ export class StackClonesController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stacks/:stackId/cloning/retry-from-production',
+    outcome: { watch: 'copy-made' },
     bind: ['projectId', 'stackId'],
     sentence:
       'copy the real data of the original again into stack {stackId}, a permanent copy that stopped',
@@ -357,6 +364,7 @@ export class StackClonesController {
   @RequirePermission(IAM_PERMISSION.APP_DELETE)
   @ActionCycle({
     action: 'DELETE /projects/:projectId/stacks/:stackId/cloning',
+    outcome: { watch: 'copy-gone' },
     bind: ['projectId', 'stackId'],
     sentence: 'give up stack {stackId}, a permanent copy not finished yet',
     consequence:

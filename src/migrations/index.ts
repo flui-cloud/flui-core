@@ -150,6 +150,13 @@ import { RestoredInstalls1790000000093 } from './1790000000093-RestoredInstalls'
 import { CloneRealData1790000000094 } from './1790000000094-CloneRealData';
 import { PreviewClosedAt1790000000095 } from './1790000000095-PreviewClosedAt';
 import { InstanceSettings1790000000096 } from './1790000000096-InstanceSettings';
+import { AgentCommands1790000000100 } from './1790000000100-AgentCommands';
+import { WebSessions1790000000101 } from './1790000000101-WebSessions';
+import { AssistantConversations1790000000102 } from './1790000000102-AssistantConversations';
+import { Inbox1790000000103 } from './1790000000103-Inbox';
+import { PushDevices1790000000104 } from './1790000000104-PushDevices';
+import { Operators1790000000105 } from './1790000000105-Operators';
+import { Workspaces1790000000106 } from './1790000000106-Workspaces';
 
 // Explicit array, not a dist glob: nest build webpack-bundles to one file,
 // so a `dist/migrations/*.js` glob resolves to nothing at runtime.
@@ -307,4 +314,11 @@ export const migrations = [
   CloneRealData1790000000094,
   PreviewClosedAt1790000000095,
   InstanceSettings1790000000096,
+  AgentCommands1790000000100,
+  WebSessions1790000000101,
+  AssistantConversations1790000000102,
+  Inbox1790000000103,
+  PushDevices1790000000104,
+  Operators1790000000105,
+  Workspaces1790000000106,
 ];

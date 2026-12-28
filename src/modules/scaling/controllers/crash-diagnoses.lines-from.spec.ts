@@ -24,7 +24,9 @@ describe('a crash of a database that held data as it is in the original', () => 
     const { controller, findByApplication } = at(FROM, '2026-01-01T00:00:00Z');
     await expect(controller.getOne('app-1', 'd')).rejects.toThrow('not found');
     await expect(controller.dismiss('app-1', 'd')).rejects.toThrow('not found');
-    await expect(controller.apply('app-1', 'd')).rejects.toThrow('not found');
+    await expect(
+      controller.apply('app-1', 'd', { headers: {} } as never),
+    ).rejects.toThrow('not found');
     await controller.list('app-1');
     expect(findByApplication).toHaveBeenCalledWith(
       'app-1',

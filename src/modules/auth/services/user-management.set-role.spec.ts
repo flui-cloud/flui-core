@@ -73,6 +73,7 @@ describe('UserManagementService.setRole', () => {
     const userRepo = {
       findOne: jest.fn().mockResolvedValue(caller),
     } as unknown as Repository<UserEntity>;
+    const open = { signOutEverywhere: jest.fn(), closePerson: jest.fn() };
     const service = new UserManagementService(
       directory as unknown as IIdentityDirectory,
       userRepo,
@@ -80,6 +81,7 @@ describe('UserManagementService.setRole', () => {
       {} as never,
       {} as never,
       {} as InviteMailService,
+      open as never,
     );
     return { service, directory };
   }

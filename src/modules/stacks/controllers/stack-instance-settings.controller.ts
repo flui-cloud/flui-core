@@ -42,6 +42,7 @@ export class StackInstanceSettingsController {
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ActionCycle({
     action: 'PUT /stack-instance-settings',
+    outcome: 'returned',
     sentence: 'change the limits of temporary instances',
     consequence:
       'They apply to the instances asked for from now on, in every project. Those there are keep what they were made with, except the hours after which one falls asleep, which count for them too.',

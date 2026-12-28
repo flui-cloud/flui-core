@@ -190,3 +190,19 @@ export function isIsolated(
     servers.every((name) => samples[name] === ISOLATION_STATE.closed)
   );
 }
+
+export type IsolationAnswer = 'on' | 'off' | 'unknown';
+
+/** 'unknown' while a server has not reported and none says it is open. */
+export function isolationOf(
+  servers: string[],
+  samples: Record<string, number>,
+): IsolationAnswer {
+  if (isIsolated(servers, samples)) return 'on';
+  return servers.some(
+    (name) =>
+      samples[name] !== undefined && samples[name] !== ISOLATION_STATE.closed,
+  )
+    ? 'off'
+    : 'unknown';
+}

@@ -102,6 +102,7 @@ export class FullMigrationController {
     clause: fullMigrationClause,
     consequence:
       'A second copy of both is built on the destination and kept in step with the live one, taking capacity there. Unless the request asked for a manual cutover, the migration then finishes by itself: application and database are served from the destination cluster and the source stops taking traffic, without asking again.',
+    outcome: 'migration',
   })
   @ApiOperation({
     summary: 'Migrate a live app together with its managed Postgres',
@@ -147,6 +148,7 @@ export class FullMigrationController {
       'cut migration {id} over to its destination, application and database together',
     consequence:
       'Both are served from the destination cluster from that moment, and the source keeps its data but stops taking traffic.',
+    outcome: 'migration',
   })
   @ApiOperation({ summary: 'Fire the joint cutover of a READY full-migration' })
   async cutover(
@@ -170,6 +172,7 @@ export class FullMigrationController {
       'moved away from — they do not come back',
     consequence:
       'An open bridge is closed first: clients still resolving the old cluster stop being forwarded. The source application workload and its routes are removed.',
+    outcome: 'migration',
   })
   @ApiOperation({
     summary:
@@ -195,6 +198,7 @@ export class FullMigrationController {
     sentence:
       'abort migration {id}, and tear down the destination application ' +
       'and database it had already built',
+    outcome: 'migration',
   })
   @ApiOperation({ summary: 'Abort a pre-cutover full-migration (both legs)' })
   async abort(@Req() req: Request, @Param('id') id: string) {

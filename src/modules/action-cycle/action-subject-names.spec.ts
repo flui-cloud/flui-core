@@ -1,4 +1,4 @@
-import { ActionSubjectNames } from './action-subject-names';
+import { ActionSubjectNames, withNameOf } from './action-subject-names';
 import { subjectTableOf } from './action-cycle.core';
 import { targetIn } from './copy-target.core';
 
@@ -624,6 +624,37 @@ describe('a request names its subject', () => {
     ).resolves.toBe(false);
     expect(other.query).not.toHaveBeenCalled();
   });
+
+  describe('and a backup by when it was made', () => {
+    const BACKUP = '1b1d3a5e-0c0f-4d0e-9a51-1c8a3f6f0a11';
+    const action = 'DELETE /applications/:id/volume-backups/:backupId';
+    const reading = (backup: object[]) => ({
+      query: jest.fn(async (sql: string) =>
+        sql.includes('backup_artifacts') ? backup : [{ name: 'shop' }],
+      ),
+    });
+
+    it('with the volume it holds', async () => {
+      const names = new ActionSubjectNames(
+        reading([
+          { createdAt: new Date('2026-12-14T03:00:12Z'), volumeName: 'data' },
+        ]) as never,
+      );
+      await expect(
+        names.label(action, { id: ID, backupId: BACKUP }),
+      ).resolves.toEqual({
+        id: 'shop',
+        backupId: 'made on 14 December 2026 at 03:00 UTC (data)',
+      });
+    });
+
+    it('and keeps the id of one that is no longer there', async () => {
+      const names = new ActionSubjectNames(reading([]) as never);
+      await expect(
+        names.label(action, { id: ID, backupId: BACKUP }),
+      ).resolves.toEqual({ id: 'shop', backupId: BACKUP });
+    });
+  });
 });
 
 describe('a request that opens instances to anybody', () => {
@@ -716,5 +747,63 @@ describe('a request that opens instances to anybody', () => {
     await expect(
       broken.alsoTaken(PREVIEWS, on, { create: true }),
     ).rejects.toThrow('Nobody was asked');
+  });
+});
+
+describe('what a yes covers beyond its arguments', () => {
+  const RETRY = 'POST /projects/:projectId/stacks/:stackId/cloning/retry';
+  const on = { projectId: ID, stackId: ID };
+  const reading = (rows: object[]) => {
+    const query = jest.fn(async () => rows);
+    return { query, names: new ActionSubjectNames({ query } as never) };
+  };
+
+  it('is the data of the original, when the copy has come to hold it', async () => {
+    const covered = (held: boolean) =>
+      reading([{ held }]).names.covered(RETRY, on);
+    expect(await covered(true)).toEqual(['real data']);
+    expect(await covered(false)).toEqual([]);
+  });
+
+  it('is what goes with a removal, whatever the order it is read in', async () => {
+    const REMOVES = 'DELETE /applications/:id';
+    const covered = (ids: string[]) => {
+      const query = async (sql: string) =>
+        sql.includes('application_services')
+          ? ids.map((id) => ({ id, name: id, block: 'postgresql' }))
+          : [];
+      return new ActionSubjectNames({ query } as never).covered(REMOVES, {
+        id: ID,
+      });
+    };
+    expect(await covered(['b', 'a'])).toEqual(['a', 'b']);
+    expect(await covered(['a'])).toEqual(['a']);
+  });
+
+  it('is nothing for an action that names all it does, and nothing is read', async () => {
+    const { names, query } = reading([]);
+    expect(
+      await names.covered('POST /applications/:id/deploy', { id: ID }),
+    ).toEqual([]);
+    expect(names.dependsOnWhatIsThere('POST /applications/:id/deploy')).toBe(
+      false,
+    );
+    expect(query).not.toHaveBeenCalled();
+  });
+});
+
+describe('the resource of a request, under its name', () => {
+  const target = { id: ID, name: 'my-api' };
+
+  it('is named whichever parameter of the route carries it', () => {
+    expect(withNameOf(target, { appId: ID, jobId: 'j-1' })).toEqual({
+      appId: 'my-api',
+      jobId: 'j-1',
+    });
+  });
+
+  it('keeps the id when there is no name to give', () => {
+    expect(withNameOf({ id: ID }, { appId: ID })).toEqual({ appId: ID });
+    expect(withNameOf(undefined, { appId: ID })).toEqual({ appId: ID });
   });
 });

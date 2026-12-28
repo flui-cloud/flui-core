@@ -7,6 +7,8 @@ import { SharedInfrastructureModule } from '../shared/shared-infrastructure.modu
 import { EncryptionModule } from '../../shared/encryption/encryption.module';
 import { PlatformComponentsController } from './controllers/platform-components.controller';
 import { PlatformComponentsService } from './services/platform-components.service';
+import { COMPONENT_PROBE } from '../../action-cycle/commands/outcome-probe';
+import { ComponentRestartProbe } from './component-restart.outcome';
 
 @Module({
   imports: [
@@ -15,7 +17,12 @@ import { PlatformComponentsService } from './services/platform-components.servic
     EncryptionModule,
   ],
   controllers: [PlatformComponentsController],
-  providers: [PlatformComponentsService, ClusterAuthzInstallRepository],
+  providers: [
+    PlatformComponentsService,
+    ClusterAuthzInstallRepository,
+    ComponentRestartProbe,
+    { provide: COMPONENT_PROBE, useExisting: ComponentRestartProbe },
+  ],
   exports: [PlatformComponentsService],
 })
 export class PlatformComponentsModule {}

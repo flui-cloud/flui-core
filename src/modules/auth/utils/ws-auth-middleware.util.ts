@@ -15,6 +15,7 @@ export function installWsAuth(
   logger: Logger,
 ): void {
   trackKeySockets(server);
+  wsAuth.watch(server);
   server.use(async (socket: Socket, next: (err?: Error) => void) => {
     try {
       const user = await wsAuth.authenticate(socket);

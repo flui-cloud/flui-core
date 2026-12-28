@@ -1,5 +1,5 @@
 import { ApiKeyService } from './api-key.service';
-import { hashApiKey } from '../utils/api-key-hash.util';
+import { hashApiKey, storedForm } from '../utils/api-key-hash.util';
 import * as sockets from '../utils/key-sockets.util';
 
 function setup(row: Record<string, unknown> | null) {
@@ -122,6 +122,74 @@ describe('how a key limited to temporary instances is stored', () => {
     );
     const free = await make();
     expect(free.entity.keyHash).toBe(hashApiKey(free.plaintext));
+  });
+});
+
+describe('a key that is given a secret for each time it is used', () => {
+  const world = (over: object) => {
+    const kept = { ...row, keyHash: 'none:x', pausedAt: null, ...over };
+    const takes = (hash: { value: string[] } | undefined) =>
+      !hash || hash.value.includes(kept.keyHash);
+    const service = new ApiKeyService({
+      findOne: async ({ where }: { where: Record<string, never> }) => {
+        const open = !('pausedAt' in where) || !kept.pausedAt;
+        return open && takes(where.keyHash) ? { ...kept } : null;
+      },
+      update: async (where: Record<string, never>, to: object) => {
+        if (!takes(where.keyHash)) return { affected: 0 };
+        Object.assign(kept, to);
+        return { affected: 1 };
+      },
+    } as never);
+    return { service, kept };
+  };
+
+  it.each([[true], [null]])(
+    'opens with it, limited to temporary instances or not (%s), and with nothing after',
+    async (temporaryInstancesOnly) => {
+      const { service } = world({ temporaryInstancesOnly });
+      const secret = await service.arm('k1');
+      expect(await service.findValid(secret!)).toMatchObject({
+        temporaryInstancesOnly,
+      });
+      expect(await service.findValidById('k1')).not.toBeNull();
+      await service.disarm('k1', secret!);
+      expect(await service.findValid(secret!)).toBeNull();
+      expect(await service.findValidById('k1')).toBeNull();
+    },
+  );
+
+  it('opens nothing when the limit is set or lifted while it has none', async () => {
+    const digest = storedForm('none:x', true);
+    for (const kept of [
+      { ...row, keyHash: digest, temporaryInstancesOnly: true },
+      { ...row, keyHash: 'none:x', temporaryInstancesOnly: null },
+    ]) {
+      const off = setup(kept);
+      await off.service.updateLimits('k1', 'u1', {
+        temporaryInstancesOnly: !kept.temporaryInstancesOnly,
+      });
+      const [[saved]] = off.save.mock.calls as unknown as [[object]];
+      for (const found of [kept, saved]) {
+        const service = new ApiKeyService({
+          findOne: async () => found,
+        } as never);
+        expect(await service.findValidById('k1')).toBeNull();
+      }
+    }
+  });
+
+  it('is not taken back by the secret of an earlier time', async () => {
+    const { service } = world({});
+    const first = await service.arm('k1');
+    const second = await service.arm('k1');
+    await service.disarm('k1', first!);
+    expect(await service.findValid(second!)).not.toBeNull();
+  });
+
+  it('gets none while what uses it is suspended', async () => {
+    const { service } = world({ pausedAt: new Date() });
+    expect(await service.arm('k1')).toBeNull();
   });
 });
 

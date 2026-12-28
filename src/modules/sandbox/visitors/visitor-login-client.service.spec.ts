@@ -8,7 +8,11 @@ const NOW = new Date('2026-10-13T12:00:00Z');
 const inDays = (n: number) => new Date(NOW.getTime() + n * DAY);
 
 describe('VisitorLoginClientService', () => {
-  const conn = { pat: 'service-pat', host: 'auth.example.test' };
+  const conn = {
+    pat: 'service-pat',
+    host: 'auth.example.test',
+    issuer: 'https://auth.example.test',
+  };
   const build = (
     over: {
       row?: Record<string, unknown> | null;

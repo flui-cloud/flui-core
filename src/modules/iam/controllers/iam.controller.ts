@@ -167,6 +167,7 @@ export class IamController {
     clause: grantClauseOf,
     consequence:
       'Whoever is named gains everything that role carries, everywhere the scope reaches, until the grant is taken back.',
+    outcome: 'returned',
   })
   async createGrant(@Body() dto: CreateGrantDto, @Req() req: Request) {
     const target = { type: dto.principalType, ref: dto.principalRef };
@@ -187,6 +188,7 @@ export class IamController {
     sentence: 'take access grant {id} away from whoever holds it',
     consequence:
       'They stop reaching every application, portal section and permission that grant was carrying for them, immediately.',
+    outcome: 'returned',
   })
   async deleteGrant(@Param('id') id: string, @Req() req: Request) {
     const existing = await this.iam.getGrant(id);

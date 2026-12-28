@@ -1,4 +1,5 @@
-import type { AccountOverview } from './account-client';
+import type { AccountOverview, SignedInBrowser } from './account-client';
+import { tableOf, when } from './alert-history';
 
 const yesNo = (on: boolean): string => (on ? 'on' : 'off');
 
@@ -45,5 +46,18 @@ export function securityInDashboard(what: string): string {
   return (
     `Changes to ${what} are made on the Account page of the dashboard, signed in as yourself. ` +
     'The CLI signs in with an API key, which can read your account and change your name, but not how it signs in.'
+  );
+}
+
+export function browserTable(browsers: SignedInBrowser[]): string {
+  return tableOf(
+    ['ID', 'BROWSER', 'SIGNED IN (UTC)', 'LAST USED (UTC)', 'NOTIFICATIONS'],
+    browsers.map((b) => [
+      b.id,
+      b.device,
+      when(b.createdAt),
+      when(b.lastSeenAt),
+      b.notifications ? 'on' : 'off',
+    ]),
   );
 }

@@ -78,6 +78,7 @@ export class StackInstancesController {
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/instances/plan',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence: 'see what a temporary instance of stack {stackId} would be',
     dryRun: () => true,
@@ -113,6 +114,7 @@ export class StackInstancesController {
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/instances',
+    outcome: { watch: 'instance-ready' },
     bind: ['projectId', 'stackId'],
     sentence: 'make temporary instances of stack {stackId}',
     consequence:
@@ -155,6 +157,7 @@ export class StackInstancesController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stacks/:stackId/instances/from-production/plan',
+    outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence:
       'see what a temporary instance of stack {stackId} with its real data would be',
@@ -194,6 +197,7 @@ export class StackInstancesController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stacks/:stackId/instances/from-production',
+    outcome: { watch: 'instance-ready' },
     bind: ['projectId', 'stackId'],
     sentence: 'make a temporary instance of stack {stackId} with its real data',
     clause: instanceDataClause,

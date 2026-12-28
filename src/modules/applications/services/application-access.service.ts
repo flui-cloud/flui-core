@@ -346,6 +346,31 @@ export class ApplicationAccessService {
     return this.policy.can(access, action, await this.resourceFor(app));
   }
 
+  /** The same question about everything in a project, whoever made it: a permission on one's own things is not enough. */
+  async canInWholeProject(
+    user: AuthenticatedUser,
+    action: string,
+    projectId: string,
+  ): Promise<boolean> {
+    if (
+      ceilingWithholds(user, action) ||
+      applicationAccessWithheld(user, '', projectId) ||
+      instanceCeilingWithholds(user, action)
+    ) {
+      return false;
+    }
+    const project = await this.projects.findOne({
+      where: { id: projectId },
+      select: { id: true, slug: true },
+    });
+    if (!project) return false;
+    const access = await this.policy.resolveAccess(this.principalFrom(user));
+    return (
+      access.isAdmin ||
+      this.policy.can(access, action, { project: project.slug })
+    );
+  }
+
   /** Throw 403 unless the caller may perform `action` on this app. */
   async assertCan(
     user: AuthenticatedUser,

@@ -28,6 +28,7 @@ const POLL_MS = 5000;
 /** Waiting for another Job on the same repository, before giving up. */
 const PEER_WAIT_MS = 30 * 60 * 1000;
 const MAX_CONCURRENT_JOBS = 2;
+const MAX_PERSONAL_JOBS = 2;
 
 export interface KopiaCredentials {
   password: string;
@@ -53,6 +54,8 @@ export interface KopiaSourceVolume {
 export class KopiaVolumeEngineService {
   private readonly logger = new Logger(KopiaVolumeEngineService.name);
   private readonly queue = new KopiaJobQueue(MAX_CONCURRENT_JOBS);
+  /** Volumes of one person: they never take the place of an application's. */
+  private readonly personal = new KopiaJobQueue(MAX_PERSONAL_JOBS);
 
   constructor(
     private readonly k8s: KubernetesService,
@@ -64,8 +67,13 @@ export class KopiaVolumeEngineService {
    * lock keeps every copy to one, closing the gap between checking for a
    * running peer and starting a Job.
    */
-  private serialized<T>(key: string, task: () => Promise<T>): Promise<T> {
-    return this.queue.run(key, () =>
+  private serialized<T>(
+    key: string,
+    task: () => Promise<T>,
+    personal: boolean,
+  ): Promise<T> {
+    const queue = personal ? this.personal : this.queue;
+    return queue.run(key, () =>
       withAdvisoryLockWaiting(this.dataSource, `kopia:${key}`, task),
     );
   }
@@ -102,31 +110,38 @@ export class KopiaVolumeEngineService {
     };
   }): Promise<KopiaSnapshotOutcome> {
     const { job } = args;
-    return this.serialized(args.repositoryKey, async () => {
-      const labels = { ...job.labels, [KOPIA_REPO_LABEL]: args.repositoryKey };
-      await this.waitForPeers(
-        args.kubeconfig,
-        job.namespace,
-        args.repositoryKey,
-      );
-      const manifest = renderKopiaSnapshotJob({ ...job, labels });
-      const log = await this.runJob({
-        kubeconfig: args.kubeconfig,
-        namespace: job.namespace,
-        jobName: job.jobName,
-        labels,
-        credentials: args.credentials,
-        manifest,
-        deadlineSeconds: kopiaJobDeadlineSeconds(job.sizeGb),
-      });
-      const outcome = parseKopiaSnapshotLog(log);
-      if (!outcome.primary?.id) {
-        throw new Error(
-          `The kopia Job ${job.jobName} finished without reporting a snapshot`,
+    return this.serialized(
+      args.repositoryKey,
+      async () => {
+        const labels = {
+          ...job.labels,
+          [KOPIA_REPO_LABEL]: args.repositoryKey,
+        };
+        await this.waitForPeers(
+          args.kubeconfig,
+          job.namespace,
+          args.repositoryKey,
         );
-      }
-      return outcome;
-    });
+        const manifest = renderKopiaSnapshotJob({ ...job, labels });
+        const log = await this.runJob({
+          kubeconfig: args.kubeconfig,
+          namespace: job.namespace,
+          jobName: job.jobName,
+          labels,
+          credentials: args.credentials,
+          manifest,
+          deadlineSeconds: kopiaJobDeadlineSeconds(job.sizeGb),
+        });
+        const outcome = parseKopiaSnapshotLog(log);
+        if (!outcome.primary?.id) {
+          throw new Error(
+            `The kopia Job ${job.jobName} finished without reporting a snapshot`,
+          );
+        }
+        return outcome;
+      },
+      !!job.owner,
+    );
   }
 
   async restore(args: {
@@ -135,27 +150,32 @@ export class KopiaVolumeEngineService {
     credentials: KopiaCredentials;
     job: KopiaRestoreJobInput;
   }): Promise<{ bytes?: number; restoredPaths?: number }> {
-    return this.serialized(`restore:${args.job.targetPvcName}`, async () => {
-      const labels = {
-        ...args.job.labels,
-        [KOPIA_REPO_LABEL]: args.repositoryKey,
-      };
-      const log = await this.runJob({
-        kubeconfig: args.kubeconfig,
-        namespace: args.job.namespace,
-        jobName: args.job.jobName,
-        labels,
-        credentials: args.credentials,
-        manifest: renderKopiaRestoreJob({ ...args.job, labels }),
-        deadlineSeconds: kopiaJobDeadlineSeconds(args.job.sizeGb),
-      });
-      const bytes = /^FLUI_ACTUAL_BYTES=(\d+)$/m.exec(log);
-      const paths = /^FLUI_KOPIA_RESTORED_PATHS=(\d+)$/m.exec(log);
-      return {
-        bytes: bytes ? Number(bytes[1]) : undefined,
-        restoredPaths: paths ? Number(paths[1]) : undefined,
-      };
-    });
+    const target = `restore:${args.job.namespace}/${args.job.targetPvcName}`;
+    return this.serialized(
+      target,
+      async () => {
+        const labels = {
+          ...args.job.labels,
+          [KOPIA_REPO_LABEL]: args.repositoryKey,
+        };
+        const log = await this.runJob({
+          kubeconfig: args.kubeconfig,
+          namespace: args.job.namespace,
+          jobName: args.job.jobName,
+          labels,
+          credentials: args.credentials,
+          manifest: renderKopiaRestoreJob({ ...args.job, labels }),
+          deadlineSeconds: kopiaJobDeadlineSeconds(args.job.sizeGb),
+        });
+        const bytes = /^FLUI_ACTUAL_BYTES=(\d+)$/m.exec(log);
+        const paths = /^FLUI_KOPIA_RESTORED_PATHS=(\d+)$/m.exec(log);
+        return {
+          bytes: bytes ? Number(bytes[1]) : undefined,
+          restoredPaths: paths ? Number(paths[1]) : undefined,
+        };
+      },
+      !!args.job.owner,
+    );
   }
 
   async createVolume(args: {
@@ -280,6 +300,7 @@ export class KopiaVolumeEngineService {
     timeoutSeconds: number,
   ): Promise<boolean> {
     const started = Date.now();
+    let gone = 0;
     while (Date.now() - started < timeoutSeconds * 1000) {
       const job = await this.k8s.getResource(
         kubeconfig,
@@ -287,6 +308,11 @@ export class KopiaVolumeEngineService {
         jobName,
         namespace,
       );
+      // Deleted with its namespace: waiting on would hold a place for hours.
+      gone = job ? 0 : gone + 1;
+      if (gone > 1) {
+        throw new Error(`kopia Job ${namespace}/${jobName} was removed`);
+      }
       if ((job?.status?.succeeded ?? 0) > 0) return true;
       const failed = (job?.status?.conditions ?? []).some(
         (c: any) => c?.type === 'Failed' && c?.status === 'True',

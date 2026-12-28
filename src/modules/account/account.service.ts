@@ -239,6 +239,22 @@ export class AccountService {
     }
   }
 
+  /** Refused without a password: taking away what is added is confirmed with one. */
+  async ownerWithPassword(
+    user: AuthenticatedUser,
+    currentPassword?: string,
+  ): Promise<AccountOwner> {
+    const o = await this.owner(user);
+    const methods = await this.provider('read your sign-in methods', () =>
+      this.client.authMethods(o.conn.pat, o.conn.host, o.sub),
+    );
+    if (!methods.includes('PASSWORD')) throw noPassword();
+    if (currentPassword !== undefined) {
+      await this.confirmPassword(o, currentPassword, methods);
+    }
+    return o;
+  }
+
   /** Confirmed with the current password when the account has one, like removing it. */
   async startTotp(
     user: AuthenticatedUser,
@@ -403,11 +419,7 @@ export class AccountService {
         this.client.authMethods(o.conn.pat, o.conn.host, o.sub),
       ));
     if (!methods.includes('PASSWORD')) {
-      throw new ForbiddenException({
-        code: ACCOUNT_CODES.NO_PASSWORD,
-        message:
-          'This change is confirmed with your password, and your account signs in without one.',
-      });
+      throw noPassword();
     }
     const check = password
       ? await this.provider('check your password', () =>
@@ -429,7 +441,7 @@ export class AccountService {
     }
   }
 
-  private async provider<T>(what: string, run: () => Promise<T>): Promise<T> {
+  async provider<T>(what: string, run: () => Promise<T>): Promise<T> {
     try {
       return await run();
     } catch (error) {
@@ -449,6 +461,14 @@ export class AccountService {
       message: `The identity provider could not ${what}. Try again in a moment.`,
     });
   }
+}
+
+function noPassword(): ForbiddenException {
+  return new ForbiddenException({
+    code: ACCOUNT_CODES.NO_PASSWORD,
+    message:
+      'This change is confirmed with your password, and your account signs in without one.',
+  });
 }
 
 function visitorRefusal(): ForbiddenException {

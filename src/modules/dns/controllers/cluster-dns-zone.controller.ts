@@ -52,6 +52,7 @@ import { InstallationKeys } from '../../iam/decorators/installation-keys.decorat
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { SECTION } from '../../iam/constants/iam-sections';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import { wildcardPublished, publicResolversSet } from '../dns.outcome';
 
 @ApiTags('Cluster DNS Zone')
 @ApiBearerAuth()
@@ -280,6 +281,7 @@ export class ClusterDnsZoneController {
     // which is context and not a price.
     consequence:
       'One record answers for every name under the cluster, including names nothing has claimed yet; a wildcard already pointing elsewhere is left exactly as it is.',
+    outcome: { read: wildcardPublished },
   })
   @ApiOperation({
     summary: 'Publish the record that covers every application on this cluster',
@@ -479,6 +481,7 @@ export class ClusterDnsZoneController {
     // No estimate: that route lists the issuers already configured.
     consequence:
       'Certificates for this zone will be issued through this provider from now on.',
+    outcome: { watch: 'issuer' },
   })
   @ApiOperation({
     summary: 'Create or update cert-manager ClusterIssuers by type',
@@ -674,6 +677,7 @@ export class ClusterDnsZoneController {
       'make cert-manager on cluster {clusterId} check names through public resolvers',
     consequence:
       'cert-manager restarts once, in seconds; certificates already issued keep working. Nothing changes when it already does.',
+    outcome: { read: publicResolversSet },
   })
   @ApiOperation({
     summary: 'Make cert-manager check names through public resolvers',

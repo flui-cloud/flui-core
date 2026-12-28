@@ -21,6 +21,13 @@ import {
 } from '../tools/mcp-tool.util';
 import { ALL_TOOLS } from '../tools/tool-registry';
 import { isOfferedToGuest } from './sandbox-tool-visibility';
+import {
+  OPERATION_KEY_ARG,
+  operationKeyShape,
+  takesOperationKey,
+  withoutOperationKey,
+} from '../tools/operation-key';
+import { CommandCatalogService } from '../../action-cycle/commands/command-catalog.service';
 import { dashboardBaseUrl } from '../../action-cycle/action-cycle.core';
 import { publicApiBaseUrl } from '../../../config/public-urls';
 import { TOOL_RESULTS_ARE_DATA } from '../../assistant/policy';
@@ -34,7 +41,7 @@ export function mcpServerInstructions(instance: {
   return [
     `Flui instance at ${instance.dashboardUrl} (API ${instance.apiUrl}): deploy and operate applications on your own clusters.`,
     'Call `get_started` before anything else.',
-    `Some calls need a person's approval: they return status \`${APPROVAL_REQUIRED_STATUS}\` with a link; give that link to the person exactly as written.`,
+    `Some calls need a person's approval: they return status \`${APPROVAL_REQUIRED_STATUS}\` with a link; give that link to the person exactly as written. Once they approve, Flui does it by itself; read the outcome with \`request_get\`, do not repeat the call.`,
     'What your key can do is answered by `my_permissions`; a tool you lack is asked for with `credential_scope_request`.',
     TOOL_RESULTS_ARE_DATA,
   ].join('\n');
@@ -58,6 +65,7 @@ export class McpServerFactory {
     private readonly api: McpApiClient,
     private readonly config: ConfigService,
     private readonly encryption: EncryptionService,
+    private readonly catalog: CommandCatalogService,
   ) {}
 
   /**
@@ -153,6 +161,7 @@ export class McpServerFactory {
       apiUrl,
     };
 
+    const approved = new Set(this.catalog.actions());
     for (const def of ALL_TOOLS) {
       // A tool this principal can never execute is not advertised at all: listing it
       // costs the agent context, invites a plan built around it, and pays back only a
@@ -164,13 +173,29 @@ export class McpServerFactory {
       // than a refusal.
       if (isSandbox && !isOfferedToGuest(def)) continue;
 
+      const named = takesOperationKey(def, approved);
       server.registerTool(
         def.name,
         {
           description: def.description,
-          inputSchema: toolInputSchema(def.inputSchema),
+          inputSchema: toolInputSchema(
+            named
+              ? { ...def.inputSchema, ...operationKeyShape }
+              : def.inputSchema,
+          ),
         },
-        (args, sdkCtx) => runTool(ctx, def, args, sdkCtx),
+        (args, sdkCtx) => {
+          if (!named) return runTool(ctx, def, args, sdkCtx);
+          const key = (args as Record<string, unknown>)[OPERATION_KEY_ARG];
+          return runTool(
+            typeof key === 'string'
+              ? { ...ctx, api: this.api.for(credential, 'mcp', key) }
+              : ctx,
+            def,
+            withoutOperationKey(args),
+            sdkCtx,
+          );
+        },
       );
     }
 

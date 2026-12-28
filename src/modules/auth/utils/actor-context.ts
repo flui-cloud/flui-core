@@ -53,7 +53,9 @@ export interface Actor {
 const storage = new AsyncLocalStorage<{
   actor?: Actor;
   grantId?: string;
+  commandId?: string;
   clientIp?: string;
+  userId?: string;
 }>();
 
 /** Opens an empty context for one request, with the client address Express resolved behind the trusted proxies. */
@@ -80,6 +82,16 @@ export function currentActor(): Actor | undefined {
   return storage.getStore()?.actor;
 }
 
+/** The person the request acts for, for news that outlives it. */
+export function setCurrentUserId(userId: string | undefined): void {
+  const store = storage.getStore();
+  if (store) store.userId = userId;
+}
+
+export function currentUserId(): string | undefined {
+  return storage.getStore()?.userId;
+}
+
 /**
  * Which standing concession, or which one-off approval, let this request past
  * the action cycle.
@@ -99,4 +111,14 @@ export function setCurrentGrant(grantId: string | undefined): void {
 
 export function currentGrantId(): string | undefined {
   return storage.getStore()?.grantId;
+}
+
+/** The approved command being carried out, so what it changes can be told from anybody else's change. */
+export function setCurrentCommand(commandId: string): void {
+  const store = storage.getStore();
+  if (store) store.commandId = commandId;
+}
+
+export function currentCommandId(): string | undefined {
+  return storage.getStore()?.commandId;
 }

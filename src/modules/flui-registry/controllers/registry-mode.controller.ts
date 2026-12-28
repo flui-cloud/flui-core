@@ -53,6 +53,7 @@ export class RegistryModeController {
     clause: storageClause,
     consequence:
       'The registry starts on the control cluster and new builds push to it; applications already running keep the images they have.',
+    outcome: { watch: 'registry' },
   })
   @ApiOperation({
     summary: 'Use the Flui registry for new builds',
@@ -87,6 +88,7 @@ export class RegistryModeController {
       'send this installation’s new builds back to GitHub Container Registry',
     consequence:
       'New builds push to GitHub Container Registry and the Flui registry stops; its volume or bucket is kept.',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: 'Send new builds back to GitHub Container Registry',

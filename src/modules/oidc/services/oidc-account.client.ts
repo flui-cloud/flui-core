@@ -4,6 +4,9 @@ import { firstValueFrom } from 'rxjs';
 import { resolveProviderBaseUrl } from './oidc-provider-admin.service';
 import { statusOf } from './oidc-visitor-login.client';
 
+/** Set on the pages Flui serves at the sign-in address, so that it can tell they are reached. */
+export const FLUI_PAGE_HEADER = 'X-Flui-Page';
+
 export interface AccountUser {
   userId: string;
   orgId: string | null;
@@ -377,6 +380,68 @@ export class OidcAccountClient {
         }))
         .filter((f) => f.id),
     };
+  }
+
+  /** True only when the address answered, and with something else than Flui's page. */
+  async lacksPage(url: string): Promise<boolean> {
+    try {
+      const { status, headers } = await firstValueFrom(
+        this.http.get(url, {
+          timeout: 4_000,
+          maxRedirects: 0,
+          responseType: 'text',
+          validateStatus: () => true,
+        }),
+      );
+      return status < 500 && !headers[FLUI_PAGE_HEADER.toLowerCase()];
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Asked with the person's own token, not Flui's. The sign-in page only looks
+   * for the devices a person added themselves: one added for them would show in
+   * the list, and lock them out at the next sign-in.
+   */
+  async startSecurityKey(
+    ownToken: string,
+    host: string,
+  ): Promise<Record<string, unknown>> {
+    const { data } = await firstValueFrom(
+      this.http.post(
+        this.url('/auth/v1/users/me/auth_factors/u2f'),
+        {},
+        { headers: this.headers(ownToken, host) },
+      ),
+    );
+    const options = data?.key?.publicKey;
+    if (typeof options !== 'string') {
+      throw new Error('The identity provider returned nothing to add');
+    }
+    return JSON.parse(Buffer.from(options, 'base64').toString());
+  }
+
+  async finishSecurityKey(
+    ownToken: string,
+    host: string,
+    credential: Record<string, unknown>,
+    name: string,
+  ): Promise<void> {
+    await firstValueFrom(
+      this.http.post(
+        this.url('/auth/v1/users/me/auth_factors/u2f/_verify'),
+        {
+          verification: {
+            publicKeyCredential: Buffer.from(
+              JSON.stringify(credential),
+            ).toString('base64'),
+            tokenName: name,
+          },
+        },
+        { headers: this.headers(ownToken, host) },
+      ),
+    );
   }
 
   async removeSecurityKey(

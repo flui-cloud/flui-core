@@ -1,4 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import {
+  REPLAYED_AT_HEADER,
+  REPLAYED_REQUEST_HEADER,
+} from '../../action-cycle/commands/delegated-command';
 import { ConfigService } from '@nestjs/config';
 import axios, { AxiosInstance, AxiosResponse } from 'axios';
 import type { Request } from 'express';
@@ -13,6 +17,12 @@ import {
   readProposalRefusal,
   standingRefusalMessage,
 } from '../../action-cycle/action-cycle.core';
+import {
+  COMMAND_CODE,
+  CommandAnswer,
+  OPERATION_KEY_HEADER,
+  readCommandAnswer,
+} from '../../action-cycle/commands/command.core';
 import {
   INSTALL_FLUI_URL,
   SANDBOX_SIGN_IN_REQUIRED_CODE,
@@ -95,11 +105,13 @@ export class McpApiError extends Error {
      *
      * It is not a failure and must not be rendered as one: the tool layer turns
      * it into `input_required` with a link to the request, and the agent learns
-     * the answer by retrying the identical call. Kept as a narrow, named shape
+     * the outcome by reading that request. Kept as a narrow, named shape
      * rather than a copy of the response body — a general bag would sooner or
      * later carry something out of a guard that had no business leaving it.
      */
     readonly proposal?: ProposalRefusal,
+    /** Set when a person already allowed this call and Flui has it: under way, not done, or in doubt. */
+    readonly command?: CommandAnswer,
   ) {
     super(detail);
     this.name = 'McpApiError';
@@ -155,8 +167,9 @@ export class McpApiError extends Error {
       const effect = this.proposal.consequence
         ? ` If allowed: ${this.proposal.consequence}`
         : '';
-      return `Waiting on a person (HTTP 403) on ${where}: ${this.proposal.sentence}. NOTHING was changed. This is not a permission problem and not a bad argument — the person you act for has been asked to allow it${at}. Tell them what you asked for, then retry the IDENTICAL call once they have answered; varying the arguments raises a second request instead of getting past this one.${effect}${priced}`;
+      return `Waiting on a person (HTTP 403) on ${where}: ${this.proposal.sentence}. NOTHING was changed. This is not a permission problem and not a bad argument — the person you act for has been asked to allow it${at}. Tell them what you asked for. Once they say yes Flui carries it out by itself, even if you are gone: read the outcome with \`request_get\` (requestId ${this.proposal.proposalId}) instead of calling again. Varying the arguments raises a second request instead of getting past this one.${effect}${priced}`;
     }
+    if (this.command) return commandMessage(this.command);
     // A settled "no", told as a settled no. Without this branch it fell to the
     // 403 case below, which says the opposite of what happened: that this is an
     // access-control problem somebody could grant their way out of. It is not —
@@ -187,6 +200,19 @@ export class McpApiError extends Error {
   }
 }
 
+/** The outcome of a call a person allowed, told so that nobody sends it twice. */
+export function commandMessage(command: CommandAnswer): string {
+  const follow = `\`request_get\` with requestId ${command.proposalId}`;
+  switch (command.code) {
+    case COMMAND_CODE.RUNNING:
+      return `Allowed, and Flui is carrying it out now: ${command.sentence}. It is NOT finished: read ${follow} until \`finished\` is true, then report the real outcome. Do not send the call again.`;
+    case COMMAND_CODE.UNCERTAIN:
+      return `Uncertain: ${command.message} Flui will not send it again by itself. Tell the person, who can check it at ${command.decideUrl ?? 'the request page'}. Do NOT call it again.`;
+    default:
+      return `Allowed by the person, but it did not happen: ${command.message} This attempt is over and is not repeated by itself. Say what happened. Calling again asks the person again, so do it only if the reason is resolved.`;
+  }
+}
+
 /** Refusals that are the trial's own size or catalogue, told to an agent as such. */
 const TRIAL_LIMIT_CODES: ReadonlySet<string> = new Set([
   SANDBOX_DOES_NOT_FIT_CODE,
@@ -201,6 +227,21 @@ export interface McpApiCaller {
   put<T = unknown>(path: string, body?: unknown): Promise<T>;
   patch<T = unknown>(path: string, body?: unknown): Promise<T>;
   delete<T = unknown>(path: string, body?: unknown): Promise<T>;
+  /** The same caller, told when an answer is one Flui already had and nothing ran for it. */
+  noting?(onReplay: (replay: ReplayedAnswer) => void): McpApiCaller;
+}
+
+export interface ReplayedAnswer {
+  requestId: string;
+  at?: string;
+}
+
+export function replayNote(replay: ReplayedAnswer): string {
+  const when = replay.at ? ` at ${replay.at}` : '';
+  return (
+    `A person allowed this call and Flui carried it out once${when} (request ${replay.requestId}). ` +
+    'This is that result: the call did not run again. If a further run is wanted, call it once more and it will be asked for as a new request.'
+  );
 }
 
 function messageFrom(body: unknown, fallback: string): string {
@@ -276,8 +317,14 @@ export class McpApiClient {
    * that a model chose these arguments. Omitting it is what a person's own
    * request looks like, which is why every non-tool caller passes nothing.
    */
-  for(credential: ForwardedCredential, surface?: AgentSurface): McpApiCaller {
+  for(
+    credential: ForwardedCredential,
+    surface?: AgentSurface,
+    operationKey?: string,
+    onReplay?: (replay: ReplayedAnswer) => void,
+  ): McpApiCaller {
     const headers: Record<string, string> = {};
+    if (operationKey) headers[OPERATION_KEY_HEADER] = operationKey;
     if (surface) {
       headers[AGENT_SURFACE_HEADER] = agentSurfaceHeader(surface);
     }
@@ -329,7 +376,16 @@ export class McpApiClient {
           reason,
         );
       }
-      if (res.status >= 200 && res.status < 300) return res.data as T;
+      const requestId = res.headers?.[REPLAYED_REQUEST_HEADER] as unknown;
+      if (typeof requestId === 'string') {
+        const at = res.headers[REPLAYED_AT_HEADER] as unknown;
+        onReplay?.({ requestId, at: typeof at === 'string' ? at : undefined });
+      }
+      const command = readCommandAnswer(res.data);
+      // Accepted and still under way is not an answer a tool can read a result from.
+      if (res.status >= 200 && res.status < 300 && !command) {
+        return res.data as T;
+      }
       throw new McpApiError(
         res.status,
         messageFrom(res.data, `HTTP ${res.status}`),
@@ -338,6 +394,7 @@ export class McpApiClient {
         codeFrom(res.data),
         undefined,
         readProposalRefusal(res.data),
+        command,
       );
     };
 
@@ -347,6 +404,8 @@ export class McpApiClient {
       put: (path, body) => send('put', path, { body }),
       patch: (path, body) => send('patch', path, { body }),
       delete: (path, body) => send('delete', path, { body }),
+      noting: (listener) =>
+        this.for(credential, surface, operationKey, listener),
     };
   }
 }

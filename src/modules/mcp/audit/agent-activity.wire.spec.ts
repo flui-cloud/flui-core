@@ -18,12 +18,13 @@ import {
   Post,
   ValidationPipe,
 } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
-import { FindOperator } from 'typeorm';
 import { HttpExceptionFilter } from '../../../filters/http-exception.filter';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import { CommandReplayInterceptor } from '../../action-cycle/commands/command-replay.interceptor';
+import { buildCycle } from '../../action-cycle/testing/cycle.harness-spec';
 import { ActionCycleGuard } from '../../action-cycle/action-cycle.guard';
 import { ActionCycleService } from '../../action-cycle/action-cycle.service';
 import { ACTION_PROPOSAL_CODE } from '../../action-cycle/action-cycle.core';
@@ -64,6 +65,7 @@ class DeployController {
     action: DEPLOY,
     bind: ['id'],
     sentence: 'deploy application {id} whenever it asks',
+    outcome: 'returned',
   })
   deploy(@Param('id') id: string, @Body() body: unknown): unknown {
     return { id, body, deployed: true };
@@ -119,24 +121,21 @@ interface Wire {
   app: INestApplication;
   table: FakeTable;
   cycle: ActionCycleService;
+  settled: () => Promise<void>;
 }
 
 async function stand(): Promise<Wire> {
   const table = new FakeTable();
   const audit = new McpAuditRepository(table as never);
-  const proposals = new FakeRows();
-  const concessions = new FakeRows();
-  const cycle = new ActionCycleService(
-    proposals as never,
-    concessions as never,
-    new FakeRows() as never,
-    { get: () => 'https://console.test' } as never,
-  );
+  const { service: cycle, executor } = buildCycle({
+    route: ({ params, body }) => ({ id: params.id, body, deployed: true }),
+  });
 
   const moduleRef = await Test.createTestingModule({
     controllers: [DeployController, AgentActivityController],
     providers: [
       { provide: APP_GUARD, useClass: ActionCycleGuard },
+      { provide: APP_INTERCEPTOR, useClass: CommandReplayInterceptor },
       { provide: AgentCallRegister, useValue: new AgentCallRegister(audit) },
       { provide: ActionCycleService, useValue: cycle },
       {
@@ -184,57 +183,7 @@ async function stand(): Promise<Wire> {
     },
   );
   await app.init();
-  return { app, table, cycle };
-}
-
-/** The cycle's three tables, as far as this suite asks anything of them. */
-class FakeRows {
-  rows: Record<string, unknown>[] = [];
-  private seq = 0;
-
-  create(partial: Record<string, unknown>): Record<string, unknown> {
-    return { ...partial };
-  }
-
-  save(row: Record<string, unknown>): Promise<Record<string, unknown>> {
-    if (!row.id) {
-      row.id = `row-${++this.seq}`;
-      this.rows.push(row);
-    }
-    return Promise.resolve(row);
-  }
-
-  find(options?: {
-    where?: Record<string, unknown>;
-  }): Promise<Record<string, unknown>[]> {
-    return Promise.resolve(this.rows.filter(matching(options?.where)));
-  }
-
-  async findOne(options?: {
-    where?: Record<string, unknown>;
-  }): Promise<Record<string, unknown> | null> {
-    const found = await this.find(options);
-    return found.length ? found[found.length - 1] : null;
-  }
-
-  update(
-    criteria: Record<string, unknown>,
-    patch: Record<string, unknown>,
-  ): Promise<{ affected: number }> {
-    const hits = this.rows.filter(matching(criteria));
-    for (const row of hits) Object.assign(row, patch);
-    return Promise.resolve({ affected: hits.length });
-  }
-}
-
-/** Equality, plus the one operator the cycle asks with: `IsNull()`. */
-function matching(where: Record<string, unknown> | undefined) {
-  return (row: Record<string, unknown>): boolean =>
-    Object.entries(where ?? {}).every(([key, expected]) =>
-      expected instanceof FindOperator
-        ? row[key] === null || row[key] === undefined
-        : row[key] === expected,
-    );
+  return { app, table, cycle, settled: () => executor.idle() };
 }
 
 describe('the register, all the way to the response', () => {
@@ -327,15 +276,21 @@ describe('the register, all the way to the response', () => {
       .expect(403);
     await wire.cycle.decideProposal(
       refused.body.proposalId as string,
-      OWNER,
+      { userId: OWNER },
       'once',
     );
+    await wire.settled();
 
-    await request(wire.app.getHttpServer())
+    const retried = await request(wire.app.getHttpServer())
       .post('/applications/app-1/deploy')
       .set('x-test-actor', 'agent')
       .send({ branch: 'main' })
       .expect(201);
+    expect(retried.body).toEqual({
+      id: 'app-1',
+      body: { branch: 'main' },
+      deployed: true,
+    });
 
     const { body } = await request(wire.app.getHttpServer())
       .get('/agent/activity')

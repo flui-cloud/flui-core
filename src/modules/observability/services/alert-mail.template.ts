@@ -1,4 +1,5 @@
 import { AlertEventEntity } from '../entities/alert-event.entity';
+import { splitReason } from '../utils/alert-words';
 import {
   NOTICE_TONES as TONES,
   NoticeTone as Tone,
@@ -86,16 +87,6 @@ function formatDuration(ms: number): string {
 
 function clip(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
-}
-
-/**
- * "Backup x failed: <provider error>" reads as a headline and a reason; only the
- * headline belongs in a subject line.
- */
-function splitReason(summary: string): [string, string | null] {
-  const at = summary.indexOf(': ');
-  if (at <= 0) return [summary, null];
-  return [summary.slice(0, at), summary.slice(at + 2).trim() || null];
 }
 
 function toneOf(resolved: boolean, severity: string | null | undefined): Tone {

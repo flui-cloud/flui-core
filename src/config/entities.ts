@@ -1,3 +1,18 @@
+import { InboxItemEntity } from '../modules/inbox/entities/inbox-item.entity';
+import { WorkspaceCopyEntity } from '../modules/workspaces/entities/workspace-copy.entity';
+import { WorkspaceEntity } from '../modules/workspaces/entities/workspace.entity';
+import { WorkspaceJobEntity } from '../modules/workspaces/entities/workspace-job.entity';
+import { WorkspaceJobRunEntity } from '../modules/workspaces/entities/workspace-job-run.entity';
+import { WorkspaceProjectEntity } from '../modules/workspaces/entities/workspace-project.entity';
+import { WorkspaceUseEntity } from '../modules/workspaces/entities/workspace-use.entity';
+import { OperatorRunEntity } from '../modules/operators/entities/operator-run.entity';
+import { OperatorEntity } from '../modules/operators/entities/operator.entity';
+import { PushDeviceEntity } from '../modules/push/push-device.entity';
+import { AssistantConversationEntity } from '../modules/assistant/entities/assistant-conversation.entity';
+import {
+  WebSessionEntity,
+  WebSignInEntity,
+} from '../modules/auth/web-session/web-session.entity';
 // Single source of truth for the primary connection's entity set.
 // Imported by BOTH app.module (TypeOrmModule.forRoot) and config/data-source
 // (TypeORM CLI). Keeping one list prevents the drift that silently broke
@@ -98,6 +113,7 @@ import { DbImportEntity } from '../modules/db-import/entities/db-import.entity';
 import { IdentityConsoleStateEntity } from '../modules/identity-console/entities/identity-console-state.entity';
 import { ActionProposalEntity } from '../modules/action-cycle/entities/action-proposal.entity';
 import { AgentConcessionEntity } from '../modules/action-cycle/entities/agent-concession.entity';
+import { AgentCommandEntity } from '../modules/action-cycle/entities/agent-command.entity';
 import { OperatingContextEntryEntity } from '../modules/operating-context/entities/operating-context-entry.entity';
 import { SandboxTenantEntity } from '../modules/sandbox/entities/sandbox-tenant.entity';
 import { SandboxWaitlistEntity } from '../modules/sandbox/entities/sandbox-waitlist.entity';
@@ -224,6 +240,20 @@ export const entities = [
   SandboxSettingsEntity,
   ActionProposalEntity,
   AgentConcessionEntity,
+  AgentCommandEntity,
+  AssistantConversationEntity,
+  InboxItemEntity,
+  PushDeviceEntity,
+  OperatorEntity,
+  OperatorRunEntity,
+  WorkspaceCopyEntity,
+  WorkspaceEntity,
+  WorkspaceProjectEntity,
+  WorkspaceUseEntity,
+  WorkspaceJobEntity,
+  WorkspaceJobRunEntity,
+  WebSessionEntity,
+  WebSignInEntity,
   OperatingContextEntryEntity,
   ScalingGroupEntity,
   ScalingDecisionEntity,

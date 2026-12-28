@@ -55,6 +55,27 @@ import {
  * What each payload is turned into lives in `self-service.views.ts`.
  */
 
+interface Amounts {
+  requests?: { cpu?: string | null; memory?: string | null } | null;
+  limits?: { cpu?: string | null; memory?: string | null } | null;
+}
+
+interface ProposedChange {
+  proposal: { consequence: Amounts } | null;
+}
+
+/** Sent back as they were read, so the person sees them and nothing else is applied. */
+function amountsOf(change: Amounts) {
+  const said = (group: Amounts['limits']) => {
+    const values = Object.entries({
+      cpu: group?.cpu,
+      memory: group?.memory,
+    }).filter(([, value]) => value != null);
+    return values.length ? Object.fromEntries(values) : undefined;
+  };
+  return { requests: said(change.requests), limits: said(change.limits) };
+}
+
 export const SELF_SERVICE_TOOLS: ToolDef[] = [
   defineTool({
     name: 'my_permissions',
@@ -246,11 +267,11 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
   defineTool({
     name: 'app_set_resources',
     routes: [
-      'PATCH /applications/:id/resources',
-      'POST /applications/:id/resources/consequence',
+      'PATCH /applications/:appId/resources',
+      'POST /applications/:appId/resources/consequence',
     ],
     description:
-      'Change how much CPU and memory an application may use. This is the cure for the OOMKilled that app_debug reports — where app_debug already carries an appliable suggestion, app_crash_apply applies exactly that. Raise the memory LIMIT, because a container is killed for crossing its limit, never for crossing its request — the request only reserves room on a node. Quantities are Kubernetes ones: cpu as cores ("1", "0.5") or millicores ("500m"), memory as "256Mi", "1Gi"; they are stored as whole Mi and millicores, and a limit below its request is refused. Only what you pass is changed; anything left out keeps its current value. The pods are replaced to apply it, so the application restarts. Pass dryRun first to write nothing and learn where the replicas would run with the new requests — on a node already there, on a node the scaling group would add (automatic) or only propose (manual), or nowhere yet — and say that consequence to the person before applying.',
+      'Change how much CPU and memory an application may use. This is the cure for the OOMKilled that app_debug reports — where app_debug already carries an appliable suggestion, app_crash_apply applies exactly that. Raise the memory LIMIT, because a container is killed for crossing its limit, never for crossing its request — the request only reserves room on a node. Quantities are Kubernetes ones: cpu as cores ("1", "0.5") or millicores ("500m"), memory as "256Mi", "1Gi"; they are stored as whole Mi and millicores, and a limit below its request is refused. Only what you pass is changed; anything left out keeps its current value. The pods are replaced to apply it, so the application restarts. Pass dryRun first to write nothing and learn where the replicas would run with the new requests — on a node already there, on a node the scaling group would add (automatic) or only propose (manual), or nowhere yet — and say that consequence to the person before applying. THIS ASKS A PERSON when an agent calls it: stop and say what was asked for; once they allow it Flui does it by itself, so read the outcome with `request_get` and do not call again.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       id: z.string(),
@@ -300,7 +321,7 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
 
   defineTool({
     name: 'app_resource_proposal',
-    routes: ['GET /applications/:id/resources/proposal'],
+    routes: ['GET /applications/:appId/resources/proposal'],
     description:
       'The memory change Flui proposes for an application, if any, and what applying it would do. Built from an open out-of-memory diagnosis and a week of memory use: a limit the app keeps reaching, or a reservation far below what it uses. Each proposal has its reasons, the values that would be written, where the replicas would then run (a node already there, a node a scaling group would add or only propose, or nowhere yet), whether the app stops while it restarts, and — when the limit rises — whether the app must also be configured to use the memory. `proposal` is null when nothing asks for a change. Writes nothing: tell the person the reasons and the consequence; only app_resource_proposal_apply changes anything.',
     scope: MCP_SCOPE.APP_READ,
@@ -311,18 +332,29 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
 
   defineTool({
     name: 'app_resource_proposal_apply',
-    routes: ['POST /applications/:id/resources/proposal/apply'],
+    routes: [
+      'GET /applications/:appId/resources/proposal',
+      'POST /applications/:appId/resources/proposal/apply',
+    ],
     description:
-      'Apply the memory change app_resource_proposal shows, as it stands now, and record who applied it and why. Call it only when the person has read the proposal and asked for it to be applied — never on your own initiative: a larger limit lets one application take memory promised to others, and a larger request can make a scaling group add a node. The pods are replaced, so the application restarts. Refused when nothing asks for a change any more.',
+      'Apply the memory change app_resource_proposal shows, as it stands now, and record who applied it and why. Call it only when the person has read the proposal and asked for it to be applied — never on your own initiative: a larger limit lets one application take memory promised to others, and a larger request can make a scaling group add a node. The pods are replaced, so the application restarts. Refused when nothing asks for a change any more. THIS ASKS A PERSON when an agent calls it: stop and say what was asked for; once they allow it Flui does it by itself, so read the outcome with `request_get` and do not call again.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: { id: z.string() },
-    run: (args, ctx) =>
-      ctx.api.post(`/applications/${enc(args.id)}/resources/proposal/apply`),
+    run: async (args, ctx) => {
+      const path = `/applications/${enc(args.id)}/resources/proposal`;
+      const { proposal } = await ctx.api.get<ProposedChange>(path);
+      if (!proposal) {
+        throw new Error(
+          'Nothing asks for a change any more; the application fits what it has.',
+        );
+      }
+      return ctx.api.post(`${path}/apply`, amountsOf(proposal.consequence));
+    },
   }),
 
   defineTool({
     name: 'app_resource_proposal_defer',
-    routes: ['POST /applications/:id/resources/proposal/defer'],
+    routes: ['POST /applications/:appId/resources/proposal/defer'],
     description:
       'Hold the memory change app_resource_proposal shows until the maintenance window that governs the application opens, instead of applying it now. Only when the person asked for it at the next window. Flui reads the evidence again when the window opens: a reason that went away drops it, a change with nowhere to run is raised instead of applied. Refused with the reason when no window is set (app_maintenance says so). Returns the held change with `runAt` and its `id` for app_deferred_cancel.',
     scope: MCP_SCOPE.APP_WRITE,
@@ -413,25 +445,34 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
 
   defineTool({
     name: 'app_crash_apply',
-    routes: ['POST /applications/:id/crash-diagnoses/:diagnosisId/apply'],
+    routes: [
+      'GET /applications/:id/crash-diagnoses/:diagnosisId',
+      'POST /applications/:id/crash-diagnoses/:diagnosisId/apply',
+    ],
     description:
-      'Accept the change a crash diagnosis proposes — today, a higher memory limit after an out-of-memory kill. app_debug shows the proposal as `suggestion`, with its diagnosisId and whether it is appliable; nothing is ever raised until this is called. Only the limit changes, not the memory reserved on a machine. The pods are replaced to apply it, so the application restarts, and the diagnosis is marked resolved. Refused when the diagnosis proposes nothing appliable or is already resolved.',
+      'Accept the change a crash diagnosis proposes — today, a higher memory limit after an out-of-memory kill. app_debug shows the proposal as `suggestion`, with its diagnosisId and whether it is appliable; nothing is ever raised until this is called. Only the limit changes, not the memory reserved on a machine. The pods are replaced to apply it, so the application restarts, and the diagnosis is marked resolved. Refused when the diagnosis proposes nothing appliable or is already resolved. THIS ASKS A PERSON when an agent calls it: stop and say what was asked for; once they allow it Flui does it by itself, so read the outcome with `request_get` and do not call again.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       id: z.string(),
       diagnosisId: z.string(),
     },
-    run: (args, ctx) =>
-      ctx.api.post(
-        `/applications/${enc(args.id)}/crash-diagnoses/${enc(args.diagnosisId)}/apply`,
-      ),
+    run: async (args, ctx) => {
+      const path = `/applications/${enc(args.id)}/crash-diagnoses/${enc(args.diagnosisId)}`;
+      const { suggestedAction } = await ctx.api.get<{
+        suggestedAction?: { payload?: Amounts | null } | null;
+      }>(path);
+      if (!suggestedAction?.payload) {
+        throw new Error('This diagnosis proposes nothing Flui can apply.');
+      }
+      return ctx.api.post(`${path}/apply`, amountsOf(suggestedAction.payload));
+    },
   }),
 
   defineTool({
     name: 'app_reconcile',
     routes: ['POST /applications/:id/reconcile'],
     description:
-      'Compare an application against what Flui has recorded for it and report what has drifted. Use it when the dashboard and the cluster disagree, or after something was changed outside Flui. It heals the drift only when the application is set to heal automatically; otherwise it observes and says so. Answers immediately — there is no operation to follow.',
+      'Bring an application back in line with what Flui has recorded for it. This is a change, never a way to look: to know how an application is, or what happened to it, use app_get, app_status or audit_event_list. Use it only when the person asks for it because the dashboard and the cluster disagree, or after something was changed outside Flui. It heals the drift only when the application is set to heal automatically; otherwise it observes and says so. Answers immediately — there is no operation to follow.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: { id: z.string() },
     run: (args, ctx) => ctx.api.post(`/applications/${enc(args.id)}/reconcile`),
@@ -561,7 +602,7 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
     description:
       'Ask the PERSON you act for to add scopes to the API key you are connected with, when a tool you need is missing from your list. ' +
       'Your tool list is fixed by the scopes on your key: a tool you do not see will never work until the key carries its scope, and this is how you ask for it. ' +
-      'It always waits for that person: you get `approval_required` with a link to hand them, and you repeat the identical call after they answer. ' +
+      'It always waits for that person: you get `approval_required` with a link to hand them, and Flui applies it once they allow it: read the outcome with `request_get`. ' +
       'Once granted, reconnect to this server to see the new tools. Ask for the least that does the job, and say why.',
     scope: MCP_SCOPE.ONBOARDING_READ,
     inputSchema: {

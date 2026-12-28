@@ -69,6 +69,7 @@ export class ProjectsController {
   @RequirePermission(IAM_PERMISSION.IAM_ASSIGN_ROLE)
   @ActionCycle({
     action: 'DELETE /projects/:id',
+    outcome: { watch: 'instances-gone' },
     bind: ['id'],
     sentence: 'delete project {id}',
     clause: instancesClause,

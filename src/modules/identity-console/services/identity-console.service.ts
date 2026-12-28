@@ -261,9 +261,8 @@ export class IdentityConsoleService {
     };
   }
 
-  private async resolveTarget(): Promise<
-    ConsoleGateTarget & { kubeconfig: string }
-  > {
+  /** Where the identity provider answers, and the cluster that serves it. */
+  async resolveTarget(): Promise<ConsoleGateTarget & { kubeconfig: string }> {
     const cluster = await this.clusters.findOne({
       where: liveControlWhere(),
       order: LIVE_CONTROL_ORDER,

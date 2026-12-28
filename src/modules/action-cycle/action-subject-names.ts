@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { byCodeUnit } from '../../common/utils/by-code-unit.util';
 import {
   ONLY_BACKUPS_TRAVEL,
   whyNoneNamed,
@@ -173,6 +174,26 @@ export class ActionSubjectNames {
         'Flui could not read which databases this would take away. Nothing was changed. Try again.',
       );
     }
+  }
+
+  /** Whether a yes to this depends on what is there, and has to be asked again when that changes. */
+  dependsOnWhatIsThere(action: string): boolean {
+    return CHECKED_AGAIN.has(action);
+  }
+
+  /** What a yes to this covers beyond its arguments, by id, for as long as it is the same. */
+  async covered(
+    action: string,
+    binding: ActionBinding | undefined,
+    body?: unknown,
+  ): Promise<string[]> {
+    if (!CHECKED_AGAIN.has(action)) return [];
+    const taken = await this.alsoTaken(action, binding, body);
+    const holds = await this.holdsRealData(action, binding, body);
+    return [
+      ...taken.map(({ id }) => id).sort(byCodeUnit),
+      ...(holds ? ['real data'] : []),
+    ];
   }
 
   private async openedBy(
@@ -369,6 +390,7 @@ export class ActionSubjectNames {
       return (await this.installs('id', id))[0]?.name?.trim();
     }
     if (param === 'instanceId') return this.instanceName(id);
+    if (param === 'backupId') return this.backupName(id);
     const table =
       param === 'id' ? subjectTableOf(action) : SUBJECT_TABLE_OF_PARAM[param];
     if (!table) return undefined;
@@ -386,6 +408,14 @@ export class ActionSubjectNames {
       [id],
     );
     return rows[0]?.name?.trim();
+  }
+
+  private async backupName(id: string): Promise<string | undefined> {
+    const rows: Parameters<typeof backupLabel>[0][] = await this.db.query(
+      `SELECT "createdAt", "volumeName" FROM backup_artifacts WHERE id = $1 LIMIT 1`,
+      [id],
+    );
+    return rows[0] && backupLabel(rows[0]);
   }
 
   private async attachedTo(applicationId: string): Promise<TakenService[]> {
@@ -444,6 +474,16 @@ const GOES_ON: ReadonlySet<string> = new Set([
   ASKS_PREVIEW,
 ]);
 
+const CHECKED_AGAIN: ReadonlySet<string> = new Set([
+  DELETES_APPLICATION,
+  REMOVES_APPLICATION,
+  UNINSTALLS,
+  RETRIES_COPY,
+  COPIES_DATA_AGAIN,
+  ...GOES_ON,
+  ...OPENS,
+]);
+
 const choicesIn = (
   body: unknown,
 ): Array<Partial<AskedData> | null> | undefined => {
@@ -479,4 +519,36 @@ function asTaken(row: ServiceRow): TakenService {
     id: row.id,
     label: row.block ? `its ${row.block} "${row.name}"` : `its "${row.name}"`,
   };
+}
+
+/** The target under its name, whichever parameter of the route carries it. */
+export function withNameOf(
+  target: { id: string; name?: string } | null | undefined,
+  binding: ActionBinding | undefined,
+): ActionBinding | undefined {
+  const name = target?.name?.trim();
+  if (!binding || !name) return binding;
+  return Object.fromEntries(
+    Object.entries(binding).map(([key, value]) => [
+      key,
+      value === target?.id ? name : value,
+    ]),
+  );
+}
+
+/** A backup has no name of its own: when it was made, and of what, is what tells it from the others. */
+function backupLabel(row: {
+  createdAt: Date | string;
+  volumeName?: string | null;
+}): string | undefined {
+  const made = new Date(row.createdAt);
+  if (Number.isNaN(made.getTime())) return undefined;
+  const day = made.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  const volume = row.volumeName ? ` (${row.volumeName})` : '';
+  return `made on ${day} at ${made.toISOString().slice(11, 16)} UTC${volume}`;
 }

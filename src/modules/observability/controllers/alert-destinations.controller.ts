@@ -24,6 +24,7 @@ import { RequirePermission } from '../../iam/decorators/require-permission.decor
 import { SECTION } from '../../iam/constants/iam-sections';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import { testAlertSent } from '../alert-destination.outcome';
 import { AlertDestinationsService } from '../services/alert-destinations.service';
 import {
   AdminAlertRoutingDto,
@@ -64,6 +65,7 @@ export class AlertDestinationsController {
     sentence: 'add a destination that receives this installation’s alerts',
     consequence:
       'Every alert at or above the chosen severity and within the chosen scope is sent there from now on, including the names of the nodes, and with scope all the applications, it is about.',
+    outcome: 'returned',
   })
   @ApiOperation({
     summary: 'Add an alert destination',
@@ -115,6 +117,7 @@ export class AlertDestinationsController {
     bind: ['id'],
     sentence: 'remove alert destination {id}',
     consequence: 'Alerts stop being sent there.',
+    outcome: 'returned',
   })
   @ApiOperation({ summary: 'Remove an alert destination' })
   @ApiResponse({ status: 204 })
@@ -131,6 +134,7 @@ export class AlertDestinationsController {
     sentence: 'send a test alert to destination {id}',
     consequence:
       'One message named FluiTestAlert is sent to that destination and nowhere else.',
+    outcome: { read: testAlertSent },
   })
   @ApiOperation({
     summary: 'Send a test alert to one destination',
