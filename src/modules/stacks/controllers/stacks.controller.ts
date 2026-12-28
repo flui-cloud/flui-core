@@ -51,6 +51,13 @@ import { importStackClause, importsPlanOnly } from '../stack-import-clause';
 import { StackManifestService } from '../services/stack-manifest.service';
 import { importEnded } from './stack-outcomes';
 import { StacksService } from '../services/stacks.service';
+import {
+  componentsRisks,
+  dissolveRisks,
+  groupRisks,
+  importRisks,
+  renameRisks,
+} from '../dto/stack-risks';
 
 /**
  * The permission on each route is asked of the caller anywhere; that they hold
@@ -143,6 +150,7 @@ export class StacksController {
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/import',
+    risks: importRisks,
     outcome: { read: importEnded },
     sentence: 'create the applications of a stack file',
     clause: importStackClause,
@@ -178,6 +186,7 @@ export class StacksController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks',
+    risks: groupRisks,
     outcome: 'returned',
     bind: ['projectId'],
     sentence: 'group applications into stacks in project {projectId}',
@@ -207,6 +216,7 @@ export class StacksController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'PATCH /projects/:projectId/stacks/:stackId',
+    risks: renameRisks,
     outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence: 'rename stack {stackId}',
@@ -228,6 +238,7 @@ export class StacksController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'PUT /projects/:projectId/stacks/:stackId/components',
+    risks: componentsRisks,
     outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence: 'change which applications are in stack {stackId}',
@@ -259,6 +270,7 @@ export class StacksController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'DELETE /projects/:projectId/stacks/:stackId',
+    risks: dissolveRisks,
     outcome: { watch: 'instances-gone' },
     bind: ['projectId', 'stackId'],
     sentence: 'dissolve stack {stackId}, keeping its applications',

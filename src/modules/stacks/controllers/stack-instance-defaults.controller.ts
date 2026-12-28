@@ -22,6 +22,7 @@ import { asksToOpen } from '../core/instance-settings.core';
 import { StackInstanceDefaultsDto } from '../dto/instance-settings.dto';
 import { StackDetailResponseDto } from '../dto/stack-response.dto';
 import { StackInstanceDefaultsService } from '../services/stack-instance-defaults.service';
+import { instanceDefaultsRisks } from '../dto/stack-risks';
 
 @ApiTags('Stacks')
 @ApiBearerAuth()
@@ -35,6 +36,7 @@ export class StackInstanceDefaultsController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'PUT /projects/:projectId/stacks/:stackId/instance-defaults',
+    risks: instanceDefaultsRisks,
     outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence:

@@ -15,6 +15,8 @@ import {
   ShownInboxState,
   shownState,
 } from '../inbox.core';
+import { ToldOfRequestDto } from '../../action-cycle/dto/action-request.dto';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 import { InboxItemEntity } from '../entities/inbox-item.entity';
 
 export const INBOX_VIEWS = ['inbox', 'waiting', 'archived'] as const;
@@ -53,7 +55,7 @@ export class InboxReadDto {
   ids?: string[];
 }
 
-export class InboxItemDto {
+export class InboxItemDto extends ToldOfRequestDto {
   @ApiProperty() id: string;
   @ApiProperty({ enum: Object.values(INBOX_KIND) }) kind: InboxKind;
   @ApiProperty({ enum: [...Object.values(INBOX_STATE), 'expired'] })
@@ -66,6 +68,11 @@ export class InboxItemDto {
       'All that is asked, for a request whose title had no room for it.',
   })
   sentence?: string;
+  @ApiPropertyOptional({
+    description: 'What is asked, for a request: verb and route.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  action?: string;
   @ApiPropertyOptional() body?: string;
   @ApiPropertyOptional({ description: 'A page of the dashboard.' })
   link?: string;
@@ -92,10 +99,14 @@ export class InboxDto extends InboxCountsDto {
   @ApiProperty({ type: [InboxItemDto] }) items: InboxItemDto[];
 }
 
+/** What an item says of the request it is about. */
+export type RequestInInbox = ToldOfRequestDto &
+  Pick<InboxItemDto, 'action' | 'sentence'>;
+
 export function toInboxItemDto(
   item: InboxItemEntity,
   now: Date = new Date(),
-  sentence?: string,
+  request: RequestInInbox = {},
 ): InboxItemDto {
   return {
     id: item.id,
@@ -103,7 +114,7 @@ export function toInboxItemDto(
     state: shownState(item, now),
     tone: item.tone,
     title: item.title,
-    sentence,
+    ...request,
     body: item.body ?? undefined,
     link: item.link ?? undefined,
     linkLabel: item.linkLabel ?? undefined,

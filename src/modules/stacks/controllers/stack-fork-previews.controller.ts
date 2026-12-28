@@ -33,6 +33,7 @@ import {
   SetForkPreviewsDto,
 } from '../dto/fork-previews.dto';
 import { ForkPreviewsService } from '../previews/fork-previews.service';
+import { allowForksRisks, stopForksRisks } from '../dto/stack-risks';
 
 /** Whether pull requests of other repositories may run for a stack. Any administrator can say yes, and whoever may change the stack can say no. */
 @ApiTags('Stacks')
@@ -79,6 +80,7 @@ export class StackForkPreviewsController {
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ActionCycle({
     action: 'PUT /projects/:projectId/stacks/:stackId/previews/forks',
+    risks: allowForksRisks,
     outcome: 'returned',
     bind: ['projectId', 'stackId', 'clusterId'],
     sentence:
@@ -111,6 +113,7 @@ export class StackForkPreviewsController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'DELETE /projects/:projectId/stacks/:stackId/previews/forks',
+    risks: stopForksRisks,
     outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence:

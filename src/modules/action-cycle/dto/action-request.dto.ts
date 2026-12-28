@@ -8,11 +8,76 @@ import {
 import { ActionProposalEntity } from '../entities/action-proposal.entity';
 import { AgentCommandEntity } from '../entities/agent-command.entity';
 import { expectedName } from '../action-cycle.answers';
+import { readTold } from '../action-risks.core';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
 export class RequestParameterDto {
   @ApiProperty() name: string;
   @ApiProperty({ description: 'A value that could be a secret says so.' })
   value: string;
+  @ApiPropertyOptional({
+    enum: ['query', 'body'],
+    description: 'Where it was sent.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  in?: 'query' | 'body';
+  @ApiPropertyOptional({
+    description:
+      'Written by Flui for one item of a list, such as the databases of a copy. Whoever asks can pick any `name`, and cannot set this.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  choice?: boolean;
+}
+
+export class RequestRiskDto {
+  @ApiProperty({ example: 'open_to_anybody' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  code: string;
+  @ApiProperty({ description: 'One short line, to be shown as it is.' })
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  message: string;
+  @ApiProperty({
+    enum: ['risk', 'note'],
+    description: 'risk: something is lost, opened, copied or spent.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  level: 'risk' | 'note';
+}
+
+export class RequestDestinationDto {
+  @ApiProperty() @Sensitivity(Sensitivity.ARBITRARY_TEXT) project: string;
+  @ApiProperty() @Sensitivity(Sensitivity.ARBITRARY_TEXT) cluster: string;
+  @ApiProperty({
+    type: Boolean,
+    nullable: true,
+    description:
+      'Whether that is the project and the cluster of the original. Null when the original is gone.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  sameAsOriginal: boolean | null;
+}
+
+/** What Flui says of a request beside its sentence, as it was when it was asked. */
+export class ToldOfRequestDto {
+  @ApiPropertyOptional({
+    description:
+      'What `sentence` ends with, after " — ". A name in the sentence can hold that too.',
+  })
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  clause?: string;
+  @ApiPropertyOptional({
+    type: [RequestRiskDto],
+    description:
+      'What to know before answering, the worst first, worked out by Flui and never from `parameters`. Empty: there is nothing. Left out: the action declares none, so show all of `sentence` and `consequence`.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  risks?: RequestRiskDto[];
+  @ApiPropertyOptional({
+    type: RequestDestinationDto,
+    description: 'Where what it makes goes, for a copy or an instance.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  destination?: RequestDestinationDto;
 }
 
 export class RequestTargetDto {
@@ -58,7 +123,7 @@ export class RequestCommandDto {
   @ApiPropertyOptional() finishedAt?: Date;
 }
 
-export class ActionRequestDto {
+export class ActionRequestDto extends ToldOfRequestDto {
   @ApiProperty() id: string;
   @ApiProperty({ enum: Object.values(PROPOSAL_STATUS) }) status: string;
   @ApiProperty({ description: 'Whether it can still be answered.' })
@@ -152,6 +217,7 @@ export function toRequestDto(
     estimateRef: p.estimateRef,
     estimate: p.estimate,
     parameters: p.parameters ?? [],
+    ...readTold(p.requester?.told),
     target: shownTarget(p.target),
     requester: p.requester
       ? { keyId: p.requester.keyId, keyName: p.requester.keyName }

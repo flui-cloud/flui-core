@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
+import { ActionSubjectNames } from '../action-subject-names';
+import { targetIn } from '../copy-target.core';
 import { OutcomeWatchesService } from './outcome-watches.service';
 
 /** The statements are written by hand, so only the real tables can vouch for them. */
@@ -93,6 +95,76 @@ live('outcome watches on Postgres', () => {
       state: 'succeeded',
       says: 'It is running.',
     });
+  });
+
+  it('reads where each copy and instance of a stack goes', async () => {
+    const [milan, paris] = [
+      await insert('infrastructure_clusters', { name: 'milan' }),
+      await insert('infrastructure_clusters', { name: 'paris' }),
+    ];
+    const [shop, lab] = [
+      await insert('projects', { name: 'Shop' }),
+      await insert('projects', { name: 'Lab' }),
+    ];
+    const stackId = await insert('stacks', {
+      projectId: shop,
+      clusterId: milan,
+      previews: JSON.stringify({ clusterId: paris }),
+    });
+    const copyId = await insert('stacks', {
+      projectId: lab,
+      clusterId: milan,
+      cloning: JSON.stringify({ from: { stackId } }),
+    });
+    const instanceId = await insert('stack_instances', {
+      stackId,
+      projectId: shop,
+      clusterId: paris,
+    });
+    const names = new ActionSubjectNames(db);
+    const goes = async (action: string, body: object = {}, id = stackId) => {
+      const of = { projectId: shop, stackId: id, instanceId };
+      const [verb, path] = action.split(' ');
+      const route = `${verb} /projects/:projectId/${path}`;
+      const target = targetIn(await names.told(route, of, body));
+      return (
+        target && [
+          target.project,
+          target.cluster,
+          target.isOtherProject,
+          target.isAway,
+        ]
+      );
+    };
+    const STACK = 'stacks/:stackId';
+    const there = { clusterId: paris };
+    expect(await goes(`POST ${STACK}/instances`)).toEqual([
+      'Shop',
+      'milan',
+      false,
+      false,
+    ]);
+    for (const asked of [
+      goes(`POST ${STACK}/instances`, there),
+      goes(`POST ${STACK}/instances/from-production`, there),
+      goes(`PUT ${STACK}/previews`, { ...there, create: true }),
+      goes(`POST ${STACK}/previews/pull-requests`),
+      goes('POST stack-instances/:instanceId/recreate-from-production'),
+    ]) {
+      expect(await asked).toEqual(['Shop', 'paris', false, true]);
+    }
+    const lent = { projectId: lab };
+    for (const asked of [
+      goes(`POST ${STACK}/clone`, lent),
+      goes(`POST ${STACK}/clone/from-production`, lent),
+      goes(`POST ${STACK}/cloning/retry-from-production`, {}, copyId),
+    ]) {
+      expect(await asked).toEqual(['Lab', 'milan', true, false]);
+    }
+    await db.query(`UPDATE stacks SET "forkPreviews" = '{}' WHERE id = $1`, [
+      stackId,
+    ]);
+    expect(await goes(`POST ${STACK}/previews/pull-requests`)).toBeUndefined();
   });
 
   it('follows every operation of a command', async () => {

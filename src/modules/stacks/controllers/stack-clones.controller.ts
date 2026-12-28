@@ -46,6 +46,13 @@ import {
 } from '../dto/stack-real-data.dto';
 import { vouchesForData } from '../dto/stack-instance-request.dto';
 import { StackClonesService } from '../services/stack-clones.service';
+import {
+  cloneRisks,
+  cloneWithDataRisks,
+  copyDataAgainRisks,
+  giveUpCloneRisks,
+  retryCloneRisks,
+} from '../dto/stack-risks';
 
 const CLONED_AS_IT_IS = {
   ...AS_IT_IS,
@@ -102,6 +109,7 @@ export class StackClonesController {
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/clone',
+    risks: cloneRisks,
     outcome: { watch: 'copy-made' },
     bind: ['projectId', 'stackId'],
     sentence: 'make permanent copies of stack {stackId}',
@@ -173,6 +181,7 @@ export class StackClonesController {
   @RequirePermission(IAM_PERMISSION.DATA_COPY)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/clone/from-production',
+    risks: cloneWithDataRisks,
     outcome: { watch: 'copy-made' },
     bind: ['projectId', 'stackId'],
     sentence: 'make a permanent copy of stack {stackId} with its real data',
@@ -233,6 +242,7 @@ export class StackClonesController {
   @RequirePermission(IAM_PERMISSION.APP_DEPLOY)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/cloning/retry',
+    risks: retryCloneRisks,
     outcome: { watch: 'copy-made' },
     bind: ['projectId', 'stackId'],
     sentence: 'go on making stack {stackId}, a permanent copy that stopped',
@@ -320,6 +330,7 @@ export class StackClonesController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stacks/:stackId/cloning/retry-from-production',
+    risks: copyDataAgainRisks,
     outcome: { watch: 'copy-made' },
     bind: ['projectId', 'stackId'],
     sentence:
@@ -364,6 +375,7 @@ export class StackClonesController {
   @RequirePermission(IAM_PERMISSION.APP_DELETE)
   @ActionCycle({
     action: 'DELETE /projects/:projectId/stacks/:stackId/cloning',
+    risks: giveUpCloneRisks,
     outcome: { watch: 'copy-gone' },
     bind: ['projectId', 'stackId'],
     sentence: 'give up stack {stackId}, a permanent copy not finished yet',

@@ -5,6 +5,10 @@ export interface CopyTarget {
   project: string;
   /** On another cluster than the original. Null when the original is gone. */
   isAway: boolean | null;
+  /** In another project than the original. Null as above. */
+  isOtherProject: boolean | null;
+  /** When it is about all that are made from then on. */
+  isMany?: boolean;
 }
 
 /** Under a key no request can bring along: what stands there was put there by Flui. */
@@ -20,17 +24,25 @@ const whichCluster = ({ isAway }: CopyTarget): string => {
   return isAway ? ', not the one of the original' : ', that of the original';
 };
 
+const place = ({ project, cluster }: CopyTarget): string =>
+  `project ${word(project)}, on cluster ${word(cluster)}`;
+
 /** For the question a person answers. Undefined where Flui did not look. */
 export function placeClause(body: unknown): string | undefined {
   const target = targetIn(body);
+  return target && `in ${place(target)}${whichCluster(target)}`;
+}
+
+/** Undefined where Flui did not look. */
+export function whereIt(body: unknown): string | undefined {
+  const target = targetIn(body);
   return (
-    target &&
-    `in project ${word(target.project)}, on cluster ${word(target.cluster)}${whichCluster(target)}`
+    target && `${target.isMany ? 'They go' : 'It goes'} to ${place(target)}`
   );
 }
 
 /** The same beside what happens if they say yes. */
 export function placeSentence(body: unknown): string | undefined {
-  const place = placeClause(body);
-  return place && `It goes ${place}.`;
+  const where = whereIt(body);
+  return where && `${where}${whichCluster(targetIn(body))}.`;
 }

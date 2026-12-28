@@ -12,6 +12,9 @@ function requestView(request: ActionRequestDto) {
   return {
     requestId: request.id,
     request: request.sentence,
+    clause: request.clause,
+    risks: request.risks,
+    destination: request.destination,
     status: request.status,
     waitingForThePerson: request.open,
     target: request.target

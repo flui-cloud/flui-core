@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { routeMatches } from '../sandbox/constants/sandbox-fence-core';
+import { type ToldOfRequest, readTold, saidBy } from './action-risks.core';
 import type { ShownParameter } from './commands/command.core';
 
 /**
@@ -432,14 +433,8 @@ export function composeSentence(
   body: unknown,
 ): string {
   const base = renderSentence(template, binding);
-  if (!clause) return base;
-  let extra: string | undefined;
-  try {
-    extra = clause(body);
-  } catch {
-    extra = undefined;
-  }
-  return extra?.trim() ? `${base} — ${extra.trim()}` : base;
+  const extra = saidBy(clause, body);
+  return extra ? `${base} — ${extra}` : base;
 }
 
 /** Fill `:param` placeholders of a route pattern from the request's params. */
@@ -541,7 +536,7 @@ export const ESTIMATE_WITHHELD_NOTE =
   'price you cannot see; do not describe it as free and do not invent a figure.';
 
 /** The fields a refusal carries so a client can present the wait as a wait. */
-export interface ProposalRefusal {
+export interface ProposalRefusal extends ToldOfRequest {
   proposalId: string;
   action: string;
   sentence: string;
@@ -612,8 +607,16 @@ export function readProposalRefusal(
     consequence: typeof b.consequence === 'string' ? b.consequence : undefined,
     nameToType: typeof b.nameToType === 'string' ? b.nameToType : undefined,
     parameters: Array.isArray(b.parameters)
-      ? b.parameters.filter(isShown).map(({ name, value }) => ({ name, value }))
+      ? b.parameters
+          .filter(isShown)
+          .map(({ name, value, in: from, choice }) => ({
+            name,
+            value,
+            ...(from === 'query' || from === 'body' ? { in: from } : {}),
+            ...(choice === true ? { choice } : {}),
+          }))
       : undefined,
+    ...readTold(b),
   };
 }
 

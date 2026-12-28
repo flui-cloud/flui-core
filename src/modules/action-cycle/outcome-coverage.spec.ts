@@ -18,6 +18,9 @@ interface Declared {
   action?: string;
   routes: string[];
   outcome?: ts.Expression;
+  risks?: ts.Expression;
+  /** It never waits for anybody, so nobody is told anything. */
+  onlyLooks: boolean;
 }
 
 function controllers(dir: string): string[] {
@@ -93,6 +96,8 @@ function declaredIn(file: string): Declared[] {
           action: text(property(decl, 'action')),
           routes,
           outcome: property(decl, 'outcome'),
+          risks: property(decl, 'risks'),
+          onlyLooks: property(decl, 'dryRun')?.getText() === '() => true',
         });
       }
     }
@@ -145,6 +150,17 @@ describe('every action an agent asks for says how it ends', () => {
         return problem ? [`${where} ${problem}`] : [];
       }),
     ).toEqual([]);
+  });
+
+  it('declares its risks when it is about stacks, so that they are shown and not guessed from its arguments', () => {
+    const about = declared.filter(
+      ({ where, action, onlyLooks }) =>
+        !onlyLooks &&
+        (where.startsWith('modules/stacks/') ||
+          /\/(stacks?|stack-instance[a-z-]*)(\/|$)|\/promote\//.test(action)),
+    );
+    expect(about.length).toBeGreaterThan(25);
+    expect(about.flatMap((d) => (d.risks ? [] : [d.where]))).toEqual([]);
   });
 
   it('names the route it is written on', () => {

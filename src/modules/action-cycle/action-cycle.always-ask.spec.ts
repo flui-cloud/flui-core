@@ -130,9 +130,9 @@ describe('an action a person answers every time', () => {
       ForbiddenException,
     );
     const where =
-      'in project "Shop", on cluster "milan", not the one of the original';
-    expect(saved[0].sentence).toContain(`— ${where}, copying`);
-    expect(saved[0].consequence).toBe(`It is copied. It goes ${where}.`);
+      'project "Shop", on cluster "milan", not the one of the original';
+    expect(saved[0].sentence).toContain(`— in ${where}, copying`);
+    expect(saved[0].consequence).toBe(`It is copied. It goes to ${where}.`);
   });
 
   it('asks nobody for what would be refused anyway', async () => {

@@ -11,6 +11,10 @@ export const ASKS_PREVIEW =
   'POST /projects/:projectId/stacks/:stackId/previews/pull-requests';
 export const COPIES_DATA_AGAIN =
   'POST /projects/:projectId/stacks/:stackId/cloning/retry-from-production';
+export const MAKES_INSTANCE =
+  'POST /projects/:projectId/stacks/:stackId/instances';
+export const SETS_PREVIEWS =
+  'PUT /projects/:projectId/stacks/:stackId/previews';
 const REPLACES_DATA =
   'POST /projects/:projectId/stack-instances/:instanceId/recreate-from-production';
 
@@ -28,7 +32,28 @@ const CLONES: ReadonlySet<string> = new Set([
 ]);
 
 /** Those that name where they go, with data or without. */
-export const COPIES: ReadonlySet<string> = new Set([...COPIES_DATA, ...CLONES]);
+export const COPIES: ReadonlySet<string> = new Set([
+  ...COPIES_DATA,
+  ...CLONES,
+  MAKES_INSTANCE,
+  ASKS_PREVIEW,
+  SETS_PREVIEWS,
+]);
+
+/** Where it goes is settled already: a cluster in the body is no word of theirs. */
+const SETTLED: ReadonlySet<string> = new Set([
+  REPLACES_DATA,
+  COPIES_DATA_AGAIN,
+  ASKS_PREVIEW,
+]);
+
+const isOn = (value: unknown): boolean => value != null && value !== false;
+
+/** Whether settings of previews have Flui make instances by itself. */
+export const makesThem = (body: unknown): boolean => {
+  const { create, recreate } = (body ?? {}) as Record<string, unknown>;
+  return isOn(create) || isOn(recreate);
+};
 
 export const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,6 +70,7 @@ interface PlaceRow {
   from: string | null;
   to: string;
   projectId: string;
+  fromProject: string | null;
 }
 
 const idIn = (value: unknown): string | undefined =>
@@ -60,12 +86,15 @@ export async function readCopy(
   body: unknown,
 ): Promise<CopyRead | null> {
   if (!COPIES.has(action)) return null;
+  if (action === SETS_PREVIEWS && !makesThem(body)) return null;
   const id = binding?.[action === REPLACES_DATA ? 'instanceId' : 'stackId'];
   if (!idIn(id)) return null;
   const [row]: PlaceRow[] = await db.query(placeOf(action), [id]);
   if (!row) return null;
-  const isThere = action === REPLACES_DATA || action === COPIES_DATA_AGAIN;
-  const asked = (isThere ? {} : (body ?? {})) as Record<string, unknown>;
+  const asked = (SETTLED.has(action) ? {} : (body ?? {})) as Record<
+    string,
+    unknown
+  >;
   const to = idIn(asked.clusterId) ?? row.to;
   const projectId =
     (CLONES.has(action) && idIn(asked.projectId)) || row.projectId;
@@ -81,18 +110,28 @@ export async function readCopy(
       cluster: nameOf(to),
       project: nameOf(projectId),
       isAway: row.from ? row.from !== to : null,
+      isOtherProject: row.from ? row.fromProject !== projectId : null,
+      ...(action === SETS_PREVIEWS ? { isMany: true } : {}),
     },
   };
 }
 
 function placeOf(action: string): string {
   if (action === REPLACES_DATA) {
-    return `SELECT s.id AS "stackId", s."clusterId" AS "from", i."clusterId" AS "to", i."projectId" FROM "stack_instances" i LEFT JOIN "stacks" s ON s.id = i."stackId" WHERE i.id = $1`;
+    return `SELECT s.id AS "stackId", s."clusterId" AS "from", i."clusterId" AS "to", i."projectId", s."projectId" AS "fromProject" FROM "stack_instances" i LEFT JOIN "stacks" s ON s.id = i."stackId" WHERE i.id = $1`;
   }
   if (action === COPIES_DATA_AGAIN) {
-    return `SELECT o.id AS "stackId", o."clusterId" AS "from", s."clusterId" AS "to", s."projectId" FROM "stacks" s LEFT JOIN "stacks" o ON o.id::text = s.cloning->'from'->>'stackId' WHERE s.id = $1`;
+    return `SELECT o.id AS "stackId", o."clusterId" AS "from", s."clusterId" AS "to", s."projectId", o."projectId" AS "fromProject" FROM "stacks" s LEFT JOIN "stacks" o ON o.id::text = s.cloning->'from'->>'stackId' WHERE s.id = $1`;
   }
-  return `SELECT id AS "stackId", "clusterId" AS "from", "clusterId" AS "to", "projectId" FROM "stacks" WHERE id = $1`;
+  // With pull requests of other repositories allowed, only GitHub knows which of the two clusters it is.
+  const [to, only] =
+    action === ASKS_PREVIEW
+      ? [
+          `COALESCE(previews->>'clusterId', "clusterId"::text)`,
+          ' AND "forkPreviews" IS NULL',
+        ]
+      : ['"clusterId"', ''];
+  return `SELECT id AS "stackId", "clusterId" AS "from", ${to} AS "to", "projectId", "projectId" AS "fromProject" FROM "stacks" WHERE id = $1${only}`;
 }
 
 /** When each of these backups was taken, by its id and the component it is of. Only those of this stack. */

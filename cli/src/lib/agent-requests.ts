@@ -12,6 +12,12 @@ export interface AgentRequestView {
   sentence: string;
   consequence?: string | null;
   parameters: { name: string; value: string }[];
+  risks?: { code: string; message: string; level: 'risk' | 'note' }[];
+  destination?: {
+    project: string;
+    cluster: string;
+    sameAsOriginal: boolean | null;
+  };
   target?: {
     type: string;
     id: string;
@@ -149,10 +155,18 @@ export function requestLines(r: AgentRequestView): string[] {
   const target = r.target
     ? `${r.target.type} ${r.target.name ?? r.target.id}${place ? ` (${place})` : ''}`
     : null;
+  const to = r.destination;
+  const away =
+    to?.sameAsOriginal === false ? ', not where the original is' : '';
   const rows: [string, string | null | undefined][] = [
     ['Status', stageOf(r)],
     ['Outcome', r.command?.message],
     ['Target', target],
+    ['Goes to', to && `${to.project} on ${to.cluster}${away}`],
+    ...(r.risks ?? []).map((line): [string, string] => [
+      line.level === 'risk' ? 'Risk' : 'Note',
+      line.message,
+    ]),
     ...r.parameters.map((p): [string, string] => [p.name, p.value]),
     ['If allowed', r.consequence],
     ['Asked by', r.requester?.keyName],

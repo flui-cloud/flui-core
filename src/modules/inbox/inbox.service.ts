@@ -2,6 +2,7 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository } from 'typeorm';
+import { readTold } from '../action-cycle/action-risks.core';
 import { UserEventsGateway } from '../auth/gateway/user-events.gateway';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import {
@@ -9,6 +10,7 @@ import {
   InboxDto,
   InboxItemDto,
   InboxView,
+  RequestInInbox,
   toInboxItemDto,
 } from './dto/inbox.dto';
 import { InboxItemEntity } from './entities/inbox-item.entity';
@@ -158,10 +160,10 @@ export class InboxService {
       if (view === 'waiting') return waiting(i);
       return view === 'archived' ? !!i.archivedAt : !i.archivedAt;
     });
-    const whole = await this.sentencesCut(user.userId, shown);
+    const asked = await this.requestsOf(user.userId, shown);
     return {
       ...countsOf(readable, waiting),
-      items: shown.map((i) => toInboxItemDto(i, now, whole.get(i.id))),
+      items: shown.map((i) => toInboxItemDto(i, now, asked.get(i.id))),
     };
   }
 
@@ -173,32 +175,47 @@ export class InboxService {
     if (!item) return null;
     const [readable] = await this.reach.readableBy(user, [item]);
     if (!readable) return null;
-    const whole = await this.sentencesCut(user.userId, [readable]);
-    return toInboxItemDto(readable, new Date(), whole.get(readable.id));
+    const asked = await this.requestsOf(user.userId, [readable]);
+    return toInboxItemDto(readable, new Date(), asked.get(readable.id));
   }
 
-  /** By item, what a request asks in full where its title is only the start of it. */
-  private async sentencesCut(
+  /** By item, what is said of a request before it is answered, and all of its sentence where the title is only the start of it. */
+  private async requestsOf(
     userId: string,
     items: InboxItemEntity[],
-  ): Promise<Map<string, string>> {
-    const cut = new Map<string, string>();
-    for (const { id, title, topicKey } of items) {
-      const request = title.endsWith('…') && requestIn(topicKey);
-      if (request) cut.set(request, id);
+  ): Promise<Map<string, RequestInInbox>> {
+    const about = new Map<string, InboxItemEntity>();
+    for (const item of items) {
+      const request = requestIn(item.topicKey);
+      if (request) about.set(request, item);
     }
-    if (!cut.size) return new Map();
-    const rows: Array<{ id: string; sentence: string }> =
-      await this.items.query(
-        `SELECT "id", "sentence" FROM "action_proposals"
-          WHERE "id" = ANY($1::uuid[]) AND "ownerUserId" = $2`,
-        [[...cut.keys()], userId],
-      );
+    if (!about.size) return new Map();
+    const rows: Array<{
+      id: string;
+      action: string;
+      sentence: string;
+      told: unknown;
+    }> = await this.items.query(
+      `SELECT "id", "action", "sentence", "requester"->'told' AS told
+         FROM "action_proposals"
+        WHERE "id" = ANY($1::uuid[]) AND "ownerUserId" = $2`,
+      [[...about.keys()], userId],
+    );
+    const whole = (text: string) => oneLine(text, text.length) ?? '';
     return new Map(
-      rows.map(({ id, sentence }) => [
-        cut.get(id) as string,
-        oneLine(sentence, sentence.length) ?? '',
-      ]),
+      rows.map(({ id, action, sentence, told }) => {
+        const item = about.get(id) as InboxItemEntity;
+        const { clause, ...rest } = readTold(told);
+        return [
+          item.id,
+          {
+            action,
+            sentence: item.title.endsWith('…') ? whole(sentence) : undefined,
+            clause: clause && whole(clause),
+            ...rest,
+          },
+        ];
+      }),
     );
   }
 

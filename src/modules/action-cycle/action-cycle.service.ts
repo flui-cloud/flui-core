@@ -39,6 +39,7 @@ import {
   waiting,
 } from './action-cycle.answers';
 import { ActionCycleDecl } from './action-cycle.decorator';
+import { toldOf } from './action-risks.core';
 import { ActionSubjectNames, withNameOf } from './action-subject-names';
 import { placeSentence } from './copy-target.core';
 import {
@@ -672,6 +673,7 @@ export class ActionCycleService {
         kind: 'agent',
         roles: attempt.roles ?? {},
         scopes: attempt.scopes,
+        told: toldOf(decl, told, target?.taken),
       },
       confirmByName: !!typed,
       argumentsSealed: this.sealer.sealArguments(args),

@@ -163,6 +163,58 @@ live('the Inbox on Postgres', () => {
     await requests.delete({ ownerUserId: ada });
   });
 
+  it('carries what to know before answering a request, and nothing of it to anybody else', async () => {
+    const requests = db.getRepository(ActionProposalEntity);
+    const told = {
+      clause: 'in project "Lab",\n on cluster "paris"',
+      risks: [
+        {
+          code: 'data_copied',
+          message: 'It is copied.',
+          level: 'risk' as const,
+        },
+      ],
+      destination: { project: 'Lab', cluster: 'paris', sameAsOriginal: false },
+    };
+    const action = 'POST /projects/:projectId/stacks/:stackId/clone';
+    const ask = async (requester: object | null) => {
+      const { id } = await requests.save({
+        ownerUserId: ada,
+        action,
+        argsDigest: randomUUID(),
+        sentence: 'copy it',
+        status: 'PENDING',
+        requester: requester as never,
+      });
+      return { topicKey: requestTopic(id), title: 'Copy it' };
+    };
+    const asked = await ask({ userId: ada, kind: 'agent', roles: {}, told });
+    await inbox.put(note('waiting', asked));
+    await inbox.put(note('waiting', { ...asked, recipientUserId: bob }));
+    const mine = await only();
+    expect(mine).toMatchObject({
+      ...told,
+      clause: 'in project "Lab", on cluster "paris"',
+      action,
+    });
+    expect(mine.sentence).toBeUndefined();
+    expect(await inbox.one(as(ada), mine.id)).toEqual(mine);
+    const other = await only(bob);
+    expect([other.action, other.risks, other.destination]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+
+    await db.query(`DELETE FROM inbox_items WHERE "recipientUserId" = $1`, [
+      ada,
+    ]);
+    await inbox.put(note('waiting', await ask(null)));
+    expect(await only()).toMatchObject({ action });
+    expect((await only()).risks).toBeUndefined();
+    await requests.delete({ ownerUserId: ada });
+  });
+
   it('does not begin an item that may only be changed', async () => {
     expect(await inbox.put(note('done', { onlyIfThere: true }))).toBeNull();
     expect(await titles()).toEqual([]);

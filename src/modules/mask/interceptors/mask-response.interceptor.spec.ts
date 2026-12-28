@@ -10,6 +10,8 @@ import { MaskResponseInterceptor } from './mask-response.interceptor';
 import { SensitivityRegistry } from '../sensitivity.registry';
 import { Sensitivity } from '../decorators/sensitivity.decorator';
 import { CREDENTIAL_PLACEHOLDER } from '../utils/fake-value.util';
+import { ActionRequestDto } from '../../action-cycle/dto/action-request.dto';
+import { InboxItemDto } from '../../inbox/dto/inbox.dto';
 import { IamRoleBindingResponseDto } from '../../iam/dto/iam-read-response.dto';
 import {
   AGENT_SURFACE_HEADER,
@@ -96,6 +98,21 @@ class IamTestController {
   @Get('grants')
   @ApiResponse({ status: 200, type: [IamRoleBindingResponseDto] })
   grants() {
+    return null;
+  }
+}
+
+@Controller('request-test')
+class RequestTestController {
+  @Get('request')
+  @ApiResponse({ status: 200, type: ActionRequestDto })
+  request() {
+    return null;
+  }
+
+  @Get('item')
+  @ApiResponse({ status: 200, type: InboxItemDto })
+  item() {
     return null;
   }
 }
@@ -242,6 +259,30 @@ describe('MaskResponseInterceptor', () => {
     expect(out.people[0].email).not.toBe('real@customer.example');
     expect(out.people[0].email).toMatch(/^user-[0-9a-f]{8}@example\.com$/);
     expect(out.people[0].label).toBe('x'); // public sibling untouched
+  });
+
+  it('shows the places in the risks and the destination of a request as its sentence does', async () => {
+    const said = {
+      sentence: 'copy Shop — in project "Lab", on cluster "paris"',
+      clause: 'in project "Lab", on cluster "paris"',
+      risks: [
+        {
+          code: 'goes_elsewhere',
+          message: 'It goes to project "Lab", on cluster "paris".',
+          level: 'risk',
+        },
+      ],
+      destination: { project: 'Lab', cluster: 'paris', sameAsOriginal: false },
+    };
+    for (const handler of [
+      RequestTestController.prototype.request,
+      RequestTestController.prototype.item,
+    ]) {
+      const out = await firstValueFrom(
+        interceptor.intercept(context(handler, 'on'), next(said)),
+      );
+      expect(out).toEqual(said);
+    }
   });
 
   it('is deterministic for the same session and the same real value', async () => {

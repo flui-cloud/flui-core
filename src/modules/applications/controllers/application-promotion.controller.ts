@@ -18,6 +18,7 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
+import { type RisksOf, risk } from '../../action-cycle/action-risks.core';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import {
@@ -30,6 +31,24 @@ import { ApplicationPromotionService } from '../promotion/application-promotion.
 
 const CONSEQUENCE =
   'The running version is replaced by the exact image the other application ran. Variables, secrets, settings, volumes and data stay as they are. If the image does not work here, the application is down until it is rolled back.';
+
+const comesBuilt = (body: unknown): boolean =>
+  !!(body as PromoteApplicationDto | null)?.acceptUnknownBuildValues;
+
+const promotionRisks: RisksOf = (body) => [
+  risk(
+    'version_replaced',
+    'It replaces the version that runs. If it does not work here, the application is down.',
+  ),
+  ...(comesBuilt(body)
+    ? [
+        risk(
+          'build_values_unknown',
+          'Addresses or keys it was built with may come along: Flui cannot tell.',
+        ),
+      ]
+    : []),
+];
 
 @ApiTags('Applications')
 @ApiBearerAuth()
@@ -70,14 +89,14 @@ export class ApplicationPromotionController {
   @AppAction(IAM_PERMISSION.APP_DEPLOY)
   @ActionCycle({
     action: 'POST /applications/:id/promote/:sourceId',
+    risks: promotionRisks,
     bind: ['id', 'sourceId'],
     sentence:
       'release on application {id} the image application {sourceId} ran, whenever it asks',
     consequence: CONSEQUENCE,
     outcome: 'operation',
     everyTime: {
-      asks: (body) =>
-        !!(body as PromoteApplicationDto)?.acceptUnknownBuildValues,
+      asks: comesBuilt,
       consequence: `${CONSEQUENCE} Flui does not know whether the image holds values it was built with, such as addresses or keys: if it does, they come along.`,
     },
   })

@@ -43,6 +43,7 @@ import {
   StackInstanceWithDataPlanDto,
 } from '../dto/stack-real-data.dto';
 import { StackInstanceRequestsService } from '../services/stack-instance-requests.service';
+import { instanceRisks, instanceWithDataRisks } from '../dto/stack-risks';
 
 /**
  * The temporary instances of one stack. As on every route of a stack, the
@@ -114,6 +115,7 @@ export class StackInstancesController {
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/instances',
+    risks: instanceRisks,
     outcome: { watch: 'instance-ready' },
     bind: ['projectId', 'stackId'],
     sentence: 'make temporary instances of stack {stackId}',
@@ -197,6 +199,7 @@ export class StackInstancesController {
   @ActionCycle({
     action:
       'POST /projects/:projectId/stacks/:stackId/instances/from-production',
+    risks: instanceWithDataRisks,
     outcome: { watch: 'instance-ready' },
     bind: ['projectId', 'stackId'],
     sentence: 'make a temporary instance of stack {stackId} with its real data',

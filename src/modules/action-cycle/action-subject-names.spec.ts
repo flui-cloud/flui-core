@@ -274,7 +274,14 @@ describe('a request names its subject', () => {
           return NAMES.filter((n) => args.includes(n.id));
         }
         return [
-          { stackId: ID, from: MILAN, to: MILAN, projectId: ID, ...more },
+          {
+            stackId: ID,
+            from: MILAN,
+            to: MILAN,
+            projectId: ID,
+            fromProject: ID,
+            ...more,
+          },
         ];
       });
       return { query, names: new ActionSubjectNames({ query } as never) };
@@ -294,11 +301,17 @@ describe('a request names its subject', () => {
         cluster: 'milan',
         project: 'Shop',
         isAway: false,
+        isOtherProject: false,
       });
       expect(await whereIt(MAKES, null)).toMatchObject({ cluster: 'milan' });
       expect(
         await whereIt(CLONES, { clusterId: PARIS, projectId: OTHER }),
-      ).toEqual({ cluster: 'paris', project: 'Two', isAway: true });
+      ).toEqual({
+        cluster: 'paris',
+        project: 'Two',
+        isAway: true,
+        isOtherProject: true,
+      });
       expect(
         await whereIt(CLONES, { clusterId: PARIS.toUpperCase() }),
       ).toMatchObject({ cluster: 'paris' });
@@ -314,12 +327,14 @@ describe('a request names its subject', () => {
         cluster: 'paris',
         project: 'Shop',
         isAway: true,
+        isOtherProject: false,
       });
       for (const action of [REPLACES, AGAIN]) {
         expect(await whereIt(action, said)).toEqual({
           cluster: 'milan',
           project: 'Shop',
           isAway: false,
+          isOtherProject: false,
         });
       }
       for (const action of [CLONES, `${BASE}/clone`]) {

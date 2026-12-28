@@ -1,4 +1,5 @@
 import type { ActorKind } from '../../auth/utils/actor-context';
+import type { ToldOfRequest } from '../action-risks.core';
 import { shownChoices } from './shown-choices.core';
 
 export const COMMAND_STATUS = {
@@ -95,6 +96,8 @@ export interface CommandRequester {
   /** The provider's roles and scopes the credential carried: a ceiling, applied again when the command runs. */
   roles: Record<string, Record<string, string>>;
   scopes?: string[];
+  /** Beside who asked because every request has this, and nobody is given it whole. */
+  told?: ToldOfRequest;
 }
 
 export interface CommandTarget {
@@ -157,6 +160,10 @@ export function changedSince(
 export interface ShownParameter {
   name: string;
   value: string;
+  /** Where it was sent. Left out on the line that counts what is not shown, and on a request stored before this was. */
+  in?: 'query' | 'body';
+  /** Written by Flui for one item of a list the route reads. No name whoever asks picks looks like one. */
+  choice?: true;
 }
 
 const SECRET_NAME = new RegExp(
@@ -199,8 +206,9 @@ export function shownParameters(args: {
 }): ShownParameter[] {
   const out: ShownParameter[] = [];
   const choices: ShownParameter[] = [];
+  let from: ShownParameter['in'];
   const add = (name: string, value: string): void => {
-    out.push({ name, value: cut(value) });
+    out.push({ name, value: cut(value), in: from });
   };
   const fieldOf = (name: string, value: unknown): string => {
     if (SECRET_NAME.test(name)) return 'hidden';
@@ -235,15 +243,20 @@ export function shownParameters(args: {
       walk(`${name}.${key}`, inner, depth + 1);
     }
   };
-  for (const source of [args.query, args.body]) {
+  for (const where of ['query', 'body'] as const) {
+    const source = args[where];
     if (!source || typeof source !== 'object') continue;
+    from = where;
     for (const [key, value] of Object.entries(source)) {
-      const each = shownChoices(key, value, fieldOf, source);
+      const each =
+        where === 'body' && shownChoices(key, value, fieldOf, source);
       if (each) {
         choices.push(
           ...each.map(({ name, value: said }) => ({
             name: cut(name.replace(/\s+/g, ' ')),
             value: cut(said, MAX_CHOICE),
+            in: where,
+            choice: true as const,
           })),
         );
       } else {

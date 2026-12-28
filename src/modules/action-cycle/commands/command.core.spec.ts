@@ -167,6 +167,8 @@ describe('what a person reads of the data a copy takes', () => {
     expect(shownParameters({ body: { databases } }).at(-1)).toEqual({
       name: 'databases',
       value: '3 more, not shown here',
+      in: 'body',
+      choice: true,
     });
     expect(shown({ note: 'x'.repeat(170) }).note).toMatch(
       /x… \(10 more characters\)$/,

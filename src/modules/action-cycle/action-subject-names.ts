@@ -25,8 +25,10 @@ import {
   COPIES,
   COPIES_DATA,
   COPIES_DATA_AGAIN,
+  MAKES_INSTANCE,
   type NewBackup,
   RETRIES_INSTANCE,
+  SETS_PREVIEWS,
   UPDATES_INSTANCE,
   UUID,
   backupsTaken,
@@ -34,11 +36,7 @@ import {
   newBackupsWaiting,
   readCopy,
 } from './copy-target.reader';
-import {
-  MAKES_INSTANCE,
-  SETS_PREVIEWS,
-  openedToAnybody,
-} from './opened-to-anybody.reader';
+import { openedToAnybody } from './opened-to-anybody.reader';
 
 const DELETES_APPLICATION = 'DELETE /applications/:id';
 const REMOVES_APPLICATION = 'DELETE /applications/:id/install';

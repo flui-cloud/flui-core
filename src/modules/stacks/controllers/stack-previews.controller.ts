@@ -40,6 +40,7 @@ import {
   previewsClause,
   turnsPreviewsOn,
 } from '../previews/stack-previews.core';
+import { askPreviewRisks, previewsRisks } from '../dto/stack-risks';
 
 /** Temporary instances of the pull requests of one stack: what Flui does by itself, and asking for one. */
 @ApiTags('Stacks')
@@ -98,6 +99,7 @@ export class StackPreviewsController {
   @RequirePermission(IAM_PERMISSION.APP_WRITE)
   @ActionCycle({
     action: 'PUT /projects/:projectId/stacks/:stackId/previews',
+    risks: previewsRisks,
     outcome: 'returned',
     bind: ['projectId', 'stackId'],
     sentence: 'change the preview settings of stack {stackId}',
@@ -135,6 +137,7 @@ export class StackPreviewsController {
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
   @ActionCycle({
     action: 'POST /projects/:projectId/stacks/:stackId/previews/pull-requests',
+    risks: askPreviewRisks,
     outcome: 'saved',
     bind: ['projectId', 'stackId'],
     sentence:

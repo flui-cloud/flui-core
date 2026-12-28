@@ -19,6 +19,7 @@ import {
   instanceSettingsDto,
 } from '../dto/instance-limits.dto';
 import { StackInstanceSettingsService } from '../services/stack-instance-settings.service';
+import { instanceLimitsRisks } from '../dto/stack-risks';
 
 @ApiTags('Stacks')
 @ApiBearerAuth()
@@ -42,6 +43,7 @@ export class StackInstanceSettingsController {
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ActionCycle({
     action: 'PUT /stack-instance-settings',
+    risks: instanceLimitsRisks,
     outcome: 'returned',
     sentence: 'change the limits of temporary instances',
     consequence:

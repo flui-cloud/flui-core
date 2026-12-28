@@ -6,24 +6,12 @@ import {
 } from '../stacks/core/instance-settings.core';
 import type { TakenService } from './action-subject-names';
 import type { ActionBinding } from './action-cycle.core';
-import { UUID } from './copy-target.reader';
-
-export const SETS_PREVIEWS =
-  'PUT /projects/:projectId/stacks/:stackId/previews';
-export const MAKES_INSTANCE =
-  'POST /projects/:projectId/stacks/:stackId/instances';
+import { SETS_PREVIEWS, UUID, makesThem } from './copy-target.reader';
 
 interface StackRow {
   open: boolean | null;
   shared: Array<{ name: string }> | null;
 }
-
-const isOn = (value: unknown): boolean => value != null && value !== false;
-
-const makesThem = (body: unknown): boolean => {
-  const { create, recreate } = (body ?? {}) as Record<string, unknown>;
-  return isOn(create) || isOn(recreate);
-};
 
 /** What a request opens to anybody that its body does not say: only its stack does. */
 export async function openedToAnybody(
