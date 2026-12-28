@@ -13,6 +13,7 @@ import {
 import { AgentEmitter } from '../interfaces/agent-events';
 import { ChatCompletionMessage, ChatTool } from '../interfaces/chat-completion';
 import { RouteMessage } from './assistant-guard.service';
+import { titleOf } from './action-title';
 
 export function emitSteps(
   emit: AgentEmitter | undefined,
@@ -139,63 +140,47 @@ export function toolsForUser(ctx: AgentRunContext): ChatTool[] {
   return tools;
 }
 
+/** An application as the person it is shown to knows it. */
+export interface NamedApplication {
+  name?: string;
+  catalogInstallId?: string;
+}
+
 /**
  * Resolve a human-readable label + a target groupKey for a pending action, so the
  * UI shows "Uninstall Immich" rather than a raw id, and collapses the several
- * components of one catalog install into a single confirmation. Best-effort: any
- * lookup failure falls back to the tool name + raw id.
+ * components of one catalog install into a single confirmation. Best-effort: a
+ * lookup that fails leaves the title without a name.
  */
 export async function describePending(
   name: string,
   args: Record<string, unknown>,
   ctx: AgentRunContext,
+  appId: string | undefined,
+  app: NamedApplication | undefined,
 ): Promise<{ label: string; groupKey: string }> {
-  const id = typeof args.id === 'string' ? args.id : undefined;
-  try {
-    if ((name === 'app_uninstall' || name === 'app_delete') && id) {
-      const app = await ctx.api.get<{
-        name?: string;
-        catalogInstallId?: string;
-      }>(`/applications/${encodeURIComponent(id)}`);
-      if (app.catalogInstallId) {
-        const install = await ctx.api.get<{ displayName?: string }>(
-          `/catalog/installs/${encodeURIComponent(app.catalogInstallId)}`,
-        );
-        return {
-          label: `Uninstall ${install.displayName}`,
-          groupKey: `install:${app.catalogInstallId}`,
-        };
-      }
-      return { label: `Delete ${app.name}`, groupKey: `app:${id}` };
-    }
-    if (id) {
-      const app = await ctx.api.get<{ name?: string }>(
-        `/applications/${encodeURIComponent(id)}`,
-      );
-      const verb: Record<string, string> = {
-        app_scale: `Scale ${app.name} to ${typeof args.replicas === 'number' ? args.replicas : '?'} replica(s)`,
-        app_restart: `Restart ${app.name}`,
-        app_stop: `Stop ${app.name}`,
-        app_start: `Start ${app.name}`,
-        app_deploy: `Redeploy ${app.name}`,
-      };
+  if (name === 'app_uninstall' || name === 'app_delete') {
+    const installId = app?.catalogInstallId;
+    if (installId) {
+      const install = await ctx.api
+        .get<{
+          displayName?: string;
+        }>(`/catalog/installs/${encodeURIComponent(installId)}`)
+        .catch(() => undefined);
       return {
-        label: verb[name] ?? `${name} ${app.name}`,
-        groupKey: `${name}:${id}`,
+        label: `Uninstall ${install?.displayName ?? app.name ?? 'an application'}`,
+        groupKey: `install:${installId}`,
       };
     }
-    if (name === 'app_install') {
-      const dn = (args.displayName as string) ?? (args.slug as string) ?? '';
-      return { label: `Install ${dn}`.trim(), groupKey: `install-new:${dn}` };
-    }
-    if (name === 'repo_connect' && typeof args.repository === 'string') {
-      return {
-        label: `Connect repository ${args.repository}`,
-        groupKey: `repo:${args.repository}`,
-      };
-    }
-  } catch {
-    // fall through to the generic label
+    return {
+      label: `Delete ${app?.name ?? 'an application'}`,
+      groupKey: appId ? `app:${appId}` : name,
+    };
   }
-  return { label: name, groupKey: id ? `${name}:${id}` : name };
+  const about =
+    appId ?? args.id ?? args.repository ?? args.displayName ?? args.slug;
+  return {
+    label: titleOf(name, app?.name, args),
+    groupKey: typeof about === 'string' ? `${name}:${about}` : name,
+  };
 }

@@ -194,3 +194,22 @@ describe('a call that takes the name of what it destroys', () => {
     ).toBe(false);
   });
 });
+
+describe('a call about an application that was deleted', () => {
+  it('asks nobody and does nothing', async () => {
+    const c = chat([]);
+    c.ctx.api.get = (async () => {
+      throw new McpApiError(404, 'not found', 'GET', '/applications/app-1');
+    }) as never;
+    const { pending, settled } = await c.pendingActions.collectPending(
+      [restart],
+      c.ctx,
+      new Set(),
+      new Map(),
+    );
+    expect(pending).toEqual([]);
+    expect(c.sent).toEqual([]);
+    expect(settled[0]).toMatchObject({ ok: false, toolCallId: 'call-1' });
+    expect(settled[0].content).toContain('does not manage this application');
+  });
+});

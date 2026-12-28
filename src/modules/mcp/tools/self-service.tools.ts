@@ -402,7 +402,7 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
     name: 'app_reconcile',
     routes: ['POST /applications/:id/reconcile'],
     description:
-      'Compare an application against what Flui has recorded for it and report what has drifted. Use it when the dashboard and the cluster disagree, or after something was changed outside Flui. It heals the drift only when the application is set to heal automatically; otherwise it observes and says so. Answers immediately — there is no operation to follow.',
+      'Bring an application back in line with what Flui has recorded for it. This is a change, never a way to look: to know how an application is, or what happened to it, use app_get, app_status or audit_event_list. Use it only when the person asks for it because the dashboard and the cluster disagree, or after something was changed outside Flui. It heals the drift only when the application is set to heal automatically; otherwise it observes and says so. Answers immediately — there is no operation to follow.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: { id: z.string() },
     run: (args, ctx) => ctx.api.post(`/applications/${enc(args.id)}/reconcile`),

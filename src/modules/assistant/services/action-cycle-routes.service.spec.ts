@@ -1,3 +1,4 @@
+import { hasTitle } from './action-title';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { MetadataScanner } from '@nestjs/core';
@@ -323,6 +324,11 @@ describe('the tools whose request the chat can show', () => {
     expect(handsOverOnly.map((t) => t.name).sort()).toEqual([
       'user_invite_request',
     ]);
+  });
+
+  it('has a title in words for every write the cycle has no sentence for', () => {
+    const silent = [...sorted().outside, 'user_invite_request'];
+    expect(silent.filter((name) => !hasTitle(name))).toEqual([]);
   });
 
   it('never loses a write the cycle already governs', () => {

@@ -14,7 +14,7 @@ import {
   COMMAND_CODE,
   CommandAnswer,
 } from '../../action-cycle/commands/command.core';
-import { commandMessage } from '../../mcp/services/mcp-api.client';
+import { McpApiError, commandMessage } from '../../mcp/services/mcp-api.client';
 import { SCOPE_TIER } from '../../mcp/constants/mcp-scopes';
 import { ToolDef, toolInputSchema } from '../../mcp/tools/mcp-tool.util';
 import { findTool } from '../../mcp/tools/tool-registry';
@@ -23,8 +23,12 @@ import { PendingAction } from '../interfaces/agent';
 import { ToolCall } from '../interfaces/chat-completion';
 import { ChatActionRequest, chatActionRequest } from './action-cycle-reach';
 import { cacheKey, modelView, parseArgs, recordTool } from './tool-call.util';
-import { describePending } from './assistant-turn.util';
+import { NamedApplication, describePending } from './assistant-turn.util';
+import { applicationOf } from './action-title';
 import { isOfferedToGuest } from '../../mcp/services/sandbox-tool-visibility';
+
+const GONE =
+  'Flui does not manage this application any more: it was removed, or the id is wrong. Nothing was changed and nobody was asked. Do not try another action on it. If another read says it is still running on the cluster, tell the person that it is a leftover; answer with what you already know.';
 
 /**
  * A call the cycle settled while it was being asked about, so there is nothing
@@ -87,6 +91,12 @@ export class AssistantPendingActionsService {
       if (executed.has(cacheKey(tc.function.name, args))) {
         continue;
       }
+      const appId = applicationOf(def.routes, args);
+      const app = await this.applicationNamed(appId, ctx);
+      if (app === 'gone') {
+        settled.push(await this.aboutNothing(tc, def, ctx, args));
+        continue;
+      }
       const answer = await this.raiseRequest(tc, def, ctx, executed, approved);
       // The cycle answered this call outright — it ran under a yes the person
       // had already given, or it stands refused under a no they had already
@@ -99,6 +109,8 @@ export class AssistantPendingActionsService {
         tc.function.name,
         args,
         ctx,
+        appId,
+        app,
       );
       pending.push({
         toolCallId: tc.id,
@@ -111,6 +123,34 @@ export class AssistantPendingActionsService {
       });
     }
     return { pending, settled };
+  }
+
+  private async applicationNamed(
+    id: string | undefined,
+    ctx: AgentRunContext,
+  ): Promise<NamedApplication | 'gone' | undefined> {
+    if (!id) return undefined;
+    try {
+      return await ctx.api.get<NamedApplication>(
+        `/applications/${encodeURIComponent(id)}`,
+      );
+    } catch (error) {
+      return error instanceof McpApiError && error.status === 404
+        ? 'gone'
+        : undefined;
+    }
+  }
+
+  /** Nobody is asked to allow something on an application that is not there. */
+  private async aboutNothing(
+    tc: ToolCall,
+    def: ToolDef,
+    ctx: AgentRunContext,
+    args: unknown,
+  ): Promise<SettledCall> {
+    const name = tc.function.name;
+    await recordTool(this.audit, ctx, name, def, true, GONE, { args });
+    return { toolCallId: tc.id, name, ok: false, error: GONE, content: GONE };
   }
 
   /**
