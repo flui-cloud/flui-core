@@ -21,7 +21,7 @@ const MOST_SHARDS = 7;
  * What both the look and the copy begin with. Its image has a Python and no
  * other tool that reads JSON.
  */
-const COMMON = String.raw`
+const COMMON = `
 import base64, http.client, json, os, ssl, sys, time
 from urllib.parse import quote
 

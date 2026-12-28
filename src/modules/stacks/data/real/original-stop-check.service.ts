@@ -91,22 +91,26 @@ export class OriginalStopCheckService {
     const queued = stopped.find((a) => a.scaling?.enabled && a.scaling.queue);
     const pods = await this.podsOf(kubeconfig, stopped);
     const runs = runsMeanwhile(await this.schedulesOf(kubeconfig, stopped));
-    const inTheWay = gone
-      ? {
-          why: `"${nameOf(gone)}" is no longer in the stack this copy comes from, so nothing would keep other work from beginning on it while it is stopped.`,
-        }
-      : queued
-        ? {
-            why: `"${nameOf(queued)}" is started by the messages in its queue, so it would start again while the original is stopped.`,
-          }
-        : ((await this.unreachable(kubeconfig, pods)) ??
-          closing(pods) ??
-          slowest(pods) ??
-          (runs.unknown.length ? { why: whyUnknown(runs) } : null) ??
-          (runs.lost && {
-            why: whyLost(runs),
-            awaited: `the run of "${runs.lost.schedule.name}" at ${formatUtcMoment(runs.lost.at)} to be over`,
-          }));
+    let inTheWay: StopCheck['inTheWay'];
+    if (gone) {
+      inTheWay = {
+        why: `"${nameOf(gone)}" is no longer in the stack this copy comes from, so nothing would keep other work from beginning on it while it is stopped.`,
+      };
+    } else if (queued) {
+      inTheWay = {
+        why: `"${nameOf(queued)}" is started by the messages in its queue, so it would start again while the original is stopped.`,
+      };
+    } else {
+      inTheWay =
+        (await this.unreachable(kubeconfig, pods)) ??
+        closing(pods) ??
+        slowest(pods) ??
+        (runs.unknown.length ? { why: whyUnknown(runs) } : null) ??
+        (runs.lost && {
+          why: whyLost(runs),
+          awaited: `the run of "${runs.lost.schedule.name}" at ${formatUtcMoment(runs.lost.at)} to be over`,
+        });
+    }
     return {
       inTheWay,
       closingSeconds: Math.max(USUAL_CLOSING_SECONDS, ...pods.map(closesIn)),

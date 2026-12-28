@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs';
@@ -179,7 +180,7 @@ function restoreFrom(
   serverVersion = '12.3.4-MariaDB',
   /** What breaks: a client, by what it says, or either end of the base. */
   breaks: Partial<
-    Record<'REPLAY' | 'PASSWORDS' | 'FETCH' | 'OPEN', string>
+    Record<'REPLAY' | 'PASSWORDS' | 'FETCH' | 'OPEN' | 'FREE', string>
   > = {},
 ): {
   status: number | null;
@@ -193,6 +194,13 @@ function restoreFrom(
   /** What the server ran before anybody could ask it anything. */
   first: string;
   ranHere: boolean;
+  /** Where the data is laid down. */
+  data: string;
+  /** Another start on the same volume. */
+  again: (env?: Record<string, string>) => {
+    status: number | null;
+    output: string;
+  };
 } {
   const root = mkdtempSync(join(tmpdir(), 'maria-restore-'));
   const bin = join(root, 'bin');
@@ -234,7 +242,7 @@ esac`,
   fake('zstd', `sed 's/^ZSTD://'`);
   fake(
     'mbstream',
-    'env >> "$STORE/seen"; [ -z "$OPEN" ] || { echo "$OPEN" >&2; exit 1; }; while [ "$1" != "-C" ]; do shift; done; cat > "$2/mariadb_backup_binlog_info"; echo "server_version = $SERVER_VERSION" > "$2/mariadb_backup_info"',
+    'env >> "$STORE/seen"; [ -z "$LOCK" ] || { touch "$LOCK/ibdata1"; chmod 555 "$LOCK"; }; [ -z "$OPEN" ] || { echo "$OPEN" >&2; exit 1; }; while [ "$1" != "-C" ]; do shift; done; cat > "$2/mariadb_backup_binlog_info"; echo "server_version = $SERVER_VERSION" > "$2/mariadb_backup_info"',
   );
   fake('mariadb-backup', 'env >> "$STORE/seen"');
   fake(
@@ -242,6 +250,8 @@ esac`,
     'env >> "$STORE/seen"; echo "$@" > "$STORE/options"; for a in "$@"; do case "$a" in --init-file=*) cat "${a#*=}" > "$STORE/first" ;; esac; done',
   );
   fake('chown', 'exit 0');
+  fake('df', 'echo "Free"; echo "disk 100 100 ${FREE:-9999} 1% /"');
+  fake('sleep', '[ "$1" = 60 ] && echo "WAITED" || /bin/sleep "$1"');
   fake('id', 'echo 0');
   fake('gosu', 'export RUN_AS="$1"; shift; exec "$@"');
   fake(
@@ -262,37 +272,43 @@ esac`,
   );
   const data = join(root, 'data');
   mkdirSync(data);
-  const run = spawnSync('bash', [RESTORE], {
-    env: {
-      PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}`,
-      STORE: store,
-      SERVER_VERSION: serverVersion,
-      SILENT: Object.entries(silent)
-        .map(([folder, code]) => `${folder}=${code}`)
-        .join(' '),
-      REPLAY: '',
-      PASSWORDS: '',
-      FETCH: '',
-      OPEN: '',
-      ...breaks,
-      FLUI_MARIADB_RESTORE: '1',
-      FLUI_MARIADB_S3_BUCKET: 'bkt',
-      FLUI_MARIADB_S3_KEY_SECRET: 'storage-key',
-      FLUI_MARIADB_CRYPT_PASSWORD: 'storage-key',
-      FLUI_MARIADB_S3_PATH: 'app/',
-      FLUI_MARIADB_DATADIR: data,
-      FLUI_MARIADB_WORK_DIR: join(root, 'work'),
-      FLUI_MARIADB_TARGET_TIME: '2030-01-01 00:00:00',
-    },
-    encoding: 'utf-8',
-  });
+  const env = {
+    PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}`,
+    STORE: store,
+    SERVER_VERSION: serverVersion,
+    SILENT: Object.entries(silent)
+      .map(([folder, code]) => `${folder}=${code}`)
+      .join(' '),
+    REPLAY: '',
+    PASSWORDS: '',
+    FETCH: '',
+    OPEN: '',
+    ...breaks,
+    FLUI_MARIADB_RESTORE: '1',
+    FLUI_MARIADB_S3_BUCKET: 'bkt',
+    FLUI_MARIADB_S3_KEY_SECRET: 'storage-key',
+    FLUI_MARIADB_CRYPT_PASSWORD: 'storage-key',
+    FLUI_MARIADB_S3_PATH: 'app/',
+    FLUI_MARIADB_DATADIR: data,
+    FLUI_MARIADB_WORK_DIR: join(root, 'work'),
+    FLUI_MARIADB_TARGET_TIME: '2030-01-01 00:00:00',
+  };
+  const again = (more: Record<string, string> = {}) => {
+    const { status, stdout, stderr } = spawnSync('bash', [RESTORE], {
+      env: { ...env, ...more },
+      encoding: 'utf-8',
+    });
+    return { status, output: stdout + stderr };
+  };
+  const run = again();
   const read = (name: string) =>
     existsSync(join(store, name))
       ? readFileSync(join(store, name), 'utf-8')
       : '';
   return {
-    status: run.status,
-    output: run.stdout + run.stderr,
+    ...run,
+    data,
+    again,
     replayed: read('replayed'),
     seen: read('seen'),
     clients: read('clients').trim().split('\n'),
@@ -596,6 +612,92 @@ describe('restore: what it says when it fails', () => {
     expect(status).toBe(1);
     expect(/REFUSED: (.*)/.exec(output)?.[1]).toContain(why);
     expect(output).toContain(Object.values(breaks)[0]);
+  });
+});
+
+describe('restore: started again on what it left halfway', () => {
+  const REPO = {
+    'base/base-a/base.mbstream': BASE_INFO,
+    'base/base-a/binlog_info': BASE_INFO,
+    'binlog/binlog.000002': 'LOG2\n',
+    'binlog/binlog.000004': 'LOG4\n',
+  };
+  const WHOLE = { ...REPO, 'binlog/binlog.000003': 'LOG3\n' };
+  const reason = (output: string) => /REFUSED: (.*)/.exec(output)?.[1];
+  const kept = (data: string) => join(data, '.flui-refused');
+
+  it('says each time, at once, why the first start broke off', () => {
+    const { output, data, again } = restoreFrom(REPO);
+    expect(reason(output)).toMatch(/binary logs jump from 2 to 4/);
+    for (const _ of [1, 2]) {
+      const next = again();
+      expect(next.status).toBe(1);
+      expect(reason(next.output)).toBe(reason(output));
+      expect(next.output).not.toContain('WAITED');
+      expect(refusalFrom(next.output)).toEqual(refusalFrom(output));
+    }
+    expect(readFileSync(kept(data), 'utf-8')).toBe(`${reason(output)}\n`);
+  });
+
+  it('is simply tried again when nothing was laid down yet', () => {
+    const { status, data, again } = restoreFrom(WHOLE, { 'app/base': 1 });
+    expect(status).toBe(1);
+    expect(readdirSync(data)).toEqual([]);
+    expect(again({ SILENT: '' }).status).toBe(0);
+    expect(existsSync(kept(data))).toBe(false);
+  });
+
+  it('leaves its log to be read when the disk is full', () => {
+    const { status, output, data, again } = restoreFrom(REPO, {}, undefined, {
+      FREE: '3',
+    });
+    expect(status).toBe(1);
+    expect(reason(output)).toMatch(/jump from 2 to 4/);
+    expect(existsSync(kept(data))).toBe(false);
+    const next = again();
+    expect(next.status).toBe(1);
+    expect(next.output).toMatch(
+      /WAITED[^]*REFUSED: the data directory is not empty/,
+    );
+    expect(next.output.split('WAITED')[0]).not.toContain('REFUSED');
+    expect(refusalFrom(next.output)).toBeNull();
+    expect(existsSync(kept(data))).toBe(false);
+  });
+
+  it('ends the same when its reason cannot be written', () => {
+    const { data, again } = restoreFrom(WHOLE, { 'app/base': 1 });
+    const { status, output } = again({
+      SILENT: '',
+      OPEN: 'mbstream: damaged',
+      LOCK: data,
+    });
+    expect(status).toBe(1);
+    expect(reason(output)).toBe('the base backup could not be extracted');
+    expect(existsSync(kept(data))).toBe(false);
+    chmodSync(data, 0o755);
+  });
+
+  it('lets no server start on it, also when it is not a restore any more', () => {
+    const plain = { FLUI_MARIADB_RESTORE: '' };
+    const half = restoreFrom(REPO);
+    expect(half.again(plain).status).toBe(1);
+    const whole = restoreFrom(WHOLE);
+    expect(whole.status).toBe(0);
+    expect(existsSync(kept(whole.data))).toBe(false);
+    expect(whole.again(plain).status).toBe(0);
+  });
+
+  it('keeps no row and no password', () => {
+    const { data } = restoreFrom(WHOLE, {}, undefined, {
+      REPLAY:
+        "INSERT INTO t VALUES ('anna@acme.com')\nERROR 1062 (23000) at line 3: Duplicate entry 'anna@acme.com' for key 'email'",
+    });
+    expect(readFileSync(kept(data), 'utf-8')).toMatch(
+      /^replaying the binary logs failed;[^\n']*\n$/,
+    );
+    const dies = readFileSync(RESTORE, 'utf-8').match(/\bdie ".*/g) ?? [];
+    expect(dies.length).toBeGreaterThan(18);
+    expect(dies.filter((line) => line.includes('$('))).toEqual([]);
   });
 });
 

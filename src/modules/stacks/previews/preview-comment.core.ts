@@ -107,63 +107,62 @@ interface Told {
   quiet?: boolean;
 }
 
+/** The last commit, and what runs of it. */
+interface Seen {
+  head: string;
+  /** Where to look at it in Flui. */
+  inFlui: string;
+  /** What another commit would do. */
+  next: string;
+  runs: string | null | undefined;
+  /** What runs is of another commit. */
+  behind: boolean | null;
+}
+
+function toldOfClosed(
+  previews: StackEntity['previews'],
+  row: Row,
+  live: PreviewLive | null,
+): Told {
+  if (live && waitOf(previews) && !live.asleep?.forLastBackup) {
+    const goes = goesAwayAt(row, live, previews);
+    return {
+      title: `closed, goes away on ${day(goes)}`,
+      lines:
+        goes < live.expiresAt
+          ? ['Reopen the pull request before then to keep the instance.']
+          : [],
+      quiet: true,
+    };
+  }
+  // Its instance may still be there, until its last backup is made.
+  return live || previews?.lastBackup
+    ? { title: 'the pull request is closed', lines: [], quiet: true }
+    : { title: 'closed, and nothing of it runs', lines: [], quiet: true };
+}
+
 function told(
   { slug, previews }: Pick<StackEntity, 'slug' | 'previews'>,
   row: Row,
   live: PreviewLive | null,
 ): Told {
+  if (!row.open) return toldOfClosed(previews, row, live);
   const head = short(row.headSha);
-  if (!row.open) {
-    if (live && waitOf(previews) && !live.asleep?.forLastBackup) {
-      const goes = goesAwayAt(row, live, previews);
-      return {
-        title: `closed, goes away on ${day(goes)}`,
-        lines:
-          goes < live.expiresAt
-            ? ['Reopen the pull request before then to keep the instance.']
-            : [],
-        quiet: true,
-      };
-    }
-    // Its instance may still be there, until its last backup is made.
-    return live || previews?.lastBackup
-      ? { title: 'the pull request is closed', lines: [], quiet: true }
-      : { title: 'closed, and nothing of it runs', lines: [], quiet: true };
-  }
   const inFlui = `In Flui, open the previews of the stack, or run \`flui stack preview show ${slug}\`.`;
   const next = (live ? previews?.update : previews?.create)
     ? ' A new commit starts over.'
     : '';
-  const over = row.settledSha === row.headSha;
   const runs = live && commitOf(live, row.number);
-  const behind = live && runs !== row.headSha;
-  const doing = !over && !row.note && (row.work || row.wantedAs);
-
-  if (over && row.publicNote) {
-    return {
-      title: `no preview of ${head}`,
-      lines: [
-        row.publicNote,
-        ...(behind ? [`What runs is still ${short(runs ?? '')}.`] : []),
-        `${inFlui}${next}`,
-      ],
-      state: 'failure',
-    };
-  }
-  if (!over && row.publicNote) {
-    return {
-      title: `${head} waits`,
-      lines: [
-        row.publicNote,
-        ...(behind && live.state === StackInstanceState.READY
-          ? [`What runs is still ${short(runs ?? '')}.`]
-          : []),
-        inFlui,
-      ],
-      state: 'pending',
-    };
-  }
-  if (doing) {
+  const seen = {
+    head,
+    inFlui,
+    next,
+    runs,
+    behind: live && runs !== row.headSha,
+  };
+  if (row.publicNote) return toldOfNote(row, live, seen);
+  const over = row.settledSha === row.headSha;
+  if (!over && !row.note && (row.work || row.wantedAs)) {
     return {
       title: `building ${head}`,
       lines:
@@ -173,6 +172,48 @@ function told(
       state: 'pending',
     };
   }
+  return toldOfLive(previews, row, live, seen);
+}
+
+/** Why the last commit has no preview, or not yet. */
+function toldOfNote(
+  row: Row,
+  live: PreviewLive | null,
+  { head, inFlui, next, runs, behind }: Seen,
+): Told {
+  const still = `What runs is still ${short(runs ?? '')}.`;
+  if (row.settledSha === row.headSha) {
+    return {
+      title: `no preview of ${head}`,
+      lines: [row.publicNote, ...(behind ? [still] : []), `${inFlui}${next}`],
+      state: 'failure',
+    };
+  }
+  const isRunning = behind && live.state === StackInstanceState.READY;
+  return {
+    title: `${head} waits`,
+    lines: [row.publicNote, ...(isRunning ? [still] : []), inFlui],
+    state: 'pending',
+  };
+}
+
+function howItWakes(
+  { asleep, open }: PreviewLive,
+  previews: StackEntity['previews'],
+): string {
+  const why = asleep?.by === 'idle' ? 'Nobody used it for a while. ' : '';
+  if (!open) return `${why}It wakes up when it is opened, with the same data.`;
+  const too = previews?.update ? ' A new commit wakes it too.' : '';
+  return `${why}Opening it does not wake it. In Flui, wake it from the previews of the stack, or run \`flui stack instance wake\`: it has the same data.${too}`;
+}
+
+/** What is there says it: nothing waits, and nothing is being built. */
+function toldOfLive(
+  previews: StackEntity['previews'],
+  row: Row,
+  live: PreviewLive | null,
+  { head, inFlui, next, runs, behind }: Seen,
+): Told {
   switch (live?.state) {
     case StackInstanceState.REQUESTED:
     case StackInstanceState.PREPARING:
@@ -194,13 +235,7 @@ function told(
     case StackInstanceState.ASLEEP:
       return {
         title: `asleep at ${short(runs ?? row.headSha)}`,
-        lines: [
-          `${live.asleep?.by === 'idle' ? 'Nobody used it for a while. ' : ''}${
-            live.open
-              ? `Opening it does not wake it. In Flui, wake it from the previews of the stack, or run \`flui stack instance wake\`: it has the same data.${previews?.update ? ' A new commit wakes it too.' : ''}`
-              : 'It wakes up when it is opened, with the same data.'
-          }`,
-        ],
+        lines: [howItWakes(live, previews)],
         state: behind ? undefined : 'success',
       };
     case StackInstanceState.FAILED:

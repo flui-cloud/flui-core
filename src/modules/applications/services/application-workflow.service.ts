@@ -807,6 +807,7 @@ export class ApplicationWorkflowService {
       ...(params.dockerfilePath ? { dockerfile: params.dockerfilePath } : {}),
     } as ApplicationSourceConfig;
 
+    const { imageRegistryHost = await this.registry.currentHost() } = params;
     const written = await this.applicationsRepository.updateUnlessDeleting(
       appId,
       {
@@ -814,10 +815,7 @@ export class ApplicationWorkflowService {
         webhookToken: params.webhookToken,
         isFluiManaged: params.isFluiManaged,
         sourceConfig: mergedSourceConfig,
-        imageRegistryHost:
-          params.imageRegistryHost === undefined
-            ? await this.registry.currentHost()
-            : params.imageRegistryHost,
+        imageRegistryHost,
         ...(params.buildStarted
           ? {
               status: ApplicationStatus.AWAITING_BUILD,

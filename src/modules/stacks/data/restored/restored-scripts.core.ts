@@ -72,7 +72,7 @@ const VERSION =
   'if [ -n "$FLUI_FROM_MAJOR" ] && [ "$TO_MAJOR" -lt "$FLUI_FROM_MAJOR" ]; then refuse "version $FLUI_FROM_MAJOR $TO_MAJOR"; fi';
 
 /** What the roles are checked against stays in the backup. */
-const WITHOUT_PASSWORDS = String.raw`sed -E "/^DO /s/ PASSWORD '(SCRAM-SHA-256|md5)[^']*'//"`;
+const WITHOUT_PASSWORDS = `sed -E "/^DO /s/ PASSWORD '(SCRAM-SHA-256|md5)[^']*'//"`;
 
 /** The contents are read first: what must not go in, or cannot, is refused before anything does. */
 const postgresFetches = (hasDescription: boolean): Fetch[] => [
@@ -100,8 +100,8 @@ const postgresDumpIn = (job: CopyJob, hasDescription: boolean) => [
   `TO_MAJOR=$(tell "$FLUI_TO_DB" -c "SELECT current_setting('server_version_num')::int / 10000")`,
   VERSION,
   `LIST=$(pg_restore -l < ${pipeRead(1).pipe}) || { ${pipeRead(1).broke}; refuse damaged; }`,
-  `if printf '%s\\n' "$LIST" | grep -q ' USER MAPPING '; then refuse logins; fi`,
-  `NEEDS=$(printf '%s\\n' "$LIST" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ EXTENSION - ([^ ]+).*/\\1/p' | sed "s/.*/'&'/" | paste -sd, -)`,
+  String.raw`if printf '%s\n' "$LIST" | grep -q ' USER MAPPING '; then refuse logins; fi`,
+  String.raw`NEEDS=$(printf '%s\n' "$LIST" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ EXTENSION - ([^ ]+).*/\1/p' | sed "s/.*/'&'/" | paste -sd, -)`,
   `MISSING=$(tell "$FLUI_TO_DB" -c "SELECT string_agg(x, ', ') FROM unnest(ARRAY[$NEEDS]::text[]) x WHERE x NOT IN (SELECT name FROM pg_available_extensions)")`,
   'if [ -n "$MISSING" ]; then refuse "extension $MISSING"; fi',
   'INTO="$FLUI_TO_DB"',
@@ -132,7 +132,7 @@ const MARIADB_DUMP_IN = [
   `TO_MAJOR=$(tell -e "SELECT SUBSTRING_INDEX(VERSION(), '.', 1)")`,
   VERSION,
   // MariaDB commits as it goes: half a dump would leave half a database.
-  `ENDS=$(gunzip < ${pipeRead(1).pipe} | tail -c 400 | tr -d "\\000") || { ${pipeRead(1).whole}; refuse damaged; }`,
+  String.raw`ENDS=$(gunzip < ${pipeRead(1).pipe} | tail -c 400 | tr -d "\000") || { ${pipeRead(1).whole}; refuse damaged; }`,
   pipeRead(1).whole,
   'case "$ENDS" in *"-- Dump completed"*) ;; *) refuse damaged ;; esac',
   ...stopsWhenFull(
@@ -239,7 +239,7 @@ export const layDown = (command: string): string[] => [
 /** Only this pod can reach it, and what it says goes to a file: it may quote the data. */
 const POSTGRES_HERE = [
   `chown postgres:postgres ${SCRATCH}`,
-  `printf 'local all all trust\\n' > ${SCRATCH}/hba.conf`,
+  String.raw`printf 'local all all trust\n' > ${SCRATCH}/hba.conf`,
   `chown postgres:postgres ${SCRATCH}/hba.conf`,
   `gosu postgres postgres -D "$PGDATA" -c listen_addresses= -c unix_socket_directories=${SCRATCH} -c hba_file=${SCRATCH}/hba.conf -c archive_mode=off -c ssl=off -c logging_collector=off -c max_logical_replication_workers=0 > ${SCRATCH}/server.log 2>&1 &`,
   'SERVER=$!',

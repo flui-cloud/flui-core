@@ -50,7 +50,7 @@ export interface ReleaseFacts {
   now: Date;
 }
 
-const RUNS = [ApplicationStatus.RUNNING, ApplicationStatus.STOPPED];
+const RUNS = new Set([ApplicationStatus.RUNNING, ApplicationStatus.STOPPED]);
 
 const metadataOf = (op: InfrastructureOperationEntity) =>
   (op.metadata ?? {}) as { imageRef?: string; generation?: number } & DataMark;
@@ -60,13 +60,13 @@ const metadataOf = (op: InfrastructureOperationEntity) =>
  * that is how a run cut short anywhere goes on without doing a thing twice.
  */
 export function nextStep(facts: ReleaseFacts): ReleaseStep {
-  const { app, latest, wanted, usesData, since, now } = facts;
+  const { latest, wanted, usesData, now } = facts;
   const release = (image = wanted.ref): ReleaseStep => ({
     do: 'release',
     image,
   });
   if (!latest || facts.paused) return release();
-  const { imageRef, data, generation } = metadataOf(latest);
+  const { imageRef } = metadataOf(latest);
   const same = !!imageRef && digestIn(imageRef) === wanted.digest;
   const { status } = latest;
 
@@ -84,46 +84,59 @@ export function nextStep(facts: ReleaseFacts): ReleaseStep {
   const checked =
     !!facts.dataCheckedAt && latest.createdAt <= facts.dataCheckedAt;
   if (status === OperationStatus.COMPLETED) {
-    // A release overtaken before it began is closed as completed too.
-    if (generation !== app.desiredImageGeneration) return release();
-    if (usesData && data === 'uncertain') {
-      return checked ? release() : { do: 'uncertain', release: latest };
-    }
-    if (RUNS.includes(app.status)) return same ? { do: 'done' } : release();
-    if (same && app.status === ApplicationStatus.WAITING_FOR_ROOM) {
-      return { do: 'wait' };
-    }
-    // One without room ends before its container starts: what that did is still to be seen.
-    if (usesData && !checked && !data)
-      return { do: 'inspect', release: latest };
-    if (data === 'going') return { do: 'wait' };
-    const again = checked || app.status === ApplicationStatus.FAILED;
-    return !same || (again && latest.createdAt < since)
-      ? release()
-      : { do: 'wait' };
+    return afterCompleted(facts, same, checked) ?? release();
   }
 
+  return afterFailed(facts, same, checked) ?? release();
+}
+
+/** After a release that is closed as completed. Null when another one is needed. */
+function afterCompleted(
+  { app, latest, usesData, since }: ReleaseFacts,
+  same: boolean,
+  checked: boolean,
+): ReleaseStep | null {
+  const { data, generation } = metadataOf(latest);
+  // A release overtaken before it began is closed as completed too.
+  if (generation !== app.desiredImageGeneration) return null;
+  if (usesData && data === 'uncertain') {
+    return checked ? null : { do: 'uncertain', release: latest };
+  }
+  if (RUNS.has(app.status)) return same ? { do: 'done' } : null;
+  if (same && app.status === ApplicationStatus.WAITING_FOR_ROOM) {
+    return { do: 'wait' };
+  }
+  // One without room ends before its container starts: what that did is still to be seen.
+  if (usesData && !checked && !data) return { do: 'inspect', release: latest };
+  if (data === 'going') return { do: 'wait' };
+  const again = checked || app.status === ApplicationStatus.FAILED;
+  return !same || (again && latest.createdAt < since) ? null : { do: 'wait' };
+}
+
+/** After a release that did not work. Null when another one is needed. */
+function afterFailed(
+  { latest, usesData, since }: ReleaseFacts,
+  same: boolean,
+  checked: boolean,
+): ReleaseStep | null {
+  const { data } = metadataOf(latest);
   if (usesData && !checked && data !== 'untouched') {
     return { do: data ? 'uncertain' : 'inspect', release: latest };
   }
-  return same && latest.createdAt >= since
-    ? {
-        do: 'failed',
-        reason:
-          latest.errorMessage ??
-          (status === OperationStatus.CANCELLED
-            ? 'Its release was stopped.'
-            : 'It did not start.'),
-      }
-    : release();
+  if (!(same && latest.createdAt >= since)) return null;
+  const why =
+    latest.status === OperationStatus.CANCELLED
+      ? 'Its release was stopped.'
+      : 'It did not start.';
+  return { do: 'failed', reason: latest.errorMessage ?? why };
 }
 
-const BEFORE_ANYTHING_RUNS: Array<OperationStep | null | undefined> = [
+const BEFORE_ANYTHING_RUNS = new Set<OperationStep | null | undefined>([
   null,
   undefined,
   OperationStep.APP_DEPLOY_INIT,
   OperationStep.APP_DEPLOY_GENERATE_MANIFESTS,
-];
+]);
 
 interface ContainerStatus {
   name: string;
@@ -142,7 +155,7 @@ interface Pod {
 }
 
 export const mayHaveRun = (release: InfrastructureOperationEntity): boolean =>
-  !BEFORE_ANYTHING_RUNS.includes(release.currentStep);
+  !BEFORE_ANYTHING_RUNS.has(release.currentStep);
 
 /** The containers of this image, and what runs before them in their pods: that may change the data too. */
 function containersOf(pods: Pod[], imageRef: string) {

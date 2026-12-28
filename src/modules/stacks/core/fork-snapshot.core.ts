@@ -69,53 +69,13 @@ export function forkSnapshot(
 
     const dropped = new Set(source.jobs.map((j) => jobSetting(j.name)));
     if (source.addresses.some((a) => a.gateway)) dropped.add(GATEWAY);
+    const configuration: Configuration = { sourceType, ...settings };
     // What the catalog writes is the same for everybody.
-    const own = !source.install;
-    const configuration = { sourceType, ...settings };
-    if (own && settings.configFiles?.length) {
-      settings.configFiles.forEach((_, i) =>
-        dropped.add(settingAt(['configFiles', String(i)], source)),
-      );
-      configuration.configFiles = [];
-    }
-    if (own && settings.companions) {
-      dropped.add(settingAt(['companions'], source));
-      configuration.companions = null;
-    }
-    if (own) {
-      const { startCommand, healthProbe } = runs[label] ?? {};
-      if ((settings.startCommand || settings.command) && !startCommand) {
-        dropped.add(settingAt(['startCommand'], source));
-      }
-      const checked = (settings.healthProbe?.type ?? 'none') !== 'none';
-      if (checked && (healthProbe?.type ?? 'none') === 'none') {
-        dropped.add(settingAt(['healthProbe'], source));
-      }
-      const labels = Object.entries(settings.labels ?? {});
-      const ofFlui = labels.filter(([key]) => key.startsWith('flui.cloud/'));
-      for (const [key] of labels) {
-        if (!key.startsWith('flui.cloud/')) {
-          dropped.add(settingAt(['labels', key], source));
-        }
-      }
-      Object.assign(configuration, {
-        startCommand: startCommand ?? null,
-        command: null,
-        healthProbe: healthProbe ?? { type: 'none' },
-        labels: Object.fromEntries(ofFlui),
-      });
+    if (!source.install) {
+      takeOutOwn(source, runs[label], configuration, dropped);
     }
     left.push(...[...dropped].map((what) => `${what} of "${label}"`));
-    for (const { path, text } of textsIn(configuration)) {
-      for (const hole of holesOf(text)) {
-        if (hole.put !== 'shared') continue;
-        refused.push({
-          component: label,
-          field: settingAt(path, { configuration }),
-          reason: `It uses "${hole.dependency}", which the stack shares, and code of another repository is not let near it.`,
-        });
-      }
-    }
+    refused.push(...sharedUsesIn(label, configuration));
     return {
       ...source,
       configuration,
@@ -135,6 +95,65 @@ export function forkSnapshot(
     answers,
     left,
   };
+}
+
+/** What somebody wrote for this component, out of `configuration` and into `dropped`. */
+function takeOutOwn(
+  source: SnapshotComponent,
+  run: ForkRun | undefined,
+  configuration: Configuration,
+  dropped: Set<string>,
+): void {
+  const settings = source.configuration as Configuration;
+  if (settings.configFiles?.length) {
+    settings.configFiles.forEach((_, i) =>
+      dropped.add(settingAt(['configFiles', String(i)], source)),
+    );
+    configuration.configFiles = [];
+  }
+  if (settings.companions) {
+    dropped.add(settingAt(['companions'], source));
+    configuration.companions = null;
+  }
+  const { startCommand, healthProbe } = run ?? {};
+  if ((settings.startCommand || settings.command) && !startCommand) {
+    dropped.add(settingAt(['startCommand'], source));
+  }
+  const checked = (settings.healthProbe?.type ?? 'none') !== 'none';
+  if (checked && (healthProbe?.type ?? 'none') === 'none') {
+    dropped.add(settingAt(['healthProbe'], source));
+  }
+  const labels = Object.entries(settings.labels ?? {});
+  const ofFlui = labels.filter(([key]) => key.startsWith('flui.cloud/'));
+  for (const [key] of labels) {
+    if (!key.startsWith('flui.cloud/')) {
+      dropped.add(settingAt(['labels', key], source));
+    }
+  }
+  Object.assign(configuration, {
+    startCommand: startCommand ?? null,
+    command: null,
+    healthProbe: healthProbe ?? { type: 'none' },
+    labels: Object.fromEntries(ofFlui),
+  });
+}
+
+function sharedUsesIn(
+  component: string,
+  configuration: Configuration,
+): CopyRefusal[] {
+  const refused: CopyRefusal[] = [];
+  for (const { path, text } of textsIn(configuration)) {
+    for (const hole of holesOf(text)) {
+      if (hole.put !== 'shared') continue;
+      refused.push({
+        component,
+        field: settingAt(path, { configuration }),
+        reason: `It uses "${hole.dependency}", which the stack shares, and code of another repository is not let near it.`,
+      });
+    }
+  }
+  return refused;
 }
 
 const isOfSource = ({ asIs, text, original }: CopyVariable): boolean =>

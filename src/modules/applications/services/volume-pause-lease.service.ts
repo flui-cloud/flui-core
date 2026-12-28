@@ -360,9 +360,9 @@ export class VolumePauseLeaseService {
       if (waitMs) await new Promise((r) => setTimeout(r, waitMs));
       left = await this.releaseOnce(kubeconfig, left, held);
     }
-    const found = workloads.map((w) => held.get(pauseKey(w)));
-    if (found.includes(false)) return 'restarted';
-    return found.includes(undefined) ? 'unknown' : 'stayed';
+    const found = new Set(workloads.map((w) => held.get(pauseKey(w))));
+    if (found.has(false)) return 'restarted';
+    return found.has(undefined) ? 'unknown' : 'stayed';
   }
 
   /** Those that could not be given back. A sweep of this copy takes them up whatever their age. */
@@ -449,7 +449,9 @@ export class VolumePauseLeaseService {
     namespace: string,
     live: any,
   ): Promise<boolean> {
-    const labels = Object.entries(live.spec?.selector?.matchLabels ?? {});
+    const labels = Object.entries<string>(
+      live.spec?.selector?.matchLabels ?? {},
+    );
     if (labels.length === 0) return false;
     const pods = await this.k8s.listPodsByLabel(
       kubeconfig,

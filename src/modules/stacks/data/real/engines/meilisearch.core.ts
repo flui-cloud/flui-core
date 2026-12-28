@@ -28,8 +28,8 @@ const SOURCE = [
   'ask() { get "$@"; }',
   `if [ "$(ask /version '%{http_code}' 2> /dev/null || true)" = 403 ]; then refuse password; fi`,
   // `number <name>`: the first one of that name in what it reads.
-  `number() { sed -n "s/^.*\\"$1\\":\\([0-9][0-9]*\\)[,}].*$/\\1/p" | head -n 1; }`,
-  'VERSION=$(ask /version | sed -n \'s/^.*"pkgVersion":"\\([0-9.]*\\).*$/\\1/p\')',
+  String.raw`number() { sed -n "s/^.*\"$1\":\([0-9][0-9]*\)[,}].*$/\1/p" | head -n 1; }`,
+  String.raw`VERSION=$(ask /version | sed -n 's/^.*"pkgVersion":"\([0-9.]*\).*$/\1/p')`,
   'if [ -z "$VERSION" ]; then refuse unreachable; fi',
   `ids() { grep -o '"uid":"[^"]*"' | cut -d '"' -f 4 || true; }`,
   'LIST=$(ask "/indexes?limit=1000000")',
@@ -53,13 +53,13 @@ const COPY = [
   ...SOURCE,
   'umask 077',
   'mkfifo /tmp/flui-end',
-  `printf 'Authorization: Bearer %s\\n' "$(cat ${FILES}/to.password)" > /tmp/flui-to`,
+  String.raw`printf 'Authorization: Bearer %s\n' "$(cat ${FILES}/to.password)" > /tmp/flui-to`,
   // Said to whoever reads what it was asked for, who sees only that it ended.
   'ask() { get "$@" || { CODE=$?; echo "$CODE" > /tmp/flui-asked; return "$CODE"; }; }',
   // `tell <method> <path>`, with the body on its input.
   `tell() { curl -sS --connect-timeout 10 -X "$1" -H @/tmp/flui-to -H 'Content-Type: application/json' -T - "http://$FLUI_TO_HOST:$FLUI_TO_PORT$2"; }`,
   'over() {',
-  `  TASK=$(sed -n 's/^{"taskUid":\\([0-9]*\\).*$/\\1/p')`,
+  String.raw`  TASK=$(sed -n 's/^{"taskUid":\([0-9]*\).*$/\1/p')`,
   '  if [ -z "$TASK" ]; then',
   '    case "$(cat /tmp/flui-asked 2> /dev/null || true)" in 22) fail source ;; ?*) fail gone ;; esac',
   '    tell GET /health < /dev/null > /dev/null 2>&1 || fail gone',
@@ -69,7 +69,7 @@ const COPY = [
   '  while :; do',
   '    SAID=$(tell GET "/tasks/$TASK" < /dev/null)',
   // With no room left it begins the same work again for ever, and never says that it failed.
-  `    AT=$(printf '%s' "$SAID" | sed -n 's/^.*"startedAt":"\\([^"]*\\)".*$/\\1/p')`,
+  String.raw`    AT=$(printf '%s' "$SAID" | sed -n 's/^.*"startedAt":"\([^"]*\)".*$/\1/p')`,
   '    if [ "$AT" != "$BEGAN" ]; then BEGAN="$AT"; TIMES=$((TIMES + 1)); fi',
   '    if [ "$TIMES" -gt 4 ]; then fail stuck; fi',
   '    case "$SAID" in',
@@ -83,10 +83,10 @@ const COPY = [
   '}',
   ...waitFor('tell GET /keys < /dev/null'),
   'if [ "${BYTES:-0}" -gt "$FLUI_MOST_BYTES" ]; then refuse room; fi',
-  `COPY_VERSION=$(tell GET /version < /dev/null | sed -n 's/^.*"pkgVersion":"\\([0-9.]*\\).*$/\\1/p')`,
+  String.raw`COPY_VERSION=$(tell GET /version < /dev/null | sed -n 's/^.*"pkgVersion":"\([0-9.]*\).*$/\1/p')`,
   notOlder('VERSION', 'COPY_VERSION'),
   'ask /experimental-features | tell PATCH /experimental-features > /dev/null',
-  `changed() { ask "/indexes/$INDEX" | sed -n 's/^.*"updatedAt":"\\([^"]*\\)".*$/\\1/p'; }`,
+  String.raw`changed() { ask "/indexes/$INDEX" | sed -n 's/^.*"updatedAt":"\([^"]*\)".*$/\1/p'; }`,
   'documents() {',
   '  SEEN=$(changed)',
   '  STATS=$(ask "/indexes/$INDEX/stats" | sed \'s/"fieldDistribution".*//\')',
@@ -116,7 +116,7 @@ const COPY = [
   '  if [ "$OFFSET" -ne "$PAGE" ] && [ "$SEEN" != "$(changed)" ]; then WHOLE=""; fi',
   '}',
   'for INDEX in $INDEXES; do',
-  '  KEY=$(ask "/indexes/$INDEX" | sed -n \'s/^.*"primaryKey":\\(.*\\)}$/\\1/p\')',
+  String.raw`  KEY=$(ask "/indexes/$INDEX" | sed -n 's/^.*"primaryKey":\(.*\)}$/\1/p')`,
   `  printf '{"uid":"%s","primaryKey":%s}' "$INDEX" "\${KEY:-null}" | tell POST /indexes | over`,
   '  SETTINGS=$(ask "/indexes/$INDEX/settings")',
   `  printf '%s' "$SETTINGS" | tell PATCH "/indexes/$INDEX/settings" | over`,
@@ -174,7 +174,7 @@ export const MEILISEARCH: CopyEngine = {
 export const MEILISEARCH_COPY = byScripts(MEILISEARCH);
 
 /** Run by the copy itself: the ids of its keys, which are those of the original. */
-export const LIST_KEYS = `printf 'Authorization: Bearer %s\\n' "$MEILI_MASTER_KEY" | curl -sS --fail -H @- "http://127.0.0.1:${MEILISEARCH.port}/keys?limit=1000000" | grep -o '"uid":"[0-9a-f-]*"' | cut -d '"' -f 4`;
+export const LIST_KEYS = String.raw`printf 'Authorization: Bearer %s\n' "$MEILI_MASTER_KEY" | curl -sS --fail -H @- "http://127.0.0.1:${MEILISEARCH.port}/keys?limit=1000000" | grep -o '"uid":"[0-9a-f-]*"' | cut -d '"' -f 4`;
 
 const keyOf = (master: string, id: string): string =>
   createHmac('sha256', master).update(id).digest('hex');

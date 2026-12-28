@@ -168,11 +168,9 @@ function removedNowLines(
     title,
     (removesNow ?? []).map((r) => {
       const why = r.notBackedUpBecause ? `: ${r.notBackedUpBecause}` : '';
-      const kept = r.backedUp
-        ? '  backed up first'
-        : r.backedUp === false
-          ? chalk.yellow(`  not backed up${why}`)
-          : '';
+      const without =
+        r.backedUp === false ? chalk.yellow(`  not backed up${why}`) : '';
+      const kept = r.backedUp ? '  backed up first' : without;
       return `${chalk.bold(`${r.repository}#${r.number}`)}${r.name ? `  ${r.name}` : ''}${kept}`;
     }),
   );

@@ -97,8 +97,9 @@ export function emptyNotes(
   }
   return [...alike].map(([why, names]) => {
     const isOne = names.length === 1;
+    const them = isOne ? 'it' : 'them';
     const reason = why
-      ? ` unless you choose to copy ${isOne ? 'it' : 'them'}: ${why}`
+      ? ` unless you choose to copy ${them}: ${why}`
       : ': to another cluster only PostgreSQL and MariaDB go, from a backup';
     return noteOf(
       'starts_empty',

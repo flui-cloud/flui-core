@@ -32,6 +32,7 @@ import {
   findKeyPair,
   readKeyPair,
 } from './storage-key-pair';
+import { errorText } from '../../shared/utils/error.util';
 
 export interface ObjectStorageKeyProfile {
   cloud: CloudProvider;
@@ -56,10 +57,6 @@ interface KeysInUse {
 
 const STILL_IN_USE_NOTE =
   'Each database keeps the old key beside it until its next successful backup, and a paused one until it is resumed. ';
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /** The key a provider's backups use, and the copies of it already handed out. */
 @Injectable()

@@ -214,12 +214,11 @@ export class ForkPreviewsService {
   /** The components whose own pull requests Flui builds already. */
   private async ready(view: StackDetailResponseDto): Promise<Component[]> {
     const components = await this.settings.componentsOf(view);
-    const known = (
-      await this.pullRequests.repositoriesOf(
-        components.map(({ app }) => app.id),
-      )
-    ).flatMap((r) => r.applicationIds);
-    const ready = components.filter(({ app }) => known.includes(app.id));
+    const repositories = await this.pullRequests.repositoriesOf(
+      components.map(({ app }) => app.id),
+    );
+    const known = new Set(repositories.flatMap((r) => r.applicationIds));
+    const ready = components.filter(({ app }) => known.has(app.id));
     if (!ready.length) throw notSetUp();
     return ready;
   }

@@ -28,7 +28,29 @@ set -uo pipefail
 export TZ=UTC
 
 log() { printf '%s [restore] %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*"; }
-die() { log "REFUSED: $*"; exit 1; }
+die() { log "REFUSED: $*"; remember "$*"; exit 1; }
+
+DATADIR="${FLUI_MARIADB_DATADIR:-/var/lib/mysql}"
+WORK="${FLUI_MARIADB_WORK_DIR:-/var/tmp/flui-restore}"
+REFUSED="$DATADIR/.flui-refused"
+LAYING_DOWN=""
+
+has_room() { [ "$(df -Pm "$1" 2>/dev/null | awk 'NR==2{print $4}')" -ge 64 ] 2>/dev/null; }
+
+# The log that says why goes soon after the next start. Only once this start has
+# written to the volume: an empty one is simply tried again. Nor on a full one,
+# where these words alone would name another reason than the log does.
+remember() {
+  [ -n "$LAYING_DOWN" ] && [ ! -e "$REFUSED" ] && [ -n "$(ls -A "$DATADIR" 2>/dev/null)" ] || return 0
+  has_room "$DATADIR" && has_room "$WORK" || return 0
+  { printf '%s\n' "$1" > "$REFUSED.new" && mv "$REFUSED.new" "$REFUSED"; } 2>/dev/null
+}
+
+# Also when it is not a restore any more: no server starts on half of the data.
+if [ -s "$REFUSED" ]; then
+  log "REFUSED: $(head -n 1 "$REFUSED")"
+  exit 1
+fi
 
 # Not in restore mode, which is the normal case. Exiting zero and silent-ish
 # keeps this container off the critical path of every ordinary install.
@@ -39,10 +61,8 @@ fi
 
 : "${FLUI_MARIADB_S3_BUCKET:?the repository bucket to restore from}"
 : "${FLUI_MARIADB_S3_PATH:?the repository path to restore from}"
-DATADIR="${FLUI_MARIADB_DATADIR:-/var/lib/mysql}"
 TARGET_TIME="${FLUI_MARIADB_TARGET_TIME:-}"
 BASE_LABEL="${FLUI_MARIADB_BASE_LABEL:-}"
-WORK="${FLUI_MARIADB_WORK_DIR:-/var/tmp/flui-restore}"
 
 # rclone is configured from the fields Flui passed rather than from a remote
 # string, so every value it holds carries the `FLUI_MARIADB_` prefix that the
@@ -87,6 +107,11 @@ if [ -f "$DATADIR/.flui-restored" ]; then
   exit 0
 fi
 if [ -n "$(ls -A "$DATADIR" 2>/dev/null)" ]; then
+  # Most likely the start before this one broke off halfway and could not leave
+  # its reason. Its log has it, and goes when this one ends: Flui looks often.
+  log "the data directory is not empty; what the start before this one said is kept for a minute"
+  trap 'exit 1' TERM INT
+  sleep 60 & wait $!
   die "the data directory is not empty. A restore writes a whole data directory and will not overwrite an existing one."
 fi
 
@@ -161,6 +186,7 @@ without_keys() (
 )
 
 mkdir -p "$DATADIR"
+LAYING_DOWN=1
 # A base is `base.mbstream.zst` when the shipper that took it compressed it,
 # and `base.mbstream` when it did not; each is read the way it was written.
 BASE_FILES="$(list "$BASE_REMOTE/$BASE_LABEL/")" || die "$UNREADABLE"
@@ -194,7 +220,7 @@ BINLOG_INFO="$DATADIR/mariadb_backup_binlog_info"
 START_FILE="$(awk -F'\t' 'NR==1{print $1}' "$BINLOG_INFO")"
 START_POS="$(awk -F'\t' 'NR==1{print $2}' "$BINLOG_INFO")"
 [ -n "$START_FILE" ] && [ -n "$START_POS" ] \
-  || die "the base backup's recorded position could not be read: $(cat "$BINLOG_INFO")"
+  || { cat "$BINLOG_INFO" >&2; die "the base backup's recorded position could not be read"; }
 log "replaying from $START_FILE at $START_POS"
 
 # An unprepared base does not boot at all — InnoDB aborts on a tablespace it
@@ -314,7 +340,7 @@ for _ in $(seq 1 60); do
   sleep 1
 done
 ask -e "SELECT 1" >/dev/null 2>&1 \
-  || { kill "$SERVER_PID" 2>/dev/null; die "the restored base did not start, so nothing was replayed onto it. $(tail -3 "$WORK/server.log" 2>/dev/null)"; }
+  || { kill "$SERVER_PID" 2>/dev/null; tail -3 "$WORK/server.log" >&2; die "the restored base did not start, so nothing was replayed onto it"; }
 
 if [ -n "$REPLAY_FILES" ]; then
   # `--stop-datetime` takes no timezone suffix and is read in the server's own

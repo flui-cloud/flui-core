@@ -40,6 +40,7 @@ export function settingsFrom(
   dto: SetStackPreviewsDto,
   before: StackPreviewSettings | null | undefined,
 ): StackPreviewSettings {
+  const { removeAfterHours = before?.removeAfterHours } = dto;
   const next: StackPreviewSettings = {
     ...PREVIEWS_OFF,
     create: !!dto.create,
@@ -48,12 +49,7 @@ export function settingsFrom(
     recreate: !!dto.recreate,
     comment: !!dto.comment,
     hours: dto.hours ?? null,
-    removeAfterHours:
-      (dto.remove &&
-        (dto.removeAfterHours === undefined
-          ? before?.removeAfterHours
-          : dto.removeAfterHours)) ||
-      null,
+    removeAfterHours: (dto.remove && removeAfterHours) || null,
     clusterId: dto.clusterId ?? null,
     ...(dto.onForcePush ? { onForcePush: dto.onForcePush } : {}),
   };

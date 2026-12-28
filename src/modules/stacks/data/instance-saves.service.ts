@@ -45,6 +45,35 @@ type Asked = NonNullable<DataWork['wanted']['save']>;
 
 const NOT_SAVED = 'The data could not be saved, so nothing was changed.';
 
+/** What is written of a save once all of it was read back: `found`, for each of its volumes. */
+const savedAs = (
+  w: DataWork,
+  found: VolumeFacts[],
+  versions: Asked['versions'],
+): SavedData => {
+  const { data } = w;
+  return {
+    at: new Date().toISOString(),
+    volumes: data.saving.volumes.map((volume, i) => {
+      const { files, bytes, sum, attributes } = found[i];
+      return {
+        ...volume,
+        files,
+        bytes,
+        sum,
+        ...(attributes || data.measured?.losing.includes(volume.app)
+          ? { losesAttributes: true }
+          : {}),
+      };
+    }),
+    minutes: minutesStopped(found, 'restore', cpuOf(w)),
+    versions,
+    applied: { ...data.applied },
+    definitions: data.runs.filter((r) => r.kind === 'definitions'),
+    ...(data.real ? { real: data.real } : {}),
+  };
+};
+
 /**
  * Keeps everything on the volumes of an instance, all as it was at one moment
  * with nothing of it running, and puts it back. Each volume is kept on one of
@@ -62,37 +91,19 @@ export class InstanceSavesService {
 
   /** Null once everything is saved. Nothing is stopped before it is known to fit. */
   async save(w: DataWork, asked: Asked): Promise<string | null> {
-    const { data, work, held } = w;
+    const { data, work } = w;
     const { components } = work.snapshot;
     if (data.begun || data.restoring?.length) {
       throw new CannotGoOnError(`${NOT_SAVED} Not all of its data is there.`);
     }
-    if (data.saving) {
-      const { generation, failed } = data.saving;
-      if (failed || generation !== held.generation) {
-        const left = await this.undo(w);
-        if (left) return left;
-        if (failed && generation === held.generation) {
-          throw new CannotGoOnError(failed);
-        }
-      }
-    }
+    const undone = await this.undoOther(w);
+    if (undone) return undone;
     const moving = await this.components.unsettled(work, components);
     if (moving.length) return named(moving);
     if (!data.saving) await this.begin(w);
     const { saving } = data;
-    const looked = await this.whole.each(
-      w,
-      saving.volumes,
-      'look',
-      (v) => v.claim,
-    );
-    if (looked.failed) return this.fail(w, looked.failed.reason);
-    if (looked.waits) return 'its data to be measured';
-    if (!saving.hasRoom) {
-      const refused = await this.makeRoom(w, looked.runs);
-      if (refused) return this.fail(w, refused);
-    }
+    const unfit = await this.whyNotYet(w);
+    if (unfit) return unfit;
     const stopped = (error: Error) => {
       if (error instanceof NotStoppedError) return error;
       throw error;
@@ -138,30 +149,11 @@ export class InstanceSavesService {
       );
     }
     const last = data.saved;
-    data.saved = {
-      at: new Date().toISOString(),
-      volumes: saving.volumes.map((volume, i) => {
-        const { files, bytes, sum, attributes } = again.runs[i].volume;
-        return {
-          ...volume,
-          files,
-          bytes,
-          sum,
-          ...(attributes || data.measured?.losing.includes(volume.app)
-            ? { losesAttributes: true }
-            : {}),
-        };
-      }),
-      minutes: minutesStopped(
-        again.runs.map((r) => r.volume),
-        'restore',
-        cpuOf(w),
-      ),
-      versions: asked.versions,
-      applied: { ...data.applied },
-      definitions: data.runs.filter((r) => r.kind === 'definitions'),
-      ...(data.real ? { real: data.real } : {}),
-    };
+    data.saved = savedAs(
+      w,
+      again.runs.map((r) => r.volume),
+      asked.versions,
+    );
     // The one before is still there, and is what this says until it is gone.
     data.saving = last && {
       generation: 0,
@@ -173,6 +165,38 @@ export class InstanceSavesService {
     this.forget(w, ({ kind }) => kind === 'look');
     for (const run of data.runs) if (run.kind === 'save') closeRun(run);
     await w.save();
+    return null;
+  }
+
+  /** Null once all of it was measured, and there is where to keep it. */
+  private async whyNotYet(w: DataWork): Promise<string | null> {
+    const { saving } = w.data;
+    const looked = await this.whole.each(
+      w,
+      saving.volumes,
+      'look',
+      (v) => v.claim,
+    );
+    if (looked.failed) return this.fail(w, looked.failed.reason);
+    if (looked.waits) return 'its data to be measured';
+    if (!saving.hasRoom) {
+      const refused = await this.makeRoom(w, looked.runs);
+      if (refused) return this.fail(w, refused);
+    }
+    return null;
+  }
+
+  /** A save that failed, or that is not the one asked for now, goes first. */
+  private async undoOther(w: DataWork): Promise<string | null> {
+    const { data, held } = w;
+    if (!data.saving) return null;
+    const { generation, failed } = data.saving;
+    if (!failed && generation === held.generation) return null;
+    const left = await this.undo(w);
+    if (left) return left;
+    if (failed && generation === held.generation) {
+      throw new CannotGoOnError(failed);
+    }
     return null;
   }
 

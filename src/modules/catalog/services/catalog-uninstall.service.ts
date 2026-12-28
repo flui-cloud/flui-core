@@ -276,11 +276,13 @@ export class CatalogUninstallService {
     refusals: string[],
   ): Promise<void> {
     const pass = data.pass ?? 0;
-    const reason = refusals.length
-      ? `Not removed yet. ${refusals.join('; ')}`
-      : pass >= EXPLAINS_FROM_PASS
+    const waiting =
+      pass >= EXPLAINS_FROM_PASS
         ? `Waiting for ${left.join(', ')} to be removed. Flui keeps trying.`
         : null;
+    const reason = refusals.length
+      ? `Not removed yet. ${refusals.join('; ')}`
+      : waiting;
     await this.operations.update(data.operationId, { errorMessage: reason });
     if (reason !== (install.errorMessage ?? null)) {
       await this.installs.update(install.id, { errorMessage: reason });

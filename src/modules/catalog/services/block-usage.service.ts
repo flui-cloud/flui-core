@@ -32,12 +32,12 @@ export interface BlockUsage {
 }
 
 /** States in which an install may truly have created no application. */
-const MAY_BE_EMPTY = [
+const MAY_BE_EMPTY = new Set([
   CatalogInstallStatus.PENDING,
   CatalogInstallStatus.INSTALLING,
   CatalogInstallStatus.FAILED,
   CatalogInstallStatus.UNINSTALLING,
-];
+]);
 
 const BEING_COPIED = [
   DbReplicationStatus.INIT,
@@ -67,30 +67,13 @@ export class BlockUsageService {
     ]);
     const unsure: string[] = [];
     if (blockApps.length < own.size || !own.size) {
-      if (!MAY_BE_EMPTY.includes(block.status)) {
+      if (!MAY_BE_EMPTY.has(block.status)) {
         unsure.push('Flui has no record of what runs behind it');
       }
       if (!blockApps.length) return { users: [], unsure };
     }
 
-    // Its address inside a cluster means nothing on another one. A public one
-    // can be used from anywhere, also by what Flui does not run.
-    const published = await this.records.find(AppEndpointEntity, {
-      where: { applicationId: In([...own]) },
-    });
-    for (const { fqdn } of published) {
-      unsure.push(
-        `it also answers at ${fqdn}, where something Flui does not see may use it`,
-      );
-    }
-
-    const copies = await this.records.find(DbReplicationLinkEntity, {
-      where: [
-        { srcAppId: In([...own]), status: In(BEING_COPIED) },
-        { dstAppId: In([...own]), status: In(BEING_COPIED) },
-      ],
-    });
-    if (copies.length) unsure.push('its data is being copied right now');
+    unsure.push(...(await this.usedElsewhere([...own])));
 
     const gone = new Set(leaving.applicationIds ?? []);
     const stays = (app: ApplicationEntity) =>
@@ -107,33 +90,9 @@ export class BlockUsageService {
       neighbours.push(...(await this.applications.findByClusterId(clusterId)));
     }
     const others = neighbours.filter(stays);
-    const schedules = others.length
-      ? await this.records.find(ScheduledJobEntity, {
-          where: { applicationId: In(others.map((app) => app.id)) },
-        })
-      : [];
-    for (const app of others) {
-      const scheduled = schedules
-        .filter((job) => job.applicationId === app.id)
-        .map((job) => job.command);
-      const readings = blockApps.map((b) =>
-        readsBlock({ ...app, scheduled }, b, (value) =>
-          this.encryption.decrypt(value),
-        ),
-      );
-      if (readings.includes('yes')) {
-        // Its deletion can still be stopped, or have been left half way.
-        if (isLeaving(app.status)) {
-          unsure.push(`${app.name} uses it and is not deleted yet`);
-        } else names.add(app.name);
-      } else if (readings.includes('mentioned')) {
-        unsure.push(
-          `${app.name} mentions it without an address Flui recognises`,
-        );
-      } else if (readings.includes('unread')) {
-        unsure.push(`a secret value of ${app.name} could not be read`);
-      }
-    }
+    const read = await this.readersOf(blockApps, others);
+    read.users.forEach((name) => names.add(name));
+    unsure.push(...read.unsure);
 
     // An install that chose to reuse the block says so, also while it is still
     // being set up and has no application to read yet.
@@ -154,10 +113,71 @@ export class BlockUsageService {
     return { users: [...names], unsure };
   }
 
+  /** What may use it from where Flui does not see. */
+  private async usedElsewhere(own: string[]): Promise<string[]> {
+    // Its address inside a cluster means nothing on another one. A public one
+    // can be used from anywhere, also by what Flui does not run.
+    const published = await this.records.find(AppEndpointEntity, {
+      where: { applicationId: In(own) },
+    });
+    const copies = await this.records.find(DbReplicationLinkEntity, {
+      where: [
+        { srcAppId: In(own), status: In(BEING_COPIED) },
+        { dstAppId: In(own), status: In(BEING_COPIED) },
+      ],
+    });
+    return [
+      ...published.map(
+        ({ fqdn }) =>
+          `it also answers at ${fqdn}, where something Flui does not see may use it`,
+      ),
+      ...(copies.length ? ['its data is being copied right now'] : []),
+    ];
+  }
+
+  /** Those whose settings read it, and what could not be told of the others. */
+  private async readersOf(
+    blockApps: ApplicationEntity[],
+    others: ApplicationEntity[],
+  ): Promise<BlockUsage> {
+    const users: string[] = [];
+    const unsure: string[] = [];
+    const schedules = others.length
+      ? await this.records.find(ScheduledJobEntity, {
+          where: { applicationId: In(others.map((app) => app.id)) },
+        })
+      : [];
+    for (const app of others) {
+      const scheduled = schedules
+        .filter((job) => job.applicationId === app.id)
+        .map((job) => job.command);
+      const readings = new Set(
+        blockApps.map((b) =>
+          readsBlock({ ...app, scheduled }, b, (value) =>
+            this.encryption.decrypt(value),
+          ),
+        ),
+      );
+      if (readings.has('yes')) {
+        // Its deletion can still be stopped, or have been left half way.
+        if (isLeaving(app.status)) {
+          unsure.push(`${app.name} uses it and is not deleted yet`);
+        } else users.push(app.name);
+      } else if (readings.has('mentioned')) {
+        unsure.push(
+          `${app.name} mentions it without an address Flui recognises`,
+        );
+      } else if (readings.has('unread')) {
+        unsure.push(`a secret value of ${app.name} could not be read`);
+      }
+    }
+    return { users, unsure };
+  }
+
   /** The databases and services installed only for this install, which go with it. */
   async dependenciesOf(
     install: CatalogInstallEntity,
-    leaving: Leaving = { installId: install.id },
+    leaving?: Leaving,
   ): Promise<AttachedServiceRemoval[]> {
     const out: AttachedServiceRemoval[] = [];
     for (const id of install.dependencyInstallIds ?? []) {

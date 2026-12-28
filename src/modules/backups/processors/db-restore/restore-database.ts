@@ -50,6 +50,15 @@ interface Attempt {
   refused?: RestoreRefusal | null;
 }
 
+/** What a restore begins with. */
+interface RestoreStart {
+  initial: DbRestorePlan;
+  envFor: (p: DbRestorePlan) => Record<string, string>;
+  firstEnv: Record<string, string>;
+  /** Made by an earlier run of this one. */
+  standing: CatalogInstallEntity | null;
+}
+
 /** Makes the new database and waits for its data. */
 export class DbRestoreDatabase {
   private readonly logger = new Logger('RunDbRestoreProcessor');
@@ -71,10 +80,7 @@ export class DbRestoreDatabase {
     ctx: DbRestoreContext,
     engine: ContinuousBackupEngine,
     entry: RestoreEntry,
-    initial: DbRestorePlan,
-    envFor: (p: DbRestorePlan) => Record<string, string>,
-    firstEnv: Record<string, string>,
-    standing: CatalogInstallEntity | null,
+    { initial, envFor, firstEnv, standing }: RestoreStart,
   ): Promise<Attempt> {
     const { restoreJobId, operationId } = mine;
     const { restore, newInstall } = ctx;

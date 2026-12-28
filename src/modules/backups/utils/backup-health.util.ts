@@ -142,7 +142,7 @@ function lastSuccessNote({ ordered, artifactsByJob }: HealthFacts): string {
   const note = (last ? (artifactsByJob.get(last.id) ?? []) : [])
     .map((a) => contentsNote(a.manifestSummary))
     .find((n) => n !== null);
-  return [note, last?.metadata?.notice]
+  return [note, last?.metadata?.notice as string | undefined]
     .filter(Boolean)
     .map((said) => ` ${said}`)
     .join('');

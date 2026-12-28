@@ -178,17 +178,19 @@ export class ForkBuildsService {
     let removed = 0;
     for (const applicationId of new Set(all.map((b) => b.applicationId))) {
       const own = all.filter((b) => b.applicationId === applicationId);
-      const kept = own
-        .filter(
-          (b) =>
-            UNDERWAY.includes(b.status) ||
-            b.createdAt > since ||
-            (b.usedAt && b.usedAt > since),
-        )
-        .map((b) => forkImageTag(b.pullRequest, b.commitSha));
+      const kept = new Set(
+        own
+          .filter(
+            (b) =>
+              UNDERWAY.includes(b.status) ||
+              b.createdAt > since ||
+              (b.usedAt && b.usedAt > since),
+          )
+          .map((b) => forkImageTag(b.pullRequest, b.commitSha)),
+      );
       const images = forkImagesOf(applicationId);
       for (const { digest, tags } of await this.registry.listVersions(images)) {
-        if (tags.some((tag) => kept.includes(tag))) continue;
+        if (tags.some((tag) => kept.has(tag))) continue;
         const gone = own.filter((b) => b.imageDigest === digest);
         await this.builds.update(
           {

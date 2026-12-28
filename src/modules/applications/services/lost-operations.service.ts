@@ -26,7 +26,10 @@ const QUEUED_TYPES = [
   OperationType.DELETE_APPLICATION,
 ];
 
-const MOVING = [ApplicationStatus.UPDATING, ApplicationStatus.ROLLING_BACK];
+const MOVING = new Set([
+  ApplicationStatus.UPDATING,
+  ApplicationStatus.ROLLING_BACK,
+]);
 
 @Injectable()
 export class LostOperationsService {
@@ -50,7 +53,7 @@ export class LostOperationsService {
     applicationId: string,
     status: ApplicationStatus,
   ): Promise<void> {
-    if (!MOVING.includes(status)) return;
+    if (!MOVING.has(status)) return;
     try {
       await this.closeLost();
       if (await this.applications.isOrphanedUpdate(applicationId)) {

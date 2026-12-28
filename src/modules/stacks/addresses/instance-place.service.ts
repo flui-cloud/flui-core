@@ -109,7 +109,8 @@ export class InstancePlaceService {
       this.versionOn(from),
       this.versionOn(to),
     ]);
-    const silent = !there ? to : !here ? from : null;
+    const silentOriginal = here ? null : from;
+    const silent = there ? silentOriginal : to;
     if (silent !== null || !here || !there) {
       refuse(
         `The cluster ${silent?.name ?? 'of the original'} did not answer, so Flui could not make sure that the copy can run on ${to.name}. Try again when it does.`,

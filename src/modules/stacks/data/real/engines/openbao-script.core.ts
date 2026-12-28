@@ -1,5 +1,5 @@
 /** What the job runs. It says how many secrets there were, and never a name or a value. */
-export const OPENBAO_SCRIPT = String.raw`import http.client, json
+export const OPENBAO_SCRIPT = `import http.client, json
 from datetime import datetime, timezone
 from urllib.parse import quote
 

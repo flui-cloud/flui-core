@@ -36,6 +36,7 @@ import { ClusterDnsZoneEntity } from '../entities/cluster-dns-zone.entity';
 import { DnsZoneEntity } from '../entities/dns-zone.entity';
 import { dnsWriteProblem } from '../utils/dns-write-check.util';
 import { ClusterDnsZoneService } from './cluster-dns-zone.service';
+import { errorText } from '../../shared/utils/error.util';
 
 type DnsKeyProvider = DnsProvider.HETZNER | DnsProvider.SCALEWAY;
 
@@ -59,10 +60,6 @@ const UNREADABLE = Symbol('unreadable');
 function isDenied(err: unknown): boolean {
   const status = (err as { response?: { status?: number } })?.response?.status;
   return status === 401 || status === 403;
-}
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 @Injectable()

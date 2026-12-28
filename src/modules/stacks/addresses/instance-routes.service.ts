@@ -28,7 +28,11 @@ import { instanceLeaving } from '../stack-errors';
 import { InstanceRoute, isProtected } from './instance-addresses.core';
 
 const UNIQUE_VIOLATION = '23505';
-const NAME_TYPES = [DnsRecordType.A, DnsRecordType.AAAA, DnsRecordType.CNAME];
+const NAME_TYPES = new Set([
+  DnsRecordType.A,
+  DnsRecordType.AAAA,
+  DnsRecordType.CNAME,
+]);
 
 /** What a visitor meets before the application. */
 export interface LiveGate {
@@ -212,9 +216,7 @@ export class InstanceRoutesService {
       .listRecords(dnsZone.providerZoneId);
     const elsewhere = records.some(
       (r) =>
-        r.name === name &&
-        NAME_TYPES.includes(r.type) &&
-        !recordsOf(cluster)(r),
+        r.name === name && NAME_TYPES.has(r.type) && !recordsOf(cluster)(r),
     );
     if (elsewhere) {
       throw new CannotGoOnError(

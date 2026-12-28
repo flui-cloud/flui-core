@@ -90,12 +90,8 @@ export class RegistryTokenService {
     const ofForks =
       credential.kind === 'preview' &&
       asked.some((scope) => scope.name === registryRepositoryFor(forks));
-    const images =
-      credential.kind === 'preview'
-        ? ofForks
-          ? forks
-          : previewImagesOf(application.id)
-        : application.id;
+    const ofPreviews = ofForks ? forks : previewImagesOf(application.id);
+    const images = credential.kind === 'preview' ? ofPreviews : application.id;
     const access = grantRegistryAccess(asked, {
       name: registryRepositoryFor(images),
       actions: credential.kind === 'pull' ? ['pull'] : ['pull', 'push'],

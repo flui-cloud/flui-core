@@ -25,6 +25,7 @@ import {
   RcloneRemoteConfig,
 } from '../interfaces/backup-storage-backend.interface';
 import { StorageBackendProvider } from '../enums/storage-backend-provider.enum';
+import { errorText } from '../../shared/utils/error.util';
 
 @Injectable()
 export class GenericS3Backend implements IBackupStorageBackend {
@@ -88,8 +89,9 @@ export class GenericS3Backend implements IBackupStorageBackend {
         await client
           .send(new DeleteObjectCommand(object))
           .catch((err: unknown) => {
-            const why = err instanceof Error ? err.message : String(err);
-            throw new Error(`${why} (the test file ${object.Key} was left)`);
+            throw new Error(
+              `${errorText(err)} (the test file ${object.Key} was left)`,
+            );
           });
       }
       if (read !== content) {

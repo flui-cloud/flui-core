@@ -88,30 +88,43 @@ export const stoppingMs = ({
 }: Pick<OriginalStop, 'closingSeconds'>): number =>
   (closingSeconds + 150) * 1000;
 
+const NOTHING_FOUND: StopCheck = {
+  inTheWay: null,
+  closingSeconds: USUAL_CLOSING_SECONDS,
+  noted: [],
+};
+
 /** `again`: the seconds it takes to read what changed in files that were read already. */
 export function stopFor(
   applications: string[],
   copied: ReadonlyArray<{ bytes: number; again?: number }>,
   fromBackup: string[] = [],
-  { inTheWay, closingSeconds, noted }: StopCheck = {
-    inTheWay: null,
-    closingSeconds: USUAL_CLOSING_SECONDS,
-    noted: [],
-  },
+  check: StopCheck = NOTHING_FOUND,
 ): ForeseenStop {
+  const { inTheWay, closingSeconds, noted } = check;
   const seconds = copied.reduce(
     (sum, { bytes, again }) =>
       sum + (again ?? TO_BEGIN_SECONDS + bytes / BYTES_PER_SECOND),
     AROUND_SECONDS + closingSeconds,
   );
   const minutes = Math.ceil(seconds / 60);
-  const reason = fromBackup.length
-    ? `The data of ${listed(fromBackup)} comes from a backup, so it would not be of the same moment as the rest. Copy it as it is now.`
-    : !copied.some((c) => c.again !== undefined)
-      ? 'No files are copied, and each database is copied as it is at one moment while the original goes on.'
-      : minutes > MOST_FORESEEN_MINUTES
-        ? `It would be stopped for about ${minutes} minutes${closingSeconds > USUAL_CLOSING_SECONDS ? `, of which its programs may take ${Math.ceil(closingSeconds / 60)} to close` : ''}, which is too near the ${MOST_STOPPED_MINUTES} Flui stops an original for.`
-        : (inTheWay?.why ?? null);
+  const why = () => {
+    if (fromBackup.length) {
+      return `The data of ${listed(fromBackup)} comes from a backup, so it would not be of the same moment as the rest. Copy it as it is now.`;
+    }
+    if (!copied.some((c) => c.again !== undefined)) {
+      return 'No files are copied, and each database is copied as it is at one moment while the original goes on.';
+    }
+    if (minutes > MOST_FORESEEN_MINUTES) {
+      const closing =
+        closingSeconds > USUAL_CLOSING_SECONDS
+          ? `, of which its programs may take ${Math.ceil(closingSeconds / 60)} to close`
+          : '';
+      return `It would be stopped for about ${minutes} minutes${closing}, which is too near the ${MOST_STOPPED_MINUTES} Flui stops an original for.`;
+    }
+    return inTheWay?.why ?? null;
+  };
+  const reason = why();
   return {
     possible: !reason,
     minutes,

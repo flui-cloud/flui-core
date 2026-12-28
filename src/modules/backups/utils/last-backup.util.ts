@@ -31,7 +31,10 @@ export const NO_LAST_BACKUP_SQL = `a."manifestSummary"->>'kind' IS DISTINCT FROM
 export const lastBackupEnd = (from: Date): Date =>
   new Date(from.getTime() + LAST_BACKUP_DAYS * 86_400_000);
 
-const THERE = [ArtifactLocationState.AVAILABLE, ArtifactLocationState.VERIFIED];
+const THERE = new Set([
+  ArtifactLocationState.AVAILABLE,
+  ArtifactLocationState.VERIFIED,
+]);
 
 /** It is being made, or was given up: there is nothing in it anybody can use. */
 export const isUnfinishedLastBackup = (
@@ -41,7 +44,7 @@ export const isUnfinishedLastBackup = (
 ): boolean =>
   isLastBackup(artifact) &&
   !artifact.metadata?.deletionAskedAt &&
-  !artifact.locations?.some((l) => THERE.includes(l.state));
+  !artifact.locations?.some((l) => THERE.has(l.state));
 
 /** For whoever is about to load it: a dump is commands, and these were written by code nobody reviewed. */
 export function whereLastBackupIsFrom(artifact: Summarized): string | null {

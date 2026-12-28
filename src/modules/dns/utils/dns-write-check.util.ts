@@ -3,15 +3,12 @@ import {
   DnsRecordType,
   IDnsProvider,
 } from '../../providers/interfaces/dns-provider.interface';
+import { errorText } from '../../shared/utils/error.util';
 
 const DELETE_ATTEMPTS = 3;
 // Already quoted: some providers store a TXT value that way, and only find a
 // record again under the exact value they stored.
 const VALUE = '"flui-check"';
-
-function errorText(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
 
 /** The provider answered, and said no: nothing was changed. */
 function isRefusal(err: unknown): boolean {

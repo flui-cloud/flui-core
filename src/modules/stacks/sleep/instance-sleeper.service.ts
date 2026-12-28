@@ -85,12 +85,9 @@ export class InstanceSleeperService {
 
   async advance(held: HeldInstance): Promise<PassOutcome> {
     const instance = await this.instances.findById(held.id);
-    if (
-      !instance ||
-      instance.generation !== held.generation ||
-      !hasSleepWork(instance)
-    ) {
-      return again(instance?.state ?? StackInstanceState.REMOVED);
+    if (!instance) return again(StackInstanceState.REMOVED);
+    if (instance.generation !== held.generation || !hasSleepWork(instance)) {
+      return again(instance.state);
     }
     return isWaking(instance)
       ? this.wake(held, instance)

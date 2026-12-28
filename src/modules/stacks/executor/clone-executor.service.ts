@@ -306,9 +306,9 @@ export class CloneExecutorService {
         return await this.stop(held, stack, attempt, 'failed', gaveUp(error));
       }
       return AFTER_TROUBLE_MS;
-    } catch (second) {
-      if (second instanceof OutOfDateError) return NEXT_LOOK_MS;
-      throw second;
+    } catch (error_) {
+      if (error_ instanceof OutOfDateError) return NEXT_LOOK_MS;
+      throw error_;
     }
   }
 

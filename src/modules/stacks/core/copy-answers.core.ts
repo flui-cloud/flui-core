@@ -142,7 +142,7 @@ class VariablePlan {
 
   private refuseUncopied({ source, variables }: PlannedComponent): void {
     for (const v of variables) {
-      if (v.linked && !this.find(v.linked.app, v.linked.key)) {
+      if (v.linked && !this.plannedOf(v.linked.app, v.linked.key)) {
         const kept = this.remap.components.some(
           (c) => c.source.applicationId === v.linked.app,
         );
@@ -167,7 +167,7 @@ class VariablePlan {
     );
   }
 
-  private find(app: string, name: string) {
+  private plannedOf(app: string, name: string) {
     const component = this.remap.components.find(
       (c) => c.source.applicationId === app,
     );
@@ -176,7 +176,7 @@ class VariablePlan {
   }
 
   private ready(app: string, name: string): boolean {
-    const found = this.find(app, name);
+    const found = this.plannedOf(app, name);
     return (
       !!found && this.planned(found.component, found.variable).state === 'ready'
     );
@@ -237,7 +237,7 @@ class VariablePlan {
   }
 
   private linked(v: CopyVariable): PlannedVariable {
-    const target = this.find(v.linked.app, v.linked.key);
+    const target = this.plannedOf(v.linked.app, v.linked.key);
     if (target && !this.ready(v.linked.app, v.linked.key)) {
       return { ...v, state: 'pending' };
     }

@@ -40,22 +40,22 @@ export const isStore = (
 ): boolean =>
   app.sourceType !== ApplicationSourceType.GIT_BUILD && !!engineOf(app);
 
-const DATABASE_PORTS = Object.values(ENGINE_PROFILES).map((p) => p.defaultPort);
+const DATABASE_PORTS = new Set(
+  Object.values(ENGINE_PROFILES).map((p) => p.defaultPort),
+);
 
 export const onDatabasePort = (port?: number | null): boolean =>
-  DATABASE_PORTS.includes(port);
+  DATABASE_PORTS.has(port);
 
 /** As far as an address tells: by what it starts with, or by its port. */
 export const isDatabaseAddress = (address: string): boolean =>
   /^(postgres|mysql|mariadb|redis|valkey|mongodb)[a-z+]*:/i.test(address) ||
   onDatabasePort(Number(/:(\d{1,5})(?:\/|$)/.exec(address)?.[1]));
 
-export const familyOf = (engine: Engine | null): DumpFamily | null =>
-  engine === 'postgres'
-    ? DumpFamily.POSTGRES
-    : engine === 'mariadb'
-      ? DumpFamily.MARIADB
-      : null;
+export const familyOf = (engine: Engine | null): DumpFamily | null => {
+  if (engine === 'postgres') return DumpFamily.POSTGRES;
+  return engine === 'mariadb' ? DumpFamily.MARIADB : null;
+};
 
 /** Stops at the first command that fails. `originals`: keys of the original, by variable, for this command alone. */
 export const runFiles = (
@@ -105,7 +105,7 @@ export const loadFiles = (family: DumpFamily, data: Buffer): StepFiles => ({
   input: data,
   main: [
     ...connect(family),
-    `PACKED=$(head -c 2 ${FILES}/input | od -An -tx1 | tr -d ' \\n')`,
+    String.raw`PACKED=$(head -c 2 ${FILES}/input | od -An -tx1 | tr -d ' \n')`,
     // Read whole first: what is cut short would otherwise load in part and pass for good.
     `if [ "$PACKED" = 1f8b ]; then gzip -t < ${FILES}/input; fi`,
     `read_input() { if [ "$PACKED" = 1f8b ]; then gzip -dc < ${FILES}/input; else cat ${FILES}/input; fi; }`,

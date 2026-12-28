@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import { printContextBanner } from '../../../lib/context-banner';
 import {
   ComponentRelease,
+  ReleaseOutcome,
   releaseEach,
   releasesOf,
 } from '../../../lib/instance-release';
@@ -81,20 +82,10 @@ export default class StackInstancePromote extends Command {
         JSON.stringify({ possible, releases, unknown: unrecorded }, null, 2),
       );
     }
-    if (!json && unrecorded.length) {
-      this.log(
-        `\n   Left as they are, because Flui has no record of their exact image: ${unrecorded.join(', ')}`,
-      );
+    if (!json) {
+      this.tellPlan(stack.name, instance.name, releases, unrecorded, possible);
     }
-    if (!releases.length) {
-      if (!json) {
-        this.log(
-          `\n   ${stack.name} already runs what ${instance.name} runs. Nothing to release.\n`,
-        );
-      }
-      return;
-    }
-    if (!json) this.show(releases, possible);
+    if (!releases.length) return;
     if (!possible) this.exit(1);
     if (flags['dry-run']) return;
 
@@ -119,22 +110,44 @@ export default class StackInstancePromote extends Command {
     const outcome = await releaseEach(apps, releases, true);
     if (json) {
       this.log(JSON.stringify({ possible, released: outcome }, null, 2));
-    } else {
-      this.log('');
-      for (const { component, error } of outcome) {
-        this.log(
-          `   ${chalk.bold(component)}  ${error ? chalk.red(`not released: ${error}`) : chalk.green('release started')}`,
-        );
-      }
+    } else this.tellOutcome(outcome);
+    if (outcome.some((o) => o.error)) this.exit(1);
+  }
+
+  private tellPlan(
+    stack: string,
+    instance: string,
+    releases: ComponentRelease[],
+    unrecorded: string[],
+    possible: boolean,
+  ): void {
+    if (unrecorded.length) {
       this.log(
-        chalk.dim(
-          outcome.some((o) => o.error)
-            ? '\n   The stack now runs only part of what was tried together. Run this again for the rest, or roll back what started.\n'
-            : '\n   Follow each one with: flui app releases <application>\n',
-        ),
+        `\n   Left as they are, because Flui has no record of their exact image: ${unrecorded.join(', ')}`,
       );
     }
-    if (outcome.some((o) => o.error)) this.exit(1);
+    if (releases.length) this.show(releases, possible);
+    else {
+      this.log(
+        `\n   ${stack} already runs what ${instance} runs. Nothing to release.\n`,
+      );
+    }
+  }
+
+  private tellOutcome(outcome: ReleaseOutcome[]): void {
+    this.log('');
+    for (const { component, error } of outcome) {
+      this.log(
+        `   ${chalk.bold(component)}  ${error ? chalk.red(`not released: ${error}`) : chalk.green('release started')}`,
+      );
+    }
+    this.log(
+      chalk.dim(
+        outcome.some((o) => o.error)
+          ? '\n   The stack now runs only part of what was tried together. Run this again for the rest, or roll back what started.\n'
+          : '\n   Follow each one with: flui app releases <application>\n',
+      ),
+    );
   }
 
   private show(releases: ComponentRelease[], possible: boolean): void {

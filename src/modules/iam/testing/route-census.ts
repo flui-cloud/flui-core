@@ -1,10 +1,10 @@
 import * as ts from 'typescript';
-import { readdirSync, readFileSync, statSync } from 'fs';
-import { join } from 'path';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 
 const SRC = join(__dirname, '..', '..', '..');
 
-const HTTP = [
+const HTTP = new Set([
   'Get',
   'Post',
   'Put',
@@ -14,7 +14,7 @@ const HTTP = [
   'Options',
   'All',
   'Sse',
-];
+]);
 
 /** One handler as its decorators declare it, read from the source. */
 export interface RouteRecord {
@@ -93,7 +93,7 @@ export function collectRoutes(): RouteRecord[] {
       for (const member of node.members) {
         if (!ts.isMethodDeclaration(member)) continue;
         const decorators = ts.getDecorators(member) ?? [];
-        const verb = decorators.find((d) => HTTP.includes(nameOf(d)));
+        const verb = decorators.find((d) => HTTP.has(nameOf(d)));
         if (!verb) continue;
         const permission =
           pick(decorators, 'RequirePermission') ?? classPermission;
@@ -104,7 +104,7 @@ export function collectRoutes(): RouteRecord[] {
             .replace(/\/+/g, '/')
             .replace(/(.)\/$/, '$1') || '/';
         routes.push({
-          file: file.slice(SRC.length + 1).replace(/\\/g, '/'),
+          file: file.slice(SRC.length + 1).replaceAll('\\', '/'),
           controller: node.name?.text ?? '?',
           method: nameOf(verb) === 'Sse' ? 'GET' : nameOf(verb).toUpperCase(),
           path,

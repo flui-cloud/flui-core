@@ -307,8 +307,10 @@ export class PreviewWorkflowsService {
     applicationId: string,
   ): Promise<{ key: string; stackId: string } | null> {
     const row = await this.withKey(applicationId);
-    const app = row && (await this.applications.findById(applicationId));
-    if (!app || app.stackId !== row.stackId) return null;
+    if (!row) return null;
+    const app = await this.applications.findById(applicationId);
+    if (!app) return null;
+    if (app.stackId !== row.stackId) return null;
     return {
       key: this.encryption.decrypt(row.keySealed),
       stackId: row.stackId,

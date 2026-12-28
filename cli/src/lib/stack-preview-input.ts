@@ -103,22 +103,35 @@ export interface PreviewFlags {
 const waitOf = (text: string): number =>
   /^0[hd]?$/.test(text.trim()) ? 0 : hoursOf(text, '--remove-after');
 
-/** Saving replaces every setting, so what was set before is sent again. */
-export async function nextPreviews(
-  now: Previews,
-  flags: PreviewFlags,
-): Promise<PreviewsInput> {
+function resetIn(flags: PreviewFlags): Set<string> {
   const reset = new Set(flags.reset);
   for (const name of ['for', 'remove-after', 'cluster'] as const) {
     if (flags[name] && reset.has(name)) {
       throw new Error(`Give --${name} or --reset ${name}, not both.`);
     }
   }
+  return reset;
+}
+
+const switchesOf = (now: Previews, flags: PreviewFlags) =>
+  Object.fromEntries(
+    SWITCHES.map((name) => [
+      name,
+      flags.off ? false : (flags[name] ?? now[name]),
+    ]),
+  );
+
+/** Saving replaces every setting, so what was set before is sent again. */
+export async function nextPreviews(
+  now: Previews,
+  flags: PreviewFlags,
+): Promise<PreviewsInput> {
+  const reset = resetIn(flags);
+  const kept = <T>(name: string, value: T): T | null =>
+    reset.has(name) ? null : value;
   const hours = flags.for
     ? hoursOf(flags.for, '--for')
-    : reset.has('for')
-      ? null
-      : now.hours;
+    : kept('for', now.hours);
   const remove = flags.off ? false : (flags.remove ?? now.remove);
   if (flags['remove-after'] && !remove) {
     throw new Error(
@@ -127,22 +140,13 @@ export async function nextPreviews(
   }
   const removeAfterHours = flags['remove-after']
     ? waitOf(flags['remove-after'])
-    : reset.has('remove-after')
-      ? null
-      : now.removeAfterHours;
+    : kept('remove-after', now.removeAfterHours);
   const clusterId = flags.cluster
     ? (await resolveClusterRef(flags.cluster)).id
-    : reset.has('cluster')
-      ? null
-      : now.clusterId;
+    : kept('cluster', now.clusterId);
   const onForcePush = (flags['on-force-push'] ??
     now.onForcePush) as PreviewsInput['onForcePush'];
-  const switches = Object.fromEntries(
-    SWITCHES.map((name) => [
-      name,
-      flags.off ? false : (flags[name] ?? now[name]),
-    ]),
-  );
+  const switches = switchesOf(now, flags);
   const lastBackup = flags['last-backup'];
   if (lastBackup && !Object.values(switches).some(Boolean)) {
     throw new Error(

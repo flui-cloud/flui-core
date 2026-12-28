@@ -91,7 +91,7 @@ export function startsWith(
   if (broker) return `Empty: ${WHY[withheld]}`;
   const store = datastoreOf(appOf(component));
   if (!store) return null;
-  if (BROKERS.some((b) => b === store.key)) {
+  if ((BROKERS as readonly string[]).includes(store.key)) {
     return `Empty: Flui was not seen to bring along how ${store.label} of this version is set up.`;
   }
   if (store.key === 'unrecognised') {
@@ -229,7 +229,7 @@ export const inOrderOfFilling = <T extends Loose>(streams: T[]): T[] =>
 
 /** Where it began in the original is a position too. */
 export function consumerFor(consumer: Loose): Loose {
-  const at = String(consumer.deliver_policy ?? '');
+  const at = String((consumer.deliver_policy as string) ?? '');
   return {
     ...without(
       consumer,
@@ -297,7 +297,8 @@ export function rabbitFor(
   );
   const names = new Set(parts.queues.map(placeOf));
   const exchanges = new Set(parts.exchanges.map(placeOf));
-  const builtIn = (name: unknown) => !name || String(name).startsWith('amq.');
+  const builtIn = (name: unknown) =>
+    !name || String(name as string).startsWith('amq.');
   // One whose queue or exchange stayed behind would stop all the others.
   parts.bindings = parts.bindings.filter((b) => {
     const { vhost, source, destination, destination_type: to } = b;
@@ -311,7 +312,7 @@ export function rabbitFor(
     );
   });
   const limits = (found.parameters ?? []).filter((p) =>
-    LIMITS.has(String(p.component)),
+    LIMITS.has(String(p.component as string)),
   );
   return {
     definitions: {

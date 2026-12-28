@@ -19,6 +19,8 @@ import {
   NOT_WHOLE_SAVED,
   closeRun,
   savedIn,
+  type InstanceData,
+  type SavedData,
 } from './instance-data.core';
 import { InstancePauseService } from './instance-pause.service';
 import { InstanceSavesService, placeOf } from './instance-saves.service';
@@ -27,6 +29,40 @@ import { RealCopyService } from './real/real-copy.service';
 import { RealDataService } from './real/real-data.service';
 import { StepRunnerService } from './step-runner.service';
 import { untilGone } from './still-there.core';
+
+/** What is written once the old data is gone. */
+function renewedFrom(
+  { data, work }: DataWork,
+  generation: number,
+  saved: SavedData | undefined,
+  real: InstanceData['real'],
+): Partial<InstanceData> {
+  const { components } = work.snapshot;
+  // One whose data is in memory only is set up again whatever is put back.
+  const kept = new Set(
+    components
+      .filter((c) => isKeptOn(c, dataOf(c, work.snapshot)))
+      .map((c) => rowOf(c, work).id),
+  );
+  const definitions = saved?.definitions.filter((r) => kept.has(r.component));
+  return {
+    runs: definitions ?? [],
+    renewed: generation,
+    ...(isInside(data) ? { linesFrom: new Date().toISOString() } : {}),
+    // One asked for before was of the data that is gone.
+    savedFor: generation,
+    applied: { ...saved?.applied },
+    restoring: saved?.volumes.map((v) => v.claim),
+    saving: undefined,
+    // Until all that was saved is back, it has neither.
+    begun: saved ? data.begun : undefined,
+    still: undefined,
+    measured: undefined,
+    neverCame: real ? undefined : data.neverCame,
+    real,
+    started: real ? 'restored' : 'empty',
+  };
+}
 
 /** Throws the old data away for what comes instead, once nothing holds it. */
 @Injectable()
@@ -51,16 +87,9 @@ export class InstanceRenewalService {
   ): Promise<string | null> {
     const { data, work } = w;
     const { components } = work.snapshot;
-    const { kubeconfig, namespace } = w;
     // What it was being filled with goes first: nothing after this may stop that.
-    const loads = data.runs.filter((r) => r.kind === 'copy' && !r.closed);
-    if (loads.length) {
-      const isThere = !(await this.copies.close(kubeconfig, namespace, data));
-      const loading = await untilGone(w, 'its last jobs to go', isThere);
-      if (loading) return loading;
-      loads.forEach(closeRun);
-      await w.save();
-    }
+    const loading = await this.endLoads(w);
+    if (loading) return loading;
     const saved = from === 'saved' ? savedIn(data) : undefined;
     if (from === 'saved' && !saved) throw new CannotGoOnError(NOT_WHOLE_SAVED);
     if (saved) {
@@ -124,30 +153,19 @@ export class InstanceRenewalService {
     if (old) return old;
     const ids = stores.map((c) => rowOf(c, work).id);
     await this.installAgain(w, ids, saved ? ids : (real?.databases ?? []));
-    // One whose data is in memory only is set up again whatever is put back.
-    const kept = new Set(
-      components
-        .filter((c) => isKeptOn(c, dataOf(c, work.snapshot)))
-        .map((c) => rowOf(c, work).id),
-    );
-    const definitions = saved?.definitions.filter((r) => kept.has(r.component));
-    Object.assign(data, {
-      runs: definitions ?? [],
-      renewed: generation,
-      ...(isInside(data) ? { linesFrom: new Date().toISOString() } : {}),
-      // One asked for before was of the data that is gone.
-      savedFor: generation,
-      applied: { ...saved?.applied },
-      restoring: saved?.volumes.map((v) => v.claim),
-      saving: undefined,
-      // Until all that was saved is back, it has neither.
-      begun: saved ? data.begun : undefined,
-      still: undefined,
-      measured: undefined,
-      neverCame: real ? undefined : data.neverCame,
-      real,
-      started: real ? 'restored' : 'empty',
-    });
+    Object.assign(data, renewedFrom(w, generation, saved, real));
+    await w.save();
+    return null;
+  }
+
+  private async endLoads(w: DataWork): Promise<string | null> {
+    const { data, kubeconfig, namespace } = w;
+    const loads = data.runs.filter((r) => r.kind === 'copy' && !r.closed);
+    if (!loads.length) return null;
+    const isThere = !(await this.copies.close(kubeconfig, namespace, data));
+    const loading = await untilGone(w, 'its last jobs to go', isThere);
+    if (loading) return loading;
+    loads.forEach(closeRun);
     await w.save();
     return null;
   }

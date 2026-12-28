@@ -19,10 +19,10 @@ export interface ReleaseCandidate {
   others: Array<{ from: ApplicationEntity; to: ApplicationEntity }>;
 }
 
-const TRIED: StackInstanceState[] = [
+const TRIED = new Set<StackInstanceState>([
   StackInstanceState.READY,
   StackInstanceState.ASLEEP,
-];
+]);
 
 export function candidateRefusals(
   { title, state, sameStack, inUse, fromPullRequest }: ReleaseCandidate,
@@ -43,7 +43,7 @@ export function candidateRefusals(
     `This version of ${source} was built for a pull request, and after the merge the code may differ: build and try the branch it was merged into, then release that one.`,
   );
   refuse(
-    !TRIED.includes(state),
+    !TRIED.has(state),
     'INSTANCE_NOT_READY',
     `The temporary instance ${title} is not ready, so this version was not tried in it. Wait until it is, or look at what stopped it.`,
   );

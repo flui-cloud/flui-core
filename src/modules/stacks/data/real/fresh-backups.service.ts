@@ -17,13 +17,16 @@ import { AskingPersonService } from './asking-person.service';
 import type { NoNewBackup } from './real-data.core';
 
 const HOUR_MS = 3_600_000;
-const GOING = [
+const GOING = new Set([
   BackupJobStatus.PENDING,
   BackupJobStatus.RUNNING,
   BackupJobStatus.UPLOADING,
   BackupJobStatus.REPLICATING,
-];
-const TAKEN = [BackupJobStatus.COMPLETED, BackupJobStatus.PARTIALLY_COMPLETED];
+]);
+const TAKEN = new Set([
+  BackupJobStatus.COMPLETED,
+  BackupJobStatus.PARTIALLY_COMPLETED,
+]);
 
 const NOT_PROTECTED: NoNewBackup = {
   code: 'not_protected',
@@ -127,11 +130,11 @@ export class FreshBackupsService {
     const isSince = job?.startedAt >= new Date(w.instance.realData.at);
     const isGoing =
       job?.status === BackupJobStatus.PENDING ||
-      (GOING.includes(job?.status) && isSince);
+      (GOING.has(job?.status) && isSince);
     // One that is stuck is waited for once more, and then another takes its place.
     if (
       (isGoing && !again) ||
-      (TAKEN.includes(job?.status) && isSince && job.artifact)
+      (TAKEN.has(job?.status) && isSince && job.artifact)
     ) {
       of[label] = { id, jobId, since: new Date().toISOString(), again: true };
     } else {
@@ -149,14 +152,14 @@ export class FreshBackupsService {
     }
     const fresh = of[label];
     const job = await this.jobOf(w, backed, fresh);
-    if (GOING.includes(job.status)) {
+    if (GOING.has(job.status)) {
       const late = whyLate(job, fresh);
       if (!late) return false;
       fresh.givenUp = true;
       throw new CannotGoOnError(late, label);
     }
     const { artifact } = await this.jobs.findById(job.id);
-    if (!TAKEN.includes(job.status) || !artifact) {
+    if (!TAKEN.has(job.status) || !artifact) {
       throw new CannotGoOnError(
         `The new backup of the original could not be taken. Look at its backups to see why, then ask again.`,
         label,

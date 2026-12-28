@@ -121,7 +121,7 @@ export async function copiesOf(
       name: code,
       clusterId,
       isPermanent: false,
-      isBeingMade: MADE_IN.includes(state),
+      isBeingMade: MADE_IN.has(state),
       realData,
       data,
     })),
@@ -139,7 +139,10 @@ export async function copiesOf(
   ];
 }
 
-const MADE_IN = [StackInstanceState.REQUESTED, StackInstanceState.PREPARING];
+const MADE_IN = new Set([
+  StackInstanceState.REQUESTED,
+  StackInstanceState.PREPARING,
+]);
 
 type InCopy = Pick<ApplicationEntity, 'id' | 'stackId' | 'stackInstanceId'>;
 

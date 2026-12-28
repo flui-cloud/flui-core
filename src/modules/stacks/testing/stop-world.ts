@@ -5,7 +5,7 @@ import { DATA_JOB_LABEL } from '../../infrastructure/egress/egress-policy.core';
 import { PAUSED_LABEL } from '../../infrastructure/shared/utils/volume-pause-marks';
 import type { ExecutorWorld } from './executor-world';
 
-const KINDS = ['Deployment', 'StatefulSet', 'CronJob'];
+const KINDS = new Set(['Deployment', 'StatefulSet', 'CronJob']);
 const SCHEDULED = { 'flui.cloud/resource': 'scheduled-job' };
 
 type Obj = Record<string, any>;
@@ -100,8 +100,7 @@ export function originalLives(w: ExecutorWorld, apps: ApplicationEntity[]) {
   const all = () => [...objects.values()] as Obj[];
   const own = () =>
     all().filter(
-      (o) =>
-        KINDS.includes(o.kind) && o.metadata.annotations?.theirs === 'stays',
+      (o) => KINDS.has(o.kind) && o.metadata.annotations?.theirs === 'stays',
     );
   const isStore = (slug: string) =>
     !['api', 'umami-umami'].includes(

@@ -27,7 +27,7 @@ const SOURCE = [
 const WHOLE = '"cursor":{"batchSize":1000000}';
 
 /** Its databases and what is in them, as a MongoDB client would be told. */
-const COLLECTIONS = `databases AS (
+const COLLECTIONS = String.raw`databases AS (
   SELECT d->>'name' AS db
   FROM documentdb_api.list_databases('{"listDatabases":1}') AS l(told),
     json_array_elements(told::text::json->'databases') AS d
@@ -36,7 +36,7 @@ const COLLECTIONS = `databases AS (
   FROM databases
 ), collections AS (
   SELECT db, c->>'name' AS name, c->>'type' AS type,
-    regexp_replace(c->>'options', '^{\\s*', '') AS options
+    regexp_replace(c->>'options', '^{\s*', '') AS options
   FROM listed, json_array_elements(told->'firstBatch') AS c
   WHERE c->>'name' NOT LIKE 'system.%'
 )`;

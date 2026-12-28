@@ -6,8 +6,8 @@ const AGENT_TOKEN_FILE = `${CONFIG_DIR}/20-flui-agent-token.yaml`;
  * `K3S_AGENT_TOKEN`. Flui writes it instead of the downloaded installer, so a
  * server knows the token whatever release that installer comes from.
  */
-export const AGENT_TOKEN_SETUP = `mkdir -p ${CONFIG_DIR}
-(umask 077; printf 'agent-token: "%s"\\n' "$K3S_AGENT_TOKEN" > ${AGENT_TOKEN_FILE})`;
+export const AGENT_TOKEN_SETUP = String.raw`mkdir -p ${CONFIG_DIR}
+(umask 077; printf 'agent-token: "%s"\n' "$K3S_AGENT_TOKEN" > ${AGENT_TOKEN_FILE})`;
 
 /**
  * A server that was once part of another cluster can still hold its token: an

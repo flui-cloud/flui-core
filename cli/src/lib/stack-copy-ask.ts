@@ -41,3 +41,17 @@ export async function askWhatIsMissing(plan: Asked): Promise<CopyAnswer[]> {
   }
   return answers;
 }
+
+/** The plan, made again when what it asks for was answered. */
+export async function filledPlan<T extends Asked>(
+  planned: () => Promise<T>,
+  answers: CopyAnswer[],
+  asks: (plan: T) => boolean,
+): Promise<T> {
+  const plan = await planned();
+  if (!asks(plan)) return plan;
+  const given = await askWhatIsMissing(plan);
+  if (!given.length) return plan;
+  answers.push(...given);
+  return planned();
+}

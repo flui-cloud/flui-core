@@ -248,16 +248,9 @@ export class CopyComponentsService {
           return 'moving';
         }
         if (may === 'prepare') return 'held';
-        const moves = own && step.image === own.ref;
-        if (moves) await this.images.copy(own.copy, work.stop);
-        await this.release(
-          work,
-          app,
-          version,
-          step.image,
-          latest,
-          moves ? own.host : undefined,
-        );
+        const moved = own?.ref === step.image ? own : null;
+        if (moved) await this.images.copy(moved.copy, work.stop);
+        await this.release(work, app, version, step.image, latest, moved?.host);
         return 'moving';
       }
       default:

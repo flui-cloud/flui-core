@@ -63,7 +63,7 @@ const MARIADB = [
     '"$DUMPS" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" --single-transaction --skip-lock-tables $EXTRA "$D" | gzip',
   ),
   // One that was cut short reads as a dump all the same.
-  `case "$(gunzip < ${DUMP} | tail -c 400 | tr -d "\\000")" in *"-- Dump completed"*) ;; *) refuse damaged ;; esac`,
+  String.raw`case "$(gunzip < ${DUMP} | tail -c 400 | tr -d "\000")" in *"-- Dump completed"*) ;; *) refuse damaged ;; esac`,
   'DB="$D"',
   MARIADB_CONTENTS,
 ];
@@ -92,7 +92,7 @@ export const storeScript = (): string =>
     'if [ "$SIZE" -eq 0 ]; then refuse damaged; fi',
     'if [ "$SIZE" -gt "$FLUI_MOST_BYTES" ]; then refuse big; fi',
     `rclone copyto ${DUMP} "$FLUI_REMOTE" --s3-no-check-bucket --buffer-size 8M`,
-    `STORED=$(rclone size --json "$FLUI_REMOTE" | sed -E 's/.*"bytes":([0-9]+).*/\\1/')`,
+    String.raw`STORED=$(rclone size --json "$FLUI_REMOTE" | sed -E 's/.*"bytes":([0-9]+).*/\1/')`,
     'if [ "$STORED" != "$SIZE" ]; then refuse stored; fi',
     'echo "FLUI_COPY_BYTES=$SIZE"',
     'echo FLUI_COPY_DONE=yes',

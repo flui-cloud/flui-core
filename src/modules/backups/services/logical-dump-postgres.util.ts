@@ -31,7 +31,7 @@ export const USER_TABLES = [
 export const DATABASES = [
   'databases() {',
   `  PGDATABASE="$D" ${PSQL} -tA <<'SQL'`,
-  "SELECT translate(datname, E'\\r\\n', '  ') FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname;",
+  String.raw`SELECT translate(datname, E'\r\n', '  ') FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname;`,
   'SQL',
   '}',
 ].join('\n');
@@ -178,7 +178,7 @@ export const POSTGRES_DUMP = [
   `PGDATABASE="$D" pg_dump -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -Fc $KEEP | /flui/rclone rcat "$FLUI_REMOTE" --s3-no-check-bucket`,
   // After the dump, so that one that fails leaves no passwords behind.
   'if [ -n "${DESCRIPTION:-}" ]; then',
-  `  printf '%s\\n' "$DESCRIPTION" | /flui/rclone rcat "$FLUI_REMOTE_DATABASE" --s3-no-check-bucket`,
+  String.raw`  printf '%s\n' "$DESCRIPTION" | /flui/rclone rcat "$FLUI_REMOTE_DATABASE" --s3-no-check-bucket`,
   'fi',
   'echo "FLUI_DUMP_DATABASE=$D"',
   'echo "FLUI_DUMP_TABLES=$TABLES"',
@@ -208,10 +208,10 @@ export const SERVER_SQL = [
 export const MAKE_DATABASE = [
   SERVER_SQL,
   'described() {',
-  `  printf '%s\\n' "$DESCRIPTION" | awk -v part="$1" '`,
+  String.raw`  printf '%s\n' "$DESCRIPTION" | awk -v part="$1" '`,
   '    BEGIN { at = "before" }',
   String.raw`    at == "before" && /^SELECT +E?\047CREATE DATABASE / { at = "database" }`,
-  '    { ends = at == "database" && sub(/ \\\\gexec$/, "") }',
+  String.raw`    { ends = at == "database" && sub(/ \\gexec$/, "") }`,
   '    at == part { print }',
   '    ends { at = "after" }',
   "  '",
@@ -219,7 +219,7 @@ export const MAKE_DATABASE = [
   'make_database() {',
   '  described before | server_sql "$@" > /dev/null',
   '  MAKES=$(described database | server_sql "$@" -tA)',
-  `  if [ -n "$MAKES" ]; then printf '%s\\n' "$MAKES" | server_sql "$@" > /dev/null; fi`,
+  String.raw`  if [ -n "$MAKES" ]; then printf '%s\n' "$MAKES" | server_sql "$@" > /dev/null; fi`,
   '  described after | server_sql "$@" > /dev/null',
   '}',
 ].join('\n');
@@ -241,7 +241,7 @@ export const postgresLoad = (read: {
           MAKE_DATABASE,
           `DESCRIPTION=$(cat ${read.description.pipe})`,
           read.description.whole,
-          `SOURCE=$(printf '%s\\n' "$DESCRIPTION" | sed -n '1s/^-- flui database: //p')`,
+          String.raw`SOURCE=$(printf '%s\n' "$DESCRIPTION" | sed -n '1s/^-- flui database: //p')`,
           'if [ -z "$SOURCE" ]; then echo "The backup does not say which database it holds." >&2; exit 1; fi',
           'export PGDATABASE="$D"',
           `make_database ${PSQL}`,

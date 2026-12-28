@@ -32,10 +32,13 @@ export default class StackInstanceExtend extends Command {
     const now = await opened.copies.change(opened.project.id, id, {
       expiresAt: endOf(flags, new Date(expiresAt)),
     });
+    if (json) return this.log(JSON.stringify(now, null, 2));
+    const why =
+      goneBy(now) === now.expiresAt
+        ? ''
+        : ', because its pull request is closed. Reopen it to keep the instance';
     this.log(
-      json
-        ? JSON.stringify(now, null, 2)
-        : `\n   ${now.name} goes away by itself ${moment(goneBy(now))}${goneBy(now) === now.expiresAt ? '' : ', because its pull request is closed. Reopen it to keep the instance'}\n`,
+      `\n   ${now.name} goes away by itself ${moment(goneBy(now))}${why}\n`,
     );
   }
 }

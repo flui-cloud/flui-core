@@ -84,13 +84,13 @@ const smallOf = ({ cpu }: Pick<StepJob, 'cpu'>) =>
   cpu ? { ...SMALL, limits: { ...SMALL.limits, cpu } } : SMALL;
 
 /** Of a pod that serves, and of no use to one that ends. */
-const NOT_FOR_A_JOB = [
+const NOT_FOR_A_JOB = new Set([
   'affinity',
   'topologySpreadConstraints',
   'terminationGracePeriodSeconds',
   'hostname',
   'subdomain',
-];
+]);
 
 const onlyOn = (server: string) => ({
   nodeAffinity: {
@@ -144,7 +144,7 @@ export function stepObjects(job: StepJob): {
     name: `flui-volume-${i}`,
   }));
   const spec = Object.fromEntries(
-    Object.entries(job.pod).filter(([key]) => !NOT_FOR_A_JOB.includes(key)),
+    Object.entries(job.pod).filter(([key]) => !NOT_FOR_A_JOB.has(key)),
   );
   return {
     files: {
@@ -268,7 +268,7 @@ export interface JobStatus {
 }
 
 /** Its image could not run at all, which is not the same as ending badly. */
-const NEVER_RAN = ['StartError', 'ContainerCannotRun'];
+const NEVER_RAN = new Set(['StartError', 'ContainerCannotRun']);
 
 export interface StepEnd {
   reason: string;
@@ -366,7 +366,7 @@ export function whyFailed(
   const step = pod.status?.containerStatuses?.find((s) => s.name === 'step');
   const state = step?.state;
   const ended = state?.terminated;
-  if (NEVER_RAN.includes(ended?.reason)) {
+  if (NEVER_RAN.has(ended?.reason)) {
     return {
       reason:
         'Its image could not run it. A step needs an image with a shell (/bin/sh).',

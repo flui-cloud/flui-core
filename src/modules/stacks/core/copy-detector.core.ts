@@ -74,10 +74,10 @@ function decodeUrl(text: string): string {
 function unescaped(text: string): string {
   return text
     .replace(/\\u([0-9a-f]{4})/gi, (_, hex: string) =>
-      String.fromCharCode(Number.parseInt(hex, 16)),
+      String.fromCodePoint(Number.parseInt(hex, 16)),
     )
     .replace(/\\x([0-9a-f]{2})/gi, (_, hex: string) =>
-      String.fromCharCode(Number.parseInt(hex, 16)),
+      String.fromCodePoint(Number.parseInt(hex, 16)),
     )
     .replace(/\\[nrt]/g, ' ')
     .replace(/\\([/"'\\.])/g, '$1');
@@ -185,11 +185,7 @@ function serverIn(text: string, known: Known): string | null {
     : null;
 }
 
-function sharedUse(
-  run: string,
-  rest: string,
-  known: Known,
-): string | 'allowed' | null {
+function sharedUse(run: string, rest: string, known: Known): string | null {
   const [label, namespace, ...tail] = run.split('.');
   for (const d of known.around.shared) {
     const found = nameIn(label, { apps: [asNamed(d)], installs: [] });
@@ -250,11 +246,21 @@ function hostIn(
   const shared = sharedUse(run, rest, known);
   if (shared) return shared === 'allowed' ? null : shared;
 
-  const { source, others, own } = known.around;
   const labels = run.split('.');
-  const mine = (word: string) => nameIn(word, known.own)?.before === '';
+  return (
+    hostOfSource(labels, known) ??
+    hostOfOthers(labels, known) ??
+    hostOutside(run, labels, known)
+  );
+}
+
+const isMine = (word: string, known: Known): boolean =>
+  nameIn(word, known.own)?.before === '';
+
+function hostOfSource(labels: string[], known: Known): string | null {
+  const { source, own } = known.around;
   for (const word of labels) {
-    if (mine(word)) continue;
+    if (isMine(word, known)) continue;
     const found = nameIn(word, source);
     if (found) {
       return NAMED(found.of === 'app' ? found.app.label : found.install.label);
@@ -263,8 +269,13 @@ function hostIn(
       if (source.apps.some((a) => a.namespace === word)) return SPACE;
     }
   }
+  return null;
+}
+
+function hostOfOthers(labels: string[], known: Known): string | null {
+  const { others } = known.around;
   for (const [i, word] of labels.entries()) {
-    if (mine(word)) continue;
+    if (isMine(word, known)) continue;
     const reached = (app: NamedApp, after: string) =>
       isMadeUp(app) || (HOST_OF.test(after) && word.startsWith(app.slug));
     const other =
@@ -274,11 +285,22 @@ function hostIn(
     const { label, readable } = other.app as (typeof others)[number];
     return readable ? NEIGHBOUR(label) : OUTSIDE;
   }
+  return null;
+}
+
+function hostOutside(
+  run: string,
+  labels: string[],
+  known: Known,
+): string | null {
+  const { own } = known.around;
   const inside = inClusterHost(run);
   if (inside) {
     const { service, namespace } = inside;
     if (service === 'kubernetes' && namespace === 'default') return null;
-    return namespace === own.namespace && mine(service) ? null : OUTSIDE;
+    return namespace === own.namespace && isMine(service, known)
+      ? null
+      : OUTSIDE;
   }
   const [, second] = labels;
   return labels.length === 2 && isOwnSpace(second) && second !== own.namespace
@@ -384,7 +406,7 @@ function fieldOf(document: Document, path: string[], files: string[]): string {
       if (kind === 'CronJob' && !helper) return jobOf(document);
       return `start command${which}`;
     }
-    if (/Probe$/.test(section ?? '')) return `health check${which}`;
+    if (section?.endsWith('Probe')) return `health check${which}`;
     return `${section ?? 'settings'}${which}`;
   }
   if (path.includes('annotations')) return `annotation ${last}`;

@@ -165,12 +165,12 @@ export class RunVolumeCopyProcessor {
     const volumes = await this.resolveVolumes(app, policy);
     const preDeploy = backupJob.triggerType === BackupJobTriggerType.PRE_DEPLOY;
     const { copied, needsDecision, failed, stoppedSeconds } = done;
-    const seen = [
+    const seen = new Set([
       ...copied,
       ...[...needsDecision, ...failed].map((v) => v.volume),
-    ];
+    ]);
     await this.copyEach(
-      volumes.filter((name) => !seen.includes(name)),
+      volumes.filter((name) => !seen.has(name)),
       done,
       app,
       policy,

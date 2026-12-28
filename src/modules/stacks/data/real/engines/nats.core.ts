@@ -173,7 +173,7 @@ export const NATS_COPY: EngineCopy = {
   howMuch: (log) => {
     const said = (name: string) => Number(saidIn(log, name) ?? 0);
     if (!saidIn(log, 'DONE')) return '';
-    const unsure = (saidIn(log, 'UNSURE') ?? '').split(' ').join(', ');
+    const unsure = (saidIn(log, 'UNSURE') ?? '').replaceAll(' ', ', ');
     return [
       `${counted(said('MESSAGES'), 'message')} in ${counted(said('STREAMS'), 'stream')}, ${sizeLabel(said('BYTES'))}, with the places of their readers.`,
       said('MEMORY') &&

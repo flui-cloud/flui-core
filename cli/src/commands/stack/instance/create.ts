@@ -6,7 +6,7 @@ import {
 } from '../../../lib/instance-settings-input';
 import { confirmPrompt } from '../../../lib/prompts';
 import { resolveClusterRef } from '../../../lib/resolve-cluster';
-import { askWhatIsMissing } from '../../../lib/stack-copy-ask';
+import { filledPlan } from '../../../lib/stack-copy-ask';
 import type {
   CopyVersion,
   Instance,
@@ -24,6 +24,7 @@ import {
 } from '../../../lib/stack-copy-input';
 import { instancePlanLines } from '../../../lib/stack-copy-view';
 import {
+  type RealDataFlags,
   assertConfirmed,
   choicesIn,
   confirmRealData,
@@ -140,36 +141,25 @@ export default class StackInstanceCreate extends Command {
     let said = confirmedBy(flags);
 
     if (!json || flags.plan) {
-      let plan: InstancePlan & { realData?: RealDataPlan } = await planned();
-      const asks = !flags.plan && !flags.yes && process.stdin.isTTY;
-      if (asks && !plan.existingInstanceId) {
-        const given = await askWhatIsMissing(plan);
-        if (given.length) {
-          answers.push(...given);
-          plan = await planned();
-        }
-      }
+      const plan = await filledPlan<InstancePlan & { realData?: RealDataPlan }>(
+        planned,
+        answers,
+        (p) =>
+          !flags.plan &&
+          !flags.yes &&
+          process.stdin.isTTY &&
+          !p.existingInstanceId,
+      );
       if (json) this.log(JSON.stringify(plan, null, 2));
-      else {
-        for (const line of instancePlanLines(stack.name, plan)) this.log(line);
-        this.log('');
-      }
+      else this.show(stack.name, plan);
       if (!plan.possible) this.exit(1);
       if (flags.plan) return;
-      if (plan.realData) {
-        said = await confirmRealData(plan.realData, flags);
-      }
-      if (
-        (withData && !said) ||
-        (!flags.yes &&
-          !(await confirmPrompt(
-            `   Make this temporary instance of ${stack.name}?`,
-            false,
-          )))
-      ) {
+      const agreed = await this.agreed(stack.name, plan.realData, flags);
+      if (!agreed) {
         this.log('\n   Nothing was made.\n');
         return;
       }
+      said = agreed.said;
     } else if (withData) {
       const { realData }: InstancePlan & { realData?: RealDataPlan } =
         await planned();
@@ -184,14 +174,17 @@ export default class StackInstanceCreate extends Command {
         })
       : await copies.create(project.id, stack.id, input);
     const { created } = made;
-    if (!created && !json) {
-      this.log('\n   There was an instance for this key already: it is this.');
+    const log = (line: string) => {
+      if (!json) this.log(line);
+    };
+    if (!created) {
+      log('\n   There was an instance for this key already: it is this.');
+      if (flags.update && !runsThem(made, versions)) {
+        await copies.change(project.id, made.id, { versions });
+        log('   It is brought to the versions given.');
+      }
     }
-    if (!created && flags.update && !runsThem(made, versions)) {
-      await copies.change(project.id, made.id, { versions });
-      if (!json) this.log('   It is brought to the versions given.');
-    }
-    if (!json) for (const note of made.notes ?? []) this.log(`   ${note}`);
+    for (const note of made.notes ?? []) log(`   ${note}`);
     const ok = await tellHowItEnds(
       opened,
       made.id,
@@ -199,5 +192,29 @@ export default class StackInstanceCreate extends Command {
       (line) => this.log(line),
     );
     if (!ok) this.exit(1);
+  }
+
+  /** What was said of the data. Null when the copy is not wanted after all. */
+  private async agreed(
+    name: string,
+    realData: RealDataPlan | undefined,
+    flags: RealDataFlags,
+  ): Promise<{ said: ReturnType<typeof confirmedBy> } | null> {
+    const said = realData
+      ? await confirmRealData(realData, flags)
+      : confirmedBy(flags);
+    if (flags['with-data'] && !said) return null;
+    const agrees =
+      flags.yes ||
+      (await confirmPrompt(
+        `   Make this temporary instance of ${name}?`,
+        false,
+      ));
+    return agrees ? { said } : null;
+  }
+
+  private show(name: string, plan: InstancePlan): void {
+    for (const line of instancePlanLines(name, plan)) this.log(line);
+    this.log('');
   }
 }

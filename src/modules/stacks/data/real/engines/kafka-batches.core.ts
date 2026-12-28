@@ -1,5 +1,5 @@
 /** Batches of messages as they are kept, made anew without being read again. */
-export const KAFKA_BATCHES = String.raw`# A header changes and what follows it does not, so its checksum is worked out
+export const KAFKA_BATCHES = `# A header changes and what follows it does not, so its checksum is worked out
 # from the one it has and nothing else is read again.
 POLY = 0x82F63B78
 TABLE = []

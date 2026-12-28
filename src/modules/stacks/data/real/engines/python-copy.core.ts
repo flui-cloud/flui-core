@@ -2,7 +2,7 @@ import type { StepFiles } from '../../step-scripts.core';
 import { STEP_MINUTES } from '../../step-job.core';
 import { saidIn } from './engine-copy';
 
-const PRELUDE = String.raw`import os, sys, time
+const PRELUDE = `import os, sys, time
 
 START = time.monotonic()
 
@@ -22,7 +22,7 @@ class Told(Exception):
 
 `;
 
-const ENDING = String.raw`
+const ENDING = `
 
 try:
     copy()

@@ -47,7 +47,7 @@ import { type CopyNote, noteOf } from '../../core/copy-notes.core';
 const OFFERED = 20;
 
 /** The database an application was installed to use, where another may hold its data. */
-const DECLARED = ['POSTGRES_DB', 'MARIADB_DATABASE', 'MYSQL_DATABASE'];
+const DECLARED = new Set(['POSTGRES_DB', 'MARIADB_DATABASE', 'MYSQL_DATABASE']);
 
 /** Who asks for what is in a backup, and where it would go. */
 export interface BackupReader {
@@ -153,7 +153,7 @@ export class BackupDataService {
     const contents = contentsOf(summary);
     const { database } = resolveRestoreIdentities(source, summary, source.id);
     const declared =
-      source.env?.find((e) => DECLARED.includes(e.name))?.value ?? database;
+      source.env?.find((e) => DECLARED.has(e.name))?.value ?? database;
     const isMeasured = contents?.bytes !== undefined;
     const now =
       kubeconfig && (!isMeasured || !saysVersions(source, into))

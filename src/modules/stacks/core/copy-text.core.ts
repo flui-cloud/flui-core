@@ -44,13 +44,14 @@ export const wordsOf = (text: CopyText): string[] =>
 /** What a name or address of the copy itself reads as in `flatten`. */
 const OWN = 'x0own0x';
 
+const readAs = (piece: string | Hole): string => {
+  if (typeof piece === 'string') return piece;
+  return piece.put === 'variable' ? '${HOLE}' : OWN;
+};
+
 /** One text again, where a hole reads as a reference: what is left to find in it was written out. */
 export const flatten = (text: CopyText): string =>
-  piecesOf(text)
-    .map((p) =>
-      typeof p === 'string' ? p : p.put === 'variable' ? '${HOLE}' : OWN,
-    )
-    .join('');
+  piecesOf(text).map(readAs).join('');
 
 function joined(pieces: Array<string | Hole>): CopyText {
   const out: Array<string | Hole> = [];

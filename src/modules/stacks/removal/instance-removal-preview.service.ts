@@ -84,9 +84,8 @@ function warn(
   totalBytes: number,
 ): string | null {
   const names = databases.map((d) => `"${d.name}"`).join(', ');
-  const stored = volumes
-    ? `${formatStorageBytes(totalBytes)} in ${volumes === 1 ? '1 volume' : `${volumes} volumes`}`
-    : '';
+  const where = volumes === 1 ? '1 volume' : `${volumes} volumes`;
+  const stored = volumes ? `${formatStorageBytes(totalBytes)} in ${where}` : '';
   if (names) {
     return `The data of ${names} goes with this instance${stored ? `, ${stored} in all` : ''}. It cannot be undone.`;
   }

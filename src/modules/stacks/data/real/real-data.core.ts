@@ -337,6 +337,8 @@ export function realDataView(
     name: nameOf(id),
     checkedBy: shown.state === 'ready' ? (shown.checked[id] ?? []) : [],
   }));
+  const kept = saved ? 'saved' : 'gone';
+  const past = (data?.renewed ?? 0) < request.generation ? 'waiting' : kept;
   return {
     askedAt: request.at,
     choices: (request.databases ?? []).map(
@@ -346,14 +348,7 @@ export function realDataView(
       }),
     ),
     copiedAt: shown?.at ?? null,
-    state:
-      real && (current || inside)
-        ? real.state
-        : (data?.renewed ?? 0) < request.generation
-          ? 'waiting'
-          : saved
-            ? 'saved'
-            : 'gone',
+    state: real && (current || inside) ? real.state : past,
     saved: !!saved,
     databases,
     notAnonymized: !!shown && holdsPeople(data),

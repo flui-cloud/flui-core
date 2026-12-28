@@ -69,7 +69,7 @@ export function topicsOfConnect({
 /** What the topic with the connectors of any other Kafka Connect is usually called. */
 const NAMED_FOR_CONNECT = new RegExp(
   [
-    String.raw`(?:^|[._-])(?:k?connect(?:ors?)?|debezium)[._-](?:.*[._-])?configs?$`,
+    '(?:^|[._-])(?:k?connect(?:ors?)?|debezium)[._-](?:.*[._-])?configs?$',
     String.raw`^mm2-configs\..+\.internal$`,
     '^__amazon_msk_connect_configs_',
   ].join('|'),

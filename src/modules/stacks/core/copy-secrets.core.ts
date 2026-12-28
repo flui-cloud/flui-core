@@ -14,7 +14,7 @@ export const URL_WITH_LOGIN =
 const REFERENCE = /^(?:\$\{?\w+(?::?-[^}]*)?\}?|\{\{.*\}\}|<[^>]*>|\*+)$/;
 const KEY_BLOCK = /-----BEGIN (?:[A-Z]{1,20} ){0,4}PRIVATE KEY-----/;
 const TOKEN =
-  /(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{20}|github_pat_\w{20}|glpat-[\w-]{16}|[sr]k_(?:live|test)_[A-Za-z0-9]{10}|whsec_[\w+/=]{16}|xox[abprs]-[\w-]{10}|AKIA[0-9A-Z]{16}|sk-[\w-]{20}|SG\.[\w-]{16,64}\.[\w-]{16}|\d{6,12}:AA[\w-]{30})/;
+  /(?<!\w)(?:gh[pousr]_[A-Za-z0-9]{20}|github_pat_\w{20}|glpat-[\w-]{16}|[sr]k_(?:live|test)_[A-Za-z0-9]{10}|whsec_[\w+/=]{16}|xox[abprs]-[\w-]{10}|AKIA[0-9A-Z]{16}|sk-[\w-]{20}|SG\.[\w-]{16,64}\.[\w-]{16}|\d{6,12}:AA[\w-]{30})/;
 const JWT = /(?<![\w-])eyJ[\w-]{10,4096}\.[\w-]{10,16384}\.[\w-]/;
 const BEARER = /\bBearer\s{1,8}(?=[\w.~+/-]{0,512}\d)[\w.~+/-]{16}/;
 const BASIC = /\bBasic\s{1,8}([A-Za-z0-9+/]{8,512})/g;
@@ -129,7 +129,10 @@ function isRandom(parts: string[], value: string): boolean {
     .split(/[^A-Za-z0-9+]+/)
     .sort((x, y) => y.length - x.length);
   if (!/\d/.test(run) || !/[a-z]/i.test(run)) return false;
-  const kind = (c: string) => (/\d/.test(c) ? 0 : /[a-z]/.test(c) ? 1 : 2);
+  const kind = (c: string) => {
+    if (/\d/.test(c)) return 0;
+    return /[a-z]/.test(c) ? 1 : 2;
+  };
   let turns = 0;
   for (let i = 1; i < run.length; i++) {
     if (kind(run[i]) !== kind(run[i - 1])) turns++;

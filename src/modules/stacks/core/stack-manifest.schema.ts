@@ -27,7 +27,7 @@ export const stackManifestSchema = {
           type: 'string',
           minLength: 1,
           maxLength: 100,
-          pattern: '\\S',
+          pattern: String.raw`\S`,
           description: 'The name of the stack, once per project.',
         },
       },
@@ -125,7 +125,7 @@ export const stackManifestSchema = {
       properties: {
         url: {
           type: 'string',
-          pattern: '^https://github\\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$',
+          pattern: String.raw`^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`,
           description: 'The GitHub repository, without credentials.',
           examples: ['https://github.com/acme/api'],
         },
@@ -133,7 +133,7 @@ export const stackManifestSchema = {
           type: 'string',
           default: 'flui.yaml',
           maxLength: 500,
-          pattern: '^(?!.*(^|/)\\.\\.?/)([^/]+/)*flui\\.ya?ml$',
+          pattern: String.raw`^(?!.*(^|/)\.\.?/)([^/]+/)*flui\.ya?ml$`,
           description:
             'Where the flui.yaml of the application is in the repository.',
         },

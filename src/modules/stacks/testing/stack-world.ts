@@ -200,7 +200,7 @@ export function stackWorld(bindings: object[] = []) {
 
   const project = (id: string) => projects.rows.find((p) => p.id === id)!;
   const app = (id: string, more: Partial<ApplicationEntity> = {}) => {
-    const projectId = more.projectId === undefined ? PROJECT_A : more.projectId;
+    const { projectId = PROJECT_A } = more;
     const row = {
       id,
       name: id,

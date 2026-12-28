@@ -51,7 +51,7 @@ export function imageOfBuild(opts: {
   subPath?: string | null;
   fromTag: boolean;
 }): string {
-  const reported = /^([^@]+):([\w][\w.-]*)$/.exec(opts.reported ?? '');
+  const reported = /^([^@]+):(\w[\w.-]*)$/.exec(opts.reported ?? '');
   if (!reported) return opts.composed;
   const [, name, tag] = reported;
   const at = opts.composed.lastIndexOf(':');

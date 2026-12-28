@@ -521,7 +521,7 @@ describe('the addresses of a temporary instance', () => {
         const w = addressesWorld();
         w.outside.wildcard = wildcard;
         await w.pass();
-        expect(w.records.length).toBe(2);
+        expect(w.records).toHaveLength(2);
         expect(await w.remove()).toEqual([]);
         expect([...w.things.keys()]).toEqual([]);
         expect(w.records).toEqual([]);
@@ -558,8 +558,8 @@ describe('the addresses of a temporary instance', () => {
       }
       expect([at, left]).toEqual([at, null]);
       expect(w.things.size).toBe(end.length);
-      expect(w.records.length).toBe(2);
-      expect(w.endpointRows.length).toBe(3);
+      expect(w.records).toHaveLength(2);
+      expect(w.endpointRows).toHaveLength(3);
       expect(w.exposed).toEqual([]);
 
       const cut = addressesWorld();

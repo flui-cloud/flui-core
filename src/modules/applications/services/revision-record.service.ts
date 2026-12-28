@@ -31,6 +31,7 @@ import {
   configurationOf,
   RevisionConfiguration,
 } from './revision-configuration.core';
+import { errorText } from '../../shared/utils/error.util';
 
 /** Applications read in one pass, one after the other. */
 const READ_AT_ONCE = 10;
@@ -196,7 +197,7 @@ export class RevisionRecordService {
       if (!turn.ran) throw new Error('another pass is still holding them');
     } catch (err) {
       this.logger.warn(
-        `[revision] images of ${app.name} not held in the registry: ${messageOf(err)}`,
+        `[revision] images of ${app.name} not held in the registry: ${errorText(err)}`,
       );
     }
   }
@@ -218,7 +219,7 @@ export class RevisionRecordService {
         returnable + CONFIGURATIONS_BEYOND,
       );
     } catch (err) {
-      this.logger.warn(`[revision] hold pass failed: ${messageOf(err)}`);
+      this.logger.warn(`[revision] hold pass failed: ${errorText(err)}`);
     } finally {
       this.holding = false;
     }
@@ -241,7 +242,7 @@ export class RevisionRecordService {
         await this.readLate(unread, silent);
       }
     } catch (err) {
-      this.logger.warn(`[revision] image pass failed: ${messageOf(err)}`);
+      this.logger.warn(`[revision] image pass failed: ${errorText(err)}`);
     } finally {
       this.reading = false;
     }
@@ -280,7 +281,7 @@ export class RevisionRecordService {
     } catch (err) {
       silent.add(app.clusterId);
       this.logger.warn(
-        `[revision] image of ${app.name} not read yet: ${messageOf(err)}`,
+        `[revision] image of ${app.name} not read yet: ${errorText(err)}`,
       );
     }
   }
@@ -374,7 +375,7 @@ export class RevisionRecordService {
       return await work();
     } catch (err) {
       this.logger.warn(
-        `[revision] ${what} not recorded for ${app.name}: ${messageOf(err)}`,
+        `[revision] ${what} not recorded for ${app.name}: ${errorText(err)}`,
       );
       return null;
     }
@@ -392,8 +393,4 @@ export function podSelectorsOf(app: {
       ? [`app.kubernetes.io/instance=${app.slug}`, `app=${app.slug}`]
       : []),
   ];
-}
-
-function messageOf(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }

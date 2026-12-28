@@ -14,7 +14,7 @@ interface Step {
   with?: Record<string, unknown>;
 }
 
-const BUILD_STEP = /^docker\/build-push-action@/;
+const BUILD_STEP = 'docker/build-push-action@';
 const PLAIN_STEP =
   /^(actions\/(checkout|setup-[a-z-]+|cache)|docker\/(setup-buildx|setup-qemu|login|metadata)-action)@/;
 const FLUI_REPORT = /^Notify Flui\b/;
@@ -36,7 +36,8 @@ export function buildValuesIn(workflow: string): BuildValues {
   } catch {
     steps = null;
   }
-  const builds = steps?.filter((s) => BUILD_STEP.test(s.uses ?? '')) ?? [];
+  const builds =
+    steps?.filter((s) => (s.uses ?? '').startsWith(BUILD_STEP)) ?? [];
   if (!steps || !builds.length) {
     return unknown('the workflow that built it cannot be read');
   }
@@ -81,6 +82,6 @@ function stepsOf(document: unknown): Step[] | null {
 
 function isKnown(step: Step): boolean {
   if (step.uses)
-    return BUILD_STEP.test(step.uses) || PLAIN_STEP.test(step.uses);
+    return step.uses.startsWith(BUILD_STEP) || PLAIN_STEP.test(step.uses);
   return FLUI_REPORT.test(step.name ?? '');
 }

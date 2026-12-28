@@ -21,12 +21,11 @@ export function cloningNote({ cloning }: Stack): string {
   return cloning ? chalk.yellow(`  ${CLONING[cloning] ?? cloning}`) : '';
 }
 
-const heldNote = ({ copiedData }: Stack): string =>
-  copiedData
-    ? chalk.yellow(
-        `  real data of ${copiedData.from}${copiedData.notAnonymized ? ', as it is there' : ''}`,
-      )
-    : '';
+function heldNote({ copiedData }: Stack): string {
+  if (!copiedData) return '';
+  const asItIs = copiedData.notAnonymized ? ', as it is there' : '';
+  return chalk.yellow(`  real data of ${copiedData.from}${asItIs}`);
+}
 
 export const plural = (n: number, one: string, many = `${one}s`) =>
   `${n} ${n === 1 ? one : many}`;
@@ -55,12 +54,9 @@ export function stackListLines(stacks: Stack[]): string[] {
 }
 
 function sharedLine(dependency: StackSharedDependency): string {
+  const known = dependency.deleted ? 'deleted' : 'not yours to open';
   const lost =
-    dependency.deleted === undefined
-      ? 'deleted, or not yours to open'
-      : dependency.deleted
-        ? 'deleted'
-        : 'not yours to open';
+    dependency.deleted === undefined ? 'deleted, or not yours to open' : known;
   const what = dependency.unavailable
     ? lost
     : (dependency.address ?? dependency.applicationName);
@@ -95,8 +91,11 @@ export function stackLines(stack: StackDetail): string[] {
     lines.push(chalk.yellow('   It also holds applications you cannot open.'));
   }
   if (stack.sharedDependencies.length > 0) {
-    lines.push('', '   Shared, not part of the stack');
-    lines.push(...stack.sharedDependencies.map(sharedLine));
+    lines.push(
+      '',
+      '   Shared, not part of the stack',
+      ...stack.sharedDependencies.map(sharedLine),
+    );
   }
   for (const notice of stack.notices ?? []) {
     lines.push('', chalk.yellow(`   ! ${notice.message}`));

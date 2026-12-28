@@ -339,11 +339,11 @@ export function confirmationOf(
   );
 }
 
-const RELEASING: readonly ApplicationStatus[] = [
+const RELEASING = new Set<ApplicationStatus>([
   ApplicationStatus.PROVISIONING,
   ApplicationStatus.UPDATING,
   ApplicationStatus.ROLLING_BACK,
-];
+]);
 
 export const PROMOTION_WARNING_CODES = [
   'OTHERS_NOT_RELEASED',
@@ -376,7 +376,7 @@ export function warningsOf(
   const others = candidate && othersToRelease(candidate, target.name);
   say(others, 'OTHERS_NOT_RELEASED', others);
   say(
-    RELEASING.includes(target.status),
+    RELEASING.has(target.status),
     'RELEASE_IN_PROGRESS',
     `A release of ${target.name} is in progress: this one would take its place.`,
   );

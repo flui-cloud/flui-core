@@ -15,13 +15,15 @@ export function cloneNextStep(
 ): string[] {
   const at = `${stackId} --project ${project}`;
   if (state !== 'failed' && state !== 'needs_check') return [];
+  const goOn =
+    state === 'needs_check'
+      ? `   A release may have left its data half changed. Look at it, and if it is good: flui stack clone retry ${at} --data-checked`
+      : `   Go on with: flui stack clone retry ${at}`;
   return [
     '',
     copiesDataAgain
       ? `   The data of the original was removed from it. Have it copied again with: flui stack clone retry ${at} --with-data`
-      : state === 'needs_check'
-        ? `   A release may have left its data half changed. Look at it, and if it is good: flui stack clone retry ${at} --data-checked`
-        : `   Go on with: flui stack clone retry ${at}`,
+      : goOn,
     `   Or give it up, with everything made for it: flui stack clone abandon ${at}`,
   ];
 }

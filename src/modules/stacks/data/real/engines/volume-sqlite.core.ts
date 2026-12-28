@@ -1,5 +1,5 @@
 /** What copies a SQLite database that is in use, whole and at one moment. */
-export const VOLUMES_SQLITE = String.raw`class Busy(Exception):
+export const VOLUMES_SQLITE = `class Busy(Exception):
     """Whoever writes there leaves no time to read it whole."""
 
 

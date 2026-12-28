@@ -123,10 +123,12 @@ const HELD: Record<string, string> = {
   own: 'a key given for it alone',
 };
 
-const databaseLine = (d: DatabaseHoldingOldKey): string =>
-  d.enabled
-    ? `Keeps the old key until its next successful backup: ${d.name}${d.nextRunAt ? ` (${d.nextRunAt})` : ''}`
+function databaseLine(d: DatabaseHoldingOldKey): string {
+  const next = d.nextRunAt ? ` (${d.nextRunAt})` : '';
+  return d.enabled
+    ? `Keeps the old key until its next successful backup: ${d.name}${next}`
     : `Keeps the old key, its backups are paused: ${d.name}`;
+}
 
 function countLines({ counts }: StorageKeyStatus): string[] {
   if (!counts) return [];

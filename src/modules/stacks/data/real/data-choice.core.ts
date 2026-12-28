@@ -204,11 +204,11 @@ export function whyNoChoice(
     }
     const there = snapshot.components.find((c) => c.label === component);
     const why = there && whyNeverCopied(there);
-    return `${
-      there
-        ? `The data of "${component}" cannot be copied, so there is nothing to choose for it.${why ? ` ${why}` : ''}`
-        : `There is no "${component}" in this stack.`
-    } What can be chosen: ${known.map((k) => `"${k}"`).join(', ')}.`;
+    const because = why ? ` ${why}` : '';
+    const wrong = there
+      ? `The data of "${component}" cannot be copied, so there is nothing to choose for it.${because}`
+      : `There is no "${component}" in this stack.`;
+    return `${wrong} What can be chosen: ${known.map((k) => `"${k}"`).join(', ')}.`;
   }
   return null;
 }

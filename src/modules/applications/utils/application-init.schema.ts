@@ -84,7 +84,7 @@ export const applicationInitSchema = {
               type: 'string',
               minLength: 1,
               maxLength: 500,
-              pattern: '^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\\\]+$',
+              pattern: String.raw`^(?!/)(?!.*(^|/)\.\.?(/|$))[^\\]+$`,
               description:
                 'A file of the repository, from its root, as it is at the commit that is released.',
             },
@@ -108,7 +108,7 @@ export const applicationInitSchema = {
               type: 'string',
               minLength: 1,
               maxLength: 500,
-              pattern: '^(?!/)(?!.*(^|/)\\.\\.?(/|$))[^\\\\]+$',
+              pattern: String.raw`^(?!/)(?!.*(^|/)\.\.?(/|$))[^\\]+$`,
               description:
                 'A file of the repository, from its root, as it is at the commit that is released.',
             },

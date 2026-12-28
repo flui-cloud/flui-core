@@ -326,6 +326,9 @@ function componentDto(
   withheld?: ReadonlyMap<string, Withheld | null>,
 ): Omit<CopyPlanComponentDto, 'opensToInternet'> {
   const { volumes } = source.configuration as { volumes?: { name: string }[] };
+  const empty = volumes?.length
+    ? 'Empty: nothing of the original is in it.'
+    : null;
   return {
     name: source.label,
     slug,
@@ -340,9 +343,7 @@ function componentDto(
           withheld.get(source.applicationId) ?? null,
           permanent,
         )
-      : volumes?.length
-        ? 'Empty: nothing of the original is in it.'
-        : null,
+      : empty,
     scheduledJobs: jobs.map((j) => j.name),
     addresses: addresses.flatMap((a) => (a.host ? [a.host] : [])),
   };

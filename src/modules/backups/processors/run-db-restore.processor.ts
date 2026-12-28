@@ -290,10 +290,7 @@ export class RunDbRestoreProcessor {
       ctx,
       engine,
       entry,
-      plan,
-      envFor,
-      firstEnv,
-      standing,
+      { initial: plan, envFor, firstEnv, standing },
     );
     const newAppId = install.applicationIds?.[0];
     if (!newAppId) throw new Error('The new database has no application');

@@ -237,14 +237,8 @@ export class InstanceDataService {
     if (original) return original;
     const isWaiting =
       !!wanted.again && wanted.again.generation > (data.renewed ?? 0);
-    for (const run of data.runs.filter(isGoing)) {
-      // What it copies is about to be thrown away, and may not even be read any more.
-      if (isWaiting && run.kind === 'copy') continue;
-      const isOn = run.backup
-        ? await this.real.followBackup(w, run)
-        : await this.runner.follow(w, run);
-      if (isOn && !this.stops.letsGoOn(data, run)) return said(run, data);
-    }
+    const going = await this.followed(w, isWaiting);
+    if (going) return going;
     const saves =
       !!wanted.save && wanted.save.generation > (data.savedFor ?? 0);
     if (!saves && data.saving?.generation) {
@@ -256,29 +250,59 @@ export class InstanceDataService {
       const left = await this.renewal.renew(w, wanted.again);
       if (left) return left;
     }
-    if (data.begun && !data.restoring?.length) {
-      throw new CannotGoOnError(
-        'Some of the old data is gone, and nothing says what comes instead. Start again with empty data, or put back what was saved.',
-      );
-    }
-    if (data.restoring?.length) {
-      await this.steps.assertCertain(w);
-      const left = await this.saves.putBack(w);
-      if (left) return left;
-    }
+    const back = await this.putBack(w);
+    if (back) return back;
     await this.steps.plan(w);
     await this.steps.assertCertain(w);
+    const left = await this.bringReal(w);
+    if (left) return left;
+    if (saves && wanted.save.generation > (data.savedFor ?? 0)) {
+      return this.saves.save(w, wanted.save);
+    }
+    return null;
+  }
+
+  /** The files of the original, and the end of its copy where no step is left to run on it. */
+  private async bringReal(w: DataWork): Promise<string | null> {
+    const { data } = w;
     const files = await this.real.copyFiles(w);
     if (files) return files;
     if (
       data.real?.state === 'preparing' &&
       !w.work.snapshot.components.some((c) => toRun(w, c).length)
     ) {
-      const left = await this.real.finish(w);
-      if (left) return left;
+      return this.real.finish(w);
     }
-    if (saves && wanted.save.generation > (data.savedFor ?? 0)) {
-      return this.saves.save(w, wanted.save);
+    return null;
+  }
+
+  /** What still goes on and has to end first. */
+  private async followed(
+    w: DataWork,
+    isWaiting: boolean,
+  ): Promise<string | null> {
+    const { data } = w;
+    for (const run of data.runs.filter(isGoing)) {
+      // What it copies is about to be thrown away, and may not even be read any more.
+      if (isWaiting && run.kind === 'copy') continue;
+      const isOn = run.backup
+        ? await this.real.followBackup(w, run)
+        : await this.runner.follow(w, run);
+      if (isOn && !this.stops.letsGoOn(data, run)) return said(run, data);
+    }
+    return null;
+  }
+
+  private async putBack(w: DataWork): Promise<string | null> {
+    const { data } = w;
+    if (data.restoring?.length) {
+      await this.steps.assertCertain(w);
+      return this.saves.putBack(w);
+    }
+    if (data.begun) {
+      throw new CannotGoOnError(
+        'Some of the old data is gone, and nothing says what comes instead. Start again with empty data, or put back what was saved.',
+      );
     }
     return null;
   }

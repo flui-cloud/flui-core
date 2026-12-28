@@ -139,11 +139,12 @@ export default class AppList extends Command {
       const composed = groups.filter((g) => g.type === 'composed').length;
       const stacks = groups.filter((g) => g.stackId).length;
       const apps = groups.length - stacks;
+      const stackWord = stacks === 1 ? 'stack' : 'stacks';
       console.log('');
       console.log(
         chalk.dim(
           `  ${apps} app${apps === 1 ? '' : 's'}` +
-            (stacks > 0 ? `, ${stacks} stack${stacks === 1 ? '' : 's'}` : '') +
+            (stacks > 0 ? `, ${stacks} ${stackWord}` : '') +
             (composed > 0 ? ` (${appCount} components)` : '') +
             (temporary.length
               ? `, ${temporary.length} in temporary instances`

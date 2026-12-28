@@ -4,7 +4,7 @@ import { printContextBanner } from '../../../lib/context-banner';
 import { confirmByTypingPrompt } from '../../../lib/prompts';
 import { resolveClusterRef } from '../../../lib/resolve-cluster';
 import { tellHowCloneEnds } from '../../../lib/stack-clones';
-import { askWhatIsMissing } from '../../../lib/stack-copy-ask';
+import { filledPlan } from '../../../lib/stack-copy-ask';
 import type { ClonePlan, RealDataPlan } from '../../../lib/stack-copy-client';
 import {
   answersOf,
@@ -16,6 +16,7 @@ import {
 } from '../../../lib/stack-copy-input';
 import { clonePlanLines } from '../../../lib/stack-copy-view';
 import {
+  type RealDataFlags,
   assertConfirmed,
   choicesIn,
   cloneDataFlags,
@@ -107,43 +108,25 @@ export default class StackClone extends Command {
     let said = confirmedBy(flags);
 
     if (!json || flags.plan) {
-      let plan: ClonePlan & { realData?: RealDataPlan } = await planned();
-      if (!flags.plan && !flags.yes && process.stdin.isTTY) {
-        const given = await askWhatIsMissing(plan);
-        if (given.length) {
-          answers.push(...given);
-          plan = await planned();
-        }
-      }
+      const plan = await filledPlan<ClonePlan & { realData?: RealDataPlan }>(
+        planned,
+        answers,
+        () => !flags.plan && !flags.yes && process.stdin.isTTY,
+      );
       if (json) this.log(JSON.stringify(plan, null, 2));
       else {
-        const where = `in ${target.slug}, ${cluster ? `on ${cluster.name}` : 'on the same cluster'}`;
-        for (const line of clonePlanLines(
-          stack.name,
-          input.name,
-          where,
-          plan,
-        )) {
-          this.log(line);
-        }
-        this.log('');
+        const on = cluster ? `on ${cluster.name}` : 'on the same cluster';
+        const where = `in ${target.slug}, ${on}`;
+        this.show(clonePlanLines(stack.name, input.name, where, plan));
       }
       if (!plan.possible) this.exit(1);
       if (flags.plan) return;
-      if (plan.realData) {
-        said = await confirmRealData(plan.realData, flags);
-      }
-      if (
-        (withData && !said) ||
-        (!flags.yes &&
-          !(await confirmByTypingPrompt(
-            `   It stays until you delete it. To make it, type ${chalk.bold(input.name)}`,
-            input.name,
-          )))
-      ) {
+      const agreed = await this.agreed(input.name, plan.realData, flags);
+      if (!agreed) {
         this.log('\n   Nothing was made.\n');
         return;
       }
+      said = agreed.said;
     } else if (withData) {
       const { realData }: ClonePlan & { realData?: RealDataPlan } =
         await planned();
@@ -165,5 +148,29 @@ export default class StackClone extends Command {
       (line) => this.log(line),
     );
     if (!ok) this.exit(1);
+  }
+
+  /** What was said of the data. Null when the copy is not wanted after all. */
+  private async agreed(
+    name: string,
+    realData: RealDataPlan | undefined,
+    flags: RealDataFlags,
+  ): Promise<{ said: ReturnType<typeof confirmedBy> } | null> {
+    const said = realData
+      ? await confirmRealData(realData, flags)
+      : confirmedBy(flags);
+    if (flags['with-data'] && !said) return null;
+    const agrees =
+      flags.yes ||
+      (await confirmByTypingPrompt(
+        `   It stays until you delete it. To make it, type ${chalk.bold(name)}`,
+        name,
+      ));
+    return agrees ? { said } : null;
+  }
+
+  private show(lines: string[]): void {
+    for (const line of lines) this.log(line);
+    this.log('');
   }
 }

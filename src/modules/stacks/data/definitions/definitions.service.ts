@@ -85,15 +85,13 @@ export class DefinitionsService {
     const found = new Map<string, Withheld | null>();
     for (const component of components) {
       if (!readsOriginal(brokerOf(component))) continue;
-      const elsewhere = to.clusterId !== source.clusterId;
-      found.set(
-        component.applicationId,
-        elsewhere
-          ? 'cluster'
-          : (await this.mayCopy(user, component, to))
-            ? null
-            : 'permission',
-      );
+      const { applicationId } = component;
+      if (to.clusterId !== source.clusterId) {
+        found.set(applicationId, 'cluster');
+        continue;
+      }
+      const may = await this.mayCopy(user, component, to);
+      found.set(applicationId, may ? null : 'permission');
     }
     return found;
   }
@@ -203,9 +201,9 @@ export class DefinitionsService {
       const filled = isFilled(w, app);
       const example = !w.instance.permanent && !filled;
       await this.brokers.openVault(kubeconfig, app, { example });
-      return [
-        `Opened with keys of its own${example ? ', with one example secret' : filled ? '' : ', and empty'}.`,
-      ];
+      const nothing = filled ? '' : ', and empty';
+      const inside = example ? ', with one example secret' : nothing;
+      return [`Opened with keys of its own${inside}.`];
     }
     const source = await this.sourceOf(component.applicationId);
     if (source?.status !== ApplicationStatus.RUNNING) {
@@ -231,71 +229,97 @@ export class DefinitionsService {
       ? ''
       : ', without messages or reading positions';
     switch (broker) {
-      case 'kafka': {
-        const all = await this.brokers.readTopics(kubeconfig, source);
-        const { kept, secret } = withoutSecrets(all, forms);
-        await w.work.assertCurrent();
-        await this.brokers.makeTopics(kubeconfig, app, kept);
-        return [
-          `${count(kept.length, 'topic')}${without}.`,
-          ...leftForSecrets(secret, 'topic'),
-        ];
-      }
-      case 'nats': {
-        const { kept, secret, outside, heard } = await this.brokers.readStreams(
-          kubeconfig,
-          source,
-          forms,
-        );
-        await w.work.assertCurrent();
-        await this.brokers.makeStreams(kubeconfig, app, kept);
-        const readers = kept.reduce((n, s) => n + s.consumers.length, 0);
-        return [
-          `${count(kept.length, 'stream')} and ${count(readers, 'durable consumer')}${without}.`,
-          ...leftForSecrets(secret, 'stream'),
-          ...(outside
-            ? [
-                `${count(outside, 'stream')} left behind, because they are filled from another server.`,
-              ]
-            : []),
-          ...(heard.length
-            ? [
-                `Reading them left a few notices of NATS itself in ${heard.map((name) => `"${name}"`).join(', ')} of the original, which ${heard.length === 1 ? 'keeps' : 'keep'} them.`,
-              ]
-            : []),
-        ];
-      }
-      case 'rabbitmq': {
-        const found = await this.brokers.readQueues(kubeconfig, source);
-        await w.work.assertCurrent();
-        const { counts, links, secret, along } = await this.brokers.makeQueues(
-          kubeconfig,
-          app,
-          found,
-          forms,
-        );
-        const others = Math.max((found.users ?? []).length - 1, 0);
-        return [
-          `${count(counts.queues, 'queue')}, ${count(counts.exchanges, 'exchange')}, ${count(counts.bindings, 'binding')} and ${count(counts.policies, 'policy', 'policies')}, without messages.`,
-          ...(others
-            ? [
-                `${count(others, 'other user')} of the original left behind: what signs in as one of them does not get in.`,
-              ]
-            : []),
-          ...(links
-            ? [`${count(links, 'link')} to other brokers left behind.`]
-            : []),
-          ...leftForSecrets(secret, 'definition'),
-          ...(along
-            ? [
-                `${count(along, 'definition')} left behind with the virtual host ${along === 1 ? 'it is' : 'they are'} in.`,
-              ]
-            : []),
-        ];
-      }
+      case 'kafka':
+        return this.topics(w, source, app, forms, without);
+      case 'nats':
+        return this.streams(w, source, app, forms, without);
+      case 'rabbitmq':
+        return this.queues(w, source, app, forms);
       default:
         return this.connectors(w, source, app, secrets, forms);
     }
+  }
+
+  private async topics(
+    { kubeconfig, work }: DataWork,
+    source: ApplicationEntity,
+    app: ApplicationEntity,
+    forms: string[],
+    without: string,
+  ): Promise<string[]> {
+    const all = await this.brokers.readTopics(kubeconfig, source);
+    const { kept, secret } = withoutSecrets(all, forms);
+    await work.assertCurrent();
+    await this.brokers.makeTopics(kubeconfig, app, kept);
+    return [
+      `${count(kept.length, 'topic')}${without}.`,
+      ...leftForSecrets(secret, 'topic'),
+    ];
+  }
+
+  private async streams(
+    { kubeconfig, work }: DataWork,
+    source: ApplicationEntity,
+    app: ApplicationEntity,
+    forms: string[],
+    without: string,
+  ): Promise<string[]> {
+    const { kept, secret, outside, heard } = await this.brokers.readStreams(
+      kubeconfig,
+      source,
+      forms,
+    );
+    await work.assertCurrent();
+    await this.brokers.makeStreams(kubeconfig, app, kept);
+    const readers = kept.reduce((n, s) => n + s.consumers.length, 0);
+    return [
+      `${count(kept.length, 'stream')} and ${count(readers, 'durable consumer')}${without}.`,
+      ...leftForSecrets(secret, 'stream'),
+      ...(outside
+        ? [
+            `${count(outside, 'stream')} left behind, because they are filled from another server.`,
+          ]
+        : []),
+      ...(heard.length
+        ? [
+            `Reading them left a few notices of NATS itself in ${heard.map((name) => `"${name}"`).join(', ')} of the original, which ${heard.length === 1 ? 'keeps' : 'keep'} them.`,
+          ]
+        : []),
+    ];
+  }
+
+  private async queues(
+    { kubeconfig, work }: DataWork,
+    source: ApplicationEntity,
+    app: ApplicationEntity,
+    forms: string[],
+  ): Promise<string[]> {
+    const found = await this.brokers.readQueues(kubeconfig, source);
+    await work.assertCurrent();
+    const { counts, links, secret, along } = await this.brokers.makeQueues(
+      kubeconfig,
+      app,
+      found,
+      forms,
+    );
+    const others = Math.max((found.users ?? []).length - 1, 0);
+    return [
+      `${count(counts.queues, 'queue')}, ${count(counts.exchanges, 'exchange')}, ${count(counts.bindings, 'binding')} and ${count(counts.policies, 'policy', 'policies')}, without messages.`,
+      ...(others
+        ? [
+            `${count(others, 'other user')} of the original left behind: what signs in as one of them does not get in.`,
+          ]
+        : []),
+      ...(links
+        ? [`${count(links, 'link')} to other brokers left behind.`]
+        : []),
+      ...leftForSecrets(secret, 'definition'),
+      ...(along
+        ? [
+            `${count(along, 'definition')} left behind with the virtual host ${along === 1 ? 'it is' : 'they are'} in.`,
+          ]
+        : []),
+    ];
   }
 
   private async connectors(

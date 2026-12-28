@@ -23,7 +23,8 @@ type Block = Pick<ApplicationEntity, 'slug' | 'k8sNamespace' | 'pooler'>;
  */
 export type BlockReading = 'yes' | 'no' | 'unread' | 'mentioned';
 
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escape = (text: string) =>
+  text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 
 /** What can stand before an address, also when the text escapes its own line ends or is part of a URL. */
 const BEFORE = String.raw`(?:^|[^a-z0-9-]|\\[nrt]|\\u[0-9a-f]{4}|%[0-9a-f]{2})`;
@@ -39,7 +40,7 @@ export function readsBlock(
   block: Block,
   reveal: (value: string) => string,
 ): BlockReading {
-  const secrets = [`${block.slug}-secret`, `${block.slug}-pooler`];
+  const secrets = new Set([`${block.slug}-secret`, `${block.slug}-pooler`]);
   const {
     sidecars = [],
     initContainers = [],
@@ -53,7 +54,7 @@ export function readsBlock(
   ];
   if (
     reader.k8sNamespace === block.k8sNamespace &&
-    taken.some((name) => name && secrets.includes(name))
+    taken.some((name) => name && secrets.has(name))
   ) {
     return 'yes';
   }
@@ -82,7 +83,9 @@ function patternsOf(block: Block): { address: RegExp; name: RegExp } {
   const inside = `${BEFORE}${slug}-(?:svc|pooler(?:-upstream(?:-fwd)?)?|headless|ha(?:-rw|-ro|-r)?)(?![a-z0-9-])`;
   return {
     address: new RegExp(
-      ip ? `${inside}|(?<![0-9.])${escape(ip)}(?![0-9]|\\.[0-9])` : inside,
+      ip
+        ? String.raw`${inside}|(?<![0-9.])${escape(ip)}(?![0-9]|\.[0-9])`
+        : inside,
       'i',
     ),
     name: new RegExp(`${BEFORE}${slug}(?!-?[a-z0-9])`, 'i'),

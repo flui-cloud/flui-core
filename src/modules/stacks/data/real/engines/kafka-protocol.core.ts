@@ -1,5 +1,5 @@
 /** How the job speaks with a Kafka, and what it answers. */
-export const KAFKA_PROTOCOL = String.raw`import socket, struct, zlib
+export const KAFKA_PROTOCOL = `import socket, struct, zlib
 from bisect import bisect_left
 
 

@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import { printContextBanner } from '../../../lib/context-banner';
 import { waitUntilGone } from '../../../lib/held-instances';
 import { confirmPrompt } from '../../../lib/prompts';
+import type { Instance, InstanceRemoval } from '../../../lib/stack-copy-client';
 import {
   noWaitFlag,
   outputFlag,
@@ -57,23 +58,8 @@ export default class StackInstanceDelete extends Command {
       !json || lastBackup
         ? await copies.removalPreview(project.id, id)
         : undefined;
-    if (!json) {
-      for (const line of removalLines(name, preview)) this.log(line);
-      for (const line of lastBackupPlanLines(preview, lastBackup)) {
-        this.log(line);
-      }
-      this.log('');
-    }
-    // An older Flui says nothing of it, and would remove it without one.
-    if (lastBackup && preview.lastBackup?.possible !== true) {
-      const why =
-        preview.lastBackup?.reason ??
-        'This Flui makes no last backups: update it first.';
-      if (json) throw new Error(`Nothing was removed. ${why}`);
-      if (!preview.lastBackup) this.log(`   ${why}`);
-      this.log('   Nothing was removed.\n');
-      this.exit(1);
-    }
+    if (!json) this.show(name, preview, lastBackup);
+    if (lastBackup) this.assertPossible(preview, json);
     if (!flags.yes && !(await confirmPrompt(`   Remove ${name}?`, false))) {
       this.log('\n   Nothing was removed.\n');
       return;
@@ -96,37 +82,64 @@ export default class StackInstanceDelete extends Command {
     const [left] = await waitUntilGone(copies, project.id, [asked], json);
     const now = await copies.get(project.id, id);
     if (json) this.log(JSON.stringify(now, null, 2));
-    else if (!left) this.log(`\n   ${chalk.bold(name)} is gone.\n`);
-    else {
-      const waits = now.lastBackup?.state === 'blocked';
-      const blocked = now.state === 'removal_blocked' && !waits;
-      this.log(
-        chalk.yellow(
-          blocked
-            ? `\n   ${name} could not be removed completely. Flui keeps trying.`
-            : waits
-              ? `\n   Nothing of ${name} was removed.`
-              : `\n   ${name} is not gone yet. Its removal goes on by itself.`,
-        ),
-      );
-      if (now.lastBackup) {
-        for (const line of lastBackupLines(now)) this.log(line);
-      } else {
-        if (now.lastError) this.log(`   ${now.lastError}`);
-        for (const line of remainLines(now)) this.log(line);
-      }
-      if (waits) {
-        this.log(
-          `\n   To try again: flui stack instance delete ${ref} --last-backup\n   To go without: flui stack instance delete ${ref} --no-last-backup`,
-        );
-      }
-      if (blocked) {
-        this.log(
-          `\n   An administrator can stop waiting for it: flui stack instance abandon ${ref}`,
-        );
-      }
-      this.log('');
-    }
+    else if (left) this.tellLeft(now, name, ref);
+    else this.log(`\n   ${chalk.bold(name)} is gone.\n`);
     if (left) this.exit(1);
+  }
+
+  private show(
+    name: string,
+    preview: InstanceRemoval,
+    lastBackup: boolean | undefined,
+  ): void {
+    for (const line of removalLines(name, preview)) this.log(line);
+    for (const line of lastBackupPlanLines(preview, lastBackup)) {
+      this.log(line);
+    }
+    this.log('');
+  }
+
+  private assertPossible({ lastBackup }: InstanceRemoval, json: boolean): void {
+    // An older Flui says nothing of it, and would remove it without one.
+    if (lastBackup?.possible === true) return;
+    const why =
+      lastBackup?.reason ?? 'This Flui makes no last backups: update it first.';
+    if (json) throw new Error(`Nothing was removed. ${why}`);
+    if (!lastBackup) this.log(`   ${why}`);
+    this.log('   Nothing was removed.\n');
+    this.exit(1);
+  }
+
+  /** Why it is still there, and what can be done about it. */
+  private tellLeft(now: Instance, name: string, ref: string): void {
+    const waits = now.lastBackup?.state === 'blocked';
+    const blocked = now.state === 'removal_blocked' && !waits;
+    const goesOn = waits
+      ? `\n   Nothing of ${name} was removed.`
+      : `\n   ${name} is not gone yet. Its removal goes on by itself.`;
+    this.log(
+      chalk.yellow(
+        blocked
+          ? `\n   ${name} could not be removed completely. Flui keeps trying.`
+          : goesOn,
+      ),
+    );
+    if (now.lastBackup) {
+      for (const line of lastBackupLines(now)) this.log(line);
+    } else {
+      if (now.lastError) this.log(`   ${now.lastError}`);
+      for (const line of remainLines(now)) this.log(line);
+    }
+    if (waits) {
+      this.log(
+        `\n   To try again: flui stack instance delete ${ref} --last-backup\n   To go without: flui stack instance delete ${ref} --no-last-backup`,
+      );
+    }
+    if (blocked) {
+      this.log(
+        `\n   An administrator can stop waiting for it: flui stack instance abandon ${ref}`,
+      );
+    }
+    this.log('');
   }
 }

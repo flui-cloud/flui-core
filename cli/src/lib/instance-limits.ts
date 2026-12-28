@@ -11,7 +11,7 @@ import { cores } from './stack-copy-view';
 type Numeric = Exclude<keyof InstanceSettings['ranges'], never>;
 export type LimitKey = Numeric | 'diskMustHold' | 'openAddresses';
 
-const count = (n: number) => String(n);
+const count: (n: number) => string = String;
 const mib = (n: number) => formatBytes(n * 1024 * 1024);
 const life = (h: number) => (h % 24 === 0 ? `${h / 24}d` : `${h}h`);
 
@@ -204,6 +204,16 @@ export function installationLimitLines(s: InstanceSettings): string[] {
   ];
 }
 
+function opennessOf(
+  own: ProjectLimits | null,
+  installation: InstanceSettings,
+): string {
+  if (own?.openAddresses == null) return 'follows';
+  return own.openAddresses && !installation.openAddresses
+    ? 'no effect'
+    : onOff(own.openAddresses);
+}
+
 export function projectLimitLines(
   own: ProjectLimits | null,
   installation: InstanceSettings,
@@ -230,11 +240,7 @@ export function projectLimitLines(
       : [
           row([
             'May be open without a sign-in',
-            own?.openAddresses == null
-              ? 'follows'
-              : own.openAddresses && !installation.openAddresses
-                ? 'no effect'
-                : onOff(own.openAddresses),
+            opennessOf(own, installation),
             onOff(installation.openAddresses),
           ]),
         ]),

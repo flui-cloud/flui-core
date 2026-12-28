@@ -19,6 +19,7 @@ import { DataWork, digestOf } from './data-work';
 import {
   DataRun,
   InstanceData,
+  StepNext,
   doubtIn,
   closeRun,
   nextOf,
@@ -29,6 +30,24 @@ import { RealDataService } from './real/real-data.service';
 import { StepPlansService } from './step-plans.service';
 import { StepRunnerService } from './step-runner.service';
 import { NotStoppedError } from './still-there.core';
+
+/** One step, for the version of one component. */
+interface StepTurn {
+  component: SnapshotComponent;
+  at: Parameters<typeof nextOf>[1];
+  /** It runs beside the version before, which goes on. */
+  kept: boolean;
+}
+
+/** A database this component needs before its steps, which does not run yet. */
+const isNotUp = (
+  w: DataWork,
+  component: SnapshotComponent,
+  database: SnapshotComponent,
+): boolean =>
+  database !== component &&
+  (!isUnfinished(w.data) || isDatastore(w, database)) &&
+  rowOf(database, w.work).status !== ApplicationStatus.RUNNING;
 
 /** Runs the steps of each version on its data, and says why one may not go on. */
 @Injectable()
@@ -51,14 +70,8 @@ export class InstanceStepsService {
     const digest = digestOf(w, component);
     const databases = databasesOf(w, component);
     const steps = toRun(w, component);
-    if (steps.length) {
-      const notYet = databases.some(
-        (d) =>
-          d !== component &&
-          (!isUnfinished(data) || isDatastore(w, d)) &&
-          rowOf(d, w.work).status !== ApplicationStatus.RUNNING,
-      );
-      if (notYet) return false;
+    if (steps.length && databases.some((d) => isNotUp(w, component, d))) {
+      return false;
     }
     const users = [...new Set([...usersOf(w, databases), component])];
     for (const step of steps) {
@@ -67,36 +80,14 @@ export class InstanceStepsService {
       const next = nextOf(data, at);
       if (next.do === 'done') continue;
       const kept = on === 'update' && step.onFailure === 'keep';
-      if (on === 'update') {
-        // One that is still starting may be changing the data by itself.
-        if ((await this.components.unsettled(w.work, users)).length) {
-          return false;
-        }
-        const label = component.label;
-        try {
-          if (!kept && (await this.pauses.stop(w, users)).length) return false;
-          const serving = databases.filter((d) => !users.includes(d));
-          if ((await this.pauses.quiet(w, serving)).length) return false;
-        } catch (error) {
-          if (!(error instanceof NotStoppedError)) throw error;
-          throw await this.notBegun(w, { component: app.id, on, label }, error);
-        }
+      const turn = { component, at, kept };
+      if (
+        on === 'update' &&
+        !(await this.isStillFor(w, turn, users, databases))
+      ) {
+        return false;
       }
-      const run = {
-        kind: next.do === 'start' ? next.kind : next.run.kind,
-        ...at,
-        step: step.name,
-        ...(step.required === false ? { optional: true } : {}),
-        ...(step.repeatable ? { repeatable: true } : {}),
-        ...(kept && !(app.id in data.paused) ? { kept } : {}),
-      };
-      try {
-        await (next.do === 'resume'
-          ? this.runner.resume(w, next.run, { step })
-          : this.runner.begin(w, run, { step }));
-      } catch (error) {
-        throw await this.notBegun(w, { ...run, label: component.label }, error);
-      }
+      await this.start(w, turn, next);
       return false;
     }
     if (isUnfinished(data)) this.real.noteChecked(w, component);
@@ -104,6 +95,49 @@ export class InstanceStepsService {
     this.close(data, (r) => r.component === app.id && r.on !== null);
     await w.save();
     return true;
+  }
+
+  /** Whatever uses the data is stopped for it, unless it is `kept`, and the databases it goes through answer nobody else. */
+  private async isStillFor(
+    w: DataWork,
+    { component: { label }, at, kept }: StepTurn,
+    users: SnapshotComponent[],
+    databases: SnapshotComponent[],
+  ): Promise<boolean> {
+    // One that is still starting may be changing the data by itself.
+    if ((await this.components.unsettled(w.work, users)).length) return false;
+    try {
+      if (!kept && (await this.pauses.stop(w, users)).length) return false;
+      const serving = databases.filter((d) => !users.includes(d));
+      return !(await this.pauses.quiet(w, serving)).length;
+    } catch (error) {
+      if (!(error instanceof NotStoppedError)) throw error;
+      const { component, on } = at;
+      throw await this.notBegun(w, { component, on, label }, error);
+    }
+  }
+
+  private async start(
+    w: DataWork,
+    { component: { label }, at, kept }: StepTurn,
+    next: Exclude<StepNext, { do: 'done' }>,
+  ): Promise<void> {
+    const { step } = at;
+    const run = {
+      kind: next.do === 'start' ? next.kind : next.run.kind,
+      ...at,
+      step: step.name,
+      ...(step.required === false ? { optional: true } : {}),
+      ...(step.repeatable ? { repeatable: true } : {}),
+      ...(kept && !(at.component in w.data.paused) ? { kept } : {}),
+    };
+    try {
+      await (next.do === 'resume'
+        ? this.runner.resume(w, next.run, { step })
+        : this.runner.begin(w, run, { step }));
+    } catch (error) {
+      throw await this.notBegun(w, { ...run, label }, error);
+    }
   }
 
   /** The steps of every version about to be released, read once for each. */

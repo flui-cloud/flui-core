@@ -201,8 +201,8 @@ describe('flui stack show', () => {
         ...SHOP,
         sharedDependencies: [{ ...HIDDEN, deleted }],
       } as never).join('\n');
-    expect(said(true)).toMatch(/mail\S*  deleted /);
-    expect(said(false)).toMatch(/mail\S*  not yours to open /);
+    expect(said(true)).toMatch(/mail\S* {2}deleted /);
+    expect(said(false)).toMatch(/mail\S* {2}not yours to open /);
     expect(out).toContain('! "front" uses "pg".');
   });
 
@@ -475,9 +475,9 @@ describe('a stack file on the command line', () => {
 
   it('is written once, and replaced only when asked', async () => {
     const path = at('out.yaml');
-    expect((await run(StackExport, ['shop', '-o', path])).failure).toBe(
-      undefined,
-    );
+    expect(
+      (await run(StackExport, ['shop', '-o', path])).failure,
+    ).toBeUndefined();
     expect(fs.readFileSync(path, 'utf8')).toBe(FILE);
     const again = await run(StackExport, ['shop', '-o', path]);
     expect(again.failure).toContain('--force');

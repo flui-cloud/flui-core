@@ -53,9 +53,11 @@ export function describeRemains(objects: string[]): string {
     o.startsWith('PersistentVolumeClaim/'),
   ).length;
   const others = objects.length - volumes;
+  const volumeWord = volumes === 1 ? 'volume' : 'volumes';
+  const partWord = others === 1 ? 'part' : 'parts';
   const parts = [
-    volumes ? `${volumes} ${volumes === 1 ? 'volume' : 'volumes'}` : null,
-    others ? `${others} other ${others === 1 ? 'part' : 'parts'}` : null,
+    volumes ? `${volumes} ${volumeWord}` : null,
+    others ? `${others} other ${partWord}` : null,
   ].filter(Boolean);
   return `Still on the server: ${parts.join(' and ')}. Flui keeps trying until nothing is left.`;
 }

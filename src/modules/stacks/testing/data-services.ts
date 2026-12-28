@@ -271,8 +271,9 @@ export function dataServices({
     repository(InfrastructureOperationEntity) as never,
     lease,
     {
-      createAuditEvent: async (event: (typeof history)[number]) =>
-        void history.push(event),
+      createAuditEvent: async (event: (typeof history)[number]) => {
+        history.push(event);
+      },
     } as never,
     mortal('k8s', k8s) as never,
     stopCheck,
@@ -322,8 +323,9 @@ export function dataServices({
     components,
     mortal('management', management) as never,
     {
-      reconcile: async (app: ApplicationEntity) =>
-        void autoscaled.push(app.componentName),
+      reconcile: async (app: ApplicationEntity) => {
+        autoscaled.push(app.componentName);
+      },
     } as never,
     mortal('k8s', k8s) as never,
     schedules,

@@ -83,11 +83,8 @@ export function nextDefaults(
       throw new Error(`Give --${name} or --reset ${name}, not both.`);
     }
   }
-  const hours = flags.for
-    ? hoursOf(flags.for, '--for')
-    : reset.has('for')
-      ? undefined
-      : now?.hours;
+  const kept = reset.has('for') ? undefined : now?.hours;
+  const hours = flags.for ? hoursOf(flags.for, '--for') : kept;
   const next = {
     hours,
     network: network ?? (reset.has('network') ? undefined : now?.network),

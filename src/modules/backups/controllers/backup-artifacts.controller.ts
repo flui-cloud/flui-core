@@ -85,11 +85,12 @@ export class BackupArtifactsController {
     @Query('clusterId') clusterId?: string,
   ): Promise<BackupArtifactEntity[]> {
     const user = req.user as AuthenticatedUser;
-    const found = applicationId
-      ? await this.artifacts.listForApplication(applicationId)
-      : clusterId
-        ? await this.artifacts.listForCluster(clusterId)
-        : [];
+    let found: BackupArtifactEntity[] = [];
+    if (applicationId) {
+      found = await this.artifacts.listForApplication(applicationId);
+    } else if (clusterId) {
+      found = await this.artifacts.listForCluster(clusterId);
+    }
     return this.artifactAccess.reachable(
       user,
       found.filter((artifact) => !isUnfinishedLastBackup(artifact)),

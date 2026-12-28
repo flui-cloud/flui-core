@@ -29,12 +29,12 @@ const LOOK = [
   'set -e',
   'export LC_ALL=C',
   'for TOOL in find stat awk; do command -v "$TOOL" > /dev/null || { echo "FLUI_COPY_MISSING=$TOOL"; exit 0; }; done',
-  'for AT; do find "$AT" -xdev -type d 2>&1 > /dev/null || true; done | awk \'/denied/ { n++ } END { printf "FLUI_COPY_HIDDEN=%d\\n", n }\'',
+  String.raw`for AT; do find "$AT" -xdev -type d 2>&1 > /dev/null || true; done | awk '/denied/ { n++ } END { printf "FLUI_COPY_HIDDEN=%d\n", n }'`,
   'for AT; do find "$AT" -xdev -type f -exec stat -c "%s %b" {} + 2> /dev/null || true; done | awk \'',
   '{ files++; taken = $2 * 512; bytes += (taken < $1) ? taken : $1; if ($1 > most) most = $1 }',
-  'END { printf "FLUI_COPY_FILES=%d\\nFLUI_COPY_BYTES=%.0f\\nFLUI_COPY_MOST=%.0f\\n", files, bytes, most }\'',
+  String.raw`END { printf "FLUI_COPY_FILES=%d\nFLUI_COPY_BYTES=%.0f\nFLUI_COPY_MOST=%.0f\n", files, bytes, most }'`,
   // Those over 10 MB: a smaller one takes no time.
-  'for AT; do find "$AT" -xdev -type f -size +20480 -exec sh -c \'for F; do if [ "$(head -c 15 "$F")" = "SQLite format 3" ]; then stat -c %s "$F"; fi; done\' sh {} + 2> /dev/null || true; done | awk \'{ bytes += $1 } END { printf "FLUI_COPY_SEARCHED=%.0f\\n", bytes }\'',
+  String.raw`for AT; do find "$AT" -xdev -type f -size +20480 -exec sh -c 'for F; do if [ "$(head -c 15 "$F")" = "SQLite format 3" ]; then stat -c %s "$F"; fi; done' sh {} + 2> /dev/null || true; done | awk '{ bytes += $1 } END { printf "FLUI_COPY_SEARCHED=%.0f\n", bytes }'`,
 ].join('\n');
 
 const secondsFor = (files: number, bytes: number, searched: number): number =>

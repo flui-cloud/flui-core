@@ -46,6 +46,7 @@ import {
   instanceSharedRefusal,
   instanceSpaceNotReady,
 } from '../stack-errors';
+import { errorText } from '../../shared/utils/error.util';
 
 /** A dependency the stack shares: the service of a permanent application. */
 export interface SharedDependencyAddress {
@@ -294,7 +295,7 @@ export class InstanceSpaceService {
       );
     } catch (error) {
       this.logger.warn(
-        `The fences of the temporary instances were not checked: ${messageOf(error)}`,
+        `The fences of the temporary instances were not checked: ${errorText(error)}`,
       );
     }
   }
@@ -313,13 +314,13 @@ export class InstanceSpaceService {
         await this.renewOne(kubeconfig, clusterId, instance, addresses).catch(
           (error) =>
             this.logger.warn(
-              `The fence of the temporary instance ${instance.namespace} is not up to date: ${messageOf(error)}`,
+              `The fence of the temporary instance ${instance.namespace} is not up to date: ${errorText(error)}`,
             ),
         );
       }
     } catch (error) {
       this.logger.warn(
-        `The fences of the temporary instances on cluster ${clusterId} are not up to date: ${messageOf(error)}`,
+        `The fences of the temporary instances on cluster ${clusterId} are not up to date: ${errorText(error)}`,
       );
     } finally {
       this.renewing.delete(clusterId);
@@ -545,6 +546,3 @@ export class InstanceSpaceService {
     return this.encryption.decrypt(cluster.kubeconfigEncrypted);
   }
 }
-
-const messageOf = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);

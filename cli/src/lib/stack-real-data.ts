@@ -204,26 +204,31 @@ export function assertConfirmed(flags: RealDataFlags): void {
   }
 }
 
-/** What a person has to say of the data, on top of the copy itself. Null when they do not. */
-export async function confirmRealData(
-  plan: RealDataPlan,
-  flags: RealDataFlags,
-): Promise<Confirmed | null> {
-  const { confirm, notAnonymized, uncheckedBackups = [], choices, stop } = plan;
-  const named = databasesIn(flags);
-  const stopOriginal = flags['stop-original'];
-  if (stopOriginal && stop && !stop.possible) {
+function assertStopFits(
+  stop: RealDataPlan['stop'],
+  minutes: number | undefined,
+): void {
+  if (!minutes) return;
+  if (stop && !stop.possible) {
     throw new Error(`The original is not stopped for it. ${stop.reason}`);
   }
-  if (stopOriginal && stop?.minutes > stopOriginal) {
+  if (stop?.minutes > minutes) {
     throw new Error(
       `The original would be stopped for about ${stop.minutes} minutes. To say that it may be: --stop-original ${stop.minutes}`,
     );
   }
+}
+
+/** What has to be said by name, added to `named` as it is agreed to. False when it is not. */
+async function saysHeld(
+  choices: RealDataPlan['choices'],
+  named: DataChoice[],
+  flags: RealDataFlags,
+): Promise<boolean> {
   for (const { component, use, confirm: held } of choices) {
     if (use !== 'copy' || !held) continue;
     // Taken with the original stopped, they are of one moment.
-    if (stopOriginal && held === 'approximate') continue;
+    if (flags['stop-original'] && held === 'approximate') continue;
     const said = named.find((n) => n.component === component);
     if (said?.confirm === held) continue;
     const what = `${component}: this ${BRINGS[held] ?? `copies its ${held}`}.`;
@@ -232,9 +237,28 @@ export async function confirmRealData(
         `${what} With --yes, say it: --data ${component}=${held}`,
       );
     }
-    if (!(await confirmPrompt(`   ${what} Copy them?`, false))) return null;
+    if (!(await confirmPrompt(`   ${what} Copy them?`, false))) return false;
     named.push({ component, use, confirm: held });
   }
+  return true;
+}
+
+const letsItStop = (stop: RealDataPlan['stop']): Promise<boolean> =>
+  confirmPrompt(
+    `   ${stop.applications.join(', ')} of the original will not answer for about ${stop.minutes} minutes. After ${stop.mostMinutes} they start again all the same, unless Flui itself stops, or one that keeps files does not close, which is waited for up to an hour. Stop them?`,
+    false,
+  );
+
+/** What a person has to say of the data, on top of the copy itself. Null when they do not. */
+export async function confirmRealData(
+  plan: RealDataPlan,
+  flags: RealDataFlags,
+): Promise<Confirmed | null> {
+  const { confirm, notAnonymized, uncheckedBackups = [], choices, stop } = plan;
+  const named = databasesIn(flags);
+  const stopOriginal = flags['stop-original'];
+  assertStopFits(stop, stopOriginal);
+  if (!(await saysHeld(choices, named, flags))) return null;
   let asItIs = flags['not-anonymized'];
   if (notAnonymized.length && !asItIs && !flags.yes) {
     asItIs = await confirmPrompt(
@@ -251,13 +275,7 @@ export async function confirmRealData(
     );
     if (!untold) return null;
   }
-  if (stopOriginal && !flags.yes) {
-    const stops = await confirmPrompt(
-      `   ${stop.applications.join(', ')} of the original will not answer for about ${stop.minutes} minutes. After ${stop.mostMinutes} they start again all the same, unless Flui itself stops, or one that keeps files does not close, which is waited for up to an hour. Stop them?`,
-      false,
-    );
-    if (!stops) return null;
-  }
+  if (stopOriginal && !flags.yes && !(await letsItStop(stop))) return null;
   if (!flags.confirm) {
     const typed = await confirmByTypingPrompt(
       `   This copies real data. Type ${confirm} to go on`,

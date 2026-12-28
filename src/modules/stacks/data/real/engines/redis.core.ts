@@ -44,7 +44,7 @@ const LOOK = [
   'if [ "$(has cluster_enabled)" = 1 ]; then refuse cluster; fi',
   'if [ "$(has loading)" = 1 ]; then refuse loading; fi',
   // Those that came with the server are not files.
-  `MODULES=$(from MODULE LIST | awk 'last == "path" && /[.\\/]/ { found = 1 } { last = $0 } END { print found }')`,
+  String.raw`MODULES=$(from MODULE LIST | awk 'last == "path" && /[.\/]/ { found = 1 } { last = $0 } END { print found }')`,
   'if [ -n "$MODULES" ]; then refuse modules; fi',
   // Otherwise the snapshot would be written on the volume of the original.
   'if [ "$(from CONFIG GET repl-diskless-sync | tail -n 1)" != yes ]; then refuse disk; fi',
@@ -198,7 +198,7 @@ const COUNTED = String.raw`counted() {
 }`;
 
 /** How many keys of the snapshot are not in the copy. */
-const MISSING = String.raw`awk '
+const MISSING = `awk '
   FILENAME == ARGV[1] { stay[$1] = $2; ends[$1] = $3; next }
   { stay[$1] -= $2; ends[$1] -= $3 }
   END {

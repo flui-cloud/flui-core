@@ -8,9 +8,11 @@ import { AuthenticatedUser } from '../../../auth/interfaces/authenticated-user.i
 import { ClusterEntity } from '../../../infrastructure/clusters/entities/cluster.entity';
 import { IAM_PERMISSION } from '../../../iam/constants/iam-permissions';
 import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
-import { type CopyRefusal } from '../../core/stack-snapshot.core';
 import { factsOf } from '../../core/data-keys.core';
-import type { SnapshotComponent } from '../../core/stack-snapshot.core';
+import type {
+  CopyRefusal,
+  SnapshotComponent,
+} from '../../core/stack-snapshot.core';
 import { CannotGoOnError } from '../../executor/executor-errors';
 import { InstanceSpaceService } from '../../services/instance-space.service';
 import { stackCopyRefused } from '../../stack-errors';
@@ -276,8 +278,10 @@ export class RealDataCheckService {
     if (target.made?.hasData) {
       foreseen.noted.push(...replacedIn(foreseen, snapshot));
     }
-    foreseen.noted.push(...skippedIn(snapshot, plans, databases));
-    foreseen.noted.push(...aboutLinks(snapshot, databases, !!target.permanent));
+    foreseen.noted.push(
+      ...skippedIn(snapshot, plans, databases),
+      ...aboutLinks(snapshot, databases, !!target.permanent),
+    );
     const dumped = databases.some(
       (c) =>
         !engineCopyOf(sources.find((a) => a.id === c.applicationId)) &&

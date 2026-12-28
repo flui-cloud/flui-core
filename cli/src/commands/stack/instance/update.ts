@@ -2,6 +2,7 @@ import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { printContextBanner } from '../../../lib/context-banner';
 import { confirmPrompt } from '../../../lib/prompts';
+import type { CopyVersion, Instance } from '../../../lib/stack-copy-client';
 import {
   COMPONENT_HELP,
   dataCheckedFlag,
@@ -18,6 +19,7 @@ import {
 } from '../../../lib/stack-copy-view';
 import { projectFlag } from '../../../lib/stack-flags';
 import {
+  Opened,
   findInstance,
   openProject,
   tellHowItEnds,
@@ -61,31 +63,7 @@ export default class StackInstanceUpdate extends Command {
     const opened = await openProject(flags.project);
     const instance = await findInstance(opened, args.instance);
     if (!json) {
-      this.log(`\n   ${chalk.bold(instance.name)}`);
-      for (const v of versions) {
-        const was = instance.versions.find((i) => i.component === v.component);
-        this.log(
-          `     ${chalk.bold(v.component)}  ${was ? `${versionWords(was)} -> ` : ''}${versionWords(v)}`,
-        );
-      }
-      const now = await opened.copies.get(opened.project.id, instance.id);
-      const waiting = waitingBackupLines(now);
-      this.log(
-        waiting.length
-          ? '   The other components stay as they are, and this is loaded into it:'
-          : '   The other components and the data stay as they are.',
-      );
-      for (const line of waiting) this.log(`     ${line}`);
-      if (flags['save-data']) {
-        const { data } = now;
-        this.log(
-          data?.saveMinutes
-            ? `   All of it stops while its data is saved, for ${aboutMinutes(data.saveMinutes)} as last measured.`
-            : '   All of it stops while its data is saved. For how long is measured before anything stops, and it is refused above an hour.',
-        );
-        for (const line of data?.notKept ?? []) this.log(`   ${line}`);
-      }
-      this.log('');
+      await this.show(opened, instance, versions, flags['save-data']);
     }
     if (
       !flags.yes &&
@@ -106,5 +84,38 @@ export default class StackInstanceUpdate extends Command {
       (line) => this.log(line),
     );
     if (!ok) this.exit(1);
+  }
+
+  private async show(
+    opened: Opened,
+    instance: Instance,
+    versions: CopyVersion[],
+    savesData: boolean,
+  ): Promise<void> {
+    this.log(`\n   ${chalk.bold(instance.name)}`);
+    for (const v of versions) {
+      const was = instance.versions.find((i) => i.component === v.component);
+      this.log(
+        `     ${chalk.bold(v.component)}  ${was ? `${versionWords(was)} -> ` : ''}${versionWords(v)}`,
+      );
+    }
+    const now = await opened.copies.get(opened.project.id, instance.id);
+    const waiting = waitingBackupLines(now);
+    this.log(
+      waiting.length
+        ? '   The other components stay as they are, and this is loaded into it:'
+        : '   The other components and the data stay as they are.',
+    );
+    for (const line of waiting) this.log(`     ${line}`);
+    if (savesData) {
+      const { data } = now;
+      this.log(
+        data?.saveMinutes
+          ? `   All of it stops while its data is saved, for ${aboutMinutes(data.saveMinutes)} as last measured.`
+          : '   All of it stops while its data is saved. For how long is measured before anything stops, and it is refused above an hour.',
+      );
+      for (const line of data?.notKept ?? []) this.log(`   ${line}`);
+    }
+    this.log('');
   }
 }

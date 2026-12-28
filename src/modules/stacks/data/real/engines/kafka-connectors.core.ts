@@ -1,7 +1,7 @@
 import { KAFKA_UNPACK } from './kafka-unpack.core';
 
 /** What tells a topic in which a Kafka Connect keeps its connectors. */
-export const KAFKA_CONNECTORS = String.raw`def beginning(source, key, at):
+export const KAFKA_CONNECTORS = `def beginning(source, key, at):
     got = fetched(source, [Reading(key, at, 0, ())], 0).get(key)
     return got[0] if got else b''
 

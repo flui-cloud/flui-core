@@ -79,7 +79,7 @@ export class FakeGithub {
     readonly fullName: string,
   ) {}
 
-  open(number: number, files: string[], over: Partial<Pull> = {}): FakeGithub {
+  open(number: number, files: string[], over: Partial<Pull> = {}): this {
     this.pulls.set(number, {
       number,
       state: 'open',

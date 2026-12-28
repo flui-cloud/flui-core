@@ -186,7 +186,9 @@ export function stackImportWorld(bindings: object[] = []) {
     return found;
   };
   const installer = {
-    preflight: async (slug: string) => void (await published(slug)),
+    preflight: async (slug: string) => {
+      await published(slug);
+    },
     previewCapacity: async () => ({ canDeploy: true }),
     install: async (
       slug: string,

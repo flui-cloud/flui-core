@@ -3,6 +3,7 @@ import { ApplicationEntity } from '../../applications/entities/application.entit
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { StackManifestComponent } from '../core/stack-manifest.core';
 import { StackImportAction } from '../dto/stack-manifest.dto';
+import { errorText } from '../../shared/utils/error.util';
 
 /** What a component is in a stack file, and what the file leaves out about it. */
 export interface DescribedComponent {
@@ -55,7 +56,8 @@ export function reasonOf(error: unknown): string {
     typeof body === 'object' && body !== null
       ? (body as { message?: string | string[]; errors?: unknown })
       : null;
-  const message = said?.message ?? (error as Error)?.message ?? String(error);
+  const message =
+    said?.message ?? (error as Error)?.message ?? errorText(error);
   const [line] = (Array.isArray(message) ? message.join('; ') : message).split(
     '\n',
   );

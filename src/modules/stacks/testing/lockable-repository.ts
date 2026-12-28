@@ -23,15 +23,17 @@ export class LockableRepository<
         orIgnore: () => ({ execute: () => this.insertFree(row) }),
       }),
     }),
-    update: () => ({
-      set: (set: Partial<T>) => ({
-        where: (_: string, { id, token }: { id: string; token?: string }) => ({
-          andWhere: () => ({ execute: () => this.updateFree(id, set) }),
-          execute: () => this.updateHeld(id, token, set),
-        }),
-      }),
-    }),
+    update: () => ({ set: (set: Partial<T>) => this.updating(set) }),
   });
+
+  private updating(set: Partial<T>) {
+    return {
+      where: (_: string, { id, token }: { id: string; token?: string }) => ({
+        andWhere: () => ({ execute: () => this.updateFree(id, set) }),
+        execute: () => this.updateHeld(id, token, set),
+      }),
+    };
+  }
 
   private async insertFree(row: Partial<T>): Promise<void> {
     if (this.rows.some((held) => this.isTaken(held, row))) return;

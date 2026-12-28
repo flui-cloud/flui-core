@@ -12,10 +12,10 @@ const MOST_TABLES = 450;
 const MOST = `${MOST_BYTES / 1024 ** 3} GB before compression, or ${MOST_TABLES} tables`;
 
 const OWN = `database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA')`;
-const KEEPS_ROWS = String.raw`(engine LIKE '%MergeTree' AND engine NOT LIKE 'Replicated%' AND engine NOT LIKE 'Shared%') OR engine IN ('Log', 'TinyLog', 'StripeLog', 'Memory')`;
+const KEEPS_ROWS = `(engine LIKE '%MergeTree' AND engine NOT LIKE 'Replicated%' AND engine NOT LIKE 'Shared%') OR engine IN ('Log', 'TinyLog', 'StripeLog', 'Memory')`;
 /** Made on the copy once every row is there, so that no view counts one twice. */
 const READS_OTHERS = `engine IN ('View', 'MaterializedView', 'Merge')`;
-const INNER = String.raw`name LIKE '.inner%'`;
+const INNER = `name LIKE '.inner%'`;
 const ELSEWHERE = `(create_table_query LIKE '%[HIDDEN]%' OR match(engine, '^(MySQL|PostgreSQL|MaterializedPostgreSQL|MongoDB|SQLite|Redis|S3|URL|Azure|HDFS|Hudi|Iceberg|Paimon|DeltaLake|COSN|OSS|GCS|Distributed|Kafka|RabbitMQ|NATS|ODBC|JDBC|YTsaurus|ArrowFlight)'))`;
 /** Those that stay among its own tables. Any other a view reads through goes out of them: to a server, an address, a file or a program. */
 const STAYS = [
@@ -70,12 +70,12 @@ const SOURCE = [
   `BYTES=$(ask "SELECT toUInt64(ifNull(sum(total_bytes), 0)) FROM system.tables WHERE ${OWN}")`,
   `TABLES=$(ask "SELECT count() FROM system.tables WHERE ${OWN} AND NOT ${INNER} AND (${KEEPS_ROWS})")`,
   `OLD=$(ask "SELECT name FROM system.databases WHERE engine = 'Ordinary' AND ${OWN.replace('database', 'name')} LIMIT 1")`,
-  'if [ -n "$OLD" ]; then refuse "unsupported The database \\"$OLD\\", of the old kind Ordinary,"; fi',
+  String.raw`if [ -n "$OLD" ]; then refuse "unsupported The database \"$OLD\", of the old kind Ordinary,"; fi`,
   `OUTSIDE=$(ask "SELECT name FROM system.databases WHERE ${OWN.replace('database', 'name')} AND engine != 'Atomic' LIMIT 1")`,
   `if [ -z "$OUTSIDE" ]; then OUTSIDE=$(ask "SELECT ${FOUND} FROM system.tables WHERE ${OWN} AND ${ELSEWHERE} LIMIT 1"); fi`,
   'if [ -n "$OUTSIDE" ]; then refuse "outside $OUTSIDE"; fi',
   `OUT=$(ask "SELECT ${FOUND} FROM system.tables WHERE ${OWN} AND ${GOES_OUT} LIMIT 1")`,
-  'if [ -n "$OUT" ]; then refuse "unsupported \\"$OUT\\", which reads from outside its database,"; fi',
+  String.raw`if [ -n "$OUT" ]; then refuse "unsupported \"$OUT\", which reads from outside its database,"; fi`,
   // What waits in a Buffer, or is only in the memory of a Set, is not read whole.
   `KIND=$(ask "SELECT concat('The table ', char(34), ${FOUND}, char(34), ', of the engine ', engine, ',') FROM system.tables WHERE ${OWN} AND NOT (${KEEPS_ROWS} OR ${READS_OTHERS} OR engine = 'Null') LIMIT 1")`,
   'if [ -n "$KIND" ]; then refuse "unsupported $KIND"; fi',
@@ -83,7 +83,7 @@ const SOURCE = [
   `if [ "$WHOLE_BYTES" -gt ${MOST_BYTES} ] || [ "$TABLES" -gt ${MOST_TABLES} ]; then refuse "big ${MOST}"; fi`,
   // On the copy it would start by itself, and change what is being put there.
   `REFRESHED=$(ask "SELECT concat(database, '.', name) FROM system.tables WHERE ${OWN} AND engine = 'MaterializedView' AND match(create_table_query, 'REFRESH (EVERY|AFTER) ') LIMIT 1")`,
-  'if [ -n "$REFRESHED" ]; then refuse "unsupported The view \\"$REFRESHED\\", which refreshes itself,"; fi',
+  String.raw`if [ -n "$REFRESHED" ]; then refuse "unsupported The view \"$REFRESHED\", which refreshes itself,"; fi`,
   'echo "FLUI_COPY_DATABASE=${CLICKHOUSE_DB:-default}"',
   'echo "FLUI_COPY_TABLES=$TABLES"',
   'echo "FLUI_COPY_BYTES=$BYTES"',
@@ -94,7 +94,7 @@ const GIVE_WAY = [
   'give_way() {',
   '  while sleep 5; do',
   '    read -r READ_DB READ_NAME < /tmp/flui-reading 2> /dev/null || continue',
-  `    N=$(asked "WITH base64Decode('$READ_DB') AS d, base64Decode('$READ_NAME') AS n SELECT count() FROM system.processes WHERE query_kind = 'Drop' AND elapsed > 8 AND (position(query, n) > 0 OR position(query, ${quoted('n')}) > 0 OR (match(query, '(?i)^\\\\s*DROP\\\\s+DATABASE') AND position(query, d) > 0))" 2> /dev/null) || continue`,
+  String.raw`    N=$(asked "WITH base64Decode('$READ_DB') AS d, base64Decode('$READ_NAME') AS n SELECT count() FROM system.processes WHERE query_kind = 'Drop' AND elapsed > 8 AND (position(query, n) > 0 OR position(query, ${quoted('n')}) > 0 OR (match(query, '(?i)^\\s*DROP\\s+DATABASE') AND position(query, d) > 0))" 2> /dev/null) || continue`,
   '    if [ "$N" -gt 0 ]; then',
   '      echo "FLUI_COPY_GAVE_WAY=yes"',
   '      touch /tmp/flui-gave-way',
@@ -166,7 +166,7 @@ const COPY = [
   'while [ -n "$LEFT" ]; do',
   '  AGAIN=""',
   '  while read -r DB NAME AT ID MADE; do',
-  '    if ! plain "$MADE" | tell --multiquery; then AGAIN="$AGAIN$DB $NAME $AT $ID $MADE"$\'\\n\'; continue; fi',
+  String.raw`    if ! plain "$MADE" | tell --multiquery; then AGAIN="$AGAIN$DB $NAME $AT $ID $MADE"$'\n'; continue; fi`,
   '    ID=$(plain "$ID")',
   '    if [ "$ID" = - ]; then continue; fi',
   '    INNER=".inner_id.$ID"',

@@ -23,10 +23,10 @@ import { LAST_BACKUP, isWantedBackup } from '../last-backup/last-backup.core';
 import { Remain, RemovalScope, nameOf } from './removal-scope';
 
 const ON_GITHUB = 'ghcr.io/';
-const NOT_THERE = [
+const NOT_THERE = new Set([
   ArtifactLocationState.MISSING,
   ArtifactLocationState.EXPIRED,
-];
+]);
 
 /**
  * What was made for the applications of an instance in places Flui removes
@@ -144,7 +144,7 @@ export class InstanceOutside {
       // One that came to nothing is no backup, and what it left goes by itself.
       if (isUnfinishedLastBackup(artifact)) continue;
       for (const { destination, state } of artifact.locations) {
-        if (NOT_THERE.includes(state)) continue;
+        if (NOT_THERE.has(state)) continue;
         if (isLastBackup(artifact)) {
           last.push({
             kind: LAST_BACKUP,

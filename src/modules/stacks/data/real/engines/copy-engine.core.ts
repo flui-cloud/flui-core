@@ -45,7 +45,7 @@ export const waitFor = (ask: string): string[] => [
 
 /** Never of a lower version than the original. */
 export const notOlder = (original: string, copy: string): string =>
-  `if [ "$(printf '%s\\n%s\\n' "$${original}" "$${copy}" | sort -V | head -n 1)" != "$${original}" ]; then refuse "version $${original} $${copy}"; fi`;
+  String.raw`if [ "$(printf '%s\n%s\n' "$${original}" "$${copy}" | sort -V | head -n 1)" != "$${original}" ]; then refuse "version $${original} $${copy}"; fi`;
 
 /**
  * What a pod prints is collected, and what a program answers may have the data

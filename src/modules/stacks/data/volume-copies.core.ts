@@ -47,13 +47,16 @@ export interface SavingData {
 }
 
 const MI = 1024 * 1024;
-const FOLDERS: string[] = [...Object.values(FluiStorageClass), 'local-path'];
+const FOLDERS = new Set<string>([
+  ...Object.values(FluiStorageClass),
+  'local-path',
+]);
 
 /** A folder on a disk that everything there shares: its size stops nothing, and that disk is what may fill up. */
 export const isFolder = ({
   storageClass,
 }: Pick<SavedVolume, 'storageClass'>): boolean =>
-  !storageClass || FOLDERS.includes(storageClass);
+  !storageClass || FOLDERS.has(storageClass);
 
 /** As big as what it keeps where a size only counts, and as the volume it copies where it is a disk of its own. */
 export const keptSize = (volume: SavedVolume): string =>
@@ -288,7 +291,7 @@ export const takenBy = ({ fills, blocks }: VolumeFacts): number =>
 const SPEED = {
   readMi: 1 / 150,
   copiedMi: 1 / 60,
-  file: { read: 0.000_12, copied: 0.000_13 },
+  file: { read: 0.00012, copied: 0.00013 },
   holesMi: 0.015,
   piece: 0.07,
   /** For its job to start, and once for all of it to stop and start again. */
@@ -354,12 +357,11 @@ export function whyNoDisk(looked: Looked[]): string | null {
     const needs = all.reduce((sum, { needs: n }) => sum + n, 0);
     const free = Math.max(Math.min(...all.map((l) => l.free)), 0);
     if (needs <= free) continue;
+    const server = name ? `the server "${name}"` : 'its server';
     const where =
       name === FluiStorageClass.SHARED
         ? 'the storage its servers share'
-        : name
-          ? `the server "${name}"`
-          : 'its server';
+        : server;
     return `It takes ${sizeLabel(needs)}, and ${sizeLabel(free)} can be used on the disk of ${where}. Free some there, then ask again.`;
   }
   return null;

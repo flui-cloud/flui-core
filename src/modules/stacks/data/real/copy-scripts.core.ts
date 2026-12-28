@@ -156,7 +156,7 @@ const TO_POSTGRES = [
 ];
 
 /** Passwords of the source never leave it, not even as what they are checked against. */
-const WITHOUT_PASSWORDS = String.raw`sed -E "/^DO /s/ PASSWORD '(SCRAM-SHA-256|md5)[^']*'//"`;
+const WITHOUT_PASSWORDS = `sed -E "/^DO /s/ PASSWORD '(SCRAM-SHA-256|md5)[^']*'//"`;
 
 /** The one a server was made with, which cannot go. */
 const FIRST_ROLE = 10;
@@ -338,8 +338,8 @@ const QUIET = [
   'set -o pipefail',
   `bash ${FILES}/copy 2>&1 | while IFS= read -r LINE; do`,
   '  case "$LINE" in',
-  '    FLUI_COPY_*) printf "%s\\n" "$LINE" ;;',
-  `    *) printf "%s\\n" "$LINE" | grep -oiE '${TROUBLES}' || true ;;`,
+  String.raw`    FLUI_COPY_*) printf "%s\n" "$LINE" ;;`,
+  String.raw`    *) printf "%s\n" "$LINE" | grep -oiE '${TROUBLES}' || true ;;`,
   '  esac',
   'done',
 ].join('\n');

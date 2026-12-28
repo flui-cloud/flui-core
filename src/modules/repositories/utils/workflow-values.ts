@@ -78,7 +78,7 @@ export function assertWorkflowValues(values: WorkflowValues): void {
     if (
       !['string', 'number', 'boolean'].includes(typeof value) ||
       !isPlainValue(
-        String(value)
+        String(value as string | number | boolean)
           .replace(/(?<!\n)\n+$/, '')
           .replaceAll(PUBLIC_EXPRESSION, ''),
       )

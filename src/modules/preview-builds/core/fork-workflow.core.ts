@@ -31,12 +31,12 @@ export const forkImageTag = (
  * could read differently: without those, and without files said to be larger
  * than they are, an image unpacks to no more than its layers weigh.
  */
-export const CHECK_FORK_IMAGE = `import io, json, os, re, sys, tarfile, zipfile
+export const CHECK_FORK_IMAGE = String.raw`import io, json, os, re, sys, tarfile, zipfile
 
 ARCHIVE, IMAGE = os.environ["ARCHIVE"], os.environ["IMAGE"]
 MOST, MOST_FILES = int(os.environ["MOST_BYTES"]), int(os.environ["MOST_FILES"])
 TAKEN = IMAGE + ".taken"
-PACKED = (b"\\x1f\\x8b", b"BZh", b"\\xfd7zXZ", b"\\x28\\xb5\\x2f\\xfd", b"\\x04\\x22\\x4d\\x18", b"PK")
+PACKED = (b"\x1f\x8b", b"BZh", b"\xfd7zXZ", b"\x28\xb5\x2f\xfd", b"\x04\x22\x4d\x18", b"PK")
 
 
 def refuse(why):
@@ -61,7 +61,7 @@ def take_out():
 
 
 def number(field):
-    digits = field.strip(b" \\0")
+    digits = field.strip(b" \0")
     if not re.fullmatch(rb"[0-7]*", digits):
         refuse("The image has a file whose size cannot be told.")
     return int(digits or b"0", 8)
@@ -71,11 +71,11 @@ def walk(data, at, end):
     while at < end:
         data.seek(at)
         head = data.read(512)
-        if not head.strip(b"\\0"):
+        if not head.strip(b"\0"):
             data.seek(at)
             while at < end:
                 chunk = data.read(min(end - at, 1 << 20))
-                if not chunk or chunk.strip(b"\\0"):
+                if not chunk or chunk.strip(b"\0"):
                     refuse("The image is broken: something follows its end.")
                 at += len(chunk)
             return
@@ -103,7 +103,7 @@ def parts_of(data):
     for head, kind, body, size in walk(data, 0, os.path.getsize(TAKEN)):
         if kind not in b"07":
             continue
-        name = head[:100].split(b"\\0")[0].decode()
+        name = head[:100].split(b"\0")[0].decode()
         if name in parts:
             refuse("The image names a file twice.")
         parts[name] = (body, size)
@@ -140,7 +140,7 @@ def rewrite():
             at, size = parts[name]
             data.seek(at)
             start = data.read(min(size, 8))
-            if start.startswith(PACKED) or start[1:4] == b"\\x2a\\x4d\\x18":
+            if start.startswith(PACKED) or start[1:4] == b"\x2a\x4d\x18":
                 refuse("The image has a compressed layer.")
             for _ in walk(data, at, at + size):
                 files += 1

@@ -27,14 +27,14 @@ export function notKeptOf(
   const shared = quoted(snapshot.components.flatMap(sharedBy));
   const outside = outsideServicesIn(snapshot);
   const saved = savedIn(data);
-  const losing = [
+  const losing = new Set([
     ...(data?.measured?.losing ?? []),
     ...(saved?.volumes ?? []).flatMap((v) => (v.losesAttributes ? v.app : [])),
-  ];
+  ]);
   const isUnknown =
     !data?.measured && !saved && apps.some((a) => a.volumes?.length);
   const less = quoted(
-    apps.filter((a) => losing.includes(a.id)).map((a) => a.componentName),
+    apps.filter((a) => losing.has(a.id)).map((a) => a.componentName),
   );
   return [
     ...(isUnknown ? [NOT_CHECKED] : []),

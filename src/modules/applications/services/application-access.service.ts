@@ -75,10 +75,10 @@ export interface ProjectTarget {
 }
 
 /** What a key limited to temporary instances does even where data of the original is. */
-const LEFT_TO_A_KEY: string[] = [
+const LEFT_TO_A_KEY = new Set<string>([
   IAM_PERMISSION.APP_READ,
   IAM_PERMISSION.APP_DELETE,
-];
+]);
 
 const INSTANCE_ACTS = {
   read: IAM_PERMISSION.APP_READ,
@@ -660,7 +660,7 @@ export class ApplicationAccessService {
     applicationId: string,
   ): Promise<boolean> {
     if (!user?.temporaryInstancesOnly) return false;
-    if (LEFT_TO_A_KEY.includes(action)) return false;
+    if (LEFT_TO_A_KEY.has(action)) return false;
     return (await this.originalIn(applicationId)).keepsKeysAway;
   }
 

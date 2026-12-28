@@ -185,7 +185,7 @@ export function loadScript(
     readingPipes('echo FLUI_LOAD_UNREAD; exit 1'),
     MARIADB_CREDENTIALS,
     'CLIENT=$(command -v mariadb || command -v mysql)',
-    `ENDS=$(gunzip < ${first.pipe} | tail -c 400 | tr -d "\\000") || { ${first.whole}; echo FLUI_LOAD_INCOMPLETE; exit 1; }`,
+    String.raw`ENDS=$(gunzip < ${first.pipe} | tail -c 400 | tr -d "\000") || { ${first.whole}; echo FLUI_LOAD_INCOMPLETE; exit 1; }`,
     first.whole,
     'case "$ENDS" in *"-- Dump completed"*) ;; *) echo FLUI_LOAD_INCOMPLETE; exit 1 ;; esac',
     `{ gunzip | ${NO_SANDBOX_LINE} | { "$CLIENT" ${MARIADB_ONLY_SQL} -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" "$DB" ${ONLY_ERRORS}; } || { ${second.broke}; exit 1; }; cat > /dev/null; } < ${second.pipe}`,

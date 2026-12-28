@@ -77,9 +77,9 @@ function backupsOf(going: Going[]): string {
     const these = going.filter(
       (g) => g.backedUp === false && g.stays === stays,
     );
-    return these.length
-      ? ` ${these.length} ${these.length === 1 ? one : many} (${inWords(these)})${end}`
-      : '';
+    if (!these.length) return '';
+    const what = these.length === 1 ? one : many;
+    return ` ${these.length} ${what} (${inWords(these)})${end}`;
   };
   return [
     others,
