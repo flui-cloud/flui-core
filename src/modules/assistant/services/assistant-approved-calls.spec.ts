@@ -1,5 +1,6 @@
 import { AssistantPendingActionsService } from './assistant-pending-actions.service';
 import { AssistantToolExecutionService } from './assistant-tool-execution.service';
+import { describePending } from './assistant-turn.util';
 import type { AgentRunContext } from './assistant-agent.service';
 import { assentInChat, underWay } from './agent-pause.util';
 import { AgentToolStep } from '../interfaces/agent';
@@ -196,13 +197,17 @@ describe('a call that takes the name of what it destroys', () => {
 });
 
 describe('a call about an application that was deleted', () => {
-  it('asks nobody and does nothing', async () => {
+  const ID = 'c2c823f4-dd01-4603-83fd-d43aa02ab5a1';
+  it.each([
+    [ID, 'does not manage this application'],
+    ['shop', 'app_list'],
+  ])('asks nobody and does nothing (%s)', async (id, says) => {
     const c = chat([]);
     c.ctx.api.get = (async () => {
-      throw new McpApiError(404, 'not found', 'GET', '/applications/app-1');
+      throw new McpApiError(404, 'not found', 'GET', `/applications/${id}`);
     }) as never;
     const { pending, settled } = await c.pendingActions.collectPending(
-      [restart],
+      [callOf('call-1', 'app_restart', { id })],
       c.ctx,
       new Set(),
       new Map(),
@@ -210,6 +215,61 @@ describe('a call about an application that was deleted', () => {
     expect(pending).toEqual([]);
     expect(c.sent).toEqual([]);
     expect(settled[0]).toMatchObject({ ok: false, toolCallId: 'call-1' });
-    expect(settled[0].content).toContain('does not manage this application');
+    expect(settled[0].content).toContain(says);
   });
 });
+
+describe('what a card tells', () => {
+  const card = (
+    name: string,
+    args: Record<string, unknown>,
+    get: (path: string) => Promise<unknown>,
+    app?: { name: string },
+  ) =>
+    describePending(
+      name,
+      args,
+      { api: { get } } as never,
+      app && (args.srcAppId as string),
+      app,
+    );
+
+  it('keeps two different calls of one tool apart', async () => {
+    const none = async () => ({});
+    const one = await card('schedule_trigger', { name: 'a' }, none);
+    const two = await card('schedule_trigger', { name: 'b' }, none);
+    expect(one.groupKey).not.toBe(two.groupKey);
+  });
+
+  it('says where an application goes, and which ids that covers', async () => {
+    const args = { srcAppId: 'a1', targetClusterId: 'c1', cutover: 'manual' };
+    const app = { name: 'shop' };
+    expect(
+      await card('migrate_app', args, async () => ({ name: 'north' }), app),
+    ).toMatchObject({
+      label: 'Move shop to north',
+      told: ['srcAppId', 'targetClusterId'],
+    });
+    expect(
+      await card(
+        'migrate_app',
+        args,
+        async () => {
+          throw new Error('timeout');
+        },
+        app,
+      ),
+    ).toMatchObject({
+      label: 'Move shop to another cluster',
+      told: ['srcAppId'],
+    });
+  });
+});
+
+function callOf(id: string, name: string, args: unknown): ToolCall {
+  return {
+    id,
+    type: 'function',
+    function: { name, arguments: JSON.stringify(args) },
+  };
+}

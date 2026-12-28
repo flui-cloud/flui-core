@@ -13,7 +13,9 @@ import {
 import { AgentEmitter } from '../interfaces/agent-events';
 import { ChatCompletionMessage, ChatTool } from '../interfaces/chat-completion';
 import { RouteMessage } from './assistant-guard.service';
-import { titleOf } from './action-title';
+import { NAMED_AT, Names, hasTitle, titleOf } from './action-title';
+import { cacheKey } from './tool-call.util';
+import { PendingAction } from '../interfaces/agent';
 
 export function emitSteps(
   emit: AgentEmitter | undefined,
@@ -158,29 +160,52 @@ export async function describePending(
   ctx: AgentRunContext,
   appId: string | undefined,
   app: NamedApplication | undefined,
-): Promise<{ label: string; groupKey: string }> {
+): Promise<Pick<PendingAction, 'label' | 'groupKey' | 'told'>> {
+  const told = Object.keys(args).filter(
+    (key) => app?.name && appId && args[key] === appId,
+  );
   if (name === 'app_uninstall' || name === 'app_delete') {
     const installId = app?.catalogInstallId;
     if (installId) {
-      const install = await ctx.api
-        .get<{
-          displayName?: string;
-        }>(`/catalog/installs/${encodeURIComponent(installId)}`)
-        .catch(() => undefined);
+      const install = await lookUp<{ displayName?: string }>(
+        ctx,
+        `/catalog/installs/${encodeURIComponent(installId)}`,
+      );
       return {
         label: `Uninstall ${install?.displayName ?? app.name ?? 'an application'}`,
         groupKey: `install:${installId}`,
+        told,
       };
     }
     return {
       label: `Delete ${app?.name ?? 'an application'}`,
-      groupKey: appId ? `app:${appId}` : name,
+      groupKey: appId ? `app:${appId}` : cacheKey(name, args),
+      told,
     };
   }
-  const about =
-    appId ?? args.id ?? args.repository ?? args.displayName ?? args.slug;
+  const names = hasTitle(name) ? await namesIn(args, ctx) : {};
   return {
-    label: titleOf(name, app?.name, args),
-    groupKey: typeof about === 'string' ? `${name}:${about}` : name,
+    label: titleOf(name, app?.name, args, names),
+    // One yes covers one call: two that differ are two things to read.
+    groupKey: cacheKey(name, args),
+    told: [...told, ...Object.keys(names)],
   };
 }
+
+async function namesIn(
+  args: Record<string, unknown>,
+  ctx: AgentRunContext,
+): Promise<Names> {
+  const names: Names = {};
+  for (const key of Object.keys(NAMED_AT) as (keyof Names)[]) {
+    const id = args[key];
+    if (typeof id !== 'string') continue;
+    const path = `${NAMED_AT[key]}/${encodeURIComponent(id)}`;
+    const name = (await lookUp<{ name?: string }>(ctx, path))?.name;
+    if (name) names[key] = name;
+  }
+  return names;
+}
+
+const lookUp = <T>(ctx: AgentRunContext, path: string) =>
+  ctx.api.get<T>(path).catch(() => undefined);

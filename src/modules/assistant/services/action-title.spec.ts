@@ -3,7 +3,7 @@ import { applicationOf, titleOf } from './action-title';
 describe('what a person is asked to allow', () => {
   it('names the action and the application, never the tool or an id', () => {
     expect(titleOf('app_reconcile', 'shop', { id: 'a1' })).toBe(
-      'Bring shop back in line with its settings',
+      'Check shop against its settings and fix what it can',
     );
     expect(titleOf('app_scale', 'shop', { replicas: 3 })).toBe(
       'Scale shop to 3 copies',
@@ -13,6 +13,12 @@ describe('what a person is asked to allow', () => {
     ).toBe('Set LOG_LEVEL in shop');
     expect(titleOf('app_restart', undefined, { id: 'a1' })).toBe(
       'Restart an application',
+    );
+    expect(
+      titleOf('migrate_app', 'shop', {}, { targetClusterId: 'north' }),
+    ).toBe('Move shop to north');
+    expect(titleOf('migrate_app', 'shop', {})).toBe(
+      'Move shop to another cluster',
     );
     expect(titleOf('some_new_tool', 'shop', {})).toBe('some new tool shop');
   });

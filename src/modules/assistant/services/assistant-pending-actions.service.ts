@@ -27,6 +27,9 @@ import { NamedApplication, describePending } from './assistant-turn.util';
 import { applicationOf } from './action-title';
 import { isOfferedToGuest } from '../../mcp/services/sandbox-tool-visibility';
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const NOT_AN_ID =
+  'That is not the id of an application, so nothing was changed and nobody was asked. Look the application up with app_list and call again with the id it gives.';
 const GONE =
   'Flui does not manage this application any more: it was removed, or the id is wrong. Nothing was changed and nobody was asked. Do not try another action on it. If another read says it is still running on the cluster, tell the person that it is a leftover; answer with what you already know.';
 
@@ -94,7 +97,8 @@ export class AssistantPendingActionsService {
       const appId = applicationOf(def.routes, args);
       const app = await this.applicationNamed(appId, ctx);
       if (app === 'gone') {
-        settled.push(await this.aboutNothing(tc, def, ctx, args));
+        const why = UUID.test(appId) ? GONE : NOT_AN_ID;
+        settled.push(await this.aboutNothing(tc, def, ctx, args, why));
         continue;
       }
       const answer = await this.raiseRequest(tc, def, ctx, executed, approved);
@@ -105,7 +109,7 @@ export class AssistantPendingActionsService {
         settled.push(answer.settled);
         continue;
       }
-      const { label, groupKey } = await describePending(
+      const described = await describePending(
         tc.function.name,
         args,
         ctx,
@@ -117,8 +121,7 @@ export class AssistantPendingActionsService {
         name: tc.function.name,
         arguments: args,
         tier,
-        label,
-        groupKey,
+        ...described,
         request: answer?.request,
       });
     }
@@ -147,10 +150,11 @@ export class AssistantPendingActionsService {
     def: ToolDef,
     ctx: AgentRunContext,
     args: unknown,
+    why: string,
   ): Promise<SettledCall> {
     const name = tc.function.name;
-    await recordTool(this.audit, ctx, name, def, true, GONE, { args });
-    return { toolCallId: tc.id, name, ok: false, error: GONE, content: GONE };
+    await recordTool(this.audit, ctx, name, def, true, why, { args });
+    return { toolCallId: tc.id, name, ok: false, error: why, content: why };
   }
 
   /**
