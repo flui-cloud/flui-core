@@ -1619,6 +1619,46 @@ describe('with the data of the original', () => {
       expect(made()).toEqual([]);
     });
 
+    it('is needed for files Flui does not recognise, which is said before anything is asked', async () => {
+      const uploads = { component: 'uploads', engine: 'unrecognised' };
+      const more = { uses: USES, confirm: null, onlyStopped: true };
+      const answered = api.post.getMockImplementation();
+      api.post.mockImplementation(async (path: string, body: any) => {
+        const said = await answered(path, body);
+        const plan = said?.realData ?? said;
+        if (!plan?.choices) return said;
+        const { use = 'empty' } =
+          body.databases?.find(
+            (d: { component: string }) => d.component === 'uploads',
+          ) ?? {};
+        plan.choices = [...plan.choices, { ...uploads, ...more, use }];
+        return said;
+      });
+      const { out } = await run(Create, ['shop', '--with-data', '--plan']);
+      expect(out).toContain(
+        '--data uploads=copy with --stop-original takes it along',
+      );
+      const stopRefused = 'You may not stop "api".';
+      Object.assign(more, { stopRefused });
+      const cannot = await run(Create, ['shop', '--with-data', '--plan']);
+      expect(cannot.out).toContain(`which it cannot be now: ${stopRefused}`);
+      expect(cannot.out).not.toContain('--data uploads=copy');
+      Object.assign(more, { stopRefused: null });
+      const asked = ['shop', '--with-data', '--data', 'uploads=copy'];
+      const { failure } = await run(Create, asked);
+      expect(failure).toContain('--stop-original 4');
+      expect(failure).toContain('--data uploads=empty');
+      expect(confirmPrompt).not.toHaveBeenCalled();
+      expect(made()).toEqual([]);
+      await run(Create, [...asked, '--stop-original', '4', ...SAID]);
+      expect(made()[0][2]).toMatchObject({
+        stopOriginal: 4,
+        databases: expect.arrayContaining([
+          { component: 'uploads', use: 'copy' },
+        ]),
+      });
+    });
+
     it('is said of the copy while it lasts, and when it should be over', async () => {
       const copied = {
         askedAt: END,

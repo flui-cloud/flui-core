@@ -244,6 +244,8 @@ export function dataServices({
   const lease = new VolumePauseLeaseService(mortal('k8s', k8s) as never);
   /** What the history of the original's applications says of it. */
   const history: Array<{ applicationId: string; eventType: string }> = [];
+  /** The applications that were looked at, for what is shown of them. */
+  const lookedAt: string[] = [];
   const copies = {
     find: async (entity: unknown, query: never) =>
       (await repository(entity)?.find(query)) ?? [],
@@ -260,6 +262,7 @@ export function dataServices({
     }) as never,
     encryption as never,
     lease,
+    { reconcileObserved: async (id: string) => lookedAt.push(id) } as never,
   );
   const stopCheck = new OriginalStopCheckService(
     { manager: mortal('copies', copies) } as never,
@@ -277,6 +280,7 @@ export function dataServices({
     } as never,
     mortal('k8s', k8s) as never,
     stopCheck,
+    openStops,
   );
   const copier = wireRealCopy(
     mortal('k8s', k8s) as never,
@@ -443,5 +447,6 @@ export function dataServices({
     lease,
     stops,
     history,
+    lookedAt,
   };
 }

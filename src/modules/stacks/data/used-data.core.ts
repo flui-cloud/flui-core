@@ -1,3 +1,4 @@
+import type { ApplicationEntity } from '../../applications/entities/application.entity';
 import type { InitStep } from '../../applications/utils/application-init.util';
 import { holesIn } from '../core/copy-remap.core';
 import { needsOf } from '../core/copy-settle.core';
@@ -59,6 +60,21 @@ export function occasionIn(
 ): 'empty' | 'restored' {
   const worksOn = workedOnBy(step, component, snapshot);
   return worksOn.length && !worksOn.some(isCopied) ? 'empty' : 'restored';
+}
+
+/**
+ * Why a command among these steps cannot run at all: before its application
+ * starts, nothing but the application itself makes the volume it would need.
+ */
+export function whyNoCommand(
+  app: Pick<ApplicationEntity, 'workloadKind' | 'volumes'>,
+  steps: readonly InitStep[],
+): string | null {
+  const command = steps.find((s) => s.run);
+  const isOnItsOwn = app.workloadKind === 'StatefulSet' && app.volumes?.length;
+  return command && isOnItsOwn
+    ? `The step "${command.name}" is a command, and a command cannot be run on the volume of this component before it starts. Use \`sql\` or \`load\`.`
+    : null;
 }
 
 /** The data of the stack a step is taken to work on. */

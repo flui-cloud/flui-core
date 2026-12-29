@@ -223,6 +223,10 @@ export class InstanceRemovalService {
           does: 'stop what copies the data of the original',
           run: (s) => this.copies.clear(s, held),
         },
+        {
+          does: 'stop the jobs on its data',
+          run: (s) => this.space.clearJobs(s),
+        },
       ),
       {
         does: 'look for DNS records left behind',

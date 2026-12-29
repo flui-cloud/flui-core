@@ -27,6 +27,7 @@ export {
   sharedBy,
   portsAskedOf,
   occasionIn,
+  whyNoCommand,
   workedOnBy,
   databaseCalled,
   reaches,

@@ -36,6 +36,7 @@ import {
   goesOnWith,
   newBackupsWaiting,
   readCopy,
+  unrecognisedIn,
 } from './copy-target.reader';
 import { openedToAnybody } from './opened-to-anybody.reader';
 import { DEPENDS_ON_STATE, StackStateReader } from './stack-state.reader';
@@ -71,6 +72,7 @@ interface AskedData {
   artifactId?: string;
   takenAt?: string;
   at?: string;
+  isUnknown?: boolean;
 }
 
 const LEFT_TO_FLUI: TakenService = {
@@ -281,8 +283,9 @@ export class ActionSubjectNames {
 
   /**
    * The body its sentence is written from: where the copy goes, by name, and
-   * beside each backup it names, when that was taken. Whoever asks cannot say
-   * either. Of a backup that is not of that component nothing is told.
+   * beside each backup it names, when that was taken, and beside each part it
+   * copies, that Flui does not recognise its files. Whoever asks cannot say any
+   * of it. Of a backup that is not of that component nothing is told.
    */
   async told(
     action: string,
@@ -298,13 +301,19 @@ export class ActionSubjectNames {
     try {
       const copy = await readCopy(this.db, action, binding, body);
       const takenAt = await backupsTaken(this.db, ids, copy?.stackId);
+      const unknown = databases?.some((c) => c?.use === 'copy')
+        ? await unrecognisedIn(this.db, copy?.stackId)
+        : new Set<string>();
       return {
         ...asked,
         ...(databases
           ? {
               databases: databases.map((c) => {
                 if (!c || typeof c !== 'object') return c;
-                const { takenAt: _, ...said } = c;
+                const { takenAt: _, isUnknown: __, ...rest } = c;
+                const isUnknown =
+                  rest.use === 'copy' && unknown.has(rest.component);
+                const said = { ...rest, ...(isUnknown ? { isUnknown } : {}) };
                 if (!said.artifactId) return said;
                 const id = String(said.artifactId).toLowerCase();
                 return {

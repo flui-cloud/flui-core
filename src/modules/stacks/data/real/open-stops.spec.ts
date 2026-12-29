@@ -17,6 +17,7 @@ function world({ permanent = false, stop = {}, cluster = {} } = {}) {
     until: PAST,
     apps: ['a'],
     workloads: ['web', 'files'].map((name) => ({
+      app: `app-${name}`,
       kind: 'Deployment',
       name,
       namespace: 'p',
@@ -47,6 +48,7 @@ function world({ permanent = false, stop = {}, cluster = {} } = {}) {
         annotations: { [PAUSED_AT_ANNOTATION]: paused.has(n) && AT },
       },
       spec: { replicas: paused.has(n) ? 0 : 1 },
+      status: { readyReplicas: paused.has(n) ? 0 : 1 },
     };
   });
   const rowsOf = (entity: unknown) =>
@@ -54,6 +56,7 @@ function world({ permanent = false, stop = {}, cluster = {} } = {}) {
       ? structuredClone(permanent ? stacks : instances)
       : [];
   const written: Array<{ entity: unknown; set: any }> = [];
+  const lookedAt: string[] = [];
   const manager = {
     query: async () => [{ stackId: 's1' }],
     find: async (entity: unknown) => rowsOf(entity),
@@ -76,6 +79,7 @@ function world({ permanent = false, stop = {}, cluster = {} } = {}) {
     } as never,
     { decrypt: (sealed: string) => sealed } as never,
     lease,
+    { reconcileObserved: async (id: string) => lookedAt.push(id) } as never,
   );
   const check = new OriginalStopCheckService(
     { manager } as never,
@@ -83,8 +87,19 @@ function world({ permanent = false, stop = {}, cluster = {} } = {}) {
     open,
   );
   const inTheWay = () => check.otherOf('k', 's1', null);
-  return { left, paused, state, getResource, written, open, inTheWay };
+  return {
+    left,
+    paused,
+    state,
+    getResource,
+    written,
+    lookedAt,
+    open,
+    inTheWay,
+  };
 }
+
+const later = () => new Promise((r) => setTimeout(r, 20));
 
 describe('a stop left open by a copy that failed', () => {
   it.each([false, true])(
@@ -106,6 +121,8 @@ describe('a stop left open by a copy that failed', () => {
     const w = world();
     await w.open.round();
     expect(w.left.endedAt).toEqual(expect.any(String));
+    await later();
+    expect(w.lookedAt.sort()).toEqual(['app-files', 'app-web']);
   });
 
   it('is not said to be lost when all of it had been copied', async () => {

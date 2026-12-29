@@ -130,6 +130,38 @@ describe('a copy with the original stopped for the last of it', () => {
     expect(said).toEqual(['stop', 'stop', 'start', 'start']);
   });
 
+  describe('is looked at again by itself, for what is shown of it to be right', () => {
+    const later = () => new Promise((r) => setTimeout(r, 20));
+    const stopped = () => [API, APP].map((name) => appOf(asPart(name)).id);
+    const asPart = (name: string) => (name === API ? 'api' : name);
+
+    it('once it runs again, without anything waiting for that', async () => {
+      await world();
+      let isUp: (up: boolean) => void;
+      const up = new Promise<boolean>((resolve) => (isUp = resolve));
+      const asked = jest.spyOn(w.lease, 'waitUntilReady').mockReturnValue(up);
+      expect(await driven()).toBe(S.READY);
+      await later();
+      expect(w.lookedAt).toEqual([]);
+      isUp(true);
+      await later();
+      expect(w.lookedAt.sort()).toEqual(stopped().sort());
+      // A schedule runs nothing now, so nothing of it is ever ready.
+      const kinds = asked.mock.calls.flatMap(([, all]) =>
+        all.map((one) => one.kind),
+      );
+      expect(new Set(kinds)).toEqual(new Set(['Deployment']));
+    });
+
+    it('also when it does not come back, which has to show', async () => {
+      await world();
+      jest.spyOn(w.lease, 'waitUntilReady').mockResolvedValue(false);
+      await driven();
+      await later();
+      expect(w.lookedAt.sort()).toEqual(stopped().sort());
+    });
+  });
+
   it('does not stop it before everything else is ready', async () => {
     await world();
     await driven(() => {

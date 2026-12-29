@@ -270,6 +270,14 @@ describe('a request names its subject', () => {
           return [{ id: ID, component: 'db', takenAt: at }];
         }
         if (sql.includes('AS choice')) return [{ asked: true, choice }];
+        if (sql.includes('volumes')) {
+          const kept = { labels: {}, volumes: [{ name: 'v' }] };
+          return [
+            { ...kept, component: 'db', imageRef: 'postgres:17' },
+            { ...kept, component: 'files', imageRef: 'ghcr.io/acme/api:1' },
+            { component: 'web', labels: {}, volumes: [], imageRef: 'acme/w' },
+          ];
+        }
         if (sql.includes('UNION')) {
           return NAMES.filter((n) => args.includes(n.id));
         }
@@ -363,6 +371,33 @@ describe('a request names its subject', () => {
         confirm: 'Shop',
         databases: [{ artifactId: ID, takenAt: at.toISOString() }, null],
       });
+    });
+
+    it('is told of which parts it copies Flui does not recognise the files, whatever the request says', async () => {
+      const { names } = known();
+      const asked = ['db', 'files', 'web'].map((component) => ({
+        component,
+        use: 'copy',
+        isUnknown: component !== 'files',
+      }));
+      const databases = [...asked, { component: 'files', use: 'empty' }];
+      expect(await names.told(MAKES, binding, { databases })).toMatchObject({
+        databases: [
+          { component: 'db', use: 'copy' },
+          { component: 'files', use: 'copy', isUnknown: true },
+          { component: 'web', use: 'copy' },
+          { component: 'files', use: 'empty' },
+        ],
+      });
+      const told = (await names.told(MAKES, binding, { databases })) as {
+        databases: object[];
+      };
+      expect(told.databases.map((c) => 'isUnknown' in c)).toEqual([
+        false,
+        true,
+        false,
+        false,
+      ]);
     });
 
     it('is not told when a backup of something else was taken', async () => {

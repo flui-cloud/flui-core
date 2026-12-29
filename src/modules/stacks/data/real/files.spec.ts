@@ -20,6 +20,7 @@ import {
   passwordsKnown,
   saysItsAddress,
   withFiles,
+  withUnknownFiles,
 } from '../../testing/files-world';
 import { originalLives } from '../../testing/stop-world';
 import { sentWith } from '../../testing/data-world';
@@ -523,6 +524,8 @@ describe('the plan of a copy with files', () => {
       engine: 'files',
       use: 'empty',
       confirm: 'approximate',
+      onlyStopped: false,
+      stopRefused: null,
       origins: ['live'],
       backups: [],
       moments: false,
@@ -818,6 +821,175 @@ describe('the plan of a copy with files', () => {
   });
 });
 
+describe('files Flui does not recognise', () => {
+  const ALL = [...REST, FILES];
+  let original: ReturnType<typeof originalLives>;
+  const from = async (databases: DataChoice[], stops = false) => {
+    await world(databases, withUnknownFiles);
+    const { realData } = w.instance as any;
+    if (stops) realData.stopOriginal = { minutes: 3 };
+    original = originalLives(
+      w,
+      w.tables.apps.filter((a) => a.stackId && !a.stackInstanceId),
+    );
+  };
+  const at = () => [USER, w.instance.projectId, INSTANCE] as const;
+  const foresee = async (databases?: DataChoice[]) =>
+    (await w.service.foreseeFromOriginal(...at(), { databases } as never))
+      .foreseen;
+  const ask = (more: object) =>
+    w.service.recreateFromOriginal(...at(), {
+      confirm: 'Shop',
+      withoutAnonymization: true,
+      databases: ALL,
+      ...more,
+    });
+  const said = (notes: Parameters<typeof codedWords>[0]) =>
+    codedWords(notes).join('\n');
+
+  it('are offered, empty, and only with the original stopped', async () => {
+    await from(REST);
+    const { choices, noted, startsEmpty } = await foresee();
+    expect(choices.find((c) => c.component === APP)).toMatchObject({
+      engine: 'unrecognised',
+      use: 'empty',
+      confirm: null,
+      onlyStopped: true,
+    });
+    expect(startsEmpty).toContain(APP);
+    expect(said(noted)).toMatch(
+      /"umami-umami" starts empty unless.*does not know what its files are.*only with the original stopped/,
+    );
+  });
+
+  it('say in the plan what has to be said, and that nobody knows whether they are of use', async () => {
+    await from(REST);
+    const { refused, noted, stop } = await foresee(ALL);
+    expect(refused).toEqual([]);
+    expect(stop.possible).toBe(true);
+    expect(said(noted)).toMatch(/"umami-umami" are copied only with the orig/);
+    expect(said(noted)).toMatch(
+      /whether the copy can use them shows only when/,
+    );
+    expect(said(noted)).not.toMatch(/while it goes on using them/);
+  });
+
+  it('are refused in the plan already when the original cannot be stopped', async () => {
+    await from(REST);
+    original.state.silent = ['n7'];
+    expect((await foresee(ALL)).refused).toEqual([
+      {
+        component: APP,
+        field: null,
+        reason: expect.stringMatching(/only with the original stopped, and it/),
+      },
+    ]);
+  });
+
+  it.each([
+    ['nothing keeps it from it', () => {}, null],
+    [
+      'its server does not answer',
+      () => (original.state.silent = ['n7']),
+      /does not answer, so nobody could tell/,
+    ],
+    [
+      'a program of it closes slowly',
+      () => {
+        const spec = { terminationGracePeriodSeconds: 1200 };
+        const pods = original.state.pods;
+        for (const { slug } of w.tables.apps) pods[slug] = { spec };
+      },
+      /too near the 15/,
+    ],
+    [
+      'whoever asks may not stop it',
+      () => w.access.refuses.add('scale:execute api'),
+      /You may not stop "api"/,
+    ],
+  ])(
+    'say in the plan whether they can be copied, whatever is chosen, as the request then does: %s',
+    async (_what, happens, why) => {
+      await from(REST);
+      Object.assign(w.instance, { state: S.READY });
+      happens();
+      const none = ALL.map(({ component }) => ({ component, use: 'empty' }));
+      const said = async (databases?: DataChoice[]) =>
+        (await foresee(databases)).choices.map((c) => c.stopRefused);
+      const { choices, refused } = await foresee(ALL);
+      const { stopRefused } = choices.find((c) => c.component === APP);
+      const all = choices.map((c) =>
+        c.component === APP ? stopRefused : null,
+      );
+      expect(await said()).toEqual(all);
+      expect(await said(ALL)).toEqual(all);
+      expect(await said(none as DataChoice[])).toEqual(all);
+      w.space.isolated = false;
+      expect(await said(ALL)).toEqual(all);
+      w.space.isolated = true;
+      const asked = ask({ stopOriginal: 15 });
+      if (!why) {
+        expect(stopRefused).toBeNull();
+        expect(refused).toEqual([]);
+        await asked;
+        return;
+      }
+      expect(stopRefused).toMatch(why);
+      expect(refused).toEqual([
+        expect.objectContaining({
+          component: APP,
+          reason: expect.stringMatching(why),
+        }),
+      ]);
+      await expect(asked).rejects.toThrow();
+      expect(original.state.asked).toEqual([]);
+    },
+  );
+
+  it('say in the plan that they cannot go to another cluster', async () => {
+    await from(REST);
+    w.recordOtherwise(({ source }) => {
+      source.clusterId = 'c0';
+    });
+    const { choices, refused } = await foresee([FILES]);
+    const { stopRefused } = choices.find((c) => c.component === APP);
+    expect(stopRefused).toContain('The copy is on another cluster');
+    expect(refused).toContainEqual(
+      expect.objectContaining({ component: APP, reason: stopRefused }),
+    );
+  });
+
+  it('are refused at once when nobody said that it may be stopped, and taken when somebody did', async () => {
+    await from(REST);
+    Object.assign(w.instance, { state: S.READY });
+    const before = (w.instance as any).realData;
+    await expect(ask({})).rejects.toThrow(/does not know what the files of/);
+    expect((w.instance as any).realData).toBe(before);
+    expect(original.state.asked).toEqual([]);
+    await ask({ stopOriginal: 15 });
+    const { databases, stopOriginal } = (w.instance as any).realData;
+    expect(databases).toContainEqual({ component: APP, use: 'copy' });
+    expect(stopOriginal).toBeDefined();
+  });
+
+  it('are read again once nothing of the original runs, which then runs as before', async () => {
+    await from(ALL, true);
+    const before = original.now();
+    expect(await driven()).toBe(S.READY);
+    expect(sender()).toBeDefined();
+    expect(original.isOfOneMoment()).toBe(true);
+    expect(original.now()).toEqual(before);
+  });
+
+  it('are never read while the original goes on, whatever was recorded', async () => {
+    await from(ALL);
+    expect(await driven()).toBe(S.FAILED);
+    expect(w.instance.lastError).toMatch(/only with the original stopped/);
+    expect(sender()).toBeUndefined();
+    expect(original.state.asked).toEqual([]);
+  });
+});
+
 describe('what whoever approves a copy reads of the stop', () => {
   const databases = [...REST, FILES];
 
@@ -831,6 +1003,17 @@ describe('what whoever approves a copy reads of the stop', () => {
     expect(dataClause({ stopOriginal: 4 })).toContain('stopping');
     expect(takesItAsItIs(body)).toBe(true);
     expect(takesItAsItIs({ databases })).toBe(false);
+  });
+
+  it('says of files Flui does not recognise that it does not know them', () => {
+    const [{ component }] = [FILES];
+    const body = {
+      databases: [...REST, { component, use: 'copy', isUnknown: true }],
+      stopOriginal: 4,
+    };
+    expect(chosenDataClause(body)).toContain(
+      `the files of "${component}" included, which Flui does not recognise, so it does not know what is in them`,
+    );
   });
 
   it('is never led by what was sent in its place', () => {

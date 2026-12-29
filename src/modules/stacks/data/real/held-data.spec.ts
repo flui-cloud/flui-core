@@ -125,6 +125,8 @@ describe.each([
       use: 'empty',
       uses: ['copy', 'empty'],
       confirm: held,
+      onlyStopped: false,
+      stopRefused: null,
       origins: ['live'],
       backups: [],
       moments: false,

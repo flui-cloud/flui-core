@@ -20,6 +20,12 @@ export function withFiles({ tables }: ReturnType<typeof copyWorld>): void {
   COMPONENT_DATA_FACTS[WITH_FILES].store = 'files';
 }
 
+/** The same volumes on an application nobody said anything about. */
+export function withUnknownFiles(world: ReturnType<typeof copyWorld>): void {
+  withFiles(world);
+  delete COMPONENT_DATA_FACTS[WITH_FILES].store;
+}
+
 export function connectsByFile(): void {
   COMPONENT_DATA_FACTS[WITH_FILES].connection = {
     file: 'config/config.php',

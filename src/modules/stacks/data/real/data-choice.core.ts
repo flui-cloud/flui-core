@@ -9,6 +9,7 @@ import { DataKey, dataKeysOf } from '../../core/data-keys.core';
 import { dataOf } from '../instance-data.core';
 import {
   copiedIn,
+  copiedOnlyStopped,
   emptyBecause,
   heldBy,
   loadsBackups,
@@ -262,7 +263,11 @@ export function whyNotSaid(
   { stopped = false } = {},
 ): string | null {
   for (const { component, use, holds } of settledIn(snapshot, asked)) {
-    if (use !== 'copy' || !holds) continue;
+    if (use !== 'copy') continue;
+    if (!stopped && copiedOnlyStopped(component)) {
+      return `Flui does not know what the files of "${component.label}" are, so it copies them only with the original stopped. Say that it may be, with \`stopOriginal\` and the minutes of the plan, or let them start empty.`;
+    }
+    if (!holds) continue;
     // Taken with the original stopped, they are of one moment.
     if (stopped && holds === 'approximate') continue;
     const { label } = component;

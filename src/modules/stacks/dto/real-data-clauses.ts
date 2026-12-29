@@ -2,6 +2,7 @@ import { placeClause } from '../../action-cycle/copy-target.core';
 import {
   type DataUse,
   type Held,
+  NOT_RECOGNISED,
   momentLabel,
   riskOf,
   stopsOriginal,
@@ -16,8 +17,11 @@ export const quoted = (value: unknown): string | undefined =>
     ? JSON.stringify(value.slice(0, 100))
     : undefined;
 
-/** `takenAt` is put there by Flui, null for a backup it does not know. */
-type SaidOfData = Partial<DataChoiceDto> & { takenAt?: string | null };
+/** Put there by Flui: `takenAt`, null for a backup it does not know, and `isUnknown` for files it does not recognise. */
+type SaidOfData = Partial<DataChoiceDto> & {
+  takenAt?: string | null;
+  isUnknown?: boolean;
+};
 
 const takenClause = (takenAt: SaidOfData['takenAt']) => {
   if (takenAt === null) return ', which Flui does not know';
@@ -85,6 +89,13 @@ function choicesClause(body: unknown): string | undefined {
     holding('secrets'),
     holding('approximate'),
   ];
+  const unknown = (databases as Array<SaidOfData | null>)
+    .flatMap((c) =>
+      c?.use === 'copy' && c.isUnknown === true
+        ? (quoted(c.component) ?? [])
+        : [],
+    )
+    .join(', ');
   const risk = (held: Held) => {
     const said = riskOf(held, stopsOriginal(body));
     return said ? `, ${said}` : '';
@@ -94,6 +105,7 @@ function choicesClause(body: unknown): string | undefined {
     messages && `the messages of ${messages} included${risk('messages')}`,
     secrets && `every secret in ${secrets} included${risk('secrets')}`,
     files && `the files of ${files} included${risk('approximate')}`,
+    unknown && `the files of ${unknown} included, which ${NOT_RECOGNISED}`,
     empty && `with ${empty} empty`,
   ]
     .filter(Boolean)

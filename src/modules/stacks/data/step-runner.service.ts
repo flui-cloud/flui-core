@@ -251,7 +251,7 @@ export class StepRunnerService {
           step.run,
           run.on === 'restored' ? await w.originals(component) : {},
         ),
-        target: await this.targets.asItself(w, component),
+        target: await this.targets.asItself(w, component, step),
       };
     }
     const file = run.kind === 'step' ? (step.sql ?? step.load) : null;

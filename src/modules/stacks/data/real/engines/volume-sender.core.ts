@@ -419,6 +419,11 @@ export const VOLUMES_SENDER = String.raw`class Sender:
 
     def wait(self):
         self.out.flush()
+        found = {**self.finder.told(), 'UNSEARCHED': len(self.unsearched)}
+        tell({'FIRST_' + what: many for what, many in found.items()})
+        # Nobody is stopped for files that would not be kept.
+        if STAYS and any(found.values()):
+            refuse('leads')
         tell({'FIRST': 'yes'})
         until = time.monotonic() + WAITS
         while not os.path.exists(AGAIN):

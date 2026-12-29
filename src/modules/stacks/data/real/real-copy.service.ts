@@ -41,7 +41,7 @@ import {
   MEILISEARCH_COPY,
   keysInCopy,
 } from './engines/meilisearch.core';
-import { VOLUMES_PORT, leadsBack } from './engines/volume.core';
+import { VOLUMES_PORT, leadsBack, whyNotForGood } from './engines/volume.core';
 import {
   receiverName,
   receiverOf,
@@ -226,9 +226,7 @@ export class RealCopyService {
       return 'The copy ended, and what it said of itself could not be read, so it is not known what it holds and it was not kept. Ask again.';
     }
     const leads = kind === 'clone' && copiesVolumes(app) && leadsBack(log);
-    return leads
-      ? `${leads}. A permanent copy could use the data of the original with that, so its files were not kept. Start them empty, or copy them into a temporary instance, which reaches nothing of the original.`
-      : null;
+    return leads ? whyNotForGood(leads) : null;
   }
 
   /** What went wrong while it was copied, never with a word of what was in it. */

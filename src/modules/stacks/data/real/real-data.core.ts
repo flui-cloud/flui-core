@@ -194,10 +194,18 @@ export interface ForeseenDatabase {
   backup: { artifactId: string; takenAt: string; dataAt: string } | null;
 }
 
+/** Said of files to whoever approves that they are copied. */
+export const NOT_RECOGNISED =
+  'Flui does not recognise, so it does not know what is in them';
+
 export interface ForeseenChoice extends Omit<RecordedChoice, 'confirm'> {
   engine: string;
   /** What has to be said to copy it, for one that starts empty until somebody does. */
   confirm: Held | null;
+  /** It is copied only when the original may be stopped for it. */
+  onlyStopped: boolean;
+  /** Why it cannot be, now. The same whatever else is chosen. */
+  stopRefused: string | null;
   /** What it can be copied from. */
   origins: DataOrigin[];
   backups: OfferedBackup[];

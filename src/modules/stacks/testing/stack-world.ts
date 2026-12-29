@@ -182,9 +182,11 @@ export function stackWorld(bindings: object[] = []) {
             annotations: { [PAUSED_AT_ANNOTATION]: paused.at[name] },
           },
           spec: { replicas: name in paused.at ? 0 : 1 },
+          status: { readyReplicas: name in paused.at ? 0 : 1 },
         };
       },
     } as never),
+    { reconcileObserved: async () => undefined } as never,
   );
   const service = wireStacks(
     Object.assign(stacks, { manager }) as never,

@@ -36,12 +36,18 @@ const HELD_AS: Record<string, string> = { approximate: 'files' };
 const howToTake = ({
   component,
   confirm,
+  onlyStopped,
+  stopRefused,
   origins = ['live'],
 }: RealDataPlan['choices'][number]): string => {
   if (!origins.length) return '';
+  if (stopRefused) {
+    return `copied only with the original stopped, which it cannot be now: ${stopRefused}`;
+  }
   const how = origins.includes('live') ? (confirm ?? 'copy') : 'backup';
   const what = confirm ? `its ${HELD_AS[confirm] ?? confirm}` : 'it';
-  return `--data ${component}=${how} takes ${what} along`;
+  const stops = onlyStopped ? ' with --stop-original' : '';
+  return `--data ${component}=${how}${stops} takes ${what} along`;
 };
 
 /** Whether one can be taken for the copy, unless what was said of its backups says it already. */

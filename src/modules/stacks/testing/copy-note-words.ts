@@ -21,6 +21,7 @@ export const COPY_NOTE_WORDS: Record<CopyNoteCode, RegExp[]> = {
     /goes first, and the copy ends\.$/,
     /another server takes over meanwhile, the copy stops/,
     /the copy stops by itself and nothing of it is kept/,
+    /a permanent copy is refused if an address or a password/,
   ],
   cut_off: [
     /reaches neither the internet nor/,
@@ -29,6 +30,7 @@ export const COPY_NOTE_WORDS: Record<CopyNoteCode, RegExp[]> = {
   data_may_be_unreadable: [
     /^The keys of the original are those it has today/,
     /^These are new in the copy too/,
+    /whether the copy can use them shows only when it runs/,
   ],
   data_replaced: [/is removed first, and does not come back\.$/],
   data_unreadable: [/is new in the copy: what the original wrote with its own/],
@@ -106,7 +108,10 @@ export const COPY_NOTE_WORDS: Record<CopyNoteCode, RegExp[]> = {
     /the original keeps the old versions of what is changed/,
     /What is written to the original meanwhile may take longer/,
   ],
-  original_stopped: [/are then of one moment, because the original is stopped/],
+  original_stopped: [
+    /are then of one moment, because the original is stopped/,
+    /are copied only with the original stopped\. When you do not say/,
+  ],
   original_untouched: [
     /^Nothing is written in the original, and its applications go on/,
     /^Nothing is written in the original\. Its applications go on, unless/,

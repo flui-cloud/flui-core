@@ -1,6 +1,7 @@
 import {
   HELD,
   type Held,
+  NOT_RECOGNISED,
   momentLabel,
   riskOf,
   stopsOriginal,
@@ -18,7 +19,7 @@ const moment = (at: string): string =>
     ? at
     : momentLabel(at).replace(/:00 UTC$/, ' UTC');
 
-/** `takenAt` is put there by Flui: null for a backup it does not know. */
+/** `takenAt` and `isUnknown` are put there by Flui: null for a backup it does not know. */
 function backupOf({ fresh, artifactId, takenAt, at }: Choice): string {
   if (fresh) return 'a new backup of it';
   const id = text(artifactId);
@@ -45,6 +46,9 @@ function dataSaid(choice: Choice, body: unknown): string | undefined {
     choice.from === 'backup'
       ? `copied from ${backupOf(choice)}`
       : 'copied as it is now';
+  if (choice.isUnknown === true) {
+    return `${from}, its files included, which ${NOT_RECOGNISED}`;
+  }
   const held = HELD.find((h) => h === choice.confirm);
   if (!held) return from;
   return [from, ALONG[held], riskOf(held, stopsOriginal(body))]
@@ -71,7 +75,16 @@ const LISTS: Readonly<Record<string, ShownList>> = {
   databases: {
     named: ['component'],
     said: dataSaid,
-    told: ['use', 'from', 'fresh', 'artifactId', 'takenAt', 'at', 'confirm'],
+    told: [
+      'use',
+      'from',
+      'fresh',
+      'artifactId',
+      'takenAt',
+      'at',
+      'confirm',
+      'isUnknown',
+    ],
   },
   dataKeys: {
     named: ['component', 'name'],

@@ -547,6 +547,29 @@ describe('choosing which data is copied', () => {
     ]);
   });
 
+  it('is refused before anything is stopped when a command would run on a volume of its own', async () => {
+    const own = { workloadKind: 'StatefulSet', volumes: [{ name: 'files' }] };
+    Object.assign(w.api, own);
+    const migrate = (on: string) => {
+      w.cluster.files['flui.yaml'] = fluiYaml(
+        `${ANONYMIZE}  - name: migrate\n    run: npm run migrate\n    on: [${on}]\n`,
+      );
+    };
+    const why = /migrate.{1,2} is a command.*on the volume of this component/;
+    migrate('restored');
+    expect((await foresee()).refused).toEqual([
+      { component: 'api', field: null, reason: expect.stringMatching(why) },
+    ]);
+    for (const asked of [make(SURE), again(SURE)]) {
+      expect(await reasons(asked)).toMatch(why);
+    }
+    migrate('update');
+    expect((await foresee()).refused).toEqual([]);
+    migrate('restored');
+    Object.assign(w.api, { workloadKind: 'Deployment' });
+    expect((await foresee()).refused).toEqual([]);
+  });
+
   it('counts no command that would not run as one that writes the data again', async () => {
     const [umami] = w.tables.apps.filter((a) => a.name === 'umami-umami');
     expect(umami).toBeDefined();

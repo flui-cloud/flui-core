@@ -18,13 +18,13 @@ const NEW = 'new';
 const BACKUP = /^backup(?::([^@]+))?(?:@(.+))?$/;
 
 const FILL =
-  'Fill it with the data the original has now. PostgreSQL and MariaDB can also come from a backup of it, the only way to a copy on another cluster. Copied without being asked for: PostgreSQL, MariaDB, FerretDB, Garage, ClickHouse, OpenSearch and Meilisearch. Only when --data asks for them: Redis, Valkey, the messages of Kafka and NATS, the secrets of OpenBao, and the files and SQLite databases of an application of the catalog, where Flui knows what is on its volume. Never copied: the messages of RabbitMQ, and any other volume, such as that of an application built from a repository, which starts empty. The plan says what is copied. What no step makes anonymous stays as it is, and the plan says so. Only for who may copy its data. Nothing of it runs until the steps flui.yaml has for copied data are over';
+  'Fill it with the data the original has now. PostgreSQL and MariaDB can also come from a backup of it, the only way to a copy on another cluster. Copied without being asked for: PostgreSQL, MariaDB, FerretDB, Garage, ClickHouse, OpenSearch and Meilisearch. Only when --data asks for them: Redis, Valkey, the messages of Kafka and NATS, the secrets of OpenBao, and the files and SQLite databases of an application of the catalog, where Flui knows what is on its volume. Any other volume, such as that of an application built from a repository, only when --data asks for it and with --stop-original. Never copied: the messages of RabbitMQ. The plan says what is copied. What no step makes anonymous stays as it is, and the plan says so. Only for who may copy its data. Nothing of it runs until the steps flui.yaml has for copied data are over';
 
 const dataFlag = (leftOut: string) =>
   Flags.string({
     multiple: true,
     dependsOn: ['with-data'],
-    description: `Whether the data of a component is copied or it starts empty, as cache=copy or db=empty. For PostgreSQL and MariaDB also db=backup for the last backup, db=backup:<id> for that one, db=backup:new for one taken now, before anything of the copy changes, and db=backup@2026-12-20T10:00:00Z for the last before a moment, brought to it. The messages of Kafka and NATS, whose work the copy may do again, are asked for as events=messages, and the secrets of OpenBao, which whoever uses the copy can read, as vault=secrets. The files and SQLite databases of an application of the catalog, where Flui knows what is on its volume, are asked for as web=approximate: they are taken while it goes on using them, so they are not all of the same moment. ${leftOut}`,
+    description: `Whether the data of a component is copied or it starts empty, as cache=copy or db=empty. For PostgreSQL and MariaDB also db=backup for the last backup, db=backup:<id> for that one, db=backup:new for one taken now, before anything of the copy changes, and db=backup@2026-12-20T10:00:00Z for the last before a moment, brought to it. The messages of Kafka and NATS, whose work the copy may do again, are asked for as events=messages, and the secrets of OpenBao, which whoever uses the copy can read, as vault=secrets. The files and SQLite databases of an application of the catalog, where Flui knows what is on its volume, are asked for as web=approximate: they are taken while it goes on using them, so they are not all of the same moment. Any other volume is asked for as web=copy, and needs --stop-original. ${leftOut}`,
   });
 
 const dataKeyFlag = (leftOut: string) =>
@@ -60,7 +60,7 @@ export const realDataFlags = {
     min: 1,
     dependsOn: ['with-data'],
     description:
-      'Stop the applications of the original while the last of its files and all of its databases are copied, so that they are of one moment. Whoever uses them finds them not answering meanwhile. After 15 minutes they start again all the same. Only two things make it longer: Flui itself stops, or one that keeps files does not close or its server does not answer, which is waited for up to an hour. It takes the minutes the plan says it would be stopped for, and is refused when it would take longer. Left out, nothing of the original stops',
+      'Stop the applications of the original while the last of its files and all of its databases are copied, so that they are of one moment. Whoever uses them finds them not answering meanwhile. After 15 minutes they start again all the same. Only two things make it longer: Flui itself stops, or one that keeps files does not close or its server does not answer, which is waited for up to an hour. It takes the minutes the plan says it would be stopped for, and is refused when it would take longer. Needed to copy files Flui does not recognise. Left out, nothing of the original stops',
   }),
   confirm: Flags.string({
     dependsOn: ['with-data'],
@@ -243,6 +243,20 @@ async function saysHeld(
   return true;
 }
 
+/** Said before anything is asked: a yes to the rest would be of no use. */
+function assertStopped(
+  { choices, stop }: RealDataPlan,
+  flags: RealDataFlags,
+): void {
+  if (flags['stop-original'] || !stop?.possible) return;
+  const only = choices.filter((c) => c.use === 'copy' && c.onlyStopped);
+  if (!only.length) return;
+  const names = only.map((c) => c.component).join(', ');
+  throw new Error(
+    `Flui does not know what the files of ${names} are, so it copies them only with the original stopped, for about ${stop.minutes} minutes. To say that it may be: --stop-original ${stop.minutes}. To start without them: --data ${only[0].component}=empty`,
+  );
+}
+
 const letsItStop = (stop: RealDataPlan['stop']): Promise<boolean> =>
   confirmPrompt(
     `   ${stop.applications.join(', ')} of the original will not answer for about ${stop.minutes} minutes. After ${stop.mostMinutes} they start again all the same, unless Flui itself stops, or one that keeps files does not close, which is waited for up to an hour. Stop them?`,
@@ -258,6 +272,7 @@ export async function confirmRealData(
   const named = databasesIn(flags);
   const stopOriginal = flags['stop-original'];
   assertStopFits(stop, stopOriginal);
+  assertStopped(plan, flags);
   if (!(await saysHeld(choices, named, flags))) return null;
   let asItIs = flags['not-anonymized'];
   if (notAnonymized.length && !asItIs && !flags.yes) {

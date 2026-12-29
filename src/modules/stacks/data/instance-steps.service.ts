@@ -23,6 +23,7 @@ import {
   doubtIn,
   closeRun,
   nextOf,
+  whyNoCommand,
 } from './instance-data.core';
 import { InstancePauseService } from './instance-pause.service';
 import { isUnfinished } from './real/real-data.core';
@@ -140,8 +141,8 @@ export class InstanceStepsService {
     }
   }
 
-  /** The steps of every version about to be released, read once for each. */
-  async plan(w: DataWork, { all = false } = {}): Promise<void> {
+  /** The steps of every version about to be released, read once for each. `empty`: all of them will start on new data. */
+  async plan(w: DataWork, { all = false, empty = false } = {}): Promise<void> {
     const { data, work, versions, instance } = w;
     for (const component of work.snapshot.components) {
       const app = rowOf(component, work);
@@ -156,6 +157,17 @@ export class InstanceStepsService {
         instance.dependencyChoices,
       );
       await w.save();
+    }
+    // Read ahead, for data that is not there yet: which of them run is not known.
+    if (all && !empty) return;
+    // Before anything is released, saved, stopped or thrown away for what could not go on.
+    for (const component of work.snapshot.components) {
+      const app = rowOf(component, work);
+      const steps = empty
+        ? data.plans[app.id].steps.filter((s) => s.on.includes('empty'))
+        : toRun(w, component);
+      const why = whyNoCommand(app, steps);
+      if (why) throw new CannotGoOnError(why, component.label);
     }
   }
 

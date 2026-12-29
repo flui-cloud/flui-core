@@ -10,6 +10,7 @@ import {
 } from '../../applications/services/application-manifest-generator.service';
 import { GhcrSecretRefreshService } from '../../applications/services/ghcr-secret-refresh.service';
 import { applyAppManifest } from '../../applications/utils/app-manifest-scope';
+import type { InitStep } from '../../applications/utils/application-init.util';
 import { withInstanceRuntime } from '../../applications/utils/runtime-rules';
 import type { DumpFamily } from '../../backups/services/logical-dump.util';
 import { RegistryImageCopyService } from '../../flui-registry/services/registry-image-copy.service';
@@ -27,6 +28,7 @@ import { CannotGoOnError } from '../executor/executor-errors';
 import { InstanceSpaceService } from '../services/instance-space.service';
 import type { DataWork } from './data-work';
 import { isFolder } from './volume-copies.core';
+import { whyNoCommand } from './instance-data.core';
 import { InstanceJobsService } from './instance-jobs.service';
 import type { Receiving } from './real/engines/volume-jobs.core';
 import { PodSpec, StepJob } from './step-job.core';
@@ -168,8 +170,14 @@ export class StepTargetsService {
   }
 
   /** The image that is released, exactly as the application will run it. */
-  async asItself(w: DataWork, component: SnapshotComponent): Promise<Target> {
+  async asItself(
+    w: DataWork,
+    component: SnapshotComponent,
+    step: InitStep,
+  ): Promise<Target> {
     const app = rowOf(component, w.work);
+    const why = whyNoCommand(app, [step]);
+    if (why) throw new CannotGoOnError(why, component.label);
     const version = w.versions.get(component.applicationId);
     const own = ownImage({ source: component, version }, app.id);
     if (own) await this.images.copy(own.copy, w.work.stop);
@@ -179,12 +187,6 @@ export class StepTargetsService {
       imageRef: image,
     } as ApplicationEntity);
     const workload = rendered.find((m) => WORKLOADS.has(m.kind));
-    if (workload.kind === 'StatefulSet' && app.volumes?.length) {
-      throw new CannotGoOnError(
-        'A command cannot be run on the volume of this component before it starts. Use `sql` or `load`.',
-        component.label,
-      );
-    }
     for (const { kind, yaml } of rendered) {
       if (!BEFORE_IT.has(kind)) continue;
       await w.work.assertCurrent();

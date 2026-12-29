@@ -36,8 +36,13 @@ export function removalJobs(rows: RemovalRows, outside: Outside) {
       if (!gone) {
         if (!reachable) continue;
         const own = (t: Thing) => t.metadata.labels?.['flui-app-id'] === row.id;
+        // A pod that has a volume keeps it, also once its program is over.
+        const held = new Set(
+          outside.things.flatMap((t) => (t.kind === 'Pod' ? t.spec?.has : [])),
+        );
         outside.things = outside.things.filter(
-          (t) => !own(t) || outside.stuck.has(t.kind),
+          (t) =>
+            !own(t) || outside.stuck.has(t.kind) || held.has(t.metadata.name),
         );
         if (outside.things.some(own)) continue;
       }
@@ -57,6 +62,19 @@ export function removalJobs(rows: RemovalRows, outside: Outside) {
       if (row.applicationIds.some((id: string) => live.has(id))) continue;
       await rows.installs.update({ id: row.id }, { deletedAt: new Date() });
     }
+  };
+  /** What a job started goes after it. */
+  const endPods = () => {
+    const jobs = outside.things.filter((t) => t.kind === 'Job');
+    outside.things = outside.things.filter(
+      ({ metadata, spec }) =>
+        !spec?.startedBy ||
+        jobs.some(
+          (job) =>
+            job.metadata.name === spec.startedBy &&
+            job.metadata.namespace === metadata.namespace,
+        ),
+    );
   };
   const endSpaces = () => {
     for (const space of outside.things.filter(
@@ -82,6 +100,7 @@ export function removalJobs(rows: RemovalRows, outside: Outside) {
       await rows.clusters.find({ where: { id: ID.cluster } })
     )[0];
     const gone = ['deleted', 'lost'].includes(status);
+    if (reachable) endPods();
     await endApplications(reachable, gone);
     await endInstalls();
     if (!reachable || outside.stuck.has('Namespace')) return;

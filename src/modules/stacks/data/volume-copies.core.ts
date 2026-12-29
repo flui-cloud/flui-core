@@ -217,6 +217,7 @@ export interface VolumeFacts {
   /** Of 1 MiB each, among those of its large files, that are not certain to be empty. */
   pieces?: number;
   attributes?: number;
+  /** Below zero once less is left on its disk than what stays free there. */
   free?: number;
   there?: number;
 }
@@ -252,7 +253,9 @@ export function factsOfVolume(
 ): VolumeFacts | null {
   const { sum, ...said } = lineIn(log) ?? {};
   const wanted = ['files', 'bytes', ...(kind === 'look' ? LOOKED : [])];
-  const isWhole = wanted.every((key) => /^\d+$/.test(said[key] ?? ''));
+  const isWhole = wanted.every((key) =>
+    (key === 'free' ? /^-?\d+$/ : /^\d+$/).test(said[key] ?? ''),
+  );
   const hasSum = /^[0-9a-f]{64}$/.test(sum ?? '');
   if (!isWhole || !(hasSum || (kind === 'look' && sum === '-'))) return null;
   return {
@@ -355,13 +358,16 @@ export function whyNoDisk(looked: Looked[]): string | null {
   }
   for (const [name, all] of disks) {
     const needs = all.reduce((sum, { needs: n }) => sum + n, 0);
-    const free = Math.max(Math.min(...all.map((l) => l.free)), 0);
+    const free = Math.min(...all.map((l) => l.free));
     if (needs <= free) continue;
     const server = name ? `the server "${name}"` : 'its server';
     const where =
       name === FluiStorageClass.SHARED
         ? 'the storage its servers share'
         : server;
+    if (free <= 0) {
+      return `There is less than a tenth left of the disk of ${where}, and that much stays free. Free at least ${sizeLabel(needs - free)} there, then ask again.`;
+    }
     return `It takes ${sizeLabel(needs)}, and ${sizeLabel(free)} can be used on the disk of ${where}. Free some there, then ask again.`;
   }
   return null;

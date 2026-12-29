@@ -60,8 +60,7 @@ export class RealDataAccessService {
         {
           component: snapshot.source.name,
           field: null,
-          reason:
-            'It has no data with a volume of its own that Flui can copy while it runs.',
+          reason: 'It has no data with a volume of its own that Flui can copy.',
         },
       ]);
     }

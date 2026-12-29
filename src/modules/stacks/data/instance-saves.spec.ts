@@ -58,15 +58,16 @@ const running = () =>
   }));
 
 /** A PostgreSQL, a Redis, and an application that keeps files. */
-const world = async (database?: string) => {
+const world = async (database?: string, workloadKind = 'Deployment') => {
   w = await executorWorld();
-  w.cluster.files['flui.yaml'] = FLUI_YAML;
+  if (workloadKind === 'Deployment') w.cluster.files['flui.yaml'] = FLUI_YAML;
   w.recordOtherwise(({ components }) => {
     const of = (name: string) => components.find((c) => c.name === name);
     of('umami-db').image.ref = REDIS;
     if (database) of('api-db').image.ref = database;
     Object.assign(of('api').configuration, {
       volumes: [{ name: 'files', mountPath: '/files', size: '1Gi' }],
+      workloadKind,
     });
   });
   expect(await w.drive()).toBe(S.READY);
@@ -116,6 +117,52 @@ describe('the data of an instance that is saved and put back', () => {
       expect(live()).toEqual(before.live);
     },
   );
+
+  it('is not begun for a version whose command would run on a volume of its own: nothing stops for it', async () => {
+    await world(undefined, 'StatefulSet');
+    w.cluster.files['flui.yaml'] = FLUI_YAML;
+    const before = { live: live(), running: running() };
+    const from = did().length;
+    await expect(update('d')).rejects.toMatchObject({
+      response: {
+        code: 'STACK_COPY_REFUSED',
+        message: expect.stringContaining(
+          'api: The step "migrate" is a command',
+        ),
+      },
+    });
+    expect(w.instance.state).toBe(S.READY);
+    // Whoever does not save is told as soon as its steps are read.
+    await update('d', false);
+    expect(await w.drive()).toBe(S.FAILED);
+    expect(w.instance.lastError).toContain('"migrate" is a command');
+    expect(did(from)).toEqual([]);
+    expect({ live: live(), running: running() }).toEqual(before);
+  });
+
+  it('is saved with the version that runs already, whose steps are over', async () => {
+    await world(undefined, 'StatefulSet');
+    await update('d', false);
+    expect(await w.drive()).toBe(S.READY);
+    w.cluster.files['flui.yaml'] = FLUI_YAML;
+    await update('d');
+    expect(await w.drive()).toBe(S.READY);
+    expect(kept()).toHaveLength(3);
+  });
+
+  it('is not thrown away for new data a command could not run on', async () => {
+    await world(undefined, 'StatefulSet');
+    w.cluster.files['flui.yaml'] = FLUI_YAML.replace(/on: \[.*/, 'on: [empty]');
+    await update('d', false);
+    expect(await w.drive()).toBe(S.READY);
+    const before = { live: live(), running: running() };
+    const from = did().length;
+    await w.service.recreateData(USER, ...at());
+    expect(await w.drive()).toBe(S.FAILED);
+    expect(w.instance.lastError).toContain('"migrate" is a command');
+    expect(did(from)).toEqual([]);
+    expect({ live: live(), running: running() }).toEqual(before);
+  });
 
   it('is of one moment: all of it is stopped before the first is saved, and until the last is', async () => {
     await world();

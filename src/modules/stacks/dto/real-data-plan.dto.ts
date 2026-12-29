@@ -186,6 +186,22 @@ export class ChosenDataDto extends OmitType(DataChoiceDto, ['confirm']) {
   @Sensitivity(Sensitivity.PUBLIC)
   confirm: Held | null;
 
+  @ApiProperty({
+    description:
+      'True for files Flui does not recognise: they are copied only when the request also has `stopOriginal`, and it is refused without.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  onlyStopped: boolean;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Why files with `onlyStopped` cannot be copied now, as the request would say it: the original cannot be stopped, or they cannot go to another cluster. The same whatever is chosen. Null: they can, and it is null without `onlyStopped`. How long all that is chosen takes, and a backup chosen beside them, are said by `stop` once they are chosen.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  stopRefused: string | null;
+
   @ApiProperty({ example: 'redis' })
   @Sensitivity(Sensitivity.PUBLIC)
   engine: string;

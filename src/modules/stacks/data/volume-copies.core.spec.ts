@@ -83,6 +83,13 @@ describe('what a look at a volume says', () => {
     expect(factsOfVolume(kind, log)).toBeNull(),
   );
 
+  it('has less than no room once its disk is past what stays free', () => {
+    const full = `${LINE.replace('free=99', 'free=-520093696')} sum=-`;
+    expect(factsOfVolume('look', full)).toEqual({ ...facts, free: -520093696 });
+    const odd = `${LINE.replace('blocks=4096', 'blocks=-1')} sum=-`;
+    expect(factsOfVolume('look', odd)).toBeNull();
+  });
+
   it('is the same only with the same in every file', () => {
     const one = { files: 3, bytes: 10, sum: SUM };
     expect(isSame(one, { ...one })).toBe(true);
@@ -146,6 +153,18 @@ describe('the room on a disk', () => {
     expect(whyNoDisk(both)).toMatch(/6.* GB.*5.* GB.*server "worker-1"/);
     both[1].volume.server = 'worker-2';
     expect(whyNoDisk(both)).toBeNull();
+  });
+
+  it('says what to free on a disk with less left than what stays free', () => {
+    expect(whyNoDisk([one({}, GI, -GI)])).toMatch(
+      /less than a tenth.*server "worker-1".*Free at least 2\.0 GB/,
+    );
+  });
+
+  it('is asked of what comes back too, though what goes for it is as much', () => {
+    expect(whyNoDisk([one({}, 0, 0)])).toBeNull();
+    expect(whyNoDisk([one({}, 0, -GI)])).toMatch(/Free at least 1\.0 GB/);
+    expect(whyNoDisk([one({}, -2 * GI, -GI)])).toBeNull();
   });
 
   it('is not asked of a disk of its own, which is made as large', () => {

@@ -17,7 +17,12 @@ import { CannotGoOnError } from '../../executor/executor-errors';
 import { InstanceSpaceService } from '../../services/instance-space.service';
 import { stackCopyRefused } from '../../stack-errors';
 import { noteOf } from '../../core/copy-notes.core';
-import { StepPlan, holdsData } from '../instance-data.core';
+import {
+  StepPlan,
+  holdsData,
+  occasionIn,
+  whyNoCommand,
+} from '../instance-data.core';
 import { StepPlansService } from '../step-plans.service';
 import {
   type RealDataAsk,
@@ -37,6 +42,7 @@ import {
   skippedIn,
 } from './real-data-notes.core';
 import {
+  ONLY_BACKUPS_TRAVEL,
   keysOfTaken,
   settledIn,
   takenIn,
@@ -45,11 +51,13 @@ import {
 } from './data-choice.core';
 import {
   anonymizedIn,
+  copiedOnlyStopped,
+  copiesVolumes,
   engineCopyOf,
   engineNameOf,
   uncovered,
 } from './engines/engines.core';
-import { ForeseenStop, stopFor } from './original-stop.core';
+import { ForeseenStop, type StopCheck, stopFor } from './original-stop.core';
 import { OriginalStopCheckService } from './original-stop-check.service';
 import { isStoppedForIt } from './original-stop.service';
 import { emptyNotes, offerOf } from './offers.core';
@@ -73,6 +81,19 @@ const MAY_BE_REACHED = noteOf(
 
 const LEADS_BACK =
   'Its files say where the database of the original is, with the password, and a command run there by hand would use it. A permanent copy is not kept apart from the original, so its files are not copied there. Start them empty, or copy them into a temporary instance.';
+
+const needsStop = (name: string) =>
+  noteOf(
+    'original_stopped',
+    `The files of "${name}" are copied only with the original stopped. When you do not say that it may be, the copy is refused.`,
+  );
+const mayBeRefused = (name: string) =>
+  noteOf(
+    'copy_may_stop',
+    `"${name}": a permanent copy is refused if an address or a password of the original is in its files, or if they cannot all be searched for one. That shows only while they are read.`,
+  );
+const whyLeftBehind = (why: string) =>
+  `Its files are copied only with the original stopped, and it cannot be. ${why} Let them start empty.`;
 
 /** What `stopFor` is asked with, but for what is in the way. */
 type StopFacts = [string[], LookedAt[], string[]];
@@ -144,6 +165,8 @@ export class RealDataCheckService {
         ({
           engine,
           confirm,
+          onlyStopped,
+          stopRefused,
           origins,
           backups,
           moments,
@@ -180,6 +203,8 @@ export class RealDataCheckService {
         component: component.label,
         engine: engineNameOf(component),
         confirm: holds ?? null,
+        onlyStopped: copiedOnlyStopped(component),
+        stopRefused: null,
         ...offerOf(component, isAway, offered.get(component.applicationId)),
       })),
       databases: [],
@@ -197,6 +222,17 @@ export class RealDataCheckService {
     const refuse = (component: string, reason: string, field?: string) =>
       refused.push({ component, field: field ?? null, reason });
     foreseen.noted.push(...emptyNotes(choices, isAway));
+    const cluster = await this.clusters.findOne({ where: { id: clusterId } });
+    const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted);
+    const stopped = sources.filter(isStoppedForIt);
+    let looked: Promise<StopCheck>;
+    const check = () =>
+      (looked ??= this.mayStop(user, target, kubeconfig, stopped));
+    for (const choice of foreseen.choices.filter((c) => c.onlyStopped)) {
+      choice.stopRefused = isAway
+        ? ONLY_BACKUPS_TRAVEL
+        : stopFor([], [{ bytes: 0, again: 0 }], [], await check()).reason;
+    }
     if (!databases.length) {
       refuse(
         snapshot.source.name,
@@ -204,8 +240,6 @@ export class RealDataCheckService {
       );
       return foreseen;
     }
-    const cluster = await this.clusters.findOne({ where: { id: clusterId } });
-    const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted);
     const isolated = await this.space.isIsolated(clusterId, kubeconfig);
     if (!isolated && !target.permanent) {
       refuse(cluster.name, NOT_ISOLATED);
@@ -216,7 +250,7 @@ export class RealDataCheckService {
       ? await this.may.kubeconfigThere(snapshot.source.clusterId)
       : kubeconfig;
 
-    const plans = await this.plansOf(target, sources, refuse);
+    const plans = await this.plansOf(target, sources, databases, refuse);
     const checks = anonymizedIn(snapshot, plans, databases);
     for (const { label } of target.permanent
       ? databases.filter((c) => factsOf(c, snapshot)?.connection)
@@ -252,8 +286,13 @@ export class RealDataCheckService {
       );
       if (facts.isUnchecked) foreseen.uncheckedBackups.push(label);
       foreseen.noted.push(...aboutDatabase(label, facts, !!target.made));
+      if (
+        target.permanent &&
+        copiesVolumes(sources.find((a) => a.id === applicationId))
+      ) {
+        foreseen.noted.push(mayBeRefused(label));
+      }
     }
-    const stopped = sources.filter(isStoppedForIt);
     const stop: StopFacts = [
       snapshot.components
         .filter((c) => stopped.some((a) => a.id === c.applicationId))
@@ -263,7 +302,14 @@ export class RealDataCheckService {
         use === 'copy' && from === 'backup' ? [component.label] : [],
       ),
     ];
-    foreseen.stop = await this.stopOf(user, target, kubeconfig, stopped, stop);
+    const alone = stopFor(...stop);
+    foreseen.stop = alone.possible ? stopFor(...stop, await check()) : alone;
+    for (const { name } of foreseen.databases) {
+      const choice = foreseen.choices.find((c) => c.component === name);
+      if (!choice.onlyStopped) continue;
+      if (foreseen.stop.possible) foreseen.noted.push(needsStop(name));
+      else refuse(name, whyLeftBehind(foreseen.stop.reason));
+    }
     const keys = keysOfTaken(snapshot, databases);
     foreseen.keys = keysOf(
       target,
@@ -296,26 +342,22 @@ export class RealDataCheckService {
     return foreseen;
   }
 
-  /** What it would take to have all of it of one moment. */
-  private async stopOf(
+  /** What keeps the original from being stopped, whatever is copied. */
+  private async mayStop(
     user: AuthenticatedUser,
     { snapshot, made }: RealDataTarget,
     kubeconfig: string,
     stopped: ApplicationEntity[],
-    stop: StopFacts,
-  ): Promise<ForeseenStop> {
-    const alone = stopFor(...stop);
-    if (!alone.possible) return alone;
+  ): Promise<StopCheck> {
     const own = made?.applications[0];
-    return stopFor(
-      ...stop,
+    return (
       (await this.may.whoMayNotStop(user, stopped)) ??
-        (await this.stops.foresee(
-          kubeconfig,
-          snapshot.source.stackId,
-          stopped,
-          own?.stackInstanceId ?? own?.stackId ?? null,
-        )),
+      (await this.stops.foresee(
+        kubeconfig,
+        snapshot.source.stackId,
+        stopped,
+        own?.stackInstanceId ?? own?.stackId ?? null,
+      ))
     );
   }
 
@@ -328,6 +370,7 @@ export class RealDataCheckService {
   private async plansOf(
     { snapshot, versions, dependencyChoices }: RealDataTarget,
     sources: ApplicationEntity[],
+    taken: SnapshotComponent[],
     refuse: (component: string, reason: string) => void,
   ): Promise<Map<string, StepPlan>> {
     const plans = new Map<string, StepPlan>();
@@ -336,16 +379,18 @@ export class RealDataCheckService {
         (v) => v.applicationId === component.applicationId,
       );
       if (!version?.image) continue;
+      const app = sources.find((a) => a.id === component.applicationId);
       const plan = await asRefusal(component, refuse, () =>
-        this.plans.planOf(
-          sources.find((a) => a.id === component.applicationId),
-          component,
-          version,
-          snapshot,
-          dependencyChoices,
-        ),
+        this.plans.planOf(app, component, version, snapshot, dependencyChoices),
       );
-      if (plan) plans.set(component.applicationId, plan);
+      if (!plan) continue;
+      plans.set(component.applicationId, plan);
+      const isTaken = (c: SnapshotComponent) => taken.includes(c);
+      const runs = plan.steps.filter((s) =>
+        s.on.includes(occasionIn(s, component, snapshot, isTaken)),
+      );
+      const why = whyNoCommand(app, runs);
+      if (why) refuse(component.label, why);
     }
     return plans;
   }

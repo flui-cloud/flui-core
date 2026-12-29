@@ -22,7 +22,7 @@ import { NATS_COPY } from './nats.core';
 import { OPENBAO_COPY } from './openbao.core';
 import { OPENSEARCH } from './opensearch.core';
 import { REDIS_COPY } from './redis.core';
-import { VOLUME_COPY } from './volume.core';
+import { UNKNOWN_VOLUME_COPY, VOLUME_COPY } from './volume.core';
 
 const ENGINES: Readonly<Record<string, EngineCopy>> = {
   redis: REDIS_COPY,
@@ -37,6 +37,7 @@ const ENGINES: Readonly<Record<string, EngineCopy>> = {
   openbao: OPENBAO_COPY,
   [DATASTORES.sqlite.key]: VOLUME_COPY,
   [DATASTORES.files.key]: VOLUME_COPY,
+  [DATASTORES.unrecognised.key]: UNKNOWN_VOLUME_COPY,
 };
 
 export const copiesVolumes = (app: DescribedApp): boolean =>
@@ -52,7 +53,11 @@ const asApp = (c: SnapshotComponent) =>
     imageRef: c.image.ref,
   }) satisfies DescribedApp;
 
-/** The parts of the stack whose data can be copied while they run, as their descriptors have it. */
+/** Whether its data is copied only with the original stopped. */
+export const copiedOnlyStopped = (c: SnapshotComponent): boolean =>
+  !!engineCopyOf(asApp(c))?.onlyStopped;
+
+/** The parts of the stack whose data can be copied from the original, as their descriptors have it. */
 export const copiedIn = (
   snapshot: Pick<StackSnapshot, 'components'>,
 ): SnapshotComponent[] =>
@@ -65,7 +70,8 @@ export const copiedIn = (
     const held = heldBy(c);
     if (held && held !== 'approximate' && !brokerOf(c)) return false;
     const { live_clone } = datastoreOf(app)?.modes ?? {};
-    return live_clone?.same_cluster.implementation === 'complete';
+    const { implementation } = live_clone?.same_cluster ?? {};
+    return implementation === 'complete' || copiedOnlyStopped(c);
   });
 
 /** Whether what a backup of it holds can be loaded into a copy. */

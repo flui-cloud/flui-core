@@ -20,6 +20,7 @@ import {
   mayRepeat,
   savedIn,
 } from '../data/instance-data.core';
+import { StepPlansService } from '../data/step-plans.service';
 import type { ForeseenRealData } from '../data/real/real-data.core';
 import {
   RealDataAsk,
@@ -103,6 +104,7 @@ export class StackInstancesService {
     private readonly creation: InstanceCreationService,
     private readonly views: InstanceViewsService,
     private readonly targets: InstanceTargetsService,
+    private readonly plans: StepPlansService,
   ) {}
 
   /** What cannot be copied is refused here, before anything is recorded. */
@@ -156,12 +158,19 @@ export class StackInstancesService {
       chosen.versions.map((version) => ({ version })),
     );
     const changed = new Set(asked.map((v) => v.component));
-    await this.copies.assertRunThere(
-      snapshot,
-      chosen.versions.filter((v) => changed.has(v.component)),
-      first,
-    );
-    if (saveData) await this.assertCanSave(first);
+    const changing = chosen.versions.filter((v) => changed.has(v.component));
+    await this.copies.assertRunThere(snapshot, changing, first);
+    if (saveData) {
+      const members = await this.assertCanSave(first);
+      const refused = await this.plans.whyNotUpdated(
+        members,
+        changing,
+        snapshot,
+        first.dependencyChoices,
+        (await this.instances.dataOf(id))?.applied,
+      );
+      if (refused.length) throw stackCopyRefused(refused);
+    }
     const again = this.startingAgain(dataChecked, startsOver);
     const anew = this.startingEmpty();
     return this.askUntil(first, async (instance) => {
@@ -334,9 +343,11 @@ export class StackInstancesService {
     });
   }
 
-  private async assertCanSave({ id }: StackInstanceEntity): Promise<void> {
+  private async assertCanSave({
+    id,
+  }: StackInstanceEntity): Promise<ApplicationEntity[]> {
     const members = await this.membersOf(id);
-    if (members.some((a) => a.volumes?.length)) return;
+    if (members.some((a) => a.volumes?.length)) return members;
     throw stackConflict(
       STACK_INSTANCE_CANNOT_SAVE_CODE,
       'Nothing of this temporary instance keeps data on a volume, so there is nothing to save.',

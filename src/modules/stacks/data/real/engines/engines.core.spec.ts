@@ -190,7 +190,10 @@ describe('which engine an application is copied with', () => {
     const { files } = as('ghcr.io/ferretdb/postgres-documentdb:17-0.107.0');
     expect(files).toEqual(byScripts(FERRETDB).files);
     expect(as('postgres:17')).toBeNull();
-    expect(as('ghcr.io/acme/api:1')).toBeNull();
+    expect(as('ghcr.io/acme/api:1')).toMatchObject({ onlyStopped: true });
+    expect(
+      engineCopyOf({ imageRef: 'ghcr.io/acme/api:1' } as never),
+    ).toBeNull();
   });
 
   it('is one for each datastore copied by reading it, and only for those that can be', () => {

@@ -79,6 +79,7 @@ export function volumeJobs({
       FLUI_TO_HOST: `${receiverName(run)}.${to.namespace}.svc.cluster.local`,
       FLUI_TO_PORT: String(VOLUMES_PORT),
       ...(twice ? { FLUI_TWICE: 'yes' } : {}),
+      ...(to.clone ? { FLUI_STAYS: 'yes' } : {}),
     },
     ...minutes,
     pod: {

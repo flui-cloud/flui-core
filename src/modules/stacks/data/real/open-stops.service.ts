@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { ApplicationReconciliationService } from '../../../applications/services/application-reconciliation.service';
 import { VolumePauseLeaseService } from '../../../applications/services/volume-pause-lease.service';
 import { ClusterEntity } from '../../../infrastructure/clusters/entities/cluster.entity';
 import { isGone } from '../../../infrastructure/clusters/utils/cluster-lifecycle.util';
@@ -10,7 +11,11 @@ import { StackInstanceEntity } from '../../entities/stack-instance.entity';
 import { StackEntity } from '../../entities/stack.entity';
 import { CopyOfStack, copiesOf } from '../../release-hold';
 import type { InstanceData } from '../instance-data.core';
-import { TOO_LONG, holdsOriginal } from './original-stop.core';
+import {
+  TOO_LONG,
+  type StoppedWorkload,
+  holdsOriginal,
+} from './original-stop.core';
 
 /** What is left of a stop past its time. `unseen`: the cluster did not answer. */
 export type Left = 'back' | 'stopped' | 'unseen';
@@ -42,6 +47,7 @@ export class OpenStopsService {
     private readonly clusters: Repository<ClusterEntity>,
     private readonly encryption: EncryptionService,
     private readonly lease: VolumePauseLeaseService,
+    private readonly shown: ApplicationReconciliationService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
@@ -74,12 +80,30 @@ export class OpenStopsService {
         reach && (await inTime(this.lease.isAnyPaused(reach, workloads)));
       if (isStopped) return 'stopped';
       await this.close(copy);
+      if (reach) this.lookAgain(reach, workloads);
       return 'back';
     } catch (error) {
       this.logger.warn(
         `Not known whether what "${copy.name}" stopped runs again: ${error.message}`,
       );
       return 'unseen';
+    }
+  }
+
+  /**
+   * What is shown of each application that was started again, as soon as it
+   * answers and not at the next check of all. One that does not come back is
+   * looked at too, and is shown as it is. Nobody waits for this.
+   */
+  lookAgain(kubeconfig: string, workloads: StoppedWorkload[]): void {
+    for (const app of new Set(workloads.map((w) => w.app))) {
+      const own = workloads.filter((w) => w.app === app && runsAlways(w));
+      void this.lease
+        .waitUntilReady(kubeconfig, own)
+        .then(() => this.shown.reconcileObserved(app))
+        .catch((error) =>
+          this.logger.warn(`Not looked at after its stop: ${error.message}`),
+        );
     }
   }
 
@@ -120,6 +144,8 @@ export class OpenStopsService {
     });
   }
 }
+
+const runsAlways = ({ kind }: StoppedWorkload) => kind !== 'CronJob';
 
 /** Ends it in there, unless it did already or another one is there by now. */
 function isEnded(data: InstanceData | null | undefined, at: string): boolean {

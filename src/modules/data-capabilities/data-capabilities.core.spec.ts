@@ -133,9 +133,11 @@ describe('recognising what an application stores', () => {
       const described = describeApp(app({ imageRef }), []);
       expect(described.datastore).toBe('unrecognised');
       expect(at(described, 'live_clone')).toMatchObject({
-        state: 'unsupported',
+        state: 'partial',
         limit: 'flui',
-        reason: expect.stringMatching(/does not know what/),
+        reason: expect.stringMatching(
+          /does not know what.*only with the app stopped/,
+        ),
       });
       expect(at(described, 'volume_copy')).toMatchObject({
         state: 'partial',

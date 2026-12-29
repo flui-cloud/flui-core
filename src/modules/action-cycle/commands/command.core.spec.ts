@@ -129,6 +129,13 @@ describe('what a person reads of the data a copy takes', () => {
     );
   });
 
+  it('says of files Flui does not recognise that it does not know them', () => {
+    const databases = [{ ...db, isUnknown: true }];
+    expect(shown({ databases })['databases.db']).toBe(
+      'copied as it is now, its files included, which Flui does not recognise, so it does not know what is in them',
+    );
+  });
+
   it.each(HELD)('says of %s the risk the question itself says', (confirm) => {
     const databases = [{ ...db, confirm }];
     for (const stopOriginal of [undefined, 10]) {

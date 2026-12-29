@@ -26,6 +26,7 @@ import {
 } from '../testing/files-world';
 import { sentWith } from '../testing/data-world';
 import { STACK_ID, seal } from '../testing/stack-copy-world';
+import { codedWords } from '../testing/copy-note-words';
 
 const APP = 'umami-umami';
 
@@ -67,6 +68,15 @@ const receiver = () =>
       o.kind === 'Job' && o.metadata.labels[DATA_JOB_LABEL].endsWith('-to'),
   );
 
+const sender = () =>
+  w.cluster.made.find(
+    (o) =>
+      o.kind === 'Job' &&
+      o.spec.template.spec.containers[0].env.some(
+        (e: { name: string }) => e.name === 'FLUI_TO_HOST',
+      ),
+  );
+
 beforeEach(world);
 afterEach(asKnown);
 
@@ -79,6 +89,8 @@ describe('the files of the original in a permanent copy', () => {
     await w.drive();
     expect(w.cloneRow().cloning?.error ?? null).toBeNull();
     expect(receiver().metadata.labels[CLONE_DATA_LABEL]).toBe(w.cloneRow().id);
+    const { env } = sender().spec.template.spec.containers[0];
+    expect(env).toContainEqual({ name: 'FLUI_STAYS', value: 'yes' });
     expect(did()[0]).toBe('fence');
     expect(did().filter((d) => d.startsWith('copy'))).toHaveLength(4);
     expect(
@@ -288,6 +300,13 @@ describe('the files of the original in a permanent copy', () => {
       expect(notes.join()).toContain(`${name} of "api"`);
     }
     expect(notes.join()).not.toContain('VAPID_SUBJECT');
+  });
+
+  it('are planned with a word on what they may be refused for', async () => {
+    const { realData } = await plan();
+    expect(codedWords(realData.noted).join('\n')).toMatch(
+      /"umami-umami": a permanent copy is refused if an address or a password/,
+    );
   });
 
   it('are planned at once, however long what is marked as secret there', async () => {

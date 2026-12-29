@@ -84,13 +84,21 @@ export function outsideWorld(rows: RemovalRows) {
         (t) => t.kind === kind && t.metadata.name === name,
       );
     },
-    listResourcesOrThrow: async (_k: string, kind: string, by: string) => {
+    listResourcesOrThrow: async (
+      _k: string,
+      kind: string,
+      by: string,
+      space?: string,
+    ) => {
       answering('cluster');
       const [, label, ids] = /^(\S+) in \((.*)\)$/.exec(by) ?? [];
       return outside.things.filter(
         (t) =>
           t.kind === kind &&
-          (!label || ids.split(',').includes(t.metadata.labels?.[label])),
+          (!space || t.metadata.namespace === space) &&
+          (label
+            ? ids.split(',').includes(t.metadata.labels?.[label])
+            : !by || by in (t.metadata.labels ?? {})),
       );
     },
     deleteResource: async (
@@ -112,7 +120,9 @@ export function outsideWorld(rows: RemovalRows) {
         ({ kind, metadata }) =>
           kind === 'Pod' &&
           metadata.namespace === space &&
-          metadata.labels?.[label] === value,
+          (value
+            ? metadata.labels?.[label] === value
+            : label in (metadata.labels ?? {})),
       );
     },
     deleteNamespace: async (_k: string, name: string) => {

@@ -193,6 +193,7 @@ export async function executorWorld(
     lease,
     stops,
     history,
+    lookedAt,
   } = dataServices({
     mortal,
     repository,
@@ -324,6 +325,7 @@ export async function executorWorld(
     definitions,
     chosen.settings,
     new LastBackupRequestsService(instances, planned as never),
+    plans,
   );
   const sleep = new InstanceSleepService(
     service,
@@ -393,6 +395,7 @@ export async function executorWorld(
     lease,
     stops,
     history,
+    lookedAt,
     told,
     management,
     cluster,

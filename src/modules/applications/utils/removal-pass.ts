@@ -47,11 +47,15 @@ export const STOPPED_REMOVAL_MESSAGE =
 export const REMOVAL_UNREACHABLE =
   'The removal could not be confirmed, usually because the server did not answer. Flui keeps trying.';
 
+const CLAIM = 'PersistentVolumeClaim/';
+
+/** The volumes among what is still there, by name. */
+export const claimsIn = (objects: string[]): string[] =>
+  objects.filter((o) => o.startsWith(CLAIM)).map((o) => o.slice(CLAIM.length));
+
 /** What is still there, in the words a person reads. */
 export function describeRemains(objects: string[]): string {
-  const volumes = objects.filter((o) =>
-    o.startsWith('PersistentVolumeClaim/'),
-  ).length;
+  const volumes = claimsIn(objects).length;
   const others = objects.length - volumes;
   const volumeWord = volumes === 1 ? 'volume' : 'volumes';
   const partWord = others === 1 ? 'part' : 'parts';

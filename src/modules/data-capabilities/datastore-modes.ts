@@ -323,6 +323,21 @@ export const VOLUME_LIVE_CLONE: Reached = {
   other_cluster: FROM_A_BACKUP_INSTEAD,
 };
 
+export const UNKNOWN_LIVE_CLONE: Reached = {
+  same_cluster: partial(
+    'Its files read and written on the volume of a copy of the stack, with the app stopped while what changed last is read. Only when somebody asks for them.',
+    'Flui does not know what its volume holds, so it cannot say that a copy taken while the app runs would open. It copies it only with the app stopped.',
+    {
+      sourceImpact:
+        'The applications of its stack are stopped while the last of it is copied, for about as long as the plan says, and then start again.',
+      requirements: [
+        'At most 500,000 files that can be read in 25 minutes: about 36 GB.',
+      ],
+    },
+  ),
+  other_cluster: FROM_A_BACKUP_INSTEAD,
+};
+
 export const messagesLiveClone = (requirements: string[]): Reached => ({
   same_cluster: complete(
     'Its messages read once and put in the one of a copy of the stack, in the same order and with their readers at the same place. Only when somebody asks for them, because the copy may do again the work that waits in them.',

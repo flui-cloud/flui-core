@@ -26,6 +26,8 @@ ROUNDS = 3
 COMMIT = 60 * 10 ** 9
 # With this, what changed is read a second time, once whoever writes there was stopped.
 TWICE = os.environ.get('FLUI_TWICE') == 'yes'
+# What nothing keeps apart from the original later on.
+STAYS = os.environ.get('FLUI_STAYS') == 'yes'
 AGAIN = '/tmp/again'
 WAITS = 2400
 # A page that is already changed in memory changes again without a word, until it is on its disk.

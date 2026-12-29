@@ -124,6 +124,34 @@ describe('removing a temporary instance', () => {
     });
   });
 
+  it('takes the jobs that worked on its data first, which keep its volumes also once they are over', async () => {
+    const world = removalWorld();
+    const [app] = world.rows.applications.rows.filter((a) => a.stackInstanceId);
+    const labels = { 'flui.cloud/instance-data': 'r9' };
+    const name = 'flui-restore-r9';
+    world.outside.things.push(
+      {
+        kind: 'PersistentVolumeClaim',
+        metadata: {
+          name: 'data-db-0',
+          namespace: SPACE,
+          labels: { 'flui-app-id': app.id },
+        },
+      },
+      { kind: 'Job', metadata: { name, namespace: SPACE, labels } },
+      {
+        kind: 'Pod',
+        metadata: { name: `${name}-abc`, namespace: SPACE, labels },
+        spec: { has: ['data-db-0'], startedBy: name },
+      },
+      // Of the original, whatever name it has.
+      { kind: 'Job', metadata: { name, namespace: 'p-shop', labels } },
+    );
+    expect((await world.finish()).state).toBe('removed');
+    const { things } = await world.whatIsLeft();
+    expect(things).toEqual([...ONLY_THE_SHARED.things, `Job/p-shop/${name}`]);
+  });
+
   it('waits until the original runs again when it was stopped for its copy, though all of that is over', async () => {
     const at = new Date().toISOString();
     const world = removalWorld();

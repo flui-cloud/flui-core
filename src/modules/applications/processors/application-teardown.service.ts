@@ -54,9 +54,11 @@ import { isOperationCancelled } from '../../infrastructure/operations/helpers/op
 import { EndpointStillServedError } from '../../dns/utils/endpoint-still-served.error';
 import { APP_ID_LABEL, appRemains } from '../utils/app-remains';
 import { withDnsLeft } from '../utils/dns-left';
+import { dropFinishedDataJobs } from '../utils/finished-data-jobs';
 import {
   REMOVAL_UNREACHABLE,
   UNREACHABLE_PASSES,
+  claimsIn,
   describeRemains,
   removalPassDelayMs,
 } from '../utils/removal-pass';
@@ -393,6 +395,18 @@ export class ApplicationTeardownService {
     );
     if (!remains.length) {
       await this.appResourcesRepository.deleteByApplicationId(app.id);
+    }
+    try {
+      await dropFinishedDataJobs(
+        this.kubernetesService,
+        kubeconfig,
+        app.k8sNamespace,
+        claimsIn(remains),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `The jobs that hold the volumes of ${app.name} are left for the next pass: ${describeError(err)}`,
+      );
     }
     return remains;
   }

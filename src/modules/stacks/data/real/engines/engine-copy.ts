@@ -57,6 +57,8 @@ export interface EngineCopy {
   takesSteps?: true;
   /** What is copied are its volumes, by a job on each side and not by its own tools. */
   wholeVolumes?: true;
+  /** Copied only with the original stopped for it, because what it holds is not known. */
+  onlyStopped?: true;
   /** For an image without tools a job could use: the one it runs instead. */
   image?: string;
   /** Why it starts empty unless somebody asks for its data. */

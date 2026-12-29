@@ -97,6 +97,7 @@ export class InstanceRenewalService {
       if (left) return left;
     }
     let real = saved?.real;
+    if (from === 'empty') await this.steps.plan(w, { all: true, empty: true });
     if (from === 'real') {
       await this.steps.plan(w, { all: true });
       const taking = await this.real.takeBackups(w);

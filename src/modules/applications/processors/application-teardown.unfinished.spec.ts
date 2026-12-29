@@ -19,7 +19,13 @@ const app = {
   metadata: {},
 };
 
-type Obj = { kind: string; name: string; labels?: Record<string, string> };
+type Obj = {
+  kind: string;
+  name: string;
+  labels?: Record<string, string>;
+  spec?: any;
+  status?: any;
+};
 
 /**
  * A cluster that holds objects, answers or does not, and can refuse a delete.
@@ -45,9 +51,13 @@ function harness(opts: {
       .filter((o) => {
         if (!selector) return true;
         const [key, value] = selector.split('=');
-        return o.labels?.[key] === value;
+        return value ? o.labels?.[key] === value : key in (o.labels ?? {});
       })
-      .map((o) => ({ metadata: { name: o.name, labels: o.labels ?? {} } }));
+      .map(({ name, labels = {}, spec, status }) => ({
+        metadata: { name, labels },
+        spec,
+        status,
+      }));
 
   const kubernetes = {
     listResourcesByLabel: jest.fn(
@@ -66,6 +76,8 @@ function harness(opts: {
     deleteResource: jest.fn(async (_kc: string, kind: string, name: string) => {
       if (!state.answers) fail();
       if (opts.stuck?.includes(`${kind}/${name}`)) return;
+      const isHeld = objects.some((o) => claimsOf(o).includes(name));
+      if (kind === 'PersistentVolumeClaim' && isHeld) return;
       const at = objects.findIndex((o) => o.kind === kind && o.name === name);
       if (at >= 0) objects.splice(at, 1);
     }),
@@ -164,6 +176,51 @@ function harness(opts: {
     queue,
   };
 }
+
+const claimsOf = ({ kind, spec }: Obj): string[] =>
+  kind === 'Job'
+    ? spec.template.spec.volumes.map(
+        (v: any) => v.persistentVolumeClaim?.claimName,
+      )
+    : [];
+
+const MINUTE = 60_000;
+
+const dataJob = (
+  name: string,
+  claimName: string,
+  ended?: string,
+  minutesAgo = 0,
+): Obj => ({
+  kind: 'Job',
+  name,
+  labels: { 'flui.cloud/instance-data': name },
+  spec: {
+    template: {
+      spec: {
+        volumes: [{ secret: {} }, { persistentVolumeClaim: { claimName } }],
+      },
+    },
+  },
+  status: ended
+    ? {
+        conditions: [
+          {
+            type: ended,
+            status: 'True',
+            lastTransitionTime: new Date(Date.now() - minutesAgo * MINUTE),
+          },
+        ],
+      }
+    : {},
+});
+
+/** What it reads, which stays until how it ended is written down. */
+const readBy = (name: string): Obj => ({
+  kind: 'Secret',
+  name,
+  labels: { 'flui.cloud/instance-data': name },
+});
 
 const deployment: Obj = {
   kind: 'Deployment',
@@ -315,6 +372,116 @@ describe('a deletion that could not be carried out', () => {
     await t.run({ pass: 1 });
     expect(t.objects).toEqual([claim]);
     expect(t.applicationsRepository.softDelete).not.toHaveBeenCalled();
+  });
+
+  it('takes the jobs on its data that are over, which hold its volume until they go', async () => {
+    const own = { 'flui-app-id': 'app-1' };
+    const claim = { kind: 'PersistentVolumeClaim', name: 'data', labels: own };
+    const ofAnother = dataJob('of-another', 'other', 'Complete');
+    const t = harness({
+      objects: [
+        claim,
+        dataJob('saved', 'data', 'Complete'),
+        dataJob('restored', 'data', 'Failed'),
+        ofAnother,
+      ],
+      tracked: [claim],
+    });
+    await t.run();
+    expect(t.applicationsRepository.softDelete).not.toHaveBeenCalled();
+    await t.run({ pass: 1 });
+    expect(t.objects).toEqual([ofAnother]);
+    expect(t.applicationsRepository.softDelete).toHaveBeenCalledWith('app-1');
+  });
+
+  it('waits for one that is not over yet', async () => {
+    const own = { 'flui-app-id': 'app-1' };
+    const claim = { kind: 'PersistentVolumeClaim', name: 'data', labels: own };
+    const going = dataJob('copied', 'data');
+    const t = harness({ objects: [claim, going], tracked: [claim] });
+    await t.run();
+    await t.run({ pass: 1 });
+    expect(t.objects).toEqual([claim, going]);
+    expect(t.applicationsRepository.softDelete).not.toHaveBeenCalled();
+  });
+
+  describe('one that is over, and whose end nobody wrote down yet', () => {
+    const own = { 'flui-app-id': 'app-1' };
+    const claim = { kind: 'PersistentVolumeClaim', name: 'data', labels: own };
+    const upFor = (minutes: number) =>
+      jest.spyOn(process, 'uptime').mockReturnValue(minutes * 60);
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('stays until the copy it worked for has looked, and the volume with it', async () => {
+      upFor(600);
+      const over = dataJob('copied', 'data', 'Complete', 25);
+      const t = harness({
+        objects: [claim, over, readBy('copied')],
+        tracked: [claim],
+      });
+      await t.run();
+      await t.run({ pass: 1 });
+      expect(t.objects).toEqual([claim, over, readBy('copied')]);
+      t.objects.pop();
+      await t.run({ pass: 2 });
+      await t.run({ pass: 3 });
+      expect(t.objects).toEqual([]);
+      expect(t.applicationsRepository.softDelete).toHaveBeenCalled();
+    });
+
+    it.each(['Complete', 'Failed'])(
+      'goes after half an hour, for a copy that never looks: %s',
+      async (ended) => {
+        upFor(600);
+        const over = dataJob('copied', 'data', ended, 31);
+        const t = harness({
+          objects: [claim, over, readBy('copied')],
+          tracked: [claim],
+        });
+        await t.run();
+        await t.run({ pass: 1 });
+        expect(t.objects).not.toContain(over);
+        expect(t.applicationsRepository.softDelete).toHaveBeenCalled();
+      },
+    );
+
+    it('stays when it ended long ago but Flui has just started, which looks first', async () => {
+      const uptime = upFor(1);
+      const over = dataJob('copied', 'data', 'Complete', 300);
+      const t = harness({
+        objects: [claim, over, readBy('copied')],
+        tracked: [claim],
+      });
+      await t.run();
+      expect(t.objects).toContain(over);
+      uptime.mockReturnValue(31 * 60);
+      await t.run({ pass: 1 });
+      expect(t.objects).not.toContain(over);
+    });
+  });
+
+  it('still says what is left when those jobs cannot be read', async () => {
+    const own = { 'flui-app-id': 'app-1' };
+    const claim = { kind: 'PersistentVolumeClaim', name: 'data', labels: own };
+    const t = harness({
+      objects: [claim, dataJob('saved', 'data', 'Complete')],
+      tracked: [claim],
+    });
+    const list = t.kubernetes.listResourcesOrThrow.getMockImplementation();
+    t.kubernetes.listResourcesOrThrow.mockImplementation(
+      async (kc, kind, selector) => {
+        if (selector === 'flui.cloud/instance-data') throw new Error('403');
+        return list(kc, kind, selector);
+      },
+    );
+    await t.run();
+    expect(t.operation.errorMessage).toMatch(/^Still on the server: 1 volume/);
+    const cluster = { id: 'c1', kubeconfigEncrypted: 'kc' };
+    const row = await t.applicationsRepository.findById();
+    const endpoints = jest.spyOn(t.service, 'removeEndpoints');
+    await t.service.clearLate(cluster, row);
+    expect(endpoints).toHaveBeenCalled();
   });
 
   it('does not queue passes for ever against a cluster that does not answer', async () => {

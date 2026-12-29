@@ -90,10 +90,18 @@ class FakeCluster {
       obj.status.phase = 'Available';
     }
   });
+  getResource = jest.fn(
+    async (_kc: string, kind: string, name: string, ns?: string) =>
+      this.get(kind, name, ns),
+  );
+  listResourcesOrThrow = jest.fn(async (_kc: string, kind: string) =>
+    [...this.objects.values()].filter((o) => o.kind === kind),
+  );
   deleteResource = jest.fn(
     async (_kc: string, kind: string, name: string, ns: string) => {
       const claim = this.get(kind, name, ns);
       this.objects.delete(this.key(kind, name, ns));
+      if (kind === 'Job') return;
       const pv = this.get('PersistentVolume', claim.spec.volumeName);
       if (pv.spec.persistentVolumeReclaimPolicy === 'Delete') {
         this.objects.delete(this.key('PersistentVolume', pv.metadata.name));
@@ -207,6 +215,81 @@ describe('StatefulSetVolumeSwapService', () => {
     expect(cluster.scaleWorkload).not.toHaveBeenCalled();
     expect(set.metadata.labels).toEqual({ [PAUSED_LABEL]: 'true' });
   });
+
+  describe('when something worked on its volume', () => {
+    const jobOn = (cluster: FakeCluster, ended?: string) =>
+      cluster.put('Job', 'flui-save-r1', 'db', {
+        spec: {
+          template: {
+            spec: {
+              volumes: [{ persistentVolumeClaim: { claimName: 'data-pg-0' } }],
+            },
+          },
+        },
+        status: ended ? { conditions: [{ type: ended, status: 'True' }] } : {},
+      });
+
+    it('takes away what is over, which would keep the volume from going', async () => {
+      const cluster = new FakeCluster();
+      jobOn(cluster, 'Complete');
+      await new StatefulSetVolumeSwapService(cluster as never).swap(input);
+      expect(cluster.get('Job', 'flui-save-r1', 'db')).toBeNull();
+      expect(
+        cluster.get('PersistentVolumeClaim', 'data-pg-0', 'db').spec.volumeName,
+      ).toBe('pv-copy');
+    });
+
+    it.each(['goes on', 'is over and nobody read how'])(
+      'is refused before anything stops while it %s',
+      async (what) => {
+        const cluster = new FakeCluster();
+        jobOn(cluster, what === 'goes on' ? undefined : 'Complete');
+        cluster.put('Secret', 'flui-save-r1', 'db', {});
+        await expect(
+          new StatefulSetVolumeSwapService(cluster as never).swap(input),
+        ).rejects.toThrow(/copy of its data still has the volume/);
+        expect(cluster.scaleWorkload).not.toHaveBeenCalled();
+        expect(cluster.mergePatchObject).not.toHaveBeenCalled();
+        expect(cluster.get('Job', 'flui-save-r1', 'db')).not.toBeNull();
+      },
+    );
+  });
+
+  it.each(['goes on', 'is over and nobody read how'])(
+    'gives the database back with its data when a copy that %s took the volume while it stopped',
+    async (what) => {
+      const cluster = new FakeCluster();
+      const before = structuredClone(cluster.objects);
+      const stop = cluster.scaleWorkload.getMockImplementation();
+      cluster.scaleWorkload.mockImplementationOnce(async (...asked) => {
+        await stop(...asked);
+        const isOver = what !== 'goes on';
+        cluster.put('Secret', 'flui-copy-r1', 'db', {});
+        cluster.put('Job', 'flui-copy-r1', 'db', {
+          spec: {
+            template: {
+              spec: {
+                volumes: [
+                  { persistentVolumeClaim: { claimName: 'data-pg-0' } },
+                ],
+              },
+            },
+          },
+          status: isOver
+            ? { conditions: [{ type: 'Complete', status: 'True' }] }
+            : {},
+        });
+      });
+      await expect(
+        new StatefulSetVolumeSwapService(cluster as never).swap(input),
+      ).rejects.toThrow(/copy of its data still has the volume/);
+      expect(cluster.deleteResource).not.toHaveBeenCalled();
+      cluster.objects.delete('Job|db|flui-copy-r1');
+      cluster.objects.delete('Secret|db|flui-copy-r1');
+      // The same claims on the same volumes, the pod, and what becomes of a volume later.
+      expect([...cluster.objects].sort()).toEqual([...before].sort());
+    },
+  );
 
   it('names the volumes it has when asked for one it does not', async () => {
     const cluster = new FakeCluster();

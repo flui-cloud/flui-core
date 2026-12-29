@@ -133,7 +133,8 @@ export function originalLives(w: ExecutorWorld, apps: ApplicationEntity[]) {
       );
       if (!found) return getResource(k, kind, name);
       answering();
-      return structuredClone(found);
+      const readyReplicas = programs.get(name);
+      return structuredClone({ ...found, status: { readyReplicas } });
     },
     mergePatchObject: async (k: string, change: Obj) => {
       const { kind, metadata, spec } = change;

@@ -33,6 +33,7 @@ import {
   SNAPSHOT_LIVE_CLONE,
   SOURCE_UNSEAL_KEY,
   STOPPED_WHILE_COPIED,
+  UNKNOWN_LIVE_CLONE,
   VOLUME_LIVE_CLONE,
   volumeCopy,
   volumeOnly,
@@ -365,12 +366,7 @@ export const DATASTORES = {
           'Flui does not know what its volume holds, so it has no changes to replay up to a moment.',
         ),
       ),
-      live_clone: anywhere(
-        missing(
-          'flui',
-          'Flui does not know what its volume holds, so it cannot say that a copy taken while the app runs would open. A copy taken with the app stopped is the safe one.',
-        ),
-      ),
+      live_clone: UNKNOWN_LIVE_CLONE,
     },
   ),
 } satisfies Record<string, DataStoreDescriptor>;

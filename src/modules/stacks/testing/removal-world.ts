@@ -6,6 +6,7 @@ import { InstanceBelongingsRemoval } from '../removal/instance-belongings.remova
 import { InstanceBuildsRemoval } from '../removal/instance-builds.removal';
 import type { InstanceData } from '../data/instance-data.core';
 import { InstanceCopiesRemoval } from '../removal/instance-copies.removal';
+import { InstanceJobsService } from '../data/instance-jobs.service';
 import { InstanceCredentialsRemoval } from '../removal/instance-credentials.removal';
 import { InstanceDnsCopies } from '../removal/instance-dns-copies';
 import { InstanceMembersRemoval } from '../removal/instance-members.removal';
@@ -197,6 +198,7 @@ export function removalWorld(
       rows.applications as never,
       fused(kubernetes) as never,
       { decrypt: (sealed: string) => sealed } as never,
+      new InstanceJobsService(fused(kubernetes) as never),
     ),
     new InstanceOutside(
       rows.builds as never,

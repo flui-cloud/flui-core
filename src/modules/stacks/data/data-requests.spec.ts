@@ -108,7 +108,9 @@ const lookAtLoads = () => {
   for (const { metadata } of jobs) {
     const run = runs.find((r) => metadata.name === `flui-copy-${r.id}`);
     if (!run || run.closed) wrong('A load goes on that was given up');
-    const [chosen] = w.instance.realData.databases ?? [];
+    const chosen = w.instance.realData.databases?.find(
+      (c) => c.component === 'postgres',
+    );
     const wanted = chosen?.fresh
       ? data().fresh?.of.postgres?.chosen?.artifactId
       : chosen?.artifactId;
@@ -229,6 +231,7 @@ const fromOriginal = (artifactId?: string, fresh?: boolean) =>
         ...(fresh ? { from: 'backup', fresh } : {}),
       },
       { component: 'umami-db', use: 'empty' },
+      { component: 'api', use: 'empty' },
     ],
   });
 const ASKS: Record<string, () => Promise<unknown>> = {

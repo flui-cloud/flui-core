@@ -80,14 +80,14 @@ export const DataKeys = (description: string) =>
   );
 
 const DATABASES =
-  'For each component whose data can be copied, whether it is, or it starts empty as a new one does. One left out is copied, except Redis and Valkey, which start empty, the messages of Kafka and NATS, the secrets of OpenBao, and the files and SQLite databases of an application of the catalog, where Flui knows what is on its volume; with any filled from a backup, all that are left out start empty, so that nothing of now ends up beside older data. `choices` of the plan lists all of them. Any other volume, such as that of an application built from a repository, cannot be copied and starts empty, and `notes` says so.';
+  'For each component whose data can be copied, whether it is, or it starts empty as a new one does. One left out is copied, except Redis and Valkey, which start empty, the messages of Kafka and NATS, the secrets of OpenBao, and the files and SQLite databases of an application of the catalog, where Flui knows what is on its volume; with any filled from a backup, all that are left out start empty, so that nothing of now ends up beside older data. `choices` of the plan lists all of them. Any other volume, such as that of an application built from a repository, starts empty too, and is copied only with the original stopped: `onlyStopped` of its choice says so, and the request needs `stopOriginal`.';
 
 /** On a copy that is there already. */
 const DATABASES_LATER = `${DATABASES} For a permanent copy that stopped, one left out is as it was asked before.`;
 
 /** On what copies it, where nothing may come along that was not shown. */
 export const DATABASES_ASKED =
-  'What is copied and what starts empty: every one of `choices` of the plan, as it was shown. One that is missing is refused. With none at all, everything Flui can copy is copied as it is now but Redis, Valkey, messages, secrets and the files of applications of the catalog or, for a permanent copy that stopped, what was asked before; for a copy made on another cluster than the original it is refused.';
+  'What is copied and what starts empty: every one of `choices` of the plan, as it was shown. One that is missing is refused. With none at all, everything Flui can copy is copied as it is now but Redis, Valkey, messages, secrets and files or, for a permanent copy that stopped, what was asked before; for a copy made on another cluster than the original it is refused.';
 
 export const Databases = (description = DATABASES) =>
   applyDecorators(
@@ -145,7 +145,7 @@ export const StopOriginal = () =>
       minimum: 1,
       maximum: MOST_STOPPED_MINUTES,
       description:
-        'Said on purpose, by a person who was shown `stop` of the plan: that the original may be stopped while the last of its files and all of its databases are copied, so that they are of one moment. The value is `stop.minutes`, and when it would take longer by now it is refused. `stop.notes` says what can keep it stopped past `stop.mostMinutes`. Left out, nothing of the original stops.',
+        'Said on purpose, by a person who was shown `stop` of the plan: that the original may be stopped while the last of its files and all of its databases are copied, so that they are of one moment. The value is `stop.minutes`, and when it would take longer by now it is refused. `stop.notes` says what can keep it stopped past `stop.mostMinutes`. Needed for a choice with `onlyStopped`. Left out, nothing of the original stops.',
     }),
     Sensitivity(Sensitivity.PUBLIC),
     IsOptional(),

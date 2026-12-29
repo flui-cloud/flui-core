@@ -1100,6 +1100,7 @@ describe('who may do what with an instance', () => {
       NOT_COPIED,
       {} as never,
       { removeWith: reached('delete') } as never,
+      {} as never,
     );
     const api = wireInstanceRequests(
       instances,

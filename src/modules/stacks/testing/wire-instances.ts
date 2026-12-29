@@ -4,6 +4,7 @@ import type { ApplicationAccessService } from '../../applications/services/appli
 import type { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import type { DefinitionsService } from '../data/definitions/definitions.service';
 import type { InstanceDataService } from '../data/instance-data.service';
+import type { StepPlansService } from '../data/step-plans.service';
 import type { RealDataCheckService } from '../data/real/real-data-check.service';
 import type { CopyComponentsService } from '../executor/copy-components.service';
 import type { CopyRowsService } from '../executor/copy-rows.service';
@@ -46,6 +47,7 @@ type InstancesParts = [
   definitions: DefinitionsService,
   settings: InstanceSettingsService,
   lastBackups: LastBackupRequestsService,
+  plans: StepPlansService,
 ];
 
 /** The service of temporary instances with what it is made of, over the parts given. */
@@ -67,6 +69,7 @@ export function wireStackInstances(
     definitions,
     settings,
     lastBackups,
+    plans,
   ] = parts;
   return new StackInstancesService(
     instances,
@@ -92,6 +95,7 @@ export function wireStackInstances(
     ),
     new InstanceViewsService(instances, attempts, copies, access, applications),
     new InstanceTargetsService(instances, copies, encryption, applications),
+    plans,
   );
 }
 

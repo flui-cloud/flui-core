@@ -11,6 +11,7 @@ import { KubernetesService } from '../../infrastructure/shared/services/kubernet
 import { APPLICATION_KINDS } from '../../leftovers/leftovers.core';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { isInstanceNamespace } from '../core/stack-instance-names.core';
+import { InstanceJobsService } from '../data/instance-jobs.service';
 import { Remain, RemovalScope } from './removal-scope';
 
 const IN_WORDS: Record<string, string> = {
@@ -33,11 +34,26 @@ export class InstanceSpaceRemoval {
     private readonly applications: Repository<ApplicationEntity>,
     private readonly kubernetes: KubernetesService,
     private readonly encryption: EncryptionService,
+    private readonly jobs: InstanceJobsService,
   ) {}
 
   /** Asked before anything is taken from the cluster: one that is off keeps everything as it is. */
   async assertAnswers({ cluster, instance }: RemovalScope): Promise<void> {
     await this.space(this.kubeconfigOf(cluster), instance.namespace);
+  }
+
+  /** A job that is over still holds the volumes it used, and they would never go with their application. */
+  async clearJobs(scope: RemovalScope): Promise<Remain[]> {
+    const { namespace } = scope.instance;
+    const kubeconfig = this.kubeconfigOf(scope.cluster);
+    const found = await this.space(kubeconfig, namespace);
+    if (
+      found &&
+      !(await this.whyNotOurs(scope, found.metadata?.labels ?? {}))
+    ) {
+      await this.jobs.clear(kubeconfig, namespace);
+    }
+    return [];
   }
 
   /** Repeatable. Everything still inside goes with the space, whoever put it there. */

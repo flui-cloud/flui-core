@@ -4,12 +4,19 @@ import { In, Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import type { ChosenVersion } from '../core/copy-versions.core';
 import type {
+  CopyRefusal,
   SnapshotComponent,
   StackSnapshot,
 } from '../core/stack-snapshot.core';
 import type { StackInstanceEntity } from '../entities/stack-instance.entity';
 import { ComponentRepositoryService } from './component-repository.service';
-import { StepPlan, portsAskedOf, sharedBy } from './instance-data.core';
+import {
+  type InstanceData,
+  StepPlan,
+  portsAskedOf,
+  sharedBy,
+  whyNoCommand,
+} from './instance-data.core';
 import {
   engineOf,
   isDatabaseAddress,
@@ -40,6 +47,42 @@ export class StepPlansService {
       snapshot,
       choices,
     );
+  }
+
+  /**
+   * What is known of an update before it begins: the commands the new versions
+   * of an instance cannot run. A repository that does not answer is asked again
+   * once it is at work. `applied` are those that ran their steps already.
+   */
+  async whyNotUpdated(
+    members: ApplicationEntity[],
+    versions: ChosenVersion[],
+    snapshot: StackSnapshot,
+    choices: Choices,
+    applied: InstanceData['applied'] = {},
+  ): Promise<CopyRefusal[]> {
+    const refused: CopyRefusal[] = [];
+    for (const version of versions) {
+      const component = snapshot.components.find(
+        (c) => c.applicationId === version.applicationId,
+      );
+      const app = members.find((a) => a.componentName === component?.name);
+      if (!app || !version.image) continue;
+      if (applied[app.id] === version.image.digest) continue;
+      const plan = await this.planOf(
+        app,
+        component,
+        version,
+        snapshot,
+        choices,
+      ).catch(() => null);
+      const steps = plan?.steps.filter((s) => s.on.includes('update'));
+      const reason = steps && whyNoCommand(app, steps);
+      if (reason) {
+        refused.push({ component: component.label, field: null, reason });
+      }
+    }
+    return refused;
   }
 
   /** A command goes wherever the variables of its application lead, and a shared database is the real one. */

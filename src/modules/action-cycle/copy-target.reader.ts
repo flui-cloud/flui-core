@@ -1,4 +1,9 @@
 import type { DataSource } from 'typeorm';
+import {
+  type DescribedApp,
+  datastoreOf,
+} from '../data-capabilities/data-capabilities.core';
+import { DATASTORES } from '../data-capabilities/datastore-descriptors';
 import type { StackInstanceEntity } from '../stacks/entities/stack-instance.entity';
 import { previewKey } from '../stacks/previews/stack-previews.core';
 import type { ActionBinding } from './action-cycle.core';
@@ -210,6 +215,23 @@ export async function backupsTaken(
       `${r.id} ${r.component}`,
       new Date(r.takenAt).toISOString(),
     ]),
+  );
+}
+
+/** The parts of this stack whose files Flui does not recognise. */
+export async function unrecognisedIn(
+  db: DataSource,
+  stackId: string | null | undefined,
+): Promise<Set<string>> {
+  if (!stackId) return new Set();
+  const rows: (DescribedApp & { component: string })[] = await db.query(
+    `SELECT COALESCE("componentName", name) AS component, labels, "imageRef", volumes FROM "applications" WHERE "stackId" = $1 AND "stackInstanceId" IS NULL AND "deletedAt" IS NULL`,
+    [stackId],
+  );
+  return new Set(
+    rows
+      .filter((app) => datastoreOf(app)?.key === DATASTORES.unrecognised.key)
+      .map((app) => app.component),
   );
 }
 

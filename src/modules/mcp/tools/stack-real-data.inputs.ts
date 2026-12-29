@@ -62,11 +62,11 @@ export const databases = z
   .max(100)
   .optional()
   .describe(
-    'Only to see what another choice would be. One left out is copied, except Redis and Valkey, which start empty because they may hold work that waits to be done, the messages of Kafka and NATS for the same reason, the secrets of OpenBao, and the files and SQLite databases of an application of the catalog, where Flui knows what is on its volume, which are not of one moment. Those three a user can only have copied in the dashboard or with --data of the CLI. With any from a backup, all that are left out start empty. Any other volume, such as that of an application built from a repository, cannot be copied and starts empty, and realData.noted says so.',
+    'Only to see what another choice would be. One left out is copied, except Redis and Valkey, which start empty because they may hold work that waits to be done, the messages of Kafka and NATS for the same reason, the secrets of OpenBao, and the files and SQLite databases of an application of the catalog, where Flui knows what is on its volume, which are not of one moment. Those three a user can only have copied in the dashboard or with --data of the CLI. With any from a backup, all that are left out start empty. Any other volume, such as that of an application built from a repository, starts empty too: onlyStopped of its choice is true, and it is copied only with the original stopped, which a user asks for in the dashboard or with --stop-original of the CLI, unless stopRefused of its choice says why it cannot be now.',
   );
 
 const SAID_BY_A_PERSON =
-  'Messages, secrets and the files of applications of the catalog are only copied when a person asks for them in the dashboard, or with --data of the CLI.';
+  'Messages, secrets and files are only copied when a person asks for them in the dashboard, or with --data of the CLI.';
 
 /** What has to be said by name has no place here: a person says it, elsewhere. */
 export const databasesConfirmed = z
@@ -96,7 +96,7 @@ const LEFT_TO_FLUI =
   'it is what the plan without them says, from the original as it is now, and on another cluster than the original it is refused';
 
 export const ownChoice = (command: string, without = LEFT_TO_FLUI) =>
-  `Send every one of choices of the plan in databases, as it was shown; without databases ${without}. ${SAID_BY_A_PERSON} Where confirm of a choice in the plan is not null, send that one as empty and tell the user, whose command is ${command}. `;
+  `Send every one of choices of the plan in databases, as it was shown; without databases ${without}. ${SAID_BY_A_PERSON} Where confirm of a choice in the plan is not null or onlyStopped is true, send that one as empty and tell the user, whose command is ${command}. `;
 
 export const realDataConfirmed = {
   dataKeys,

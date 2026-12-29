@@ -39,6 +39,10 @@ const OBSERVABLE_STATUSES = [
   ApplicationStatus.WAITING_FOR_ROOM,
 ] as const;
 
+/** Whether the periodic check looks at one with this status by itself. */
+export const isObservable = (status: ApplicationStatus): boolean =>
+  (OBSERVABLE_STATUSES as readonly ApplicationStatus[]).includes(status);
+
 /** How long an app may read `updating` before an absent deploy is believed. */
 export const ORPHANED_UPDATE_AFTER_MINUTES = 1;
 

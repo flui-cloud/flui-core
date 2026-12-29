@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { PAUSED_LABEL } from '../../infrastructure/shared/utils/volume-pause-marks';
+import { dropFinishedDataJobs } from '../utils/finished-data-jobs';
 
 const PVC = { apiVersion: 'v1', kind: 'PersistentVolumeClaim' } as const;
 const PV = { apiVersion: 'v1', kind: 'PersistentVolume' } as const;
@@ -98,6 +99,8 @@ export class StatefulSetVolumeSwapService {
         `The restored volume ${input.restoredClaim} is not ready`,
       );
     }
+    const claims = [claim, input.restoredClaim];
+    await this.assertNoneHolds(claims, namespace, kubeconfig);
     const currentPv = current.spec.volumeName as string;
     const restoredPv = restored.spec.volumeName as string;
     const reclaim = {
@@ -113,10 +116,6 @@ export class StatefulSetVolumeSwapService {
       .slice(0, 14);
     const previousClaim = `${claim}-previous-${stamp}`.slice(0, 63);
 
-    // Keep both volumes whatever happens to their claims from here on.
-    await this.setReclaim(currentPv, 'Retain', kubeconfig);
-    await this.setReclaim(restoredPv, 'Retain', kubeconfig);
-
     await this.k8s.scaleWorkload(
       kubeconfig,
       'StatefulSet',
@@ -131,6 +130,12 @@ export class StatefulSetVolumeSwapService {
         namespace,
         kubeconfig,
       );
+      // One may have begun while the database was stopping.
+      await this.assertNoneHolds(claims, namespace, kubeconfig);
+
+      // Keep both volumes whatever happens to their claims from here on.
+      await this.setReclaim(currentPv, 'Retain', kubeconfig);
+      await this.setReclaim(restoredPv, 'Retain', kubeconfig);
 
       await this.k8s.deleteResource(
         kubeconfig,
@@ -203,6 +208,19 @@ export class StatefulSetVolumeSwapService {
       `[sts-swap] ${namespace}/${claim} now holds the restored data (${restoredPv}); the previous data is kept as ${previousClaim} (${currentPv})`,
     );
     return { claim, previousClaim };
+  }
+
+  /** The volume would not go while a job has it, and the database would not start again on it. */
+  private async assertNoneHolds(
+    claims: string[],
+    namespace: string,
+    kubeconfig: string,
+  ): Promise<void> {
+    if (!(await dropFinishedDataJobs(this.k8s, kubeconfig, namespace, claims)))
+      return;
+    throw new ConflictException(
+      'A copy of its data still has the volume: it is being taken, or Flui has yet to read how it ended. Try again later.',
+    );
   }
 
   /**

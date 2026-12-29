@@ -6,6 +6,7 @@ import { sentWith } from '../../../testing/data-world';
 import { CopyRefused } from './engine-copy';
 import {
   RECEIVES_VOLUMES,
+  UNKNOWN_VOLUME_COPY,
   VOLUME_COPY,
   leadsBack,
   needlesFile,
@@ -818,6 +819,13 @@ print(ask())`),
     },
   );
 
+  const begun = (addresses: number, passwords: number, unsearched: number) => [
+    `FLUI_COPY_FIRST_ADDRESSES=${addresses}`,
+    `FLUI_COPY_FIRST_PASSWORDS=${passwords}`,
+    `FLUI_COPY_FIRST_UNSEARCHED=${unsearched}`,
+    'FLUI_COPY_FIRST=yes',
+  ];
+
   const TWICE = `
 TWICE, SETTLED = True, -1
 s.last, s.finder.over = False, True
@@ -861,7 +869,7 @@ again()
 print(s.finder.told()['PASSWORDS'], len(s.unsure), len(s.cut))`),
     ).toBe(
       [
-        'FLUI_COPY_FIRST=yes',
+        ...begun(0, 1, 0),
         '1',
         'FLUI_COPY_TAKEN=yes',
         "['gone was-file', 'gone two', 'gone one', 'gone gone', 'gone dir/in', 'gone dir', 'gone correct-horse.txt', 'gone changed', 'd ', 'd was-file', 'f changed', 'f dir', 'f one', 'h two > one']",
@@ -869,6 +877,36 @@ print(s.finder.told()['PASSWORDS'], len(s.unsure), len(s.cut))`),
       ].join('\n'),
     );
   });
+
+  it.each([
+    [true, 'FLUI_COPY_REFUSED=leads'],
+    [false, 'FLUI_COPY_FIRST=yes'],
+  ])(
+    'end before anything is stopped for files that would lead a permanent copy back: %s',
+    (stays, last) => {
+      const log = withNeedles(`${TWICE}
+STAYS = ${stays ? 'True' : 'False'}
+s.finder.begin(None)
+write(b'correct-horse.txt', 'x')
+try:
+    first()
+except SystemExit:
+    pass`);
+      expect(log.split('\n')).toEqual([
+        'FLUI_COPY_FIRST_ADDRESSES=0',
+        'FLUI_COPY_FIRST_PASSWORDS=1',
+        'FLUI_COPY_FIRST_UNSEARCHED=0',
+        last,
+      ]);
+      // What was found on the way is never taken for what the copy holds.
+      expect(leadsBack(log)).toBe('');
+      const why = [VOLUME_COPY, UNKNOWN_VOLUME_COPY].map((c) => c.whyNot(log));
+      const said = expect.stringMatching(
+        /^The original was not stopped\. 1 file has a password.*so its files were not kept/,
+      );
+      expect(why).toEqual(stays ? [said, said] : [null, null]);
+    },
+  );
 
   it('read a database again by the name it is used by since', () => {
     expect(
@@ -902,7 +940,12 @@ s.snapshot = counted
 again()
 print(made)`),
     ).toBe(
-      "FLUI_COPY_FIRST=yes\nFLUI_COPY_TAKEN=yes\n['gone a.db', 'd ', 'f m.db', 'h z.db > m.db']\n[(b'z.db', 2)]",
+      [
+        ...begun(0, 0, 0),
+        'FLUI_COPY_TAKEN=yes',
+        "['gone a.db', 'd ', 'f m.db', 'h z.db > m.db']",
+        "[(b'z.db', 2)]",
+      ].join('\n'),
     );
   });
 
@@ -924,7 +967,7 @@ again()
 print(len(s.databases), len(s.damaged), len(s.beside), [path for _, path in s.sent])`),
     ).toBe(
       [
-        'FLUI_COPY_FIRST=yes',
+        ...begun(0, 0, 1),
         "1 1 {'ADDRESSES': 0, 'PASSWORDS': 0}",
         'FLUI_COPY_TAKEN=yes',
         "['gone x.db-wal', 'gone x.db', 'd ', 'f x.db']",
@@ -943,7 +986,11 @@ first()
 write(b'x.db-wal', 'more')
 again()`),
     ).toBe(
-      "FLUI_COPY_FIRST=yes\nFLUI_COPY_TAKEN=yes\n['gone x.db-wal', 'gone x.db', 'f x.db', 'f x.db-wal']",
+      [
+        ...begun(0, 0, 1),
+        'FLUI_COPY_TAKEN=yes',
+        "['gone x.db-wal', 'gone x.db', 'f x.db', 'f x.db-wal']",
+      ].join('\n'),
     );
   });
 
@@ -1022,7 +1069,11 @@ def meanwhile(*asked):
     write(b'a', 'newer')
 s.one = meanwhile
 again()`),
-    ).toBe("FLUI_COPY_FIRST=yes\nFLUI_COPY_REFUSED=moved\n['gone a', 'f a']");
+    ).toBe(
+      [...begun(0, 0, 0), 'FLUI_COPY_REFUSED=moved', "['gone a', 'f a']"].join(
+        '\n',
+      ),
+    );
   });
 
   it('do not take a file for another that had its number before', () => {

@@ -9,7 +9,7 @@ import {
 import { sizeLabel } from '../real-data.core';
 import { MOST_MINUTES, ROOM, byPython, whyStopped } from './python-copy.core';
 import { RECEIVE_VOLUMES, SEND_VOLUMES } from './volume-scripts.core';
-import { noteOf } from '../../../core/copy-notes.core';
+import { type CopyNote, noteOf } from '../../../core/copy-notes.core';
 
 /** Where the job that writes in the copy waits for the one beside the original. */
 export const VOLUMES_PORT = 7070;
@@ -60,6 +60,12 @@ const REASONS: Record<string, string> = {
   lost: 'What reached the copy is not what was sent, so it was not kept. Ask again.',
 };
 
+const UNKNOWN_REASONS = {
+  ...REASONS,
+  moved:
+    'Its files went on changing while the original was stopped, so something else writes in them. The original runs again. Ask again once nothing else does, or start its files empty.',
+};
+
 const NAMED: Record<string, string> = {
   ADDRESSES: 'the address of a part of the original',
   PASSWORDS: 'a password or another secret of the original',
@@ -85,21 +91,30 @@ const isTold = (log: string): boolean =>
   saidIn(log, 'DONE') === 'yes' &&
   TOLD.every((name) => /^\d+$/.test(saidIn(log, name) ?? ''));
 
-/** How many of its files would lead a copy to the original. Empty when none does. */
-export const leadsBack = (log: string): string =>
+/** How many of its files would lead a copy to the original. Empty when none does. `pass` is before the names of what an earlier one found. */
+export const leadsBack = (log: string, pass = ''): string =>
   [
     ...Object.entries(NAMED).flatMap(([name, what]) => {
-      const files = numberIn(log, name);
+      const files = numberIn(log, pass + name);
       return files
         ? [`${counted(files, 'file')} ${files === 1 ? 'has' : 'have'} ${what}`]
         : [];
     }),
-    ...(numberIn(log, 'UNSEARCHED')
+    ...(numberIn(log, `${pass}UNSEARCHED`)
       ? [
-          `${counted(numberIn(log, 'UNSEARCHED'), 'SQLite database')} could not be searched whole for them`,
+          `${counted(numberIn(log, `${pass}UNSEARCHED`), 'SQLite database')} could not be searched whole for them`,
         ]
       : []),
   ].join(', and ');
+
+export const whyNotForGood = (leads: string): string =>
+  `${leads}. A permanent copy could use the data of the original with that, so its files were not kept. Start them empty, or copy them into a temporary instance, which reaches nothing of the original.`;
+
+/** Null when it did not stop for what the first pass found. */
+const whyNotStoppedFor = (log: string): string | null =>
+  saidIn(log, 'REFUSED') === 'leads'
+    ? `The original was not stopped. ${whyNotForGood(leadsBack(log, 'FIRST_'))}`
+    : null;
 
 async function look({ ask, folders = [] }: EngineSource) {
   const said = await ask(['sh', '-c', LOOK, 'sh', ...folders]);
@@ -115,7 +130,7 @@ async function look({ ask, folders = [] }: EngineSource) {
   );
   if (files > MOST_FILES) {
     throw new CopyRefused(
-      `It has ${counted(files, 'file')}, and Flui copies at most ${MOST_FILES.toLocaleString('en-US')} while an application runs.`,
+      `It has ${counted(files, 'file')}, and Flui copies at most ${MOST_FILES.toLocaleString('en-US')}.`,
     );
   }
   const searched = numberIn(said, 'SEARCHED');
@@ -178,7 +193,7 @@ export const VOLUME_COPY: EngineCopy = {
   look,
   signIn: () => null,
   files: byPython(SEND_VOLUMES),
-  whyNot: (log) => whyStopped(log, REASONS),
+  whyNot: (log) => whyNotStoppedFor(log) ?? whyStopped(log, REASONS),
   howMuch: (log) => {
     if (!isTold(log)) return '';
     const [databases, damaged, several, unverified, changed, attributes] = [
@@ -209,6 +224,35 @@ export const VOLUME_COPY: EngineCopy = {
       .filter(Boolean)
       .join(' ');
   },
+};
+
+/** Of no use for files that are all read again once nobody writes there. */
+const WHILE_IT_RUNS = new Set<CopyNote['code']>([
+  'not_one_moment',
+  'original_slowed',
+]);
+
+/** The same volumes when nobody can say what is on them. */
+export const UNKNOWN_VOLUME_COPY: EngineCopy = {
+  ...VOLUME_COPY,
+  holds: undefined,
+  onlyStopped: true,
+  emptyBecause:
+    'Flui does not know what its files are, so it copies them only with the original stopped',
+  look: async (source) => {
+    const facts = await look(source);
+    return {
+      ...facts,
+      noted: [
+        noteOf(
+          'data_may_be_unreadable',
+          'Flui does not know what its files are. They are copied as they are once the original is stopped, and whether the copy can use them shows only when it runs. If a sign-in is kept in them, it is the one of the original.',
+        ),
+        ...facts.noted.filter((n) => !WHILE_IT_RUNS.has(n.code)),
+      ],
+    };
+  },
+  whyNot: (log) => whyNotStoppedFor(log) ?? whyStopped(log, UNKNOWN_REASONS),
 };
 
 export const RECEIVES_VOLUMES = byPython(RECEIVE_VOLUMES);

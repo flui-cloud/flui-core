@@ -3,6 +3,11 @@ jest.mock('@kubernetes/client-node', () => ({}));
 import { ApplicationReconciliationService } from './application-reconciliation.service';
 import { ApplicationStatus } from '../enums/application-status.enum';
 import { ApplicationResourceStatus } from '../enums/application-resource-status.enum';
+import {
+  PAUSED_AT_ANNOTATION,
+  PAUSED_LABEL,
+  PAUSED_UNTIL_ANNOTATION,
+} from '../../infrastructure/shared/utils/volume-pause-marks';
 
 const pendingForRoom = {
   metadata: { name: 'probe-a' },
@@ -27,8 +32,11 @@ async function reconcile(
   pods: unknown[],
   readyReplicas: number,
   more: object = {},
+  marks: { labels?: object; annotations?: object } = {},
+  ask: 'reconcileOne' | 'reconcileObserved' = 'reconcileOne',
 ) {
   const read = jest.fn();
+  const written = { apps: [] as object[], resources: [] as object[] };
   const release = { markCurrentReleaseFailed: jest.fn(async () => null) };
   const app = {
     id: 'app-1',
@@ -49,7 +57,7 @@ async function reconcile(
       getResource: async () => (
         read(),
         {
-          metadata: { resourceVersion: '1', annotations: {} },
+          metadata: { resourceVersion: '1', annotations: {}, ...marks },
           spec: { replicas: 2 },
           status: {
             readyReplicas,
@@ -70,7 +78,10 @@ async function reconcile(
     { decrypt: () => 'kubeconfig' },
     {
       findById: async () => app,
-      update: async () => app,
+      update: async (_id: string, set: object) => {
+        written.apps.push(set);
+        return app;
+      },
     },
     {
       findByApplicationId: async () => [
@@ -82,7 +93,9 @@ async function reconcile(
           metadata: {},
         },
       ],
-      update: async () => undefined,
+      update: async (_id: string, set: object) => {
+        written.resources.push(set);
+      },
       findById: async () => ({
         id: 'res-1',
         status: ApplicationResourceStatus.DEGRADED,
@@ -92,8 +105,10 @@ async function reconcile(
     undefined,
     release,
   );
-  const summary = await service.reconcileOne('app-1');
-  return { summary, release, read };
+  const summary = (await service[ask]('app-1')) as Awaited<
+    ReturnType<typeof service.reconcileOne>
+  >;
+  return { summary, release, read, written };
 }
 
 describe('an application whose replicas wait for a node with room', () => {
@@ -112,6 +127,64 @@ describe('an application whose replicas wait for a node with room', () => {
     const { summary } = await reconcile([running], 1);
     expect(summary.newStatus).not.toBe(ApplicationStatus.WAITING_FOR_ROOM);
   });
+});
+
+describe('an application stopped for a copy of its data', () => {
+  const minutes = (n: number) => new Date(Date.now() + n * 60_000);
+  const stoppedFor = (until: Date) => ({
+    labels: { [PAUSED_LABEL]: 'true' },
+    annotations: {
+      [PAUSED_AT_ANNOTATION]: minutes(-5).toISOString(),
+      [PAUSED_UNTIL_ANNOTATION]: until.toISOString(),
+    },
+  });
+  const runs = { status: ApplicationStatus.RUNNING };
+
+  it('is shown as it was: that nothing of it runs is no fault', async () => {
+    const { summary, written, release } = await reconcile(
+      [],
+      0,
+      runs,
+      stoppedFor(minutes(5)),
+    );
+    expect(summary.newStatus).toBe(ApplicationStatus.RUNNING);
+    expect(written.apps).toEqual([{ lastReconciliationAt: expect.any(Date) }]);
+    expect(written.resources).toEqual([]);
+    expect(release.markCurrentReleaseFailed).not.toHaveBeenCalled();
+  });
+
+  it('is looked at as always once it should run again', async () => {
+    const { written } = await reconcile([], 0, runs, stoppedFor(minutes(-1)));
+    expect(written.apps[0]).not.toHaveProperty(
+      'status',
+      ApplicationStatus.RUNNING,
+    );
+    expect(written.apps[0]).toHaveProperty('status');
+    expect(written.resources).toHaveLength(1);
+  });
+});
+
+describe('an application that was started again after a copy of its data', () => {
+  const lookedAt = (status: ApplicationStatus) =>
+    reconcile([], 0, { status }, {}, 'reconcileObserved');
+
+  it.each([
+    ApplicationStatus.STOPPED,
+    ApplicationStatus.UPDATING,
+    ApplicationStatus.DELETING,
+  ])('is left as somebody made it meanwhile: %s', async (status) => {
+    const { read, written } = await lookedAt(status);
+    expect(read).not.toHaveBeenCalled();
+    expect(written).toEqual({ apps: [], resources: [] });
+  });
+
+  it.each([ApplicationStatus.RUNNING, ApplicationStatus.DEGRADED])(
+    'is shown as it is when it should run: %s',
+    async (status) => {
+      const { written } = await lookedAt(status);
+      expect(written.apps[0]).toHaveProperty('status');
+    },
+  );
 });
 
 describe('an application that is stopped', () => {

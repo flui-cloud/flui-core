@@ -242,7 +242,20 @@ const drive = async (path: string): Promise<S> => {
 const choice = (cache: DataUse): DataChoice[] => [
   { component: 'postgres', use: 'copy' },
   { component: CACHE, use: cache },
+  ...keepingFiles().map(
+    (component): DataChoice => ({ component, use: 'empty' }),
+  ),
 ];
+/** The parts with a volume Flui does not recognise, of which it has to be told too. */
+const keepingFiles = () => {
+  const labels: string[] = [];
+  w.recordOtherwise(({ components }) => {
+    const [api] = components.filter((c) => c.name === 'api');
+    const { volumes } = api.configuration as { volumes?: object[] };
+    if (volumes?.length) labels.push(api.label);
+  });
+  return labels;
+};
 const copy = (cache: DataUse) => () =>
   w.service.recreateFromOriginal(USER, ...at(), {
     confirm: 'Shop',

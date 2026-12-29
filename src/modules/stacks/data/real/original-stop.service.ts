@@ -28,6 +28,7 @@ import { InstanceData, isGoing, lastOf } from '../instance-data.core';
 import { isStore } from '../step-scripts.core';
 import { copiesVolumes } from './engines/engines.core';
 import { READ_AGAIN } from './engines/volume-jobs.core';
+import { OpenStopsService } from './open-stops.service';
 import {
   OriginalStopCheckService,
   bySpace,
@@ -81,6 +82,7 @@ export class OriginalStopService {
     private readonly revisions: AppRevisionsRepository,
     private readonly k8s: KubernetesService,
     private readonly check: OriginalStopCheckService,
+    private readonly openStops: OpenStopsService,
   ) {}
 
   /**
@@ -160,6 +162,7 @@ export class OriginalStopService {
       .catch(() => false);
     if (!(await this.lease.letGo(kubeconfig, stop.workloads))) return false;
     stop.endedAt = new Date().toISOString();
+    this.openStops.lookAgain(kubeconfig, stop.workloads);
     if (was) await this.note(stop, AppEventType.START);
     return true;
   }

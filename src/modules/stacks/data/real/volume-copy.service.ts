@@ -70,6 +70,13 @@ export class VolumeCopyService {
         label,
       );
     }
+    const { stopOriginal } = w.instance.realData;
+    if (engine.onlyStopped && !stopOriginal) {
+      throw new CannotGoOnError(
+        'Its files are copied only with the original stopped, and nobody said that it may be. Ask for the data again.',
+        label,
+      );
+    }
     const claims = await this.claimsOf(w, component, source);
     const facts = await this.originals.lookInto(
       kubeconfig,
@@ -112,7 +119,7 @@ export class VolumeCopyService {
           connection && w.held.kind === 'instance' ? [connection.file] : [],
       },
       goesAfterSeconds: GOES_AFTER_SECONDS,
-      twice: !!w.instance.realData.stopOriginal,
+      twice: !!stopOriginal,
     });
   }
 
