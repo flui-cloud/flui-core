@@ -42,6 +42,12 @@ const OPENINGS_PER_MINUTE = 60;
 // eslint-disable-next-line no-control-regex
 const FOLDER = /^\/work(\/(?!\.\.?(\/|$))[^/\x00-\x1f\x7f']+)*$/;
 
+const SIGN_IN_AGAIN = {
+  code: WORKSPACE_CODE.SIGN_IN_AGAIN,
+  message:
+    'This browser signed in before Flui was updated. Sign in again to open your Workspace here.',
+};
+
 interface OpenMessage {
   workspaceId?: unknown;
   terminal?: unknown;
@@ -126,12 +132,16 @@ export class WorkspaceTerminalGateway
   private async sit(socket: Socket, message: OpenMessage): Promise<void> {
     const before = this.seats.get(socket.id);
     if (before) await this.leave(before);
-    const { user, webSessionId } = socket.data as {
+    const { user, webSessionId, olderSignIn } = socket.data as {
       user?: AuthenticatedUser;
       webSessionId?: string;
+      olderSignIn?: boolean;
     };
     const id = message?.workspaceId;
-    const refusal = this.refusal(user, webSessionId, id);
+    const refusal =
+      user && !webSessionId && olderSignIn
+        ? SIGN_IN_AGAIN
+        : this.refusal(user, webSessionId, id);
     if (refusal || !user || typeof id !== 'string') {
       socket.emit('refused', refusal);
       return;
