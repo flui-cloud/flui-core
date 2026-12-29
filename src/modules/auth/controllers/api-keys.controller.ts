@@ -396,6 +396,22 @@ export class ApiKeysController {
     return (key) => this.withinLimitsOrThrow(issuer, key);
   }
 
+  /** Unlike a change of its limits, nobody is asked before a key is revoked. */
+  private mayRevokeOrThrow(
+    issuer: AuthenticatedUser,
+    key: AppScopedCredential,
+  ): void {
+    if (mcpScopesOf(issuer).length) {
+      throw new ForbiddenException(
+        'A key made for an agent can revoke only itself. Sign in, or use a key of your own, to revoke another.',
+      );
+    }
+    if (!outreachesLimits(issuer, key)) return;
+    throw new ForbiddenException(
+      'The credential making this request is limited to some projects or applications, or to temporary instances. It can revoke only itself and keys within its own limits.',
+    );
+  }
+
   @Get('api-keys')
   @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
@@ -422,8 +438,12 @@ export class ApiKeysController {
   @ApiOkResponse({ description: '{ success: true }' })
   async revokeApiKey(
     @Param('id') id: string,
-    @Request() req: { user: AuthenticatedUser },
+    @Request() req: { user: AuthenticatedUser } & RequestWithApiKey,
   ): Promise<{ success: boolean }> {
+    if (id !== req[CURRENT_API_KEY_ID]) {
+      const key = await this.apiKeyService.findOwned(id, req.user.userId);
+      if (key) this.mayRevokeOrThrow(req.user, key);
+    }
     const revoked = await this.apiKeyService.revokeById(id, req.user.userId);
     if (!revoked) {
       throw new NotFoundException(`API key ${id} not found`);

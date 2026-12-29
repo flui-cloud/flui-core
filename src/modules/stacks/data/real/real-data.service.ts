@@ -30,6 +30,7 @@ import { OriginalStopService } from './original-stop.service';
 import { RealCopyService } from './real-copy.service';
 import {
   RealDataState,
+  RecordedChoice,
   backupOf,
   isUnfinished,
   reencryptsFor,
@@ -70,11 +71,14 @@ export class RealDataService {
 
   /** Before anything there is thrown away for it: whoever asked still may, and it would come out as they were told. */
   async stateFor(w: DataWork, generation: number): Promise<RealDataState> {
+    const { data } = w;
     const { snapshot } = w.work;
     const databases = takenIn(
       snapshot,
       asRecorded(snapshot, w.instance.realData.databases),
     );
+    if (data.said?.generation !== generation)
+      data.said = { generation, of: {} };
     const sources = await this.assertMayRead(w, databases);
     for (const [i, database] of databases.entries()) {
       const chosen = this.backupFor(w, database);
@@ -90,8 +94,10 @@ export class RealDataService {
         sources[i],
         into,
         database.label,
+        { said: data.said.of, isNew: isFresh(choiceOf(w, database)) },
       );
     }
+    await w.save();
     const plans = plansBySource(w);
     const bare = uncovered(snapshot, plans, databases);
     if (bare.length && !w.instance.realData.withoutAnonymization) {
@@ -246,11 +252,12 @@ export class RealDataService {
 
   private backupFor(
     { instance, data }: DataWork,
-    { label }: SnapshotComponent,
+    component: SnapshotComponent,
   ): ChosenBackup | null {
-    const { databases, generation } = instance.realData;
-    const choice = databases?.find((c) => c.component === label);
-    if (!choice?.fresh || choice.use === 'empty') return backupOf(choice);
+    const { label } = component;
+    const { generation } = instance.realData;
+    const choice = choiceOf({ instance }, component);
+    if (!isFresh(choice)) return backupOf(choice);
     const { chosen } =
       (data.fresh?.generation === generation && data.fresh.of[label]) || {};
     if (chosen) return chosen;
@@ -401,6 +408,15 @@ const isAway = (
   source: ApplicationEntity,
   { instance }: Pick<DataWork, 'instance'>,
 ): boolean => source.clusterId !== instance.clusterId;
+
+const isFresh = (choice?: RecordedChoice): boolean =>
+  !!choice?.fresh && choice.use !== 'empty';
+
+const choiceOf = (
+  { instance }: Pick<DataWork, 'instance'>,
+  { label }: SnapshotComponent,
+): RecordedChoice | undefined =>
+  instance.realData.databases?.find((c) => c.component === label);
 
 /** By the application of the original, as `anonymizedIn` asks for them. */
 const plansBySource = ({ data, work }: DataWork): Map<string, StepPlan> =>

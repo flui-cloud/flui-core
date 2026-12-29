@@ -3,6 +3,7 @@ import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.ent
 import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
 import { RestoreJobStatus } from '../../backups/enums/restore-job.enum';
 import { POOLER_OPTION } from '../../catalog/utils/catalog-options.util';
+import { hasNoWorker } from '../../infrastructure/clusters/utils/no-worker.util';
 import { DbMigrationEntity } from '../entities/db-migration.entity';
 import {
   DbCutoverMode,
@@ -63,6 +64,10 @@ export class DbLogicalMigrationRun {
         clusterId: mig.targetClusterId,
         displayName: mig.displayName,
         projectId: source?.projectId ?? undefined,
+        allowMasterPlacement: await hasNoWorker(
+          this.ctx.nodeRepo,
+          mig.targetClusterId,
+        ),
         options: { [POOLER_OPTION]: false },
       },
       mig.userId,

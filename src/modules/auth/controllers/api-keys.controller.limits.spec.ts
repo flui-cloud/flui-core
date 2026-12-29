@@ -44,6 +44,7 @@ function setup(target: Record<string, unknown> = {}) {
     ),
     findOwned: jest.fn(async () => row),
     findById: jest.fn(async () => row),
+    revokeById: jest.fn(async () => true),
     updateScopes: jest.fn(async () => row),
     updateLimits: jest.fn(async (_id, _user, change, check) => {
       check?.({
@@ -342,5 +343,65 @@ describe('the ids a key is limited to', () => {
       'applicationIds',
       'projectIds',
     ]);
+  });
+});
+
+describe('a key never revokes one that reaches further than itself', () => {
+  it.each([
+    ['an unlimited one, from a key of one project', { projectIds: ['p1'] }, {}],
+    [
+      'one of another project',
+      { projectIds: ['p1'] },
+      { projectIds: ['p1', 'p2'] },
+    ],
+    [
+      'an unlimited one, from a key of one application',
+      { applicationIds: ['a1'] },
+      {},
+    ],
+    [
+      'an unlimited one, from a key of an agent',
+      { scopes: SCOPED, projectIds: ['p1'] },
+      {},
+    ],
+    [
+      'any other, from a key of an agent without limits',
+      { scopes: SCOPED },
+      { scopes: SCOPED },
+    ],
+    [
+      'an unlimited one, from a key for temporary instances',
+      { temporaryInstancesOnly: true },
+      {},
+    ],
+  ])('refuses %s', async (_name, credential, target) => {
+    const { controller, keys } = setup(target);
+    await expect(
+      controller.revokeApiKey('k1', as(credential)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(keys.revokeById).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a session, any of them', as({}), {}],
+    [
+      'one within its limits',
+      as({ projectIds: ['p1', 'p2'] }),
+      { projectIds: ['p2'] },
+    ],
+    [
+      'itself',
+      { ...as({ projectIds: ['p1'] }), [CURRENT_API_KEY_ID]: 'k1' },
+      { projectIds: ['p1', 'p2'] },
+    ],
+    [
+      'itself, when it is of an agent',
+      { ...as({ scopes: SCOPED }), [CURRENT_API_KEY_ID]: 'k1' },
+      { scopes: SCOPED },
+    ],
+  ])('still lets it be %s', async (_name, request, target) => {
+    const { controller, keys } = setup(target);
+    await controller.revokeApiKey('k1', request);
+    expect(keys.revokeById).toHaveBeenCalledWith('k1', 'u1');
   });
 });

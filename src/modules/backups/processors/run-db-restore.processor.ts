@@ -22,6 +22,7 @@ import { BACKUP_QUEUE, BACKUP_JOB_TYPES } from '../backups.constants';
 import { RestoreJobEntity } from '../entities/restore-job.entity';
 import { RestoreAccessService } from '../services/restore-access.service';
 import { RestoreProgressService } from '../services/restore-progress.service';
+import { RestorePlacementService } from '../services/restore-placement.service';
 import { RestoreEntryService } from '../services/restore-entry.service';
 import { saidOnce } from '../utils/restore-expectation.util';
 import {
@@ -92,6 +93,7 @@ export class RunDbRestoreProcessor {
     @Optional() poolers?: DbPoolerService,
     @Optional() access?: RestoreAccessService,
     @Optional() progress?: RestoreProgressService,
+    @Optional() placement?: RestorePlacementService,
   ) {
     this.entries = new RestoreEntryService(definitionRepo);
     this.planner = new DbRestorePlanner(
@@ -121,6 +123,7 @@ export class RunDbRestoreProcessor {
       this.installs,
       this.planner,
       progress,
+      placement,
     );
     this.ending = new DbRestoreEnding(
       opRepo,

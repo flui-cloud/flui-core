@@ -74,6 +74,8 @@ import { InstallationHealthService } from './services/installation-health.servic
 import { PrometheusQueryService } from '../observability/services/prometheus-query.service';
 
 import { ClusterNodeEntity } from '../infrastructure/clusters/entities/cluster-node.entity';
+import { SandboxTenantEntity } from '../sandbox/entities/sandbox-tenant.entity';
+import { RestorePlacementService } from './services/restore-placement.service';
 import { QuickSetupService } from './services/quick-setup.service';
 import { QuickSetupProcessor } from './processors/quick-setup.processor';
 import { BillingEstimatorService } from './services/billing-estimator.service';
@@ -138,6 +140,7 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
       CatalogInstallEntity,
       ClusterDnsZoneEntity,
       UserEntity,
+      SandboxTenantEntity,
     ]),
     BullModule.registerQueue({ name: BACKUP_QUEUE }),
     SharedInfrastructureModule,
@@ -189,6 +192,7 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     RunDbRestoreProcessor,
     RestoreAccessService,
     RestoreProgressService,
+    RestorePlacementService,
     RestoreEntryService,
     HealthCheckProcessor,
     QuickSetupService,

@@ -115,6 +115,12 @@ export interface FreshBackup {
   chosen?: ChosenBackup;
 }
 
+/** What the originals say of themselves, asked once for each request, before anything is thrown away. */
+export interface SaidByOriginals {
+  generation: number;
+  of: Record<string, { bytes: number; major: string | null }>;
+}
+
 /** What Flui did to the data of an instance. Only whoever holds the instance writes it. */
 export interface InstanceData {
   started: 'empty' | 'restored';
@@ -150,6 +156,7 @@ export interface InstanceData {
   real?: RealDataState;
   /** The new backups its data is to come from, for one request, by the name of the component. */
   fresh?: { generation: number; of: Record<string, FreshBackup> };
+  said?: SaidByOriginals;
   /** What its databases wrote down before this may quote data as it is in the original: nobody is shown it. */
   linesFrom?: string;
   /** The last requests of each kind that were carried out, by generation. */

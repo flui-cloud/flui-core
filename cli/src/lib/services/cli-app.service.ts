@@ -5,6 +5,7 @@ import type {
 import type { PromotionPreview } from '../promotion-view';
 import type { SupersededBuild } from '../superseded-builds';
 import { ApiClient } from '../api-client';
+import { appByName, severalCalled } from '../app-by-name';
 import { ConfigStorage } from '../config-storage';
 import { FollowedOperation, followOperation } from '../follow-operation';
 import type { EndpointSyncOutcome } from 'src/modules/dns/utils/endpoint-sync.core';
@@ -32,6 +33,7 @@ export interface AppSummary {
   deployOnPush?: boolean;
   /** The temporary instance of a stack it was made for. */
   stackInstanceId?: string | null;
+  projectId?: string | null;
 }
 
 export interface AppGroupComponent extends AppSummary {
@@ -510,13 +512,13 @@ export class CliAppService {
     );
   }
 
+  private projects(): Promise<Array<{ id: string; slug: string }>> {
+    return this.apiClient.get('/projects');
+  }
+
   async getAppByName(name: string): Promise<AppSummary> {
     const apps = await this.listApps();
-    const app = apps.find(
-      (a) =>
-        a.name.toLowerCase() === name.toLowerCase() ||
-        a.slug.toLowerCase() === name.toLowerCase(),
-    );
+    const app = await appByName(apps, name, () => this.projects());
     if (app) return app;
     try {
       return appOfInstall(apps, name);
@@ -558,17 +560,21 @@ export class CliAppService {
     const groups = await this.listAppGroups();
     const q = name.toLowerCase();
 
-    const group = groups.find(
-      (g) => g.name.toLowerCase() === q || g.slug.toLowerCase() === q,
-    );
-    if (group) return this.toDeleteTarget(group);
-
-    for (const g of groups) {
-      const hit = g.components.some(
-        (c) => c.name.toLowerCase() === q || c.slug.toLowerCase() === q,
+    const having = (key: 'slug' | 'name') =>
+      groups.filter((g) =>
+        [g, ...g.components].some((x) => x[key].toLowerCase() === q),
       );
-      if (hit) return this.toDeleteTarget(g);
+    const [short] = having('slug');
+    if (short) return this.toDeleteTarget(short);
+    const called = having('name');
+    if (called.length > 1) {
+      throw await severalCalled(
+        name,
+        called.map((g) => ({ ...g, projectId: g.components[0]?.projectId })),
+        () => this.projects(),
+      );
     }
+    if (called.length) return this.toDeleteTarget(called[0]);
 
     const stack = (await this.listAppGroups({ stacks: true })).find(
       (g) =>

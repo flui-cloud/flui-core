@@ -120,6 +120,7 @@ export const INSTANCE_KEY_ROUTES: Readonly<Record<string, InstanceKeyReach>> =
       'POST /endpoints/:id/reconcile',
       'DELETE /catalog/installs/:id',
       'POST /auth/api-keys',
+      'DELETE /auth/api-keys/:id',
       'ALL /authz/gateway',
       'ALL /authz/gateway/:endpointId',
       'POST /authz/gateway/:endpointId/decide',

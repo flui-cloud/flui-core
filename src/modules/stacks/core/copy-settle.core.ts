@@ -334,6 +334,8 @@ function applicationOf(
     projectId: destination.projectId,
     componentName: destination.kind === 'instance' ? source.name : source.label,
     status: ApplicationStatus.PENDING,
+    // A stopped original counts none, and a copy that never starts is never ready.
+    replicas: configuration.replicas || 1,
     sourceConfig: built
       ? { ...configuration.sourceConfig, ...revisionOf(version) }
       : { ...configuration.sourceConfig, imageRef: image },

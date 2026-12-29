@@ -18,6 +18,7 @@ import {
 } from '../../services/continuous-backup-engine.interface';
 import { DbRestorePlan } from '../../utils/db-restore-plan.util';
 import { RestoreProgressService } from '../../services/restore-progress.service';
+import { RestorePlacementService } from '../../services/restore-placement.service';
 import { RestoreEntry } from '../../services/restore-entry.service';
 import { saidOnce } from '../../utils/restore-expectation.util';
 import {
@@ -73,6 +74,7 @@ export class DbRestoreDatabase {
     private readonly installs: DbRestoreInstalls,
     private readonly planner: DbRestorePlanner,
     private readonly progress?: RestoreProgressService,
+    private readonly placement?: RestorePlacementService,
   ) {}
 
   async installRestored(
@@ -111,6 +113,10 @@ export class DbRestoreDatabase {
           projectId: newInstall.projectId,
           displayName: newInstall.name,
           envOverrides: env,
+          allowMasterPlacement: await this.placement?.mayUseMaster(
+            newInstall.clusterId,
+            restore.userId,
+          ),
           options:
             entry.slug === POOLED_CATALOG_SLUG
               ? mirrorPoolerOptions(ctx.sourceApp)

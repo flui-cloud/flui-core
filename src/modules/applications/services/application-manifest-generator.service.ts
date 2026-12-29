@@ -1414,6 +1414,7 @@ export class ApplicationManifestGeneratorService {
    * the user can spot than crash the whole deploy.
    */
   private decryptIfEncrypted(value: string): string {
+    if (!value) return value;
     try {
       return this.encryptionService.decrypt(value);
     } catch (err) {

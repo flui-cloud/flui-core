@@ -1,4 +1,5 @@
 import { CliAppService } from './services/cli-app.service';
+import { SeveralAppsError } from './app-by-name';
 import { listClusters } from './cluster-listing';
 
 const UUID_RE =
@@ -41,7 +42,10 @@ export async function resolveAppOnAnyCluster(
     try {
       const app = await resolveApp(cluster.id, nameOrId);
       found.push({ ...app, cluster: cluster.name });
-    } catch {
+    } catch (error) {
+      if (error instanceof SeveralAppsError) {
+        throw new SeveralAppsError(`On ${cluster.name}: ${error.message}`);
+      }
       continue;
     }
   }

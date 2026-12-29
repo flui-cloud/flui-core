@@ -81,6 +81,7 @@ function run(
       return { routed: true, reason: null };
     }),
   };
+  const placement = { mayUseMaster: jest.fn().mockResolvedValue(true) };
   const processor = new RunDbRestoreProcessor(
     { update: jest.fn() } as never,
     apps as never,
@@ -122,6 +123,8 @@ function run(
     installer as never,
     poolers as never,
     access as never,
+    undefined,
+    placement as never,
   );
   const done = processor.handle({
     data: { restoreJobId: 'rj-1', operationId: 'op-1' },
@@ -133,7 +136,17 @@ function run(
         { options?: unknown },
       ]
     )[1].options;
-  return { processor, done, options, poolers, calls, installer, access, apps };
+  return {
+    processor,
+    done,
+    options,
+    poolers,
+    calls,
+    installer,
+    access,
+    apps,
+    placement,
+  };
 }
 
 describe('a restored PostgreSQL and the pooler', () => {
@@ -186,6 +199,15 @@ it('installs a restored database in the project the restore names', async () => 
   await r.done;
   expect(r.installer.install.mock.calls[0]).toContainEqual(
     expect.objectContaining({ projectId: 'p-shop' }),
+  );
+});
+
+it('lets a restored database run on the main server when it may', async () => {
+  const r = run({ id: SOURCE, env: [] });
+  await r.done;
+  expect(r.placement.mayUseMaster).toHaveBeenCalledWith('c1', 'u1');
+  expect(r.installer.install.mock.calls[0]).toContainEqual(
+    expect.objectContaining({ allowMasterPlacement: true }),
   );
 });
 

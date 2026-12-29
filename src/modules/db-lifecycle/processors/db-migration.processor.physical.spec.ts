@@ -154,7 +154,9 @@ function setup(over: Record<string, any> = {}) {
     adoptSourceIdentity: jest.fn(async () => calls.push('adopt-identity')),
   };
   const queue = { add: jest.fn(async () => undefined) };
-  const nodeRepo = { count: jest.fn(async () => over.workers ?? 0) };
+  const nodeRepo = {
+    find: jest.fn(async () => Array(over.workers ?? 0).fill({ metadata: {} })),
+  };
   const appRepo = {
     findOne: jest.fn(async () => ({
       id: 'src',

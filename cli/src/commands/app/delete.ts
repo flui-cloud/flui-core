@@ -11,6 +11,7 @@ import {
   removalImpact,
   removalServices,
 } from '../../lib/removal-impact';
+import { SeveralAppsError } from '../../lib/app-by-name';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
 import { confirmByTypingPrompt } from '../../lib/prompts';
 
@@ -71,7 +72,11 @@ export default class AppDelete extends Command {
     try {
       target = await service.resolveDeleteTarget(args.name);
     } catch (error: any) {
-      spinner.fail('App not found');
+      spinner.fail(
+        error instanceof SeveralAppsError
+          ? 'More than one app has this name'
+          : 'App not found',
+      );
       console.log(chalk.red(`\n  Error: ${error.message}\n`));
       this.exit(1);
     }

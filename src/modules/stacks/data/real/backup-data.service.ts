@@ -21,6 +21,7 @@ import { rowOf } from '../../executor/copy-components.service';
 import { CannotGoOnError } from '../../executor/executor-errors';
 import type { DataWork } from '../data-work';
 import type { DataRun } from '../instance-data.core';
+import type { SaidByOriginals } from '../instance-data.types';
 import type { ArchiveWay } from '../restored/archive-way.service';
 import { UNMEASURED } from '../restored/restored-scripts.core';
 import {
@@ -281,6 +282,15 @@ export class BackupDataService {
     source: ApplicationEntity,
     into: ApplicationEntity,
     label: string,
+    {
+      said,
+      isNew,
+    }: {
+      /** Written here once: an original that stops answering later changes nothing. */
+      said: SaidByOriginals['of'];
+      /** Taken for this copy: it holds what the original does. */
+      isNew: boolean;
+    },
   ): Promise<void> {
     const artifact = await this.artifacts.findArtifact(artifactId);
     if (!artifact || !isStored(artifact, destinationId)) throw goneFor(label);
@@ -290,17 +300,30 @@ export class BackupDataService {
       isMeasurable: this.copies.isMeasurable(into),
       isAway: source.clusterId !== instance.clusterId,
     };
+    const written = contentsOf(artifact.manifestSummary);
+    const isAsked = isNew && written?.bytes === undefined;
     const now =
-      kubeconfig && !saysVersions(source, filled)
+      said[label] ||
+      (kubeconfig && (isAsked || !saysVersions(source, filled))
         ? await this.copies
             .look(kubeconfig, source, label, work.snapshot)
             .catch(() => null)
-        : null;
+        : null);
+    if (now) said[label] = { bytes: now.bytes, major: now.major };
     const versions = versionsOf(artifact, source, filled, now?.major);
-    const wrong = this.whyNotInto(artifact, versions, filled);
+    const contents =
+      isAsked && now ? { ...written, bytes: now.bytes } : written;
+    const wrong = this.whyNotInto(
+      {
+        engine: artifact.engine,
+        engineVersion: artifact.engineVersion,
+        manifestSummary: { ...artifact.manifestSummary, contents },
+      },
+      versions,
+      filled,
+    );
     if (wrong) throw new CannotGoOnError(wrong, label);
-    const isMeasured =
-      contentsOf(artifact.manifestSummary)?.bytes !== undefined;
+    const isMeasured = contents?.bytes !== undefined;
     if (instance.realData.uncheckedBackups) return;
     if (isMeasured && isCompared(versions)) return;
     throw new CannotGoOnError(

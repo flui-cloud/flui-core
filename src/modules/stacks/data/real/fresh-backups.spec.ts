@@ -224,6 +224,61 @@ describe('a copy with the data of a new backup', () => {
     });
   });
 
+  /** The files of a server are saved without counting what is in them. */
+  it('is measured from the original when it does not say what it holds', async () => {
+    await w.drive();
+    delete w.protection.gives.manifestSummary.contents;
+    await ask();
+    expect(await w.drive()).toBe(S.READY);
+    expect(count('copy')).toBe(1);
+  });
+
+  it.each([
+    ['its size', () => delete w.protection.gives.manifestSummary.contents],
+    [
+      'its version',
+      () => {
+        for (const app of w.tables.apps) {
+          if (app.id !== idOf('postgres')) continue;
+          app.labels = { ...app.labels, 'flui.cloud/db-engine': 'postgres' };
+          app.imageRef = 'registry.test/team/data:latest';
+        }
+      },
+    ],
+  ])(
+    'asks the original for %s once: it may stop answering while the old data goes',
+    async (_what, change) => {
+      await w.drive();
+      change();
+      await ask();
+      for (let i = 0; i < 40 && !data().said?.of.postgres; i++) await pass(1);
+      expect(data().said).toEqual({
+        generation: w.instance.realData.generation,
+        of: { postgres: { bytes: 300 * 1024 ** 2, major: '17' } },
+      });
+      const { says } = w.cluster.original;
+      w.cluster.original.says = says
+        .replace(/BYTES=\d+/, 'BYTES=99999999999999')
+        .replace('=17', '=18');
+      expect(w.cluster.original.says).not.toBe(says);
+      expect(await w.drive()).toBe(S.READY);
+    },
+  );
+
+  it('takes nothing away when by then it does not say, nor does the original', async () => {
+    await w.drive();
+    delete w.protection.gives.manifestSummary.contents;
+    await ask();
+    did().length = 0;
+    w.protection.becomes = 'running';
+    for (let i = 0; i < 10 && !jobs().length; i++) await pass(1);
+    w.cluster.original.down.add(idOf('postgres'));
+    w.protection.becomes = 'completed';
+    expect(await w.drive()).toBe(S.FAILED);
+    expect(w.instance.lastError).toContain('can no longer be told');
+    expect(count('drop')).toBe(0);
+  });
+
   /** Asked for on data it has already, until it is over; what stops Flui on the way does not stop it. */
   const askedAgain = async (dieAt?: number) => {
     await begin();

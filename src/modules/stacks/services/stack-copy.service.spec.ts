@@ -345,6 +345,20 @@ describe('a copy of a stack', () => {
     ).resolves.toBeDefined();
   });
 
+  it('starts even when the original is stopped', async () => {
+    Object.assign(w.api, { status: 'stopped', replicas: 0 });
+    const { of, manifests } = await copy(w, w.clone());
+    expect(of('api').application).toMatchObject({
+      status: 'pending',
+      replicas: 1,
+    });
+    const workload = manifests
+      .find((m) => m.component === 'api')
+      .yaml.flatMap((y) => loadAll(y) as Array<Record<string, any>>)
+      .find((o) => o.kind === 'Deployment');
+    expect(workload.spec.replicas).toBe(1);
+  });
+
   it('is an application of its own to a deploy of the source', async () => {
     const { of, copied } = await copy(w, w.clone());
     const { application } = of('api');

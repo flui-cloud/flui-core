@@ -532,6 +532,19 @@ describe('a handler that asks for itself', () => {
         },
       ],
     ],
+    'DELETE /auth/api-keys/:id': (app, acted) => [
+      new ApiKeysController(
+        {
+          findOwned: async () => ({
+            temporaryInstancesOnly: app === 'temporary',
+          }),
+          revokeById: async () => acted() ?? true,
+        } as never,
+        policy,
+        {} as never,
+      ),
+      ['k', req],
+    ],
     'ALL /authz/gateway': authz('x.example.com'),
     'ALL /authz/gateway/:endpointId': authz('e'),
     'POST /authz/gateway/:endpointId/decide': (app, acted) => {
@@ -544,10 +557,11 @@ describe('a handler that asks for itself', () => {
   /** Open to the key, and then refused to everybody: the addresses of an instance are Flui's. */
   const FLUIS_OWN = ['PUT /endpoints/:id', 'DELETE /endpoints/:id'];
 
-  /** One takes away, the other makes a key with the same limits. */
+  /** One takes an application away, the others make and take away a key with the same limits. */
   const TOUCHES_NOTHING_THERE = [
     'DELETE /catalog/installs/:id',
     'POST /auth/api-keys',
+    'DELETE /auth/api-keys/:id',
   ];
 
   const previous = process.env.AUTH_MODE;
