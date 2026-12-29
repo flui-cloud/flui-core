@@ -147,6 +147,9 @@
       "provider": {
         "description": "The cloud providers this installation holds a key for"
       },
+      "provider:module": {
+        "description": "The provider modules on this computer"
+      },
       "iam": {
         "description": "Access management: roles, grants (role bindings) and groups"
       },

@@ -154,6 +154,12 @@ export interface ICloudProvider {
   listServersAsDto(): Promise<ServerResponseDto[]>;
   getServerDetailsAsDto(serverId: string): Promise<ServerResponseDto | null>;
   createServer(config: CreateServerConfig): Promise<ServerCreationResult>;
+  /**
+   * Whether an earlier run started making this server and stopped half way.
+   * `createServer` then goes on from there, so a server found by its name is
+   * not finished and must not be taken as it is.
+   */
+  hasUnfinishedCreation?(config: CreateServerConfig): Promise<boolean>;
   deleteServer(config: DeleteServerDto): Promise<ServerDeletionResult>;
   getServerStatus(serverId: string): Promise<string>;
   testConnection(): Promise<{ success: boolean; error?: string }>;

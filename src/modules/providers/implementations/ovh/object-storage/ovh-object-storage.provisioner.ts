@@ -69,7 +69,7 @@ export class OvhObjectStorageProvisioner implements IObjectStorageProvisioner {
       await this.genericS3.ensureBucket(creds);
     }
     this.logger.log(
-      `OVH bucket ${bucket} (${region}) ready — credential ${reused ? 'reused' : 'minted'}, bucket ${alreadyExisted ? 'existing' : 'created'}`,
+      `OVH bucket ${bucket} (${region}) ready — credential ${reused === false ? 'minted' : 'ready'}, bucket ${alreadyExisted ? 'existing' : 'created'}`,
     );
 
     return {

@@ -12,6 +12,7 @@ import { ProviderFirewallsController } from './controllers/provider-firewalls.co
 import { ProviderSchemasController } from './controllers/provider-schemas.controller';
 import { AccessModule } from '../access/access.module';
 import { ProviderCoreModule } from './provider-core.module';
+import { ProviderModulesModule } from './module-host/provider-modules.module';
 import { CommonModule } from '../common/common.module';
 import { SharedInfrastructureModule } from '../infrastructure/shared/shared-infrastructure.module';
 import { HetznerProviderModule } from './implementations/hetzner/hetzner-provider.module';
@@ -81,6 +82,7 @@ import { DnsProvider } from './enums/dns-provider.enum';
       VNetSubnetEntity,
     ]),
     ProviderCoreModule,
+    ProviderModulesModule,
     CommonModule,
     SharedInfrastructureModule,
     forwardRef(() => AccessModule),

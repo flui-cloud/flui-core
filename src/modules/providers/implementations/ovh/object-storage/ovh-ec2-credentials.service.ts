@@ -1,7 +1,9 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CloudProvider } from '../../../enums/cloud-provider.enum';
 import { ICredentialProvider } from '../../../interfaces/credential-provider.interface';
+import { ModuleGateway } from '../../../module-host/provider-modules';
+import { OVH_GATEWAY } from '../ovh-gateway';
 import { resolveOvhProjectId } from '../ovh-openstack-client.factory';
 
 const DEFAULT_AUTH_URL = 'https://auth.cloud.ovh.net/v3';
@@ -11,7 +13,7 @@ export interface OvhS3KeyPair {
   accessKey: string;
   secretKey: string;
   /** True when an existing credential was reused rather than a new one minted. */
-  reused: boolean;
+  reused?: boolean;
 }
 
 interface KeystoneEc2Credential {
@@ -35,6 +37,9 @@ export class OvhEc2CredentialsService {
     private readonly configService: ConfigService,
     @Inject('ICredentialProvider')
     private readonly credentialProvider: ICredentialProvider,
+    @Optional()
+    @Inject(OVH_GATEWAY)
+    private readonly module?: ModuleGateway | null,
   ) {}
 
   async hasComputeCredential(): Promise<boolean> {
@@ -59,6 +64,15 @@ export class OvhEc2CredentialsService {
    * something we cannot see.
    */
   async ensureS3KeyPair(): Promise<OvhS3KeyPair> {
+    if (this.module) {
+      // One key serves the whole project, so where it is used does not matter.
+      const { value } = await this.module.run(
+        'objectStorage.issueKey',
+        'storage-key',
+        { bucket: '', location: '', name: 'flui' },
+      );
+      return { accessKey: value.accessKey, secretKey: value.secretKey };
+    }
     const { authUrl, token, userId, projectId } = await this.scopedAuth();
     const base = `${authUrl}/users/${encodeURIComponent(userId)}/credentials/OS-EC2`;
 

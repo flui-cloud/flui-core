@@ -433,8 +433,12 @@ export class ServersService {
         (server) => server.name === config.name,
       );
 
+      const halfMade =
+        !!existingServer &&
+        !!(await providerService.hasUnfinishedCreation?.(config));
+
       let result;
-      if (existingServer) {
+      if (existingServer && !halfMade) {
         this.assertServerIsOurs(existingServer, config);
 
         this.logger.log(

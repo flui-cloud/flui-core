@@ -7,6 +7,8 @@ import { WorkspaceProjectEntity } from '../modules/workspaces/entities/workspace
 import { WorkspaceUseEntity } from '../modules/workspaces/entities/workspace-use.entity';
 import { OperatorRunEntity } from '../modules/operators/entities/operator-run.entity';
 import { OperatorEntity } from '../modules/operators/entities/operator.entity';
+import { ProviderOperationEntity } from '../modules/providers/module-host/provider-operation.entity';
+import { ProviderInstallationEntity } from '../modules/providers/module-host/provider-installation.entity';
 import { PushDeviceEntity } from '../modules/push/push-device.entity';
 import { AssistantConversationEntity } from '../modules/assistant/entities/assistant-conversation.entity';
 import {
@@ -230,6 +232,8 @@ export const entities = [
   AssistantConversationEntity,
   InboxItemEntity,
   PushDeviceEntity,
+  ProviderOperationEntity,
+  ProviderInstallationEntity,
   OperatorEntity,
   OperatorRunEntity,
   WorkspaceCopyEntity,

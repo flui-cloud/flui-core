@@ -8,6 +8,11 @@ import { ApiClient } from './lib/api-client';
 import { ConfigStorage } from './lib/config-storage';
 import { ProviderCoreModule } from 'src/modules/providers/provider-core.module';
 import { CommonModule } from 'src/modules/common/common.module';
+import { ConfigService } from '@nestjs/config';
+import { EncryptionModule } from 'src/modules/shared/encryption/encryption.module';
+import { EncryptionService } from 'src/modules/shared/encryption/services/encryption.service';
+import { PROVIDER_MODULES } from 'src/modules/providers/module-host/provider-modules';
+import { cliProviderModules } from './lib/cli-provider-modules';
 import { HetznerProviderModule } from 'src/modules/providers/implementations/hetzner/hetzner-provider.module';
 import { ScalewayProviderModule } from 'src/modules/providers/implementations/scaleway/scaleway-provider.module';
 import { OvhProviderModule } from 'src/modules/providers/implementations/ovh/ovh-provider.module';
@@ -35,6 +40,7 @@ import {
   imports: [
     ProviderCoreModule,
     CommonModule,
+    EncryptionModule,
     HetznerProviderModule,
     ScalewayProviderModule,
     OvhProviderModule,
@@ -44,6 +50,11 @@ import {
     {
       provide: 'ICredentialProvider',
       useExisting: CliCredentialProviderService,
+    },
+    {
+      provide: PROVIDER_MODULES,
+      useFactory: cliProviderModules,
+      inject: [ConfigService, EncryptionService],
     },
     {
       provide: ProviderFactory,
@@ -114,6 +125,7 @@ import {
     ProviderCoreModule,
     CliCredentialProviderService,
     'ICredentialProvider',
+    PROVIDER_MODULES,
     HetznerProviderModule,
     ScalewayProviderModule,
     OvhProviderModule,
