@@ -673,6 +673,34 @@ questions:
       - flui-demo-activity
     source: 'GET /clusters/23080e08…/applications: category user = dashboard, backend, postgresql-d5be0f (all running); the rest is category system'
 
+  - id: in1
+    group: operatore
+    question: 'What is a Workspace, and how do I start using one?'
+    must_include:
+      - terminal
+      - workspaces
+    expected_sections: [tasks/work-in-a-workspace]
+    source: 'flui-docs tasks/work-in-a-workspace.mdx (Make one)'
+
+  - id: in2
+    group: operatore
+    question: 'What is the difference between an Operator and an agent?'
+    must_include:
+      - key|mcp
+      - crash|alert|incident
+    expected_sections: [tasks/put-an-operator-on-watch]
+    source: 'authored/capabilities.md (Workspaces, Operators and Agents: which is which)'
+
+  - id: in3
+    group: operatore
+    question: 'How long does it take to create a cluster?'
+    must_include:
+      - 3|three|few minutes
+    must_not_include:
+      - 8 to 15|8-15
+    expected_sections: [authored/capabilities]
+    source: 'authored/capabilities.md (How long things take), measured on 2026-12-29'
+
   - id: sg1
     group: strumenti-ospite
     as: guest
