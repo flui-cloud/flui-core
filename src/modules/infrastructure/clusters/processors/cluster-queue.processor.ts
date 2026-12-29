@@ -84,7 +84,12 @@ import { MasterEvacuationService } from '../services/master-evacuation.service';
 import { movesSentence } from '../../scaling/engine/drain.core';
 import { retryHeldDelivery } from '../../../common/leadership/held-delivery';
 import { HaCreationPlan } from '../utils/ha-creation-plan.core';
-import { beingDestroyed } from '../utils/cluster-lifecycle.util';
+import {
+  beingDestroyed,
+  CreationCancelled,
+  stopIfDestroyed,
+} from '../utils/cluster-lifecycle.util';
+import { InstallStopped } from '../utils/node-install.util';
 
 import {
   HaJoined,
@@ -108,8 +113,6 @@ const NODE_UNKNOWN_TO_CLUSTER = 'NODE_UNKNOWN_TO_CLUSTER';
 
 const CREATION_STOP_WAIT_MS = 30 * 60_000;
 const CREATION_STOP_POLL_MS = 10_000;
-
-class CreationCancelled extends Error {}
 
 @Processor('infrastructure')
 export class ClusterQueueProcessor {
@@ -657,6 +660,7 @@ export class ClusterQueueProcessor {
         return;
       }
       await this.recordCreationFailure(operationId, clusterId, error);
+      if (error instanceof InstallStopped) await job.discard();
       throw error; // Re-throw for Bull to handle retries
     }
   }
@@ -2881,14 +2885,7 @@ export class ClusterQueueProcessor {
   }
 
   private async stopIfDestroyed(clusterId: string): Promise<void> {
-    const fresh = await this.clusterRepository.findOne({
-      where: { id: clusterId },
-    });
-    if (!fresh || beingDestroyed(fresh)) {
-      throw new CreationCancelled(
-        'The cluster is being deleted, so its creation stopped',
-      );
-    }
+    await stopIfDestroyed(this.clusterRepository, clusterId);
   }
 
   private async resumeOrStop(

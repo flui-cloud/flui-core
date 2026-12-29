@@ -4,6 +4,7 @@ import {
   OperationStatus,
   OperationType,
 } from '../../servers/entities/infrastructure-operations.entity';
+import { serverNeverJoined } from '../../clusters/utils/node-install.util';
 
 const IN_FLIGHT = [OperationStatus.PENDING, OperationStatus.IN_PROGRESS];
 
@@ -34,10 +35,8 @@ export const DID_NOT_JOIN_PAUSE_MINUTES = 10;
 /** Machines in a row that never joined before a person has to look. */
 export const JOINS_LOST_IN_A_ROW = 3;
 
-const DID_NOT_JOIN = /did not become Ready within/;
-
 export function didNotJoin(error: string | null | undefined): boolean {
-  return !!error && DID_NOT_JOIN.test(error);
+  return !!error && serverNeverJoined(error);
 }
 
 export function soldOut(error: string | null | undefined): boolean {

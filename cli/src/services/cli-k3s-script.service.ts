@@ -14,6 +14,7 @@ import {
   getEffectiveRelease,
   resolveEffectiveImageTags,
 } from '../config/release-override';
+import { INSTALL_FETCH_OPTIONS } from '../../../src/config/bootstrap.config';
 import { RELEASE } from '../../../src/config/release.config';
 import { k3sArtifactEnv } from '../../../src/config/k3s-artifacts.config';
 import { renderHostFirewallPreamble } from '../../../src/modules/providers/core/firewall/host-firewall-preamble';
@@ -451,7 +452,7 @@ echo "[Bootstrap] PRIVATE_IP=\${PRIVATE_IP:-(unresolved)}"
 ${preamble}
 # Download and execute K3s initialization script
 echo "[Bootstrap] Downloading ${scriptName} from \${SCRIPTS_BASE_URL}..."
-if ! curl -fsSL "\${SCRIPTS_BASE_URL}/${scriptName}" -o /tmp/${scriptName}; then
+if ! curl -fsSL ${INSTALL_FETCH_OPTIONS} "\${SCRIPTS_BASE_URL}/${scriptName}" -o /tmp/${scriptName}; then
     echo "[Bootstrap] ERROR: Failed to download ${scriptName}"
     exit 1
 fi

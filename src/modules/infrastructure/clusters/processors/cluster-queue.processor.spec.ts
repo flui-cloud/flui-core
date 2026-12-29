@@ -1,6 +1,7 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
 import { haJoinOutcome } from '../services/ha-server-join.service';
+import { InstallStopped } from '../utils/node-install.util';
 import { ClusterQueueProcessor } from './cluster-queue.processor';
 import { ClusterStatus, ClusterType } from '../entities/cluster.entity';
 import {
@@ -221,6 +222,38 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
     expect(orchestrationService.createMasterNode).not.toHaveBeenCalled();
     expect(cluster.status).toBe(ClusterStatus.DELETED);
     expect(operation.status).toBe(OperationStatus.CANCELLED);
+  });
+
+  it.each([
+    [
+      'is not retried once the server gave up installing: a retry would only wait, or buy another server',
+      new InstallStopped('workload-1-master', {
+        outcome: 'given-up',
+        reason: 'K3s could not be downloaded and verified',
+        run: 3,
+      }),
+      1,
+    ],
+    ['is retried after any other failure', new Error('provider down'), 0],
+  ])('%s', async (_what, error, discarded) => {
+    const { processor, operation, cluster, orchestrationService } = build(0);
+    orchestrationService.createMasterNode.mockRejectedValue(error);
+    const discard = jest.fn();
+
+    await expect(
+      processor.handleCreateCluster({
+        id: 'job-1',
+        data: { operationId: operation.id, clusterId: cluster.id },
+        discard,
+      } as never),
+    ).rejects.toThrow(error.message);
+
+    expect(discard).toHaveBeenCalledTimes(discarded);
+    expect(operation).toMatchObject({
+      status: OperationStatus.FAILED,
+      errorMessage: error.message,
+    });
+    expect(cluster.status).toBe(ClusterStatus.ERROR);
   });
 
   const PLAN = {

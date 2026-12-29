@@ -11,6 +11,15 @@ const BOOTSTRAP_REPO_RAW_BASE =
   'https://raw.githubusercontent.com/flui-cloud/bootstrap-scripts';
 
 /**
+ * How a new server downloads the first script; the script then does the same
+ * for its own downloads (FLUI_FETCH_OPTS in bootstrap-scripts). A dropped or
+ * stalled transfer is tried again within seconds, and none goes on for ever.
+ */
+export const INSTALL_FETCH_OPTIONS =
+  '--connect-timeout 10 --speed-limit 1000 --speed-time 20 --max-time 900 ' +
+  '--retry 6 --retry-delay 3 --retry-max-time 240 --retry-all-errors';
+
+/**
  * Base URL for the bootstrap scripts directory.
  *
  * Precedence:

@@ -248,6 +248,38 @@ describe('HaServerJoinService', () => {
     });
   });
 
+  it('tells a server where to join again when its install starts again: the first answer went with the first run', async () => {
+    const execCommand = jest.fn().mockResolvedValue('join-details-handed-over');
+    const node = {
+      serverName: 'ha-hz-worker-1',
+      region: 'nbg1',
+      status: 'joining',
+      providerResourceId: 'p1',
+      metadata: { joinLater: true, workerIndex: 1 },
+    };
+    const service = build({
+      orchestration: {
+        awaitServerJoin: jest.fn(
+          async (_c, n, _op, onRestart: () => Promise<void>) => {
+            await onRestart();
+            return n;
+          },
+        ),
+      },
+      nodeRepository: { find: jest.fn().mockResolvedValue([node]) },
+      execCommand,
+    });
+
+    const { joined, failed } = await service.joinWaitingServers(
+      CLUSTER as never,
+      'op-1',
+    );
+
+    expect(failed).toEqual([]);
+    expect(joined).toHaveLength(1);
+    expect(execCommand).toHaveBeenCalledTimes(2);
+  });
+
   describe('waitForPlatformInstalled', () => {
     const master = {
       findOne: jest.fn().mockResolvedValue({ serverName: 'master' }),
@@ -277,6 +309,9 @@ describe('HaServerJoinService', () => {
         service.waitForPlatformInstalled(CLUSTER as never, 60_000),
       ).resolves.toBe('stopped');
       expect(execCommand.mock.calls[0][3]).toContain('cloud-init status');
+      expect(execCommand.mock.calls[0][3]).toContain(
+        'systemctl is-active --quiet flui-bootstrap',
+      );
     });
 
     it('on the person’s own server, reads the install log rather than the provider cloud-init', async () => {

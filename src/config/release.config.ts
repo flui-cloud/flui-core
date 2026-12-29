@@ -45,7 +45,7 @@ export const RELEASE: ReleaseManifest = {
   // failing image downloads, a final marker the CLI waits for before it calls
   // an installation ready, new servers that keep their pods apart over IPv6 from
   // the first boot, and a sign-in page where nobody can register on their own.
-  bootstrapRef: '8b2b34c',
+  bootstrapRef: '040c503',
   images: {
     // Release tags: the tag build is what makes an image exist under the
     // release's own name. Both repositories are tagged `v0.17.0-rc.12`, so a

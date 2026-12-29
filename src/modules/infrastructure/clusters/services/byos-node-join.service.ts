@@ -23,7 +23,10 @@ import {
   DEFAULT_INTERNAL_CIDRS,
 } from '../../../providers/core/firewall/nftables-ruleset';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
-import { getScriptsBaseUrl } from '../../../../config/bootstrap.config';
+import {
+  getScriptsBaseUrl,
+  INSTALL_FETCH_OPTIONS,
+} from '../../../../config/bootstrap.config';
 import { SharedStorageExportReconciler } from './shared-storage-export.reconciler';
 import { K3S_DEFAULT_VERSION } from '../constants';
 import { k3sArtifactEnv } from '../../../../config/k3s-artifacts.config';
@@ -416,7 +419,7 @@ export PRIVATE_IP FLUI_BOOTSTRAP_NODE_PRIVATE_IP="\${PRIVATE_IP:-}"
 echo "[Flui] Joining as worker '${p.serverName}' (private IP \${PRIVATE_IP:-unknown}) to ${p.masterIp}:6443"
 ${p.fluiAccessBlock}
 echo "[Flui] Downloading k3s-worker-init.sh ..."
-curl -fsSL "\${SCRIPTS_BASE_URL}/k3s-worker-init.sh" -o /tmp/k3s-worker-init.sh
+curl -fsSL ${INSTALL_FETCH_OPTIONS} "\${SCRIPTS_BASE_URL}/k3s-worker-init.sh" -o /tmp/k3s-worker-init.sh
 chmod +x /tmp/k3s-worker-init.sh
 /tmp/k3s-worker-init.sh
 
