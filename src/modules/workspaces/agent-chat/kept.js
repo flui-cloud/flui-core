@@ -27,6 +27,10 @@ function read(file, otherwise) {
 
 const metaOf = (id) => read(path.join(dirOf(id), 'meta.json'), null);
 
+/** Of one that runs no more: it went wrong, or it was cut off half way. */
+const endedBadly = (meta) =>
+  !!meta && (!!meta.failed || (meta.state ?? 'idle') !== 'idle');
+
 function keepMeta(id, meta) {
   fs.mkdirSync(dirOf(id), { recursive: true, mode: 0o700 });
   const file = path.join(dirOf(id), 'meta.json');
@@ -126,6 +130,7 @@ function list() {
       title: meta.title,
       state: runningOn(id) ? meta.state : 'off',
       seen: runningOn(id) ? !!meta.seen : true,
+      failed: runningOn(id) ? !!meta.failed : endedBadly(meta),
       updatedAt: meta.updatedAt,
     }))
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
@@ -165,6 +170,7 @@ module.exports = {
   HOME,
   KEPT,
   append,
+  endedBadly,
   eventsAfter,
   forget,
   isGone,

@@ -24,6 +24,8 @@ export interface SeenChat {
   state: ChatState;
   /** Somebody had it open when it came to that state. */
   seen: boolean;
+  /** Its last turn ended with something wrong. */
+  failed: boolean;
   at: string;
 }
 
@@ -71,7 +73,10 @@ const READ: Record<string, (event: Said) => Said> = {
   lost: () => ({}),
   cut: () => ({}),
   stopped: () => ({}),
-  state: (e) => ({ state: oneOf(e.state, STATES) }),
+  state: (e) => ({
+    state: oneOf(e.state, STATES),
+    failed: e.failed === true || undefined,
+  }),
   you: (e) => ({
     text: text(e.text, MESSAGE_MAX),
     waits: e.waits === true || undefined,
@@ -195,6 +200,7 @@ export function chatsSaid(answer: string): Chat[] {
         folder: text(c.folder, 4_096) ?? '/work',
         state: oneOf(c.state, STATES) ?? CHAT_STATE.OFF,
         seen: c.seen !== false,
+        failed: c.failed === true,
         at: dateOf(c.updatedAt),
       },
     ];
@@ -203,8 +209,8 @@ export function chatsSaid(answer: string): Chat[] {
 
 /**
  * Whether Claude Code may talk here while signed in with a Claude plan. Off
- * unless whoever runs the installation says so: Anthropic asks for an API key
- * in tools made by others, and lets plans in at its own discretion.
+ * unless whoever runs the installation says so: Anthropic does not let products
+ * made by others send requests through plans, and has not said whether this does.
  */
 export const plansMayChat = (env = process.env): boolean =>
   env.WORKSPACE_CLAUDE_PLAN_CHAT?.trim().toLowerCase() === 'true';

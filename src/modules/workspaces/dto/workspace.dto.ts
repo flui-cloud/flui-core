@@ -345,6 +345,9 @@ export class WorkspaceChatDto {
   })
   state: ChatState;
 
+  @ApiProperty({ description: 'Its last turn ended with something wrong.' })
+  failed: boolean;
+
   @ApiProperty()
   updatedAt: string;
 }

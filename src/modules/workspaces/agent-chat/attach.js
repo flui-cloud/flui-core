@@ -4,6 +4,7 @@ const net = require('node:net');
 const path = require('node:path');
 const { readLines } = require('./lines.js');
 const {
+  endedBadly,
   eventsAfter,
   isGone,
   metaOf,
@@ -24,6 +25,7 @@ const out = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
  * there is something to do: reading an old conversation starts nothing.
  */
 function attach(id, afterArg, agent, folder, ...flags) {
+  const since = Date.now();
   let after = Number(afterArg) || 0;
   let link = null;
   let coming = null;
@@ -41,6 +43,9 @@ function attach(id, afterArg, agent, folder, ...flags) {
     }
     out(event);
   };
+
+  const isOff = () =>
+    out({ type: 'state', state: 'off', failed: endedBadly(metaOf(id)) });
 
   const isMissing = () => {
     missing ||= isGone(id) || (!metaOf(id) && (known || !agent));
@@ -71,6 +76,7 @@ function attach(id, afterArg, agent, folder, ...flags) {
         reading = true;
         early.forEach(pass);
         link = socket;
+        socket.write(`${JSON.stringify({ do: 'may', flags, since })}\n`);
         socket.write(`${JSON.stringify({ do: 'look', on: looking })}\n`);
       });
       socket.on('close', () => {
@@ -80,7 +86,7 @@ function attach(id, afterArg, agent, folder, ...flags) {
         link = null;
         catchUp();
         out({ type: 'lost' });
-        out({ type: 'state', state: 'off' });
+        isOff();
         if (isMissing()) out({ type: 'missing' });
       });
     });
@@ -153,7 +159,7 @@ function attach(id, afterArg, agent, folder, ...flags) {
     });
     if (on) await connect().catch(() => catchUp());
     else catchUp();
-    if (!link) out({ type: 'state', state: 'off' });
+    if (!link) isOff();
     out({ type: 'ready' });
     return setInterval(look, LOOK_EVERY_MS);
   };

@@ -55,6 +55,7 @@ describe('What a conversation says', () => {
         agent: 'pi',
         state: 'asking',
         seen: false,
+        failed: true,
         updatedAt: '2026-12-29T01:00:00Z',
       },
       { id: ID, agent: 'bash', state: 'idle' },
@@ -68,6 +69,7 @@ describe('What a conversation says', () => {
         folder: '/work',
         state: 'asking',
         seen: false,
+        failed: true,
         at: '2026-12-29T01:00:00.000Z',
       },
     ]);

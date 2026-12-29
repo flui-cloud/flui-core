@@ -3928,6 +3928,7 @@ const MASK_EXEMPT: string[] = [
   'WorkspaceAgentDto.planInChat', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceAgentDto.version', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceChatDto.agent', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.failed', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceChatDto.folder', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceChatDto.id', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceChatDto.label', // modules/workspaces/dto/workspace.dto.ts

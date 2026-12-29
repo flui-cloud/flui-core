@@ -36,6 +36,8 @@ const LOOK_EVERY_MS = 10_000;
 const ALONE_MS = 5 * 60_000;
 const QUIET_MS = 30 * 60_000;
 const UNANSWERED_MS = 12 * 3_600_000;
+/** One that does not leave by itself is told to after three seconds. */
+const LETS_GO_MS = 5_000;
 const ONE_TAKES = 400 * 1024 * 1024;
 /** Files with which a folder tells an agent what to run. */
 const OWN_SETTINGS = [
@@ -49,6 +51,8 @@ const OWN_SETTINGS = [
   '.vibe',
 ];
 
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
 /** Of something too long, its two ends: what matters may be in either. */
 function bothEnds(text) {
   if (text.length <= ASKED_MAX) return { detail: text };
@@ -61,7 +65,7 @@ function bothEnds(text) {
 }
 
 /** Runs one conversation: the agent on one side, the pages open on the other. */
-function host(id, agent, folder, ...flags) {
+function host(id, agent, folder, ...startedWith) {
   if (!DRIVERS[agent] || !takePlace(id)) process.exit(1);
   // Loaded now: a newer version of Flui may take these files away.
   const { driver: programOf } = DRIVERS[agent]();
@@ -76,6 +80,7 @@ function host(id, agent, folder, ...flags) {
     ...before,
     state: 'idle',
     seen: true,
+    failed: false,
     updatedAt: now(),
   };
   /** Every page open on it, and whether somebody has that page in front of them. */
@@ -94,6 +99,11 @@ function host(id, agent, folder, ...flags) {
   let turn = 0;
   let told = false;
   let trusting = null;
+  /** What Flui lets it do, which may change while this runs. */
+  let may = startedWith.join(' ');
+  let maySince = 0;
+  /** Something went wrong, and nothing was said after it. */
+  let failed = false;
   let lastMoved = Date.now();
   let leaving = false;
 
@@ -116,14 +126,21 @@ function host(id, agent, folder, ...flags) {
     }
     send(said);
   };
+  const stateNow = () => ({
+    type: 'state',
+    state: meta.state,
+    failed: meta.failed,
+  });
   const setState = (state) => {
-    if (meta.state === state) return;
+    const bad = state === 'idle' && failed;
+    if (meta.state === state && meta.failed === bad) return;
     meta.state = state;
+    meta.failed = bad;
     meta.seen = watched();
     meta.updatedAt = now();
     lastMoved = Date.now();
     keep();
-    send({ type: 'state', state });
+    send(stateNow());
   };
 
   const say = {
@@ -143,13 +160,15 @@ function host(id, agent, folder, ...flags) {
     /** The whole message, once written. */
     text: (key, text) => {
       partial.delete(key);
-      if (text?.trim())
+      if (text?.trim()) {
+        failed = false;
         record({ type: 'text', id: key, text: cut(text, TEXT_MAX) });
-      else send({ type: 'text', id: key, text: '' });
+      } else send({ type: 'text', id: key, text: '' });
     },
     isGrowing: (key) => partial.has(key),
     step: (key, fields) => {
       const was = steps.get(key);
+      if (!was) failed = false;
       const step = {
         kind: 'tool',
         title: '',
@@ -195,12 +214,18 @@ function host(id, agent, folder, ...flags) {
       record({ type: 'answered', id: key, choice: null });
       if (!asks.size && meta.state === 'asking') setState('working');
     },
-    note: (text, code) =>
+    note: (text, code) => {
+      if (code) {
+        // What it was writing came before what went wrong.
+        for (const [key, half] of [...partial]) say.text(key, half);
+        failed = true;
+      }
       record({
         type: 'note',
         text: cut(text, 1_000),
         ...(code ? { code } : {}),
-      }),
+      });
+    },
     /** Its turn is over and it waits for somebody. */
     settle: () => {
       for (const [key, text] of [...partial]) say.text(key, text);
@@ -226,8 +251,8 @@ function host(id, agent, folder, ...flags) {
     return {
       folder,
       agent,
-      flui: flags.includes('flui'),
-      plans: flags.includes('plans'),
+      flui: own.may.split(' ').includes('flui'),
+      plans: own.may.split(' ').includes('plans'),
       session: () => meta.session,
       keepSession: heard(say.keepSession),
       grow: about(say.grow),
@@ -246,6 +271,7 @@ function host(id, agent, folder, ...flags) {
       settle: heard(say.settle),
       gone: (why) => {
         alive.delete(own);
+        own.left();
         if (leaving && !alive.size) process.exit(0);
         if (leaving || driver !== own) return;
         driver = null;
@@ -285,12 +311,24 @@ function host(id, agent, folder, ...flags) {
 
   /** One start for whoever needs it, however many times it is wanted meanwhile. */
   const start = () => {
-    if (driver) return driver.ready;
-    const own = { tag: randomUUID().slice(0, 8), starting: true };
+    if (driver?.may === may) return driver.ready;
+    // Started under other rules: the conversation goes on in a new one.
+    const before = driver;
+    before?.program.end();
+    const own = { tag: randomUUID().slice(0, 8), starting: true, may };
+    own.gone = new Promise((resolve) => (own.left = resolve));
     driver = own;
     alive.add(own);
     own.program = programOf(voiceOf(own));
-    own.ready = own.program.start().then(
+    // It may still be writing down the conversation the next one reads.
+    const free = before && Promise.race([before.gone, wait(LETS_GO_MS)]);
+    const goes = async () => {
+      if (free) await free;
+      if (!leaving && driver === own) return own.program.start();
+      alive.delete(own);
+      throw { message: 'It was stopped.' };
+    };
+    own.ready = goes().then(
       () => {
         own.starting = false;
         return own.program;
@@ -307,6 +345,7 @@ function host(id, agent, folder, ...flags) {
   const begin = (message) => {
     const mine = ++turn;
     told = false;
+    failed = false;
     setState('working');
     void (async () => {
       try {
@@ -369,6 +408,12 @@ function host(id, agent, folder, ...flags) {
   };
 
   const taken = {
+    /** From the page opened last: one open for long may know the old rules. */
+    may: ({ flags, since }) => {
+      if (!Array.isArray(flags) || !(since >= maySince)) return;
+      maySince = since;
+      may = flags.join(' ');
+    },
     say: ({ id: key, text }) => {
       if (typeof text !== 'string' || !text.trim() || heard.has(key)) return;
       heard.add(key);
@@ -396,6 +441,7 @@ function host(id, agent, folder, ...flags) {
     stop: () => {
       if (meta.state === 'idle') return;
       dropQueue();
+      failed = false;
       const trust = asks.get(trusting);
       if (trust) {
         say.withdraw(trusting);
@@ -457,6 +503,7 @@ function host(id, agent, folder, ...flags) {
   process.on('SIGHUP', () => undefined);
   process.on('uncaughtException', (error) => {
     say.note(cut(String(error?.message ?? error), 500), 'broken');
+    setState('idle');
     leave();
   });
 
@@ -471,7 +518,7 @@ function host(id, agent, folder, ...flags) {
         lastMoved = meta.state === 'idle' ? Date.now() : lastMoved;
         look();
       });
-      page.write(`${JSON.stringify({ type: 'state', state: meta.state })}\n`);
+      page.write(`${JSON.stringify(stateNow())}\n`);
       for (const [key, text] of partial) {
         page.write(
           `${JSON.stringify({ type: 'grow', id: key, text, whole: true })}\n`,

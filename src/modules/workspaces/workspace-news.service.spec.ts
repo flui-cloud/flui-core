@@ -47,6 +47,18 @@ describe('What the owner of a Workspace hears about a conversation', () => {
     expect(await told([], [chat('working', false)])).toEqual([]);
   });
 
+  it('is that it did not finish, when something went wrong', async () => {
+    const [note] = await told(
+      [],
+      [{ ...(chat('idle', false) as object), failed: true }],
+    );
+    expect(note).toMatchObject({
+      state: 'done',
+      tone: 'warning',
+      title: 'Claude Code did not finish',
+    });
+  });
+
   it('is taken back once it waits no more', async () => {
     const [note] = await told([chat('asking', false)], []);
     expect(note).toMatchObject({
