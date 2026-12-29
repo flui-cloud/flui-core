@@ -1,3 +1,4 @@
+import { BUILD_CANCELLED } from '../build-cancelled';
 import {
   Injectable,
   Logger,
@@ -537,7 +538,7 @@ export class AppBuildService {
       await this.operationRepository.update(build.operationId, {
         status: OperationStatus.FAILED,
         completedAt: new Date(),
-        errorMessage: 'Build cancelled by user',
+        errorMessage: BUILD_CANCELLED,
       });
     }
 

@@ -127,6 +127,42 @@ describe('AlertRoutingService — the bell', () => {
     expect(ring.mock.calls[0][1].needs).toBeNull();
   });
 
+  it('rings for the traffic of an application, as serious as it is to its owner', async () => {
+    const { service, ring } = build();
+    const shop = { applicationId: 'a1', clusterId: 'c1', severity: 'warning' };
+    for (const alertname of [
+      'FluiAppTrafficPeak',
+      'FluiAppErrorsSudden',
+      'FluiAppRestarting',
+    ]) {
+      await service.deliver('fired', event({ ...shop, alertname }), {
+        ownerUserId: 'owner-1',
+      });
+    }
+    const told = ring.mock.calls.map(([, news]) => [news.severity, news.rings]);
+    expect(told).toEqual([
+      ['info', 'problem'],
+      ['critical', 'problem'],
+      ['warning', undefined],
+    ]);
+  });
+
+  it('joins what a whole cluster says of one fault, never what single applications say', async () => {
+    const { service, ring } = build();
+    await service.deliver('fired', event({ clusterId: 'c1' }), {
+      ownerUserId: 'owner-1',
+    });
+    await service.deliver(
+      'fired',
+      event({ clusterId: 'c1', applicationId: 'a1' }),
+      { ownerUserId: 'owner-1' },
+    );
+    expect(ring.mock.calls.map(([, news]) => news.foldKey)).toEqual([
+      'alert:FluiNodeDown:c1',
+      null,
+    ]);
+  });
+
   it('does not repeat what was wrong once it is over', async () => {
     const { service, ring } = build();
     await service.deliver('resolved', event(), { ownerUserId: 'owner-1' });

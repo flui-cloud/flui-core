@@ -16,6 +16,10 @@ export interface TrafficWatchConfig {
   /** Server errors as a share of requests in ten minutes, once there are enough requests. */
   edgeErrorPercent: number;
   edgeErrorMinRequests: number;
+  /** One application: server errors as a share of its requests in five minutes. */
+  appErrorPercent: number;
+  /** One application: 95% of its requests take less than this many seconds. */
+  appSlowSeconds: number;
 }
 
 const positive = (raw: string | undefined, fallback: number): number => {
@@ -45,6 +49,8 @@ export function trafficWatchConfigFrom(
       get('FLUI_ALERT_EDGE_ERROR_MIN_REQUESTS'),
       100,
     ),
+    appErrorPercent: positive(get('FLUI_ALERT_APP_ERROR_PERCENT'), 10),
+    appSlowSeconds: positive(get('FLUI_ALERT_APP_SLOW_SECONDS'), 1),
   };
 }
 

@@ -76,6 +76,16 @@ const SANDBOX_ALLOW_ACCOUNT: SandboxAllowRule[] = [
     why: 'Be told on your own browser what is new in your Inbox.',
   },
   {
+    verbs: ['GET'],
+    pattern: '/account/notifications/choices',
+    why: 'See which of your own applications and projects you chose to hear about.',
+  },
+  {
+    verbs: ['GET', 'PUT', 'DELETE'],
+    pattern: '/account/notifications/choices/:about/:id',
+    why: 'Choose what your own devices tell you about one of them.',
+  },
+  {
     verbs: ['POST'],
     pattern: '/account/notifications/test',
     why: 'Send one notification to your own browser.',

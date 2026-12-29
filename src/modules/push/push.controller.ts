@@ -7,6 +7,7 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  ParseEnumPipe,
   ParseUUIDPipe,
   Post,
   Put,
@@ -18,6 +19,7 @@ import {
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiParam,
   ApiTags,
 } from '@nestjs/swagger';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
@@ -26,17 +28,33 @@ import {
   RequestWithWebSession,
   currentSession,
 } from '../auth/web-session/web-session.middleware';
-import { PushStateDto, PushTestDto, TurnOnPushDto } from './dto/push.dto';
+import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import {
+  ChooseNotificationsDto,
+  NOTIFY_ABOUT,
+  NotificationAboutDto,
+  NotificationChoiceDto,
+  NotifyAbout,
+  PushStateDto,
+  PushTestDto,
+  TurnOnPushDto,
+} from './dto/push.dto';
+import { NotificationChoicesService } from './notification-choices.service';
 import { PushService } from './push.service';
 
 export const PUSH_NEEDS_SIGN_IN_CODE = 'PUSH_NEEDS_SIGN_IN';
+
+const ABOUT = { application: 'application', project: 'project' } as const;
 
 /** Notifications on the caller's own browsers. Always the caller's own; never an agent's to read or change. */
 @ApiTags('account')
 @ApiBearerAuth()
 @Controller('account/notifications')
 export class PushController {
-  constructor(private readonly push: PushService) {}
+  constructor(
+    private readonly push: PushService,
+    private readonly choices: NotificationChoicesService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Whether this browser is told what is new' })
@@ -51,6 +69,7 @@ export class PushController {
       browser: sessionId,
       on: !!device,
       everything: device?.everything ?? false,
+      names: device?.names ?? true,
     };
   }
 
@@ -65,7 +84,7 @@ export class PushController {
     await this.push.turnOn(
       { userId: personOf(req), sessionId: browserOf(req) },
       dto,
-      dto.everything,
+      dto,
     );
   }
 
@@ -75,6 +94,67 @@ export class PushController {
   @ApiNoContentResponse()
   async turnOff(@Req() req: RequestWithWebSession): Promise<void> {
     await this.push.turnOff(personOf(req), browserOf(req));
+  }
+
+  @Get('choices')
+  @ApiOperation({
+    summary: 'The applications and projects you chose what to hear about',
+  })
+  @ApiOkResponse({ type: [NotificationChoiceDto] })
+  chosen(@Req() req: RequestWithWebSession): Promise<NotificationChoiceDto[]> {
+    return this.choices.list(personOf(req));
+  }
+
+  @Get('choices/:about/:id')
+  @ApiOperation({
+    summary:
+      'What you chose about an application and about its project, or about one project',
+  })
+  @ApiParam({ name: 'about', enum: NOTIFY_ABOUT })
+  @ApiOkResponse({ type: [NotificationAboutDto] })
+  async chosenAbout(
+    @Req() req: RequestWithWebSession,
+    @Param('about', new ParseEnumPipe(ABOUT)) about: NotifyAbout,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<NotificationAboutDto[]> {
+    personOf(req);
+    return this.choices.about(req.user as AuthenticatedUser, about, id);
+  }
+
+  @Put('choices/:about/:id')
+  @HttpCode(204)
+  @ApiOperation({
+    summary:
+      'What to be told about one application, or everything in one project. The Inbox keeps it all.',
+  })
+  @ApiParam({ name: 'about', enum: NOTIFY_ABOUT })
+  @ApiNoContentResponse()
+  async choose(
+    @Req() req: RequestWithWebSession,
+    @Param('about', new ParseEnumPipe(ABOUT)) about: NotifyAbout,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ChooseNotificationsDto,
+  ): Promise<void> {
+    personOf(req);
+    await this.choices.choose(
+      req.user as AuthenticatedUser,
+      about,
+      id,
+      dto.level,
+    );
+  }
+
+  @Delete('choices/:about/:id')
+  @HttpCode(204)
+  @ApiOperation({ summary: 'Back to what each of your devices does' })
+  @ApiParam({ name: 'about', enum: NOTIFY_ABOUT })
+  @ApiNoContentResponse()
+  async forget(
+    @Req() req: RequestWithWebSession,
+    @Param('about', new ParseEnumPipe(ABOUT)) about: NotifyAbout,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<void> {
+    await this.choices.forget(personOf(req), about, id);
   }
 
   @Delete(':sessionId')

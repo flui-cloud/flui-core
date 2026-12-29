@@ -20,6 +20,10 @@ import {
   permissionsToHear,
 } from './alert-audience.service';
 import { AlertMailService } from './alert-mail.service';
+import {
+  APP_TRAFFIC_ALERTS,
+  APP_TRAFFIC_TOLD_AS,
+} from './app-traffic-watch.core';
 import { alertInWords } from '../utils/alert-words';
 import { alertDashboardLink, alertDashboardPath } from './alert-mail.template';
 import { meetsFloor, signAlertWebhook } from './alert-routing.util';
@@ -156,11 +160,17 @@ export class AlertRoutingService {
         id: event.id,
         kind,
         title: headline,
-        severity: event.severity,
+        severity: APP_TRAFFIC_TOLD_AS[event.alertname] ?? event.severity,
         summary: kind === 'resolved' ? null : more,
         link: event.applicationId || page === '/' ? undefined : page,
         applicationId: event.applicationId ?? null,
         applicationSlug: event.applicationSlug ?? null,
+        clusterId: event.clusterId ?? null,
+        rings: APP_TRAFFIC_ALERTS.has(event.alertname) ? 'problem' : undefined,
+        foldKey:
+          !event.applicationId && event.clusterId
+            ? `alert:${event.alertname}:${event.clusterId}`
+            : null,
         startsAt: event.startsAt,
         needs: ownerUserId ? null : permissionsToHear(event.alertname),
       });

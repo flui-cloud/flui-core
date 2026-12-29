@@ -14,24 +14,42 @@ const item = (over: object = {}) =>
   }) as unknown as Parameters<typeof pushFor>[0];
 
 describe('what a phone is told', () => {
-  it('is only what sort of thing it is, and which item to open', () => {
+  it('is what it is about and which item to open, never what is written under it', () => {
     expect(pushFor(item(), now)).toEqual({
-      message: { v: 1, about: 'request', id: 'item-1' },
+      message: {
+        v: 1,
+        about: 'request',
+        id: 'item-1',
+        title: 'Restart checkout-api',
+      },
+      ring: 'answer',
       ttlSeconds: 90,
       urgent: true,
     });
   });
 
   it.each([
-    ['attention', 'attention'],
-    ['failed', 'attention'],
-    ['done', 'news'],
-    ['closed', 'news'],
-    ['info', 'news'],
-  ])('%s is told as %s, without hurry', (state, about) => {
-    const push = pushFor(item({ state, openUntil: null }), now);
+    ['failed', 'error', 'attention'],
+    ['attention', 'error', 'attention'],
+    ['attention', 'warning', 'news'],
+    ['done', 'success', 'news'],
+    ['info', 'info', 'news'],
+  ])('%s, %s, is told as %s, without hurry', (state, tone, about) => {
+    const push = pushFor(item({ state, tone, openUntil: null }), now);
     expect(push?.message.about).toBe(about);
     expect(push?.urgent).toBe(false);
+  });
+
+  it('is what its source said it is worth, over the state', () => {
+    const slow = { state: 'attention', tone: 'warning', rings: 'problem' };
+    expect(pushFor(item(slow), now)?.message.about).toBe('attention');
+    const byKey = { state: 'failed', tone: 'error', rings: 'none' };
+    expect(pushFor(item(byKey), now)).toBeNull();
+  });
+
+  it('keeps a long title short enough for a locked screen', () => {
+    const push = pushFor(item({ title: 'a'.repeat(200) }), now);
+    expect(push?.message.title).toHaveLength(120);
   });
 
   it.each([

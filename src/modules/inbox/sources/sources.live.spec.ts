@@ -162,13 +162,19 @@ live('where the Inbox gets its news, on Postgres', () => {
         user: bob,
         command: null,
         error: 'image not found: https://u:hunter2@reg.example/x',
+        actor: null,
+        began: 120,
+        ended: 0,
+        policy: undefined as string | undefined,
+        on: app as string | null,
         ...over,
       };
       await db.query(
         `INSERT INTO infrastructure_operations
            (id, "operationType", status, "userId", "commandId", "errorMessage", metadata,
-            "resourceType", "resourceId", "createdAt", "completedAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'application', $8, now() - interval '2 minutes', now())`,
+            "resourceType", "resourceId", "createdAt", "completedAt", "actorKind")
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'application', $8,
+                 now() - $9::int * interval '1 second', now() - $10::int * interval '1 second', $11)`,
         [
           o.id,
           o.type,
@@ -176,8 +182,15 @@ live('where the Inbox gets its news, on Postgres', () => {
           o.user,
           o.command,
           o.error,
-          JSON.stringify({ applicationId: app, clusterId: cluster }),
-          app,
+          JSON.stringify({
+            applicationId: o.on ?? undefined,
+            clusterId: cluster,
+            policyId: o.policy,
+          }),
+          o.on,
+          o.began,
+          o.ended,
+          o.actor,
         ],
       );
       return o.id;
@@ -217,6 +230,104 @@ live('where the Inbox gets its news, on Postgres', () => {
       expect((await itemsOf(bob)).map((i) => i.title)).toEqual([
         'shop: deploy finished',
       ]);
+    });
+
+    it('rings for what a person set off or Flui did alone, never for what a key ran', async () => {
+      const worth = async (id: string, who = bob) =>
+        (await itemsOf(who)).find((i) => i.topicKey === `operation:${id}`);
+      const byPerson = await run({ actor: 'user' });
+      const atOnce = await run({ actor: 'user', began: 20 });
+      const byKey = await run({ actor: 'key', began: 300 });
+      await sweep();
+      expect(await worth(byPerson)).toMatchObject({ rings: 'problem' });
+      expect(await worth(atOnce)).toMatchObject({ rings: 'minor' });
+      expect(await worth(byKey)).toMatchObject({ rings: 'none' });
+      expect(await worth(byKey, ada)).toMatchObject({ rings: 'problem' });
+    });
+
+    it('takes a step for part of the work that was going on when it began', async () => {
+      const root = await run({ actor: 'key', type: 'run_restore_job' });
+      const step = await run({ began: 100, ended: 5 });
+      const alone = await run({
+        user: ada,
+        type: 'run_backup_job',
+        began: 100,
+      });
+      await sweep();
+      const all = [...(await itemsOf(bob)), ...(await itemsOf(ada))];
+      const of = (id: string) =>
+        all.find((i) => i.topicKey === `operation:${id}`);
+      expect(of(step)).toMatchObject({
+        rings: 'none',
+        foldKey: `work:${root}`,
+      });
+      expect(of(alone)).toMatchObject({
+        rings: 'problem',
+        foldKey: `work:${alone}`,
+      });
+    });
+
+    it('rings the first time something fails by itself, not every night', async () => {
+      const backup = { user: ada, type: 'run_backup_job' };
+      await run({ ...backup, status: 'COMPLETED', began: 900, ended: 890 });
+      const first = await run({ ...backup, began: 600, ended: 590 });
+      await sweep();
+      const second = await run({ ...backup, began: 300, ended: 290 });
+      await sweep();
+      const third = await run({ ...backup, began: 200, ended: 190 });
+      await sweep();
+      await run({ ...backup, status: 'COMPLETED', began: 150, ended: 140 });
+      const again = await run({ ...backup, began: 100, ended: 90 });
+      await sweep();
+      const items = await itemsOf(ada);
+      const of = (id: string) =>
+        items.find((i) => i.topicKey === `operation:${id}`);
+      expect(of(first)?.rings).toBe('problem');
+      expect(of(second)?.rings).toBe('minor');
+      expect(of(third)?.rings).toBe('minor');
+      expect(of(again)?.rings).toBe('problem');
+    });
+
+    it('never takes the backups of one plan for those of another', async () => {
+      const backup = { user: ada, type: 'run_backup_job', on: null };
+      const one = await run({ ...backup, policy: 'one', began: 600 });
+      await sweep();
+      const other = await run({ ...backup, policy: 'other', began: 300 });
+      const same = await run({ ...backup, policy: 'one', began: 200 });
+      await sweep();
+      const items = await itemsOf(ada);
+      const of = (id: string) =>
+        items.find((i) => i.topicKey === `operation:${id}`)?.rings;
+      expect([of(one), of(other), of(same)]).toEqual([
+        'problem',
+        'problem',
+        'minor',
+      ]);
+    });
+
+    it('rings for a failure when the one before was not told', async () => {
+      await run({ user: ada, actor: 'key', began: 600, ended: 590 });
+      await sweep();
+      const next = await run({ user: ada, began: 300 });
+      await sweep();
+      expect(
+        (await itemsOf(ada)).find((i) => i.topicKey === `operation:${next}`)
+          ?.rings,
+      ).toBe('problem');
+    });
+
+    it('never takes what Flui starts by the clock for part of what a key is doing', async () => {
+      await run({ user: ada, actor: 'key', status: 'COMPLETED', began: 300 });
+      const nightly = await run({
+        user: ada,
+        type: 'run_backup_job',
+        began: 100,
+        policy: 'one',
+      });
+      await sweep();
+      expect(
+        (await itemsOf(ada)).find((i) => i.topicKey === `operation:${nightly}`),
+      ).toMatchObject({ rings: 'problem', foldKey: `work:${nightly}` });
     });
 
     it('keeps one item for a crash that repeats, until it is over', async () => {

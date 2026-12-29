@@ -476,6 +476,7 @@ describe('destructive routes the ceiling cannot see', () => {
     // agent credential is refused.
     'DELETE /account/notifications',
     'DELETE /account/notifications/:sessionId',
+    'DELETE /account/notifications/choices/:about/:id',
     // One's own chats with the assistant, matched on the caller's own userId;
     // an agent credential is refused.
     'DELETE /assistant/v1/conversations',

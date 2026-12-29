@@ -1,5 +1,15 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsString, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
+import { NOTIFY_LEVELS, NotifyLevel } from '../notification-choice.entity';
+
+export const NOTIFY_ABOUT = ['application', 'project'] as const;
+export type NotifyAbout = (typeof NOTIFY_ABOUT)[number];
 
 export class PushStateDto {
   @ApiProperty({
@@ -20,6 +30,11 @@ export class PushStateDto {
       'Finished work too, not only what waits for an answer or went wrong.',
   })
   everything: boolean;
+  @ApiProperty({
+    description:
+      'Notifications name what they are about, on the locked screen too. When false they only say that there is something.',
+  })
+  names: boolean;
 }
 
 export class TurnOnPushDto {
@@ -31,6 +46,38 @@ export class TurnOnPushDto {
   @ApiProperty() @IsString() @MaxLength(200) p256dh: string;
   @ApiProperty() @IsString() @MaxLength(100) auth: string;
   @ApiProperty() @IsBoolean() everything: boolean;
+  @ApiPropertyOptional({ description: 'Left out, it stays as it is.' })
+  @IsOptional()
+  @IsBoolean()
+  names?: boolean;
+}
+
+export class NotificationChoiceDto {
+  @ApiProperty({ enum: NOTIFY_ABOUT }) about: NotifyAbout;
+  @ApiProperty() id: string;
+  @ApiProperty() name: string;
+  @ApiProperty({ enum: NOTIFY_LEVELS }) level: NotifyLevel;
+}
+
+export class NotificationAboutDto {
+  @ApiProperty({ enum: NOTIFY_ABOUT }) about: NotifyAbout;
+  @ApiProperty() id: string;
+  @ApiProperty() name: string;
+  @ApiPropertyOptional({
+    enum: NOTIFY_LEVELS,
+    description: 'Missing when nothing was chosen.',
+  })
+  level?: NotifyLevel;
+}
+
+export class ChooseNotificationsDto {
+  @ApiProperty({
+    enum: NOTIFY_LEVELS,
+    description:
+      'all: finished work too. important: what waits for you or went wrong. nothing: only the Inbox.',
+  })
+  @IsIn(NOTIFY_LEVELS)
+  level: NotifyLevel;
 }
 
 export class PushTestDto {

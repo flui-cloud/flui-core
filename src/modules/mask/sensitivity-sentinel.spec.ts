@@ -2059,6 +2059,7 @@ const MASK_EXEMPT: string[] = [
   'AccessRequestScopeDto.kind', // modules/iam/dto/access-request.dto.ts
   'AccessRequestScopeDto.id', // modules/iam/dto/access-request.dto.ts
   'AccessRequestScopeDto.slug', // modules/iam/dto/access-request.dto.ts
+  'ChooseNotificationsDto.level', // modules/push/dto/push.dto.ts
   'CreateAccessRequestDto.scope', // modules/iam/dto/access-request.dto.ts
   'CreateAccessRequestDto.reason', // modules/iam/dto/access-request.dto.ts
   'CreateAccessRequestDto.durationMinutes', // modules/iam/dto/access-request.dto.ts
@@ -2159,6 +2160,7 @@ const MASK_EXEMPT: string[] = [
   'PushStateDto.available', // modules/push/dto/push.dto.ts
   'PushStateDto.browser', // modules/push/dto/push.dto.ts
   'PushStateDto.everything', // modules/push/dto/push.dto.ts
+  'PushStateDto.names', // modules/push/dto/push.dto.ts
   'PushStateDto.on', // modules/push/dto/push.dto.ts
   'PushStateDto.publicKey', // modules/push/dto/push.dto.ts
   'PushTestDto.sent', // modules/push/dto/push.dto.ts
@@ -3458,6 +3460,14 @@ const MASK_EXEMPT: string[] = [
   'NextPurchaseDto.reason', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'NextPurchaseDto.region', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'NextPurchaseDto.server', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'NotificationAboutDto.about', // modules/push/dto/push.dto.ts
+  'NotificationAboutDto.id', // modules/push/dto/push.dto.ts
+  'NotificationAboutDto.level', // modules/push/dto/push.dto.ts
+  'NotificationAboutDto.name', // modules/push/dto/push.dto.ts
+  'NotificationChoiceDto.about', // modules/push/dto/push.dto.ts
+  'NotificationChoiceDto.id', // modules/push/dto/push.dto.ts
+  'NotificationChoiceDto.level', // modules/push/dto/push.dto.ts
+  'NotificationChoiceDto.name', // modules/push/dto/push.dto.ts
   'SandboxSpaceAddressDto.host', // modules/sandbox/dto/sandbox-wake.dto.ts
   'SandboxSpaceStateDto.state', // modules/sandbox/dto/sandbox-wake.dto.ts
   'ScalingGroupResponseDto.settleSeconds', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
@@ -3782,6 +3792,7 @@ const MASK_EXEMPT: string[] = [
   'TriggerStandaloneBuildDto.buildClusterId', // modules/app-builds/dto/trigger-standalone-build.dto.ts
   'TriggerStandaloneBuildDto.gitUrl', // modules/app-builds/dto/trigger-standalone-build.dto.ts
   'TriggerStandaloneBuildDto.targetClusterId', // modules/app-builds/dto/trigger-standalone-build.dto.ts
+  'TurnOnPushDto.names', // modules/push/dto/push.dto.ts
   'UnschedulablePodsDto.count', // modules/infrastructure/clusters/dto/autoscale-status.dto.ts
   'UnschedulablePodsDto.largestRequest', // modules/infrastructure/clusters/dto/autoscale-status.dto.ts
   'UnschedulablePodsDto.message', // modules/infrastructure/clusters/dto/autoscale-status.dto.ts

@@ -7,6 +7,7 @@ import { WorkspaceProjectEntity } from '../modules/workspaces/entities/workspace
 import { WorkspaceUseEntity } from '../modules/workspaces/entities/workspace-use.entity';
 import { OperatorRunEntity } from '../modules/operators/entities/operator-run.entity';
 import { OperatorEntity } from '../modules/operators/entities/operator.entity';
+import { NotificationChoiceEntity } from '../modules/push/notification-choice.entity';
 import { PushDeviceEntity } from '../modules/push/push-device.entity';
 import { AssistantConversationEntity } from '../modules/assistant/entities/assistant-conversation.entity';
 import {
@@ -230,6 +231,7 @@ export const entities = [
   AssistantConversationEntity,
   InboxItemEntity,
   PushDeviceEntity,
+  NotificationChoiceEntity,
   OperatorEntity,
   OperatorRunEntity,
   WorkspaceCopyEntity,

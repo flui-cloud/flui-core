@@ -48,6 +48,24 @@ export const BODY_MAX = 280;
 export const INBOX_KEPT_DAYS = 90;
 export const INBOX_MAX_PER_PERSON = 500;
 
+/**
+ * What an item is worth on a phone. `answer`: somebody waits for the person.
+ * `problem`: something broke, or is about to. `minor`: only for who asked to
+ * hear everything. `none`: never, it is in the Inbox and that is enough.
+ */
+export type InboxRing = 'answer' | 'problem' | 'minor' | 'none';
+
+export function ringOf(
+  note: Pick<InboxNote, 'state' | 'tone' | 'rings'>,
+): InboxRing {
+  if (note.rings) return note.rings;
+  if (note.state === INBOX_STATE.WAITING) return 'answer';
+  if (note.state === INBOX_STATE.RUNNING) return 'none';
+  const wrong =
+    note.state === INBOX_STATE.FAILED || note.state === INBOX_STATE.ATTENTION;
+  return wrong && note.tone === 'error' ? 'problem' : 'minor';
+}
+
 /** What a source tells one person. `round` is when the episode began. */
 export interface InboxNote {
   recipientUserId: string;
@@ -74,6 +92,10 @@ export interface InboxNote {
   quiet?: boolean;
   /** True when the same state again is no news: a job that fails every night is told once. */
   quietIfSame?: boolean;
+  /** Left out, the state and the tone decide. */
+  rings?: InboxRing;
+  /** What failed underneath, when one fault is told in several places. */
+  foldKey?: string | null;
   /** Change an item that is there, never start one. */
   onlyIfThere?: boolean;
 }

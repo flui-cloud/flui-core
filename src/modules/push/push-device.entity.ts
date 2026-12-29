@@ -33,6 +33,10 @@ export class PushDeviceEntity {
   @Column({ type: 'boolean', default: false })
   everything: boolean;
 
+  /** What it is about shows on the screen, locked or not; false says only that there is something. */
+  @Column({ type: 'boolean', default: true })
+  names: boolean;
+
   /**
    * The address stopped working. The person still wants to be told, so the page
    * registers a new one the next time it opens.

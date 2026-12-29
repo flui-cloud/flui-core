@@ -21,6 +21,7 @@ import {
   TITLE_MAX,
   oneLine,
   ownPath,
+  ringOf,
   shownState,
   uuidOrNull,
 } from './inbox.core';
@@ -48,13 +49,14 @@ const PUT = `
   INSERT INTO "inbox_items" (
     "recipientUserId", "topicKey", "kind", "state", "stage", "round",
     "openUntil", "tone", "title", "body", "link", "linkLabel",
-    "applicationId", "projectId", "clusterId", "needs", "readAt", "changedAt"
+    "applicationId", "projectId", "clusterId", "needs", "readAt", "changedAt",
+    "rings", "foldKey"
   )
   SELECT u."id", $2::varchar, $3::varchar, $4::varchar, $5::smallint,
          $6::timestamptz, $7::timestamptz, $8::varchar, $9::varchar,
          $10::varchar, $11::varchar, $12::varchar, $13::uuid, $14::uuid,
          $15::uuid, $16::jsonb, CASE WHEN $17::boolean THEN now() END,
-         ${AT}
+         ${AT}, $21::varchar, $22::varchar
     FROM "users" u
    WHERE u."id" = $1::uuid
      AND (NOT $18::boolean OR EXISTS (
@@ -69,6 +71,7 @@ const PUT = `
     "applicationId" = EXCLUDED."applicationId",
     "projectId" = EXCLUDED."projectId", "clusterId" = EXCLUDED."clusterId",
     "needs" = EXCLUDED."needs",
+    "rings" = EXCLUDED."rings", "foldKey" = EXCLUDED."foldKey",
     "changedAt" = CASE WHEN ${KNOWN} THEN "inbox_items"."changedAt" ELSE ${AT} END,
     "readAt" = CASE WHEN ${KNOWN} THEN "inbox_items"."readAt" END,
     "archivedAt" = CASE WHEN ${KNOWN} THEN "inbox_items"."archivedAt" END,
@@ -132,6 +135,8 @@ export class InboxService {
           note.onlyIfThere ?? false,
           note.quietIfSame ?? false,
           note.at ?? null,
+          ringOf(note),
+          note.foldKey?.slice(0, 200) ?? null,
         ],
       );
       const written = rows[0];

@@ -42,10 +42,20 @@ export interface SignedInBrowser {
   notifications: boolean;
 }
 
+export const NOTIFY_LEVELS = ['all', 'important', 'nothing'] as const;
+export type NotifyLevel = (typeof NOTIFY_LEVELS)[number];
+
+export interface NotificationChoice {
+  about: 'application' | 'project';
+  id: string;
+  name: string;
+  level: NotifyLevel;
+}
+
 /**
  * The caller's own account; no call names a user, the API reads it from the
- * key. A key reads it, changes the name, signs browsers out and stops their
- * notifications, nothing more.
+ * key. A key reads it, changes the name, signs browsers out, stops their
+ * notifications and chooses what they are about, nothing more.
  */
 export class AccountClient {
   constructor(private readonly api: ApiClient) {}
@@ -78,6 +88,21 @@ export class AccountClient {
 
   notificationsOff(id: string): Promise<void> {
     return this.api.delete(`/account/notifications/${encodeURIComponent(id)}`);
+  }
+
+  notificationChoices(): Promise<NotificationChoice[]> {
+    return this.api.get('/account/notifications/choices');
+  }
+
+  chooseNotifications(
+    about: NotificationChoice['about'],
+    id: string,
+    level: NotifyLevel | 'default',
+  ): Promise<void> {
+    const path = `/account/notifications/choices/${about}/${encodeURIComponent(id)}`;
+    return level === 'default'
+      ? this.api.delete(path)
+      : this.api.put(path, { level });
   }
 
   /** One browser, or every one of them. */
