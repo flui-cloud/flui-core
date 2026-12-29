@@ -21,6 +21,7 @@ import { LAST_BACKUP_NOT_POSSIBLE_CODE, stackConflict } from '../stack-errors';
 import {
   LastBackupAsked,
   LeavesAwake,
+  isLastBackupBegun,
   isLeftAsleep,
   isToldToGo,
   sleepsPastItsEnd,
@@ -195,10 +196,7 @@ function whoseBackup(
   }
   if (!isPreviewKey(instance.originKey)) return null;
   if (previews?.lastBackup) return { by: previews.by ?? '' };
-  const isBegun =
-    !!instance.asleep?.forLastBackup ||
-    (!!leaves && Date.parse(leaves.at) >= since.getTime());
-  if (!isBegun) return null;
+  if (!isLastBackupBegun(instance, since)) return null;
   return leaves ? inNameOf(leaves) : { by: previews?.by ?? '' };
 }
 

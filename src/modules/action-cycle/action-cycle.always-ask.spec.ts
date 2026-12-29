@@ -41,6 +41,7 @@ function service(opts: {
     ],
     dependsOnWhatIsThere: () => true,
     holdsRealData: async () => world.realData,
+    asksAPerson: async () => false,
     told: async (_action: string, _binding: unknown, body: unknown) => body,
     assertDataSaid: async (): Promise<void> => undefined,
   };

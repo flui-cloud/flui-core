@@ -1,7 +1,7 @@
 import { targetIn, whereIt } from './copy-target.core';
 import type { SentenceClause } from './action-cycle.core';
 
-/** One short line a person reads before answering. `risk`: something is lost, opened, copied or spent. */
+/** One short line a person reads before answering. `risk`: something is lost, opened, copied or run that would not be otherwise. */
 export interface ActionRisk {
   code: string;
   message: string;
@@ -44,6 +44,21 @@ export const note = (code: string, message: string): ActionRisk => ({
   message,
   level: 'note',
 });
+
+const ELSEWHERE = 'goes_elsewhere';
+const DELETES: ReadonlySet<string> = new Set([
+  'data_deleted',
+  'instances_deleted',
+]);
+
+/** What is lost for good, then where it goes, then the rest, and the notes at the end. */
+const RANKS: ReadonlyArray<(r: ActionRisk) => boolean> = [
+  ({ level, code }) => level === 'risk' && DELETES.has(code),
+  ({ code }) => code === ELSEWHERE,
+  ({ level }) => level === 'risk',
+  () => true,
+];
+const rankOf = (r: ActionRisk): number => RANKS.findIndex((is) => is(r));
 
 /** A clause that throws had nothing to say. */
 export function saidBy(
@@ -90,16 +105,13 @@ export function toldOf(
   const declared = risksIn(risksOf, body, taken);
   const all = declared && [
     ...(destination?.sameAsOriginal === false
-      ? [risk('goes_elsewhere', `${whereIt(body)}, not where the original is.`)]
+      ? [risk(ELSEWHERE, `${whereIt(body)}, not where the original is.`)]
       : []),
     ...declared,
   ];
   return {
     clause: saidBy(clause, body),
-    risks: all && [
-      ...all.filter((r) => r.level === 'risk'),
-      ...all.filter((r) => r.level === 'note'),
-    ],
+    risks: all?.sort((a, b) => rankOf(a) - rankOf(b)),
     destination,
   };
 }

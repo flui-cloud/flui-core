@@ -116,7 +116,7 @@ export class StackClonesController {
     clause: cloneClause,
     everyTime: { asks: () => true },
     consequence:
-      'New applications start and stay, without data and with new passwords, and use room on the cluster from now on. The original does not change.',
+      'New applications start and stay, without data and with new passwords, and use room on the cluster from now on. The original does not change, but for the data of what both of them use.',
   })
   @ApiOperation({
     summary: 'Make a permanent copy of a stack',

@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -37,6 +38,7 @@ import {
   readCopy,
 } from './copy-target.reader';
 import { openedToAnybody } from './opened-to-anybody.reader';
+import { DEPENDS_ON_STATE, StackStateReader } from './stack-state.reader';
 
 const DELETES_APPLICATION = 'DELETE /applications/:id';
 const REMOVES_APPLICATION = 'DELETE /applications/:id/install';
@@ -108,7 +110,10 @@ interface InstallRow {
 export class ActionSubjectNames {
   private readonly logger = new Logger(ActionSubjectNames.name);
 
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    private readonly db: DataSource,
+    @Optional() private readonly states?: StackStateReader,
+  ) {}
 
   async label(
     action: string,
@@ -188,9 +193,11 @@ export class ActionSubjectNames {
     if (!CHECKED_AGAIN.has(action)) return [];
     const taken = await this.alsoTaken(action, binding, body);
     const holds = await this.holdsRealData(action, binding, body);
+    const state = await this.states?.of(action, binding, body);
     return [
       ...taken.map(({ id }) => id).sort(byCodeUnit),
       ...(holds ? ['real data'] : []),
+      ...(state ? [state] : []),
     ];
   }
 
@@ -378,6 +385,15 @@ export class ActionSubjectNames {
     }
   }
 
+  /** Whether what is there makes this more than an "always" covers. */
+  async asksAPerson(
+    action: string,
+    binding: ActionBinding | undefined,
+    body: unknown,
+  ): Promise<boolean> {
+    return !!(await this.states?.asksAPerson(action, binding, body));
+  }
+
   private async nameOf(
     action: string,
     param: string,
@@ -480,6 +496,7 @@ const CHECKED_AGAIN: ReadonlySet<string> = new Set([
   COPIES_DATA_AGAIN,
   ...GOES_ON,
   ...OPENS,
+  ...DEPENDS_ON_STATE,
 ]);
 
 const choicesIn = (

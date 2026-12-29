@@ -1,4 +1,5 @@
 import type { DataSource } from 'typeorm';
+import type { StackInstanceEntity } from '../stacks/entities/stack-instance.entity';
 import { previewKey } from '../stacks/previews/stack-previews.core';
 import type { ActionBinding } from './action-cycle.core';
 import type { CopyTarget } from './copy-target.core';
@@ -15,6 +16,8 @@ export const MAKES_INSTANCE =
   'POST /projects/:projectId/stacks/:stackId/instances';
 export const SETS_PREVIEWS =
   'PUT /projects/:projectId/stacks/:stackId/previews';
+export const SETS_DEFAULTS =
+  'PUT /projects/:projectId/stacks/:stackId/instance-defaults';
 const REPLACES_DATA =
   'POST /projects/:projectId/stack-instances/:instanceId/recreate-from-production';
 
@@ -26,7 +29,7 @@ export const COPIES_DATA: ReadonlySet<string> = new Set([
 ]);
 
 /** The only ones that may say another project: elsewhere it is no word of theirs, and is not listened to. */
-const CLONES: ReadonlySet<string> = new Set([
+export const CLONES: ReadonlySet<string> = new Set([
   'POST /projects/:projectId/stacks/:stackId/clone',
   'POST /projects/:projectId/stacks/:stackId/clone/from-production',
 ]);
@@ -71,6 +74,8 @@ interface PlaceRow {
   to: string;
   projectId: string;
   fromProject: string | null;
+  /** Pull requests of other repositories go to a cluster of their own. */
+  forks?: boolean;
 }
 
 const idIn = (value: unknown): string | undefined =>
@@ -95,7 +100,11 @@ export async function readCopy(
     string,
     unknown
   >;
-  const to = idIn(asked.clusterId) ?? row.to;
+  const to =
+    action === ASKS_PREVIEW
+      ? await placeOfPreview(db, row, body)
+      : (idIn(asked.clusterId) ?? row.to);
+  if (!to) return null;
   const projectId =
     (CLONES.has(action) && idIn(asked.projectId)) || row.projectId;
   const named: { id: string; name: string }[] = await db.query(
@@ -123,15 +132,62 @@ function placeOf(action: string): string {
   if (action === COPIES_DATA_AGAIN) {
     return `SELECT o.id AS "stackId", o."clusterId" AS "from", s."clusterId" AS "to", s."projectId", o."projectId" AS "fromProject" FROM "stacks" s LEFT JOIN "stacks" o ON o.id::text = s.cloning->'from'->>'stackId' WHERE s.id = $1`;
   }
-  // With pull requests of other repositories allowed, only GitHub knows which of the two clusters it is.
-  const [to, only] =
+  const to =
     action === ASKS_PREVIEW
-      ? [
-          `COALESCE(previews->>'clusterId', "clusterId"::text)`,
-          ' AND "forkPreviews" IS NULL',
-        ]
-      : ['"clusterId"', ''];
-  return `SELECT id AS "stackId", "clusterId" AS "from", ${to} AS "to", "projectId", "projectId" AS "fromProject" FROM "stacks" WHERE id = $1${only}`;
+      ? `COALESCE(previews->>'clusterId', "clusterId"::text)`
+      : '"clusterId"';
+  return `SELECT id AS "stackId", "clusterId" AS "from", ${to} AS "to", "projectId", "projectId" AS "fromProject", "forkPreviews" IS NOT NULL AS forks FROM "stacks" WHERE id = $1`;
+}
+
+export type LivePreview = Pick<
+  StackInstanceEntity,
+  | 'id'
+  | 'clusterId'
+  | 'origin'
+  | 'realData'
+  | 'settings'
+  | 'versions'
+  | 'expiresAt'
+  | 'asleep'
+  | 'dataWanted'
+>;
+
+/** The instances pull requests of a stack have now: all of them, or those of one number, in whichever repository. */
+export const livePreviews = (
+  db: Reads,
+  stackId: string,
+  number: number | '%' = '%',
+): Promise<LivePreview[]> =>
+  db.query(
+    `SELECT id, "clusterId", origin, "realData", settings, versions, "expiresAt", asleep, "dataWanted" FROM "stack_instances" WHERE "stackId" = $1 AND "originKey" LIKE $2 AND "cleaningSince" IS NULL`,
+    [stackId, previewKey('%', number)],
+  );
+
+/** What a request for the preview of a pull request finds there. `isTheOne`: it is about that one, and makes none. */
+export async function previewsAsked(
+  db: Reads,
+  stackId: string,
+  body: unknown,
+): Promise<{ live: LivePreview[]; isTheOne: boolean }> {
+  const { number, repository } = (body ?? {}) as Record<string, unknown>;
+  const live = await livePreviews(db, stackId, Number(number));
+  const its = live[0]?.origin?.pullRequest?.repository;
+  const isTheOne =
+    live.length === 1 &&
+    (!repository || String(repository).toLowerCase() === its?.toLowerCase());
+  return { live, isTheOne };
+}
+
+/** Null when more than one is possible: whether it comes from another repository, only GitHub knows. */
+export async function placeOfPreview(
+  db: Reads,
+  { stackId, to, forks }: Pick<PlaceRow, 'stackId' | 'to' | 'forks'>,
+  body: unknown,
+): Promise<string | null> {
+  const { live, isTheOne } = await previewsAsked(db, stackId, body);
+  const may = new Set<string | null>(live.map((i) => i.clusterId));
+  if (!isTheOne) may.add(forks ? null : to);
+  return may.size === 1 ? [...may][0] : null;
 }
 
 /** When each of these backups was taken, by its id and the component it is of. Only those of this stack. */
@@ -186,11 +242,7 @@ export async function goesOnWith(
   if (action === RETRIES_INSTANCE || (action === UPDATES_INSTANCE && versions))
     return idIn(instanceId) ? [instanceId] : [];
   if (action !== ASKS_PREVIEW || !idIn(stackId)) return [];
-  const rows: { id: string }[] = await db.query(
-    `SELECT id FROM "stack_instances" WHERE "stackId" = $1 AND "originKey" LIKE $2 AND "cleaningSince" IS NULL`,
-    [stackId, previewKey('%', Number(number))],
-  );
-  return rows.map((r) => r.id);
+  return (await livePreviews(db, stackId, Number(number))).map((i) => i.id);
 }
 
 /**

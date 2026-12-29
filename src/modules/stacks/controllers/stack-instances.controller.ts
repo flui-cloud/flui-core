@@ -120,11 +120,11 @@ export class StackInstancesController {
     bind: ['projectId', 'stackId'],
     sentence: 'make temporary instances of stack {stackId}',
     consequence:
-      'A copy of the stack starts in a space of its own, without data and with new passwords, and uses room on the cluster until it ends. When whoever asks may copy its data, the queues, topics and streams of the original are made in it, empty. The original does not change.',
+      'A copy of the stack starts in a space of its own, without data and with new passwords, and uses room on the cluster until it ends. When whoever asks may copy its data, the queues, topics and streams of the original are made in it, empty. The original does not change, but for the data of what both of them use.',
     everyTime: {
       asks: asksToOpen,
       consequence:
-        'A copy of the stack starts in a space of its own, and anybody who has an address of it can open it without a sign-in, until it ends. It is without data and with new passwords, and uses room on the cluster. The original does not change.',
+        'A copy of the stack starts in a space of its own, and anybody who has an address of it can open it without a sign-in, until it ends. It is without data and with new passwords, and uses room on the cluster. The original does not change, but for the data of what both of them use.',
     },
   })
   @ApiOperation({

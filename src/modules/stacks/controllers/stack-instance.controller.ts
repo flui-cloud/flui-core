@@ -102,7 +102,7 @@ export class StackInstanceController {
     sentence:
       'change the versions or the end of temporary instance {instanceId}',
     consequence:
-      'Its components are released again at the versions given, on the data it has or on that of the new backup if one is named, or it lasts until the new date. The stack it came from does not change.',
+      'Its components are released again at the versions given, on the data it has or on that of the new backup if one is named, or its end moves to the new date, when it is deleted with its data. With `saveData` it stops while its data is saved, in the place of an earlier save. The stack it came from does not change.',
     everyTime: DATA_VOUCHED,
   })
   @ApiOperation({

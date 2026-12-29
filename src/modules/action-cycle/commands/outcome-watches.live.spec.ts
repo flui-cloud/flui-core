@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { ActionSubjectNames } from '../action-subject-names';
 import { targetIn } from '../copy-target.core';
+import { stateFrom } from '../stack-state.core';
+import { StackStateReader } from '../stack-state.reader';
 import { OutcomeWatchesService } from './outcome-watches.service';
 
 /** The statements are written by hand, so only the real tables can vouch for them. */
@@ -165,6 +167,89 @@ live('outcome watches on Postgres', () => {
       stackId,
     ]);
     expect(await goes(`POST ${STACK}/previews/pull-requests`)).toBeUndefined();
+    await insert('stack_instances', {
+      stackId,
+      projectId: shop,
+      clusterId: paris,
+      originKey: 'pull-request:900:7',
+    });
+    expect(
+      await goes(`POST ${STACK}/previews/pull-requests`, { number: 7 }),
+    ).toEqual(['Shop', 'paris', false, true]);
+  });
+
+  it('reads what is there that decides what a request about a stack does', async () => {
+    const projectId = await insert('projects', { name: 'Shop' });
+    const stackId = await insert('stacks', {
+      projectId,
+      previews: JSON.stringify({
+        onForcePush: 'recreate',
+        lastBackup: true,
+        removeAfterHours: 24,
+      }),
+      forkPreviews: '{}',
+      cloning: JSON.stringify({
+        realData: { databases: [{ component: 'db', use: 'empty' }] },
+      }),
+    });
+    const instanceId = await insert('stack_instances', {
+      stackId,
+      projectId,
+      originKey: 'pull-request:900:7',
+      origin: JSON.stringify({ pullRequest: { repository: 'acme/shop' } }),
+      realData: JSON.stringify({ generation: 1 }),
+      expiresAt: new Date('2027-01-10T10:00:00Z'),
+    });
+    // The copy itself is read by the entities, which need no statement of their own.
+    const states = new StackStateReader(db, {} as never, {} as never);
+    const of = async (route: string, body: object, project = projectId) => {
+      const read = await states.of(
+        route.replace(' ', ' /projects/:projectId/'),
+        { projectId: project, stackId, instanceId },
+        body,
+      );
+      return read ? stateFrom([read]) : null;
+    };
+    const ENDS = 'PATCH stack-instances/:instanceId';
+    const body = { expiresAt: '2027-01-01' };
+    expect(await of(ENDS, body)).toEqual({
+      endsAt: '2027-01-10T10:00:00.000Z',
+    });
+    expect(await of(ENDS, body, randomUUID())).toBeNull();
+    const SETS = 'PUT stacks/:stackId/previews';
+    expect(await of(SETS, { remove: true })).toEqual({
+      lastBackup: true,
+      losesKept: false,
+      removeAfterHours: 24,
+      forks: false,
+    });
+    const losesKept = async () => (await of(SETS, {})).losesKept;
+    expect(await losesKept()).toBe(false);
+    await db.query(
+      `UPDATE stack_instances SET "expiresAt" = now() - interval '1 minute' WHERE id = $1`,
+      [instanceId],
+    );
+    expect(await losesKept()).toBe(true);
+    await db.query(
+      `UPDATE stack_instances SET "dataWanted" = jsonb_build_object('leaves', jsonb_build_object('at', now(), 'by', 'u1')) WHERE id = $1`,
+      [instanceId],
+    );
+    expect(await losesKept()).toBe(false);
+    expect(await of('PUT stacks/:stackId/instance-defaults', {})).toEqual({
+      network: null,
+    });
+    expect(
+      await of('POST stacks/:stackId/cloning/retry-from-production', {}),
+    ).toEqual({ startsEmpty: true });
+    expect(
+      await of('POST stacks/:stackId/previews/pull-requests', { number: 7 }),
+    ).toEqual({
+      shares: [],
+      reachesOut: false,
+      losesRewritten: false,
+      forks: true,
+      clusterId: expect.any(String),
+    });
   });
 
   it('follows every operation of a command', async () => {

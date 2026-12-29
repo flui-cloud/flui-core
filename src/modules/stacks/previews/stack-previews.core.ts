@@ -135,7 +135,7 @@ const PREFIX = 'pull-request:';
 /** The key of the one instance a stack has for a pull request, whoever asked for it. */
 export const previewKey = (
   githubRepositoryId: string,
-  number: number,
+  number: number | '%',
 ): string => `${PREFIX}${githubRepositoryId}:${number}`;
 
 export const isPreviewKey = (originKey: string | undefined): boolean =>

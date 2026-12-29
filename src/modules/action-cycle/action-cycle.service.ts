@@ -232,7 +232,7 @@ export class ActionCycleService {
       : { grantId: standing.id };
   }
 
-  /** By its action, by what its body adds, or by the data it would work on. */
+  /** By its action, by what its body adds, by the data it would work on, or by what is there now. */
   private async isAnsweredEveryTime(
     { decl, body }: ActionAttempt,
     binding: ActionBinding | undefined,
@@ -240,7 +240,8 @@ export class ActionCycleService {
     return (
       asksEveryTime(decl.action) ||
       bodyAsksEveryTime(decl, body) ||
-      !!(await this.subjectNames?.holdsRealData(decl.action, binding, body))
+      !!(await this.subjectNames?.holdsRealData(decl.action, binding, body)) ||
+      !!(await this.subjectNames?.asksAPerson(decl.action, binding, body))
     );
   }
 

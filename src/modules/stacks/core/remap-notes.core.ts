@@ -44,7 +44,7 @@ export function describe(snapshot: StackSnapshot, remap: CopyRemap): void {
       ),
     );
   }
-  for (const { name } of remap.shared.filter((s) => isTogether(snapshot, s))) {
+  for (const { name } of sharedTogether(snapshot, remap)) {
     noted.push(
       noteOf(
         'shares_with_original',
@@ -89,6 +89,32 @@ const isBuilt = ({ configuration }: SnapshotComponent): boolean =>
 
 const holdsData = ({ configuration }: SnapshotComponent): boolean =>
   !!(configuration as { volumes?: unknown[] }).volumes?.length;
+
+const sharedTogether = (snapshot: StackSnapshot, remap: CopyRemap) =>
+  remap.shared.filter((s) => isTogether(snapshot, s));
+
+/** What the copy uses together with the original: what the stack shares, and the addresses outside it that were answered for. */
+export function usedTogether(
+  snapshot: StackSnapshot,
+  remap: CopyRemap,
+): string[] {
+  const left = new Set(remap.toConfirm.map((c) => `${c.component} ${c.field}`));
+  return [
+    ...sharedTogether(snapshot, remap).map(({ name }) => JSON.stringify(name)),
+    ...remap.components.flatMap(({ source, variables }) =>
+      [
+        ...variables.flatMap((v) =>
+          v.answer?.use === 'source' && v.original?.why === 'address'
+            ? [v.name]
+            : [],
+        ),
+        ...source.outside.filter((f) => !left.has(`${source.label} ${f}`)),
+      ].map(
+        (name) => `${JSON.stringify(name)} of ${JSON.stringify(source.label)}`,
+      ),
+    ),
+  ];
+}
 
 /** False for one chosen in the place of what the original uses. */
 function isTogether(snapshot: StackSnapshot, used: PlannedShared): boolean {
