@@ -21,16 +21,16 @@ describe('The program for conversations', () => {
     expect(Buffer.byteLength(install.input)).toBe(Number(size));
   });
 
-  it('has no file that git leaves out of a release', () => {
-    const left = spawnSync(
-      'git',
-      ['ls-files', '--others', '--ignored', '--exclude-standard', '.'],
-      { cwd: join(__dirname, 'agent-chat') },
+  it('is made of files that git keeps, or a release would ship without them', () => {
+    const files = readdirSync(join(__dirname, 'agent-chat')).map((name) =>
+      join(__dirname, 'agent-chat', name),
     );
-    expect({ status: left.status, files: String(left.stdout) }).toEqual({
-      status: 0,
-      files: '',
+    const ignored = spawnSync('git', ['check-ignore', '--no-index', ...files], {
+      cwd: __dirname,
     });
+    expect(files.length).toBeGreaterThan(2);
+    expect(String(ignored.stderr)).toBe('');
+    expect(String(ignored.stdout)).toBe('');
   });
 
   it('is put in place, starts, and takes the older one away', () => {
