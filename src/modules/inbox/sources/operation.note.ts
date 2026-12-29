@@ -1,4 +1,5 @@
-import { INBOX_KIND, INBOX_STATE, InboxNote } from '../inbox.core';
+import { BUILD_CANCELLED } from '../../app-builds/build-cancelled';
+import { INBOX_KIND, INBOX_STATE, InboxNote, InboxRing } from '../inbox.core';
 
 /** An operation as the sweep reads it, one row for each person it is told to. */
 export interface EndedOperation {
@@ -13,6 +14,13 @@ export interface EndedOperation {
   applicationId: string | null;
   applicationName: string | null;
   applicationThere: boolean;
+  /** Who set it off, itself or the work it is part of; neither when Flui did. */
+  byKey: boolean;
+  byPerson: boolean;
+  /** The work it is part of, or itself. */
+  rootId: string;
+  /** It has not worked since a failure that rang for this same person. */
+  failedBefore: boolean;
   clusterId: string | null;
   errorMessage: string | null;
   createdAt: Date;
@@ -80,10 +88,25 @@ export function operationNote(op: EndedOperation): InboxNote {
       !failed &&
       op.own &&
       op.endedAt.getTime() - op.createdAt.getTime() < WATCHED_MS,
+    rings: ringOfWork(op),
+    foldKey: `work:${op.rootId}`,
     ...linkOf(op),
     applicationId: op.applicationId,
     clusterId: op.clusterId,
   };
+}
+
+/**
+ * What a key or an agent started is theirs to watch: it says how it ended to
+ * whoever ran it. A failure that repeats was told the first time.
+ */
+function ringOfWork(op: EndedOperation): InboxRing {
+  if (op.own && op.byKey) return 'none';
+  if (op.status !== 'FAILED') return 'minor';
+  if (op.errorMessage === BUILD_CANCELLED) return 'minor';
+  const took = op.endedAt.getTime() - op.createdAt.getTime();
+  if (op.own && op.byPerson) return took < WATCHED_MS ? 'minor' : 'problem';
+  return op.failedBefore ? 'minor' : 'problem';
 }
 
 function linkOf(op: EndedOperation): Pick<InboxNote, 'link' | 'linkLabel'> {

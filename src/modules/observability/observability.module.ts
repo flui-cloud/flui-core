@@ -13,6 +13,7 @@ import { AlertEventsService } from './services/alert-events.service';
 // Schedulers
 import { AlertMaintenanceScheduler } from './schedulers/alert-maintenance.scheduler';
 import { TrafficWatchService } from './services/traffic-watch.service';
+import { AppTrafficWatchService } from './services/app-traffic-watch.service';
 import { TrafficWatchController } from './controllers/traffic-watch.controller';
 import { InstallationNowService } from './services/installation-now.service';
 import { CapacityAdviceService } from './services/capacity-advice.service';
@@ -34,6 +35,7 @@ import { ServerEntity } from '../infrastructure/servers/entities/server.entity';
 import { ClusterNodeEntity } from '../infrastructure/clusters/entities/cluster-node.entity';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
 import { AlertEventEntity } from './entities/alert-event.entity';
+import { ApplicationEntity } from '../applications/entities/application.entity';
 import { UserEntity } from '../auth/entities/user.entity';
 import { MailModule } from '../mail/mail.module';
 import { AlertAudienceService } from './services/alert-audience.service';
@@ -78,6 +80,7 @@ import { ApplicationsModule } from '../applications/applications.module';
       AlertDestinationEntity,
       SandboxWaitlistEntity,
       UserEntity,
+      ApplicationEntity,
     ]),
     ApplicationsModule,
     MailModule,
@@ -98,6 +101,7 @@ import { ApplicationsModule } from '../applications/applications.module';
   ],
   providers: [
     TrafficWatchService,
+    AppTrafficWatchService,
     InstallationNowService,
     AppHealthChecksService,
     CapacityAdviceService,

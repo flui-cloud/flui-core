@@ -2,10 +2,70 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { InfrastructureOperationEntity } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
+import {
+  InfrastructureOperationEntity,
+  OperationType,
+} from '../../infrastructure/servers/entities/infrastructure-operations.entity';
 import { InboxService } from '../inbox.service';
 import { LastDiagnosis, diagnosisNote } from './diagnosis.note';
 import { EndedOperation, operationNote } from './operation.note';
+
+/** What one work sets off by itself. Flui also starts others on its own, backups first: those are never part of it. */
+const STEPS = [
+  OperationType.BUILD_APPLICATION,
+  OperationType.DEPLOY_APPLICATION,
+  OperationType.UPDATE_APPLICATION,
+  OperationType.DELETE_APPLICATION,
+  OperationType.INSTALL_CATALOG_APP,
+  OperationType.UNINSTALL_CATALOG_APP,
+  OperationType.RUN_RESTORE_JOB,
+];
+
+const appOf = (o: string) => `COALESCE(${o}."metadata"->>'applicationId',
+             CASE WHEN ${o}."resourceType" = 'application' THEN ${o}."resourceId" END)`;
+
+/**
+ * A step of a longer work carries no actor of its own: it is the nearest one
+ * the same person or key set off that was still going when it began.
+ */
+const PART_OF = `
+    LEFT JOIN LATERAL (
+      SELECT r."id", r."actorKind" FROM "infrastructure_operations" r
+       WHERE e."actorKind" IS NULL AND r."actorKind" IS NOT NULL
+         AND e."operationType"::text IN (${STEPS.map((s) => `'${s}'`).join(', ')})
+         AND r."userId" = e."userId" AND r."id" <> e."id"
+         AND r."createdAt" <= e."createdAt"
+         AND r."createdAt" > e."createdAt" - interval '6 hours'
+         AND COALESCE(r."completedAt", now()) >= e."createdAt"
+         AND (e."app" IS NULL OR ${appOf('r')} IS NULL OR ${appOf('r')} = e."app")
+         AND (e."clusterId" IS NULL OR r."metadata"->>'clusterId' IS NULL
+              OR r."metadata"->>'clusterId' = e."clusterId")
+       ORDER BY r."createdAt" DESC LIMIT 1
+    ) root ON true`;
+
+/** Written as in the index "IDX_infrastructure_operations_thing", which finds the earlier runs. */
+const thingOf = (o: string) =>
+  `COALESCE(${o}."resourceId", ${o}."resourceName", ${o}."metadata"->>'policyId')`;
+
+const same = (o: string) => `
+             ${thingOf(o)} = e."thing"
+         AND ${o}."operationType" = e."operationType"
+         AND ${o}."resourceId" IS NOT DISTINCT FROM e."resourceId"
+         AND ${o}."resourceName" IS NOT DISTINCT FROM e."resourceName"
+         AND ${o}."metadata"->>'policyId' IS NOT DISTINCT FROM e."policy"
+         AND ${o}."createdAt" < e."createdAt"`;
+
+/** An earlier failure of the same thing already rang for this person, and it has not worked since. */
+const TOLD_BEFORE = `(
+           e."status" = 'FAILED'
+           AND EXISTS (
+             SELECT 1 FROM "infrastructure_operations" b
+               JOIN "inbox_items" told ON told."topicKey" = 'operation:' || b."id"::text
+                AND told."recipientUserId" = u."id" AND told."rings" = 'problem'
+              WHERE ${same('b')} AND b."status" = 'FAILED'
+                AND b."createdAt" >= COALESCE((
+                  SELECT max(w."createdAt") FROM "infrastructure_operations" w
+                   WHERE ${same('w')} AND w."status" = 'COMPLETED'), '-infinity')))`;
 
 /**
  * Operations that ended and are not told yet: to whoever started them, and a
@@ -15,13 +75,15 @@ import { EndedOperation, operationNote } from './operation.note';
 const ENDED = `
   WITH ended AS (
     SELECT o."id", o."operationType", o."status", o."resourceName",
-           o."resourceType", o."userId", o."errorMessage", o."createdAt",
+           o."resourceType", o."resourceId", o."userId", o."actorKind",
+           o."errorMessage", o."createdAt",
            COALESCE(o."completedAt", o."updatedAt") AS "endedAt",
-           COALESCE(o."metadata"->>'applicationId',
-             CASE WHEN o."resourceType" = 'application' THEN o."resourceId" END) AS "app",
+           ${appOf('o')} AS "app",
            COALESCE(o."metadata"->>'clusterId',
              CASE WHEN o."resourceType" = 'cluster' THEN o."resourceId" END) AS "clusterId",
-           o."metadata"->>'applicationName' AS "appName"
+           o."metadata"->>'applicationName' AS "appName",
+           o."metadata"->>'policyId' AS "policy",
+           ${thingOf('o')} AS "thing"
       FROM "infrastructure_operations" o
      WHERE o."status" IN ('COMPLETED', 'FAILED')
        AND o."updatedAt" > $1 AND o."commandId" IS NULL
@@ -31,11 +93,15 @@ const ENDED = `
          e."operationType", e."status", e."resourceName", e."resourceType",
          e."app" AS "applicationId", COALESCE(a."name", e."appName") AS "applicationName",
          (a."id" IS NOT NULL AND a."deletedAt" IS NULL) AS "applicationThere",
-         e."clusterId", e."errorMessage", e."createdAt", e."endedAt"
+         e."clusterId", e."errorMessage", e."createdAt", e."endedAt",
+         COALESCE(e."actorKind", root."actorKind") IN ('key', 'agent') IS TRUE AS "byKey",
+         COALESCE(e."actorKind", root."actorKind") = 'user' IS TRUE AS "byPerson",
+         COALESCE(root."id", e."id") AS "rootId",
+         ${TOLD_BEFORE} AS "failedBefore"
     FROM ended e
     LEFT JOIN "applications" a ON a."id"::text = e."app"
     JOIN "users" u ON u."id"::text = e."userId"
-                   OR (e."status" = 'FAILED' AND u."id" = a."userId")
+                   OR (e."status" = 'FAILED' AND u."id" = a."userId")${PART_OF}
     LEFT JOIN "inbox_items" i
       ON i."topicKey" = 'operation:' || e."id"::text AND i."recipientUserId" = u."id"
    WHERE i."id" IS NULL

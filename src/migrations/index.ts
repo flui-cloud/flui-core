@@ -157,6 +157,7 @@ import { Inbox1790000000103 } from './1790000000103-Inbox';
 import { PushDevices1790000000104 } from './1790000000104-PushDevices';
 import { Operators1790000000105 } from './1790000000105-Operators';
 import { Workspaces1790000000106 } from './1790000000106-Workspaces';
+import { NotificationChoices1790000000107 } from './1790000000107-NotificationChoices';
 
 // Explicit array, not a dist glob: nest build webpack-bundles to one file,
 // so a `dist/migrations/*.js` glob resolves to nothing at runtime.
@@ -321,4 +322,5 @@ export const migrations = [
   PushDevices1790000000104,
   Operators1790000000105,
   Workspaces1790000000106,
+  NotificationChoices1790000000107,
 ];

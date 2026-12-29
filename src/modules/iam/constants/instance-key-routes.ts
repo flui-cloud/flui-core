@@ -153,6 +153,8 @@ export const INSTANCE_KEY_CLOSED_READS: ReadonlySet<string> = new Set([
   'GET /mail/events',
   'GET /iam/access-requests',
   'GET /account/notifications',
+  'GET /account/notifications/choices',
+  'GET /account/notifications/choices/:about/:id',
   'GET /account/sessions',
   'GET /assistant/v1/conversations',
   'GET /assistant/v1/conversations/:id',

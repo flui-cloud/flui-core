@@ -1,4 +1,8 @@
-import type { AccountOverview, SignedInBrowser } from './account-client';
+import type {
+  AccountOverview,
+  NotificationChoice,
+  SignedInBrowser,
+} from './account-client';
 import { tableOf, when } from './alert-history';
 
 const yesNo = (on: boolean): string => (on ? 'on' : 'off');
@@ -59,5 +63,12 @@ export function browserTable(browsers: SignedInBrowser[]): string {
       when(b.lastSeenAt),
       b.notifications ? 'on' : 'off',
     ]),
+  );
+}
+
+export function choiceTable(choices: NotificationChoice[]): string {
+  return tableOf(
+    ['ABOUT', 'NAME', 'TELLS YOU'],
+    choices.map((c) => [c.about, c.name, c.level]),
   );
 }

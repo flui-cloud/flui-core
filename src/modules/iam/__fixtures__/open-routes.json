@@ -26,6 +26,8 @@
   "unguardedReads": [
     "GET /account",
     "GET /account/notifications",
+    "GET /account/notifications/choices",
+    "GET /account/notifications/choices/:about/:id",
     "GET /account/password-policy",
     "GET /account/sessions",
     "GET /agent/activity",

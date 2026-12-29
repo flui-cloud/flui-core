@@ -50,6 +50,11 @@ const STALE_AFTER_HOURS = 6;
 export const SELF_CLOSING_KINDS = ['backup', 'security', 'instance'];
 const DEFAULT_RETENTION_DAYS = 90;
 
+export type OpenAlert = Pick<
+  AlertEventEntity,
+  'startsAt' | 'lastSeenAt' | 'labels'
+>;
+
 /**
  * Persists what Alertmanager reports and reports back what changed.
  *
@@ -103,6 +108,20 @@ export class AlertEventsService {
       order: { startsAt: 'ASC' },
     });
     return new Map(rows.map((r) => [r.fingerprint, r.startsAt]));
+  }
+
+  /** The same, with what was noted when each was last seen. */
+  async openAlerts(fingerprintPrefix: string): Promise<Map<string, OpenAlert>> {
+    const rows = await this.events.find({
+      where: { fingerprint: Like(`${fingerprintPrefix}%`), status: 'firing' },
+      order: { startsAt: 'ASC' },
+    });
+    return new Map(
+      rows.map(({ fingerprint, startsAt, lastSeenAt, labels }) => [
+        fingerprint,
+        { startsAt, lastSeenAt, labels },
+      ]),
+    );
   }
 
   private async recordOne(

@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { INBOX_KIND, INBOX_STATE, InboxNote } from '../inbox/inbox.core';
+import {
+  INBOX_KIND,
+  INBOX_STATE,
+  InboxNote,
+  InboxRing,
+} from '../inbox/inbox.core';
 import { InboxService } from '../inbox/inbox.service';
 import { WorkspaceJobRunEntity } from './entities/workspace-job-run.entity';
 import { WorkspaceJobEntity } from './entities/workspace-job.entity';
@@ -59,6 +64,7 @@ export class WorkspaceNewsService {
       state: INBOX_STATE.ATTENTION,
       tone: 'warning',
       round: new Date(),
+      rings: 'problem',
       title: `${workspace.name} was turned off`,
       body: 'Its server ran short of memory or disk, or stopped. The files are kept; what was running is not.',
     });
@@ -70,6 +76,7 @@ export class WorkspaceNewsService {
       state: INBOX_STATE.ATTENTION,
       tone: 'warning',
       round: new Date(),
+      rings: 'problem',
       title: `${workspace.name} was turned off`,
       body: 'Its servers no longer confirm that they keep what runs on them apart. The files are kept.',
     });
@@ -117,6 +124,7 @@ export class WorkspaceNewsService {
           tone: asks || chat.failed ? 'warning' : 'success',
           // Left again without an answer, it comes after what was said since.
           round: was ? new Date() : new Date(chat.at),
+          rings: ringOfChat(asks, chat.failed),
           title: asks ? `${label} needs an answer` : `${label} ${ended}`,
           body: `In ${workspace.name}.`,
         },
@@ -191,6 +199,11 @@ export class WorkspaceNewsService {
       clusterId: workspace.clusterId,
     });
   }
+}
+
+function ringOfChat(asks: boolean, failed?: boolean): InboxRing {
+  if (asks) return 'answer';
+  return failed ? 'problem' : 'minor';
 }
 
 function titleOf(name: string, status: JobStatus): string | null {

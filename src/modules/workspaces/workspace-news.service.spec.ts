@@ -59,6 +59,19 @@ describe('What the owner of a Workspace hears about a conversation', () => {
     });
   });
 
+  it('is that its Workspace was turned off for safety, on the phone too', async () => {
+    const put = jest.fn();
+    await new WorkspaceNewsService({ put } as never).notApart({
+      id: 'w',
+      name: 'Shop',
+      ownerUserId: 'a',
+    } as never);
+    expect(put.mock.calls[0][0]).toMatchObject({
+      title: 'Shop was turned off',
+      rings: 'problem',
+    });
+  });
+
   it('is taken back once it waits no more', async () => {
     const [note] = await told([chat('asking', false)], []);
     expect(note).toMatchObject({

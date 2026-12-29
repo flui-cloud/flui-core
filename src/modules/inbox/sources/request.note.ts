@@ -15,7 +15,10 @@ import {
   requestTopic,
 } from '../inbox.core';
 
-type Told = Pick<InboxNote, 'state' | 'tone' | 'body' | 'quiet' | 'linkLabel'>;
+type Told = Pick<
+  InboxNote,
+  'state' | 'tone' | 'body' | 'quiet' | 'linkLabel' | 'rings'
+>;
 
 const UNDER_WAY: Told = {
   state: INBOX_STATE.RUNNING,
@@ -38,6 +41,7 @@ const OUTCOME: Record<CommandStatus, (message?: string | null) => Told> = {
   [COMMAND_STATUS.FAILED]: (message) => ({
     state: INBOX_STATE.FAILED,
     tone: 'error',
+    rings: 'minor',
     body: message ?? 'It did not succeed.',
     linkLabel: 'See the outcome',
   }),
@@ -50,6 +54,7 @@ const OUTCOME: Record<CommandStatus, (message?: string | null) => Told> = {
   [COMMAND_STATUS.UNCERTAIN]: () => ({
     state: INBOX_STATE.ATTENTION,
     tone: 'warning',
+    rings: 'problem',
     body: 'It was interrupted, and Flui cannot tell whether it happened. It is not sent again until you check.',
     linkLabel: 'Check it',
   }),

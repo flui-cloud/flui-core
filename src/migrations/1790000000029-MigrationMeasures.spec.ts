@@ -104,6 +104,7 @@ describe('MigrationMeasures1790000000029', () => {
       'PushDevices1790000000104',
       'Operators1790000000105',
       'Workspaces1790000000106',
+      'NotificationChoices1790000000107',
     ]);
   });
 });

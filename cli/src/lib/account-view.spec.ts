@@ -1,5 +1,6 @@
 import {
   browserTable,
+  choiceTable,
   overviewLines,
   securityInDashboard,
 } from './account-view';
@@ -64,5 +65,16 @@ describe('account view', () => {
     expect(header).toContain('NOTIFICATIONS');
     expect(first).toMatch(/2026-12-27 11:00\s+on$/);
     expect(second).toMatch(/off$/);
+  });
+
+  it('lists what was chosen, by name', () => {
+    const lines = choiceTable([
+      { about: 'project', id: 'p1', name: 'Lab', level: 'nothing' },
+    ]).split('\n');
+    expect(lines.at(-1)?.split(/\s{2,}/)).toEqual([
+      'project',
+      'Lab',
+      'nothing',
+    ]);
   });
 });

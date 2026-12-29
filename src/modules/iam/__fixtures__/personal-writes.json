@@ -1,6 +1,7 @@
 [
   "DELETE /account/notifications",
   "DELETE /account/notifications/:sessionId",
+  "DELETE /account/notifications/choices/:about/:id",
   "DELETE /account/sessions",
   "DELETE /account/sessions/:id",
   "DELETE /assistant/v1/conversations",
@@ -38,5 +39,6 @@
   "POST /workspaces/:id/terminals/:terminal/close",
   "POST /workspaces/:id/unblock",
   "PUT /account/notifications",
+  "PUT /account/notifications/choices/:about/:id",
   "PUT /workspaces/:id/backups/destination"
 ]
