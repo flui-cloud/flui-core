@@ -59,6 +59,13 @@ describe('What the owner of a Workspace hears about a conversation', () => {
     });
   });
 
+  it('is nothing when its owner stopped it', async () => {
+    const stopped = { ...(chat('idle', false) as object), stopped: true };
+    expect(await told([], [stopped])).toEqual([]);
+    const [over] = await told([chat('asking', false)], [stopped]);
+    expect(over).toMatchObject({ state: 'done', quiet: true });
+  });
+
   it('is that its Workspace was turned off for safety, on the phone too', async () => {
     const put = jest.fn();
     await new WorkspaceNewsService({ put } as never).notApart({

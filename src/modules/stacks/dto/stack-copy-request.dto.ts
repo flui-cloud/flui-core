@@ -36,7 +36,7 @@ export class CopyVersionRequestDto {
     description: 'The component, by its name in the stack.',
     example: 'api',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
@@ -56,7 +56,7 @@ export class CopyVersionRequestDto {
       'The branch, tag, commit, pull request number or image digest.',
     example: 'feature/checkout',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsString()
   @IsNotEmpty()
   @MaxLength(500)
@@ -68,7 +68,7 @@ export class CopyDependencyChoiceDto {
     description: 'The shared dependency, by its name in the stack.',
     example: 'mail',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
@@ -111,7 +111,7 @@ export class CopyAnswerDto {
     description: 'The component, by its name in the stack.',
     example: 'api',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
@@ -122,7 +122,7 @@ export class CopyAnswerDto {
       'The variable, or the `field` of an address to confirm that is not in one, as the plan lists it.',
     example: 'STRIPE_KEY',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)

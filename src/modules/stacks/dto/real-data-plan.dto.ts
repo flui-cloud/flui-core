@@ -41,7 +41,7 @@ export class CopiedBackupDto {
 
 export class CopiedDatabaseDto {
   @ApiProperty({ example: 'postgres' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({ example: 'postgres' })
@@ -49,7 +49,7 @@ export class CopiedDatabaseDto {
   engine: string;
 
   @ApiProperty({ description: 'The database of that server that is copied.' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   database: string;
 
   @ApiProperty({ type: String, nullable: true, example: '17' })
@@ -82,7 +82,7 @@ export class CopiedDatabaseDto {
     description:
       'The steps of a flui.yaml declared as anonymizing it (`anonymizes: true`), each with its check. None: it stays as it is in the original.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   anonymizedBy: string[];
 
   @ApiProperty({
@@ -97,11 +97,11 @@ export class CopiedDatabaseDto {
 
 export class DataKeyDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({ example: 'FIELD_ENCRYPTION_KEY' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({
@@ -274,7 +274,7 @@ export class StopOriginalDto {
     type: [String],
     description: 'What of the original would not answer meanwhile.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   applications: string[];
 
   @ApiProperty({
@@ -314,7 +314,7 @@ export class RealDataPlanDto {
     type: [String],
     description: 'Components whose data is not copied and starts empty.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   startsEmpty: string[];
 
   @ApiProperty({ type: [DataKeyDto] })
@@ -326,7 +326,7 @@ export class RealDataPlanDto {
     description:
       'Databases no step is declared as anonymizing. With any here, the request also needs `withoutAnonymization`.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   notAnonymized: string[];
 
   @ApiProperty({
@@ -334,7 +334,7 @@ export class RealDataPlanDto {
     description:
       'Databases whose backup may turn out not to fit once it is loaded, because its size or the version it goes into is not known. With any here, the request also needs `uncheckedBackups`.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   uncheckedBackups: string[];
 
   @ApiProperty({
@@ -359,7 +359,7 @@ export class RealDataPlanDto {
   noted: CopyNoteDto[];
 
   @ApiProperty({ description: 'What has to be typed in `confirm`.' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   confirm: string;
 }
 

@@ -8,7 +8,7 @@ export class InstanceRemovalItemDto {
   id: string;
 
   @ApiProperty()
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 }
 
@@ -20,11 +20,11 @@ export class InstanceRemovalDatabaseDto extends InstanceRemovalItemDto {
 
 export class InstanceRemovalVolumeDto {
   @ApiProperty({ example: 'data' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({ example: 'postgres' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   applicationName: string;
 
   @ApiProperty({ example: '10 GiB' })

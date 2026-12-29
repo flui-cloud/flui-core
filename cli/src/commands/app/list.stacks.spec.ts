@@ -71,8 +71,23 @@ describe('flui app list with saved stacks', () => {
     const out = await run(['--expanded']);
     expect(out).toMatch(/Shop \(1\).* stack /);
     expect(out).toMatch(/Wiki \(1\).* composed /);
-    expect(out).toContain('└ front');
     expect(out).toContain('1 app, 1 stack (2 components)');
+  });
+
+  it('names a component as the other commands take it, so a copy never reads like its original', async () => {
+    const copy = {
+      ...shop,
+      id: 's2',
+      stackId: 's2',
+      name: 'Shop copy',
+      slug: 'shop-copy',
+      components: [part('front-ugm4lu', { componentName: 'front' })],
+    };
+    groups.splice(0, groups.length, shop, copy);
+    const out = await run(['--expanded']);
+    expect(out).toContain('└ web');
+    expect(out).toContain('└ front-ugm4lu');
+    expect(out).not.toMatch(/└ front\s/);
   });
 
   it('reads as before when there is none', async () => {

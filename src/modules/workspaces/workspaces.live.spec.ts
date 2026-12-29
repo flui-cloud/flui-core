@@ -36,6 +36,7 @@ class Lab {
   boot = 1;
   starts = 0;
   problem: string | null = null;
+  clusterDeleted = false;
   /** What `workspace-job` keeps: one folder for each appointment. */
   folders = new Map<string, { boot: number; code?: number }>();
   ran: string[] = [];
@@ -53,7 +54,9 @@ class Lab {
       ),
     prepare: () => Promise.resolve(),
     fence: () => Promise.resolve(),
+    clusterDeleted: () => Promise.resolve(this.clusterDeleted),
     removeAll: () => {
+      if (this.clusterDeleted) return Promise.reject(new Error('no answer'));
       this.on = false;
       return Promise.resolve(true);
     },
@@ -487,6 +490,34 @@ live('Workspaces on Postgres', () => {
         status: 'running',
         generation: 2,
       });
+    });
+
+    it('goes with its cluster, and its owner is told', async () => {
+      const w = await idle();
+      const other = await workspace({ status: 'running' });
+      const { lifecycle } = copy();
+      const mark = (status: string) =>
+        db.query(
+          `UPDATE infrastructure_clusters SET status = $1 WHERE id = $2`,
+          [status, cluster],
+        );
+      await mark('deleting');
+      await lifecycle.sweep();
+      await lifecycle.idle();
+      expect(await workspaces().countBy({ ownerUserId: ada })).toBe(2);
+      try {
+        await mark('deleted');
+        lab.clusterDeleted = true;
+        await lifecycle.sweep();
+        await lifecycle.idle();
+      } finally {
+        await mark('ready');
+      }
+      expect(await workspaces().countBy({ ownerUserId: ada })).toBe(0);
+      expect(told.map((n) => n.topicKey).sort()).toEqual(
+        [w.id, other.id].map((id) => `workspace:${id}:start`).sort(),
+      );
+      expect(told[0].link).toBe('/workspaces');
     });
 
     it('deletes everything, whatever was asked of it meanwhile', async () => {

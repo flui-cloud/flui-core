@@ -15,26 +15,26 @@ import { StackPreviewsDto } from './stack-previews.dto';
 
 export class PreviewWorkflowChangeDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({ example: 'acme/shop' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   repository: string;
 
   @ApiProperty({ example: 'main' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   branch: string;
 
   @ApiProperty({ example: '.github/workflows/preview-flui-api.yml' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   path: string;
 
   @ApiProperty({
     type: [String],
     description: 'The names of the secrets of the repository it goes with.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   secrets: string[];
 
   @ApiProperty({
@@ -48,7 +48,7 @@ export class PreviewWorkflowChangeDto {
 
 export class PreviewRemovedNowDto {
   @ApiProperty({ example: 'acme/shop' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   repository: string;
 
   @ApiProperty({ description: 'The number of the pull request.' })
@@ -70,7 +70,7 @@ export class PreviewRemovedNowDto {
     example: 'Shop (k3x9q2)',
     description: 'Null when you may not read the instance.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string | null;
 
   @ApiProperty({
@@ -185,7 +185,7 @@ export class StackPreviewsPlanDto extends PreviewSwitchesDto {
 
 export class PreviewWorkflowDoneDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({
@@ -194,7 +194,7 @@ export class PreviewWorkflowDoneDto {
     description:
       'The pull request that proposes the change. It counts once somebody merges it.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   pullRequestUrl: string | null;
 
   @ApiProperty({

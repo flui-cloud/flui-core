@@ -176,12 +176,13 @@ export class WorkspaceWatchService {
       const chats = await this.chats.look(workspace);
       return chats
         .filter((c) => c.state !== CHAT_STATE.OFF)
-        .map(({ id, agent, state, seen, failed, at }) => ({
+        .map(({ id, agent, state, seen, failed, stopped, at }) => ({
           id,
           agent,
           state,
           seen,
           failed,
+          stopped,
           at,
         }));
     } catch {

@@ -449,7 +449,7 @@ function notAgreedTo(
       ...uncheckedBackups.map((component) => ({
         component,
         field: null,
-        reason: `Whether this backup fits cannot be told before it is loaded${first}. Choose another one, or confirm on purpose, with \`uncheckedBackups\`, that it is tried all the same.`,
+        reason: `Whether this backup fits cannot be told before it is loaded${first}. Choose another one, or say on purpose that it is tried all the same.`,
       })),
     );
   }

@@ -56,7 +56,9 @@ export function describe(snapshot: StackSnapshot, remap: CopyRemap): void {
     noted.push(
       noteOf(
         'no_backups',
-        'Backups are not copied: the copy has no backup schedule, no backup before each release and no rule for how long backups are kept. Set them up on the copy if it needs them.',
+        destination.kind === 'clone'
+          ? 'Backups are not copied, nor are their schedule and how long they are kept. On a cluster Flui protects as a whole, the copy is backed up like any other application there, with the data it holds. Elsewhere, set backups up on it if it needs them.'
+          : 'Backups are not copied: the copy has no backup schedule, no backup before each release and no rule for how long backups are kept. Set them up on the copy if it needs them.',
       ),
     );
   }

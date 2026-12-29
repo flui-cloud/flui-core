@@ -55,7 +55,7 @@ export class PlanStackInstanceDto extends CopyChoicesDto {
       'A key of your own, such as the id of a CI job. Asked again with the same one, you get the same instance back, for as long as it is not being removed.',
     example: 'checkout-42',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsOptional()
   @IsString()
   @IsNotEmpty()

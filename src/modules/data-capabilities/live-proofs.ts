@@ -258,4 +258,22 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     release: '0.16.0',
     note: 'Copied into a temporary instance on a test cluster of one server, with FerretDB in front of it: seven collections with 40,004 documents and their indexes equal, a password of its own, the source unchanged. It ended the same after Flui was killed during the copy. Copied again, all of its addresses were changed by a step declared as anonymizing and checked by its query, and none in the source.',
   },
+  {
+    descriptor: 'postgres',
+    version: '17',
+    mode: 'restore',
+    reach: 'other_cluster',
+    testedAt: '2026-12-29',
+    release: '0.16.0',
+    note: 'A continuous backup of a database that was stopped, loaded into a permanent copy on a second cluster: 220,000 rows, indexes and owner equal, a new password, and nothing left of the space it was opened in. The copy kept its data when it was started again with the original stopped.',
+  },
+  {
+    descriptor: 'mariadb',
+    version: '12.3',
+    mode: 'restore',
+    reach: 'other_cluster',
+    testedAt: '2026-12-29',
+    release: '0.16.0',
+    note: 'A backup taken for the copy, loaded into a permanent copy on a second cluster: 120,000 rows, a view, a trigger, a function, a procedure and an event equal, with who they belong to. The copy kept its data when it was started again with the original stopped.',
+  },
 ];

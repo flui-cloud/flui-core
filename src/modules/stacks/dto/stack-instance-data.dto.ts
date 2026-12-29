@@ -4,11 +4,11 @@ import type { InstanceDataView } from '../data/instance-data.core';
 
 export class StackInstanceDataStepDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({ example: 'migrate' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({
@@ -120,7 +120,7 @@ export class StackInstanceDataDto {
 
 export class WaitingBackupDto {
   @ApiProperty({ example: 'postgres' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({ format: 'uuid' })

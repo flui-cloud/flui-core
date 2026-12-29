@@ -7,7 +7,10 @@ import { PassThrough, Readable, Writable } from 'node:stream';
 import { Repository } from 'typeorm';
 import { workspaceImage } from '../../config/workspace-image.config';
 import { publicApiBaseUrl } from '../../config/public-urls';
-import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
+import {
+  ClusterEntity,
+  ClusterStatus,
+} from '../infrastructure/clusters/entities/cluster.entity';
 import { WORKSPACE_LABEL } from '../infrastructure/egress/egress-policy.core';
 import { EgressPolicyService } from '../infrastructure/egress/egress-policy.service';
 import { KubernetesService } from '../infrastructure/shared/services/kubernetes.service';
@@ -129,6 +132,13 @@ export class WorkspaceRuntimeService {
     private readonly isolation: ServerIsolationService,
     private readonly config: ConfigService,
   ) {}
+
+  clusterDeleted(clusterId: string): Promise<boolean> {
+    return this.clusters.existsBy({
+      id: clusterId,
+      status: ClusterStatus.DELETED,
+    });
+  }
 
   async kubeconfigOf(clusterId: string): Promise<string> {
     const cluster = await this.clusters.findOne({ where: { id: clusterId } });

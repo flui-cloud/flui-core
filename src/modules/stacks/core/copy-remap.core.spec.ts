@@ -193,6 +193,14 @@ describe('from a stack to its copy', () => {
       ),
     ]);
     expect(notes([])).toEqual([]);
+    const volumes = [{ name: 'data', mountPath: '/data' }];
+    expect(
+      codedWords(remap(snap([app('db', { volumes })]), clone).noted),
+    ).toContainEqual(
+      expect.stringMatching(
+        /^Backups are not copied.*protects as a whole, the copy is backed up/,
+      ),
+    );
   });
 
   describe('with addresses outside the stack in commands and files', () => {

@@ -30,7 +30,7 @@ export * from './real-data-plan.dto';
 
 export class DataKeyChoiceDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
@@ -40,7 +40,7 @@ export class DataKeyChoiceDto {
     description: 'The variable that holds the key, as the plan lists it.',
     example: 'FIELD_ENCRYPTION_KEY',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
@@ -111,7 +111,7 @@ export const Confirm = () =>
         'The name of the stack the data comes from, typed by a person who knows that real data is being copied.',
       example: 'Shop',
     }),
-    Sensitivity(Sensitivity.TENANT_IDENTITY),
+    Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true }),
     IsString(),
     IsNotEmpty(),
     MaxLength(255),

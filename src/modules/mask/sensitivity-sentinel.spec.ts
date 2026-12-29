@@ -3960,6 +3960,7 @@ const MASK_EXEMPT: string[] = [
   'WorkspaceChatDto.id', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceChatDto.label', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceChatDto.state', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.stopped', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceChatDto.title', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceChatDto.updatedAt', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceClusterDto.ready', // modules/workspaces/dto/workspace.dto.ts

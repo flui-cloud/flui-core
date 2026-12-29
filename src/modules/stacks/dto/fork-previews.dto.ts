@@ -39,7 +39,7 @@ export class ForkPreviewsPlanDto {
   clusterId: string;
 
   @ApiProperty({ type: String, nullable: true })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   clusterName: string | null;
 
   @ApiProperty({
@@ -66,7 +66,7 @@ export class ForkPreviewsPlanDto {
     description:
       'What stays possible for whoever writes such a pull request. Show it before asking for a decision.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   doesNotProtect: string[];
 
   @ApiProperty({
@@ -74,7 +74,7 @@ export class ForkPreviewsPlanDto {
     description:
       'What Flui found on that cluster and such code could get to: other applications, the key of a provider. Also what stays behind when this changes the cluster.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   found: string[];
 }
 

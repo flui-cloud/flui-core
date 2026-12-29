@@ -28,14 +28,14 @@ export function lastBackupClause(body: unknown): string | undefined {
 
 export class LastBackupDatabaseDto {
   @ApiProperty({ example: 'shop-db' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({
     example: 'Backups Falkenstein',
     description: 'The storage of the backups of the original database.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   destination: string;
 }
 

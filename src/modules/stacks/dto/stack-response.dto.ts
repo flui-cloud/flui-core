@@ -118,7 +118,7 @@ export class CopiedDataDto {
     example: 'Shop',
     description: 'The stack the data comes from, by the name it had then.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   from: string;
 
   @ApiProperty({ type: String, format: 'date-time' })

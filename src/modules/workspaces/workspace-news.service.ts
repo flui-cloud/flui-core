@@ -82,6 +82,21 @@ export class WorkspaceNewsService {
     });
   }
 
+  async wentWithCluster(workspace: WorkspaceEntity): Promise<void> {
+    await this.put(
+      workspace,
+      {
+        topicKey: `workspace:${workspace.id}:start`,
+        state: INBOX_STATE.DONE,
+        tone: 'warning',
+        round: workspace.statusSince,
+        title: `${workspace.name} was deleted with its cluster`,
+        body: 'Its files were on the servers of that cluster.',
+      },
+      { link: '/workspaces', linkLabel: 'Open Workspaces' },
+    );
+  }
+
   async notBackedUp(workspace: WorkspaceEntity): Promise<void> {
     await this.put(workspace, {
       topicKey: `workspace:${workspace.id}:backup`,
@@ -113,6 +128,7 @@ export class WorkspaceNewsService {
       const { label } = AGENTS[chat.agent];
       const asks = chat.state === CHAT_STATE.ASKING;
       if (chat.seen || (!asks && chat.state !== CHAT_STATE.IDLE)) continue;
+      if (wasStopped(chat)) continue;
       const ended = chat.failed ? 'did not finish' : 'has finished';
       const was = before.find((b) => b.id === chat.id && b.at === chat.at);
       if (was && !was.seen) continue;
@@ -139,7 +155,7 @@ export class WorkspaceNewsService {
     );
     for (const { id, agent } of waited) {
       const still = now.find((c) => c.id === id);
-      if (still && !still.seen) continue;
+      if (still && !still.seen && !wasStopped(still)) continue;
       await this.put(workspace, {
         topicKey: `workspace-chat:${id}`,
         state: INBOX_STATE.DONE,
@@ -200,6 +216,9 @@ export class WorkspaceNewsService {
     });
   }
 }
+
+const wasStopped = ({ state, stopped }: SeenChat): boolean =>
+  stopped && state === CHAT_STATE.IDLE;
 
 function ringOfChat(asks: boolean, failed?: boolean): InboxRing {
   if (asks) return 'answer';

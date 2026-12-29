@@ -17,7 +17,7 @@ export class DataChoiceDto {
     description: 'A component of the stack whose data can be copied.',
     example: 'cache',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)

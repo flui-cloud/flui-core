@@ -7,8 +7,10 @@ visibility_notes:
     source: 'flui-dashboard/src/app/layout/console/console-nav.config.ts:22'
   - text: "An entry with a section key is shown only when /me/permissions includes that section: Image registry and Providers and GitHub app need 'providers'; Compute, Networks, Domains and DNS, SSH keys, Platform, Costs and Updates need 'infrastructure'; Live needs 'clusters'; Backups and Migrations need 'backup'; Mail needs 'mail'; Access needs 'access'; Settings needs 'settings'. Overview, Topology, the Workloads entries, Deploy, App catalog, Repositories, Templates, Clusters, Scaling, Firewall, Inbox and Agents have no section key. Operators and Workspaces have no section key either: they are shown when Flui answers their list for you."
     source: 'flui-dashboard/src/app/layout/console/console-nav.ts:92'
-  - text: 'On a phone Flui is laid out as an app, with a bar at the bottom: Chat (/assistant), Monitor (/monitor), Agents (/workspaces) and Approvals (/inbox). The initials at the top open the account, with notifications, backups, costs and updates; Everything in Flui (/more) there lists every other page. Open the full dashboard, in the same place, brings back the layout of the computer, and Mobile view in the account menu returns to the app.'
+  - text: 'On a phone Flui is laid out as an app, with a bar at the bottom: Chat (/assistant), Monitor (/monitor), Workspaces (/workspaces), Inbox (/inbox) and All (/more), which lists every other page. The initials at the top open the account, with notifications, backups, costs and updates. Open the full dashboard, in the same place, brings back the layout of the computer, and Mobile view in the account menu returns to the app.'
     source: 'flui-dashboard/src/app/phone/phone.routes.ts:1'
+  - text: 'Applications, Data stores, Clusters, Workspaces, Operators and Agents each have an introduction in three steps, with what the section does, what it is similar to or different from, what it needs, and questions to ask the assistant. It fills the page while the section is empty, with the button that makes the first one. Once there is something in the section, What is this? next to the title opens it again. Without an AI model connected to Flui, a link to the guide takes the place of the questions.'
+    source: 'flui-dashboard/src/app/features/introductions/intro-stage.ts:1'
   - text: 'Image registry, SSH keys, Platform and GitHub app (fullAccessOnly) are hidden when the user has their section in read-only mode.'
     source: 'flui-dashboard/src/app/layout/console/console-nav.config.ts:112'
   - text: "Workloads > System apps is shown only after the user ticks 'Show system apps' in the user menu; the choice is remembered in the browser."
@@ -1390,7 +1392,7 @@ entries:
     menu: ['Delivery', 'Deploy']
     route: /apps/deploy/new
     title: 'Deploy an application'
-    shows: 'A step-by-step wizard that starts with Source: From a Flui template, From a Docker image, From an existing repository or From the Marketplace. Later steps depend on the source (Template, Repo settings, Docker image, Repository, Analysis, Configuration or Env vars, App, Settings, Features, Dependencies, Domain), then Cluster and Review.'
+    shows: 'A step-by-step wizard that starts with Source: From a Flui template, From a Docker image, From an existing repository or From the App catalog. Later steps depend on the source (Template, Repo settings, Docker image, Repository, Analysis, Configuration or Env vars, App, Settings, Features, Dependencies, Domain), then Cluster and Review.'
     actions:
       [
         'Create a new repository from a template and deploy it',
@@ -1412,7 +1414,7 @@ entries:
         'flui-dashboard/src/app/features/components/application/deploy-wizard.state.ts:226',
         'flui-dashboard/src/app/features/components/application/deploy-review-marketplace.ts:83',
       ]
-    notes: '/apps/deploy redirects here. The final button reads Install for the Marketplace flow and Deploy otherwise. It is disabled when the cluster reports it cannot fit the deploy or the catalog app is not installable there, and a catalog app with node-local storage on a cluster with no worker node must be allowed to run on the control-plane node before Review is valid.'
+    notes: '/apps/deploy redirects here. The final button reads Install for the App catalog flow and Deploy otherwise. It is disabled when the cluster reports it cannot fit the deploy or the catalog app is not installable there, and a catalog app with node-local storage on a cluster with no worker node must be allowed to run on the control-plane node before Review is valid.'
 
   - id: infra-compute
     kind: page

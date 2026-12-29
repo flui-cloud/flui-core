@@ -22,7 +22,7 @@ export class PreviewComponentDto {
   applicationId: string;
 
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({
@@ -34,7 +34,7 @@ export class PreviewComponentDto {
   workflow: (typeof PREVIEW_WORKFLOW_STATES)[number];
 
   @ApiProperty({ type: String, nullable: true, example: 'acme/shop' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   repository: string | null;
 
   @ApiProperty({
@@ -48,7 +48,7 @@ export class PreviewComponentDto {
 
 export class PreviewPullRequestDto {
   @ApiProperty({ example: 'acme/shop' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   repository: string;
 
   @ApiProperty({ example: 42 })

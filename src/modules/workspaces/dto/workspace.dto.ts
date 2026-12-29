@@ -348,6 +348,9 @@ export class WorkspaceChatDto {
   @ApiProperty({ description: 'Its last turn ended with something wrong.' })
   failed: boolean;
 
+  @ApiProperty({ description: 'Its owner stopped its last turn.' })
+  stopped: boolean;
+
   @ApiProperty()
   updatedAt: string;
 }

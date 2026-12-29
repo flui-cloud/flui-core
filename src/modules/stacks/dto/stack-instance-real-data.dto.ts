@@ -5,17 +5,17 @@ import { DataChoiceDto } from './data-choice.dto';
 
 export class DataCheckDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({ example: 'anonymize' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   step: string;
 }
 
 export class RealDatabaseDto {
   @ApiProperty({ example: 'postgres' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({

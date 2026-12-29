@@ -23,7 +23,7 @@ export * from './stack-instance-removal.dto';
 
 export class StackInstanceVersionDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({ enum: VERSION_SOURCES })
@@ -31,7 +31,7 @@ export class StackInstanceVersionDto {
   from: StackInstanceVersion['from'];
 
   @ApiProperty({ example: 'feature/checkout' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   ref: string;
 
   @ApiProperty({
@@ -54,7 +54,7 @@ export class StackInstanceVersionDto {
 
 export class StackInstancePullRequestDto {
   @ApiProperty({ example: 'acme/shop' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   repository: string;
 
   @ApiProperty({ example: 42 })
@@ -78,7 +78,7 @@ export class StackInstanceOriginDto {
 
 export class StackInstanceAddressDto {
   @ApiProperty({ example: 'web' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({ example: 'https://web-k3x9q2.preview.example.com' })
@@ -92,7 +92,7 @@ export class StackInstanceRemainDto {
   kind: string;
 
   @ApiProperty()
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({
@@ -100,7 +100,7 @@ export class StackInstanceRemainDto {
     nullable: true,
     description: 'Where to find it: a cluster, a DNS zone, a repository.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   where: string | null;
 
   @ApiProperty({ type: String, nullable: true })
@@ -141,7 +141,7 @@ export class StackInstanceDto {
   id: string;
 
   @ApiProperty({ example: 'Shop (k3x9q2)' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({
@@ -222,7 +222,7 @@ export class StackInstanceDto {
     nullable: true,
     description: 'The key it was asked for with. Null when none was given.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   originKey: string | null;
 
   @ApiProperty({
@@ -263,7 +263,7 @@ export class StackInstanceDto {
       'What it shares with its stack, and anybody who opens it uses through it. Only when `signIn` is false: say it next to the addresses.',
     example: ['"mail" of the original'],
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   usedByAnybody: string[];
 
   @ApiProperty({ type: Date })
@@ -362,7 +362,7 @@ export class StackInstanceAttemptDto {
     type: [String],
     description: 'The components that do not run yet.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   waitingFor: string[];
 
   @ApiProperty({
@@ -384,7 +384,7 @@ export class StackInstanceComponentDto {
   applicationId: string;
 
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({ enum: ApplicationStatus })

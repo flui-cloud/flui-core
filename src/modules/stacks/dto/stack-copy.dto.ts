@@ -21,14 +21,14 @@ const WHY: Record<Exclude<HeldBack, 'address'>, string> = {
 
 export class CopyPlanComponentDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({
     description: 'Its own name in the copy.',
     example: 'api-k3x9ab',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   slug: string;
 
   @ApiProperty({
@@ -36,7 +36,7 @@ export class CopyPlanComponentDto {
       'What it is called. A permanent copy has a name of its own, so a deploy of the original never updates it.',
     example: 'Shop API-k3x9ab',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   title: string;
 
   @ApiProperty({
@@ -50,7 +50,7 @@ export class CopyPlanComponentDto {
     description: 'The branch, commit, pull request, tag or digest.',
     example: '4f1c2e9',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   version: string;
 
   @ApiProperty({
@@ -64,7 +64,7 @@ export class CopyPlanComponentDto {
     description: 'Its volumes. The copy starts with every one of them empty.',
     example: ['data'],
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   volumes: string[];
 
   @ApiProperty({
@@ -83,7 +83,7 @@ export class CopyPlanComponentDto {
     description: 'Copied switched off, to be turned on one by one.',
     example: ['nightly-report'],
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   scheduledJobs: string[];
 
   @ApiProperty({
@@ -103,7 +103,7 @@ export class CopyPlanComponentDto {
 
 export class CopyPlanSharedDto {
   @ApiProperty({ example: 'mail' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({
@@ -116,11 +116,11 @@ export class CopyPlanSharedDto {
 
 export class CopyPlanVariableDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({ example: 'STRIPE_KEY' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   variable: string;
 }
 
@@ -132,7 +132,7 @@ export class CopyPlanNeededDto extends CopyPlanVariableDto {
 
 export class CopyPlanToConfirmDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({
@@ -140,7 +140,7 @@ export class CopyPlanToConfirmDto {
       'Where the address is. The answer for a command or a file is given under this name.',
     example: 'start command',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   field: string;
 
   @ApiProperty({
@@ -149,7 +149,7 @@ export class CopyPlanToConfirmDto {
     description: 'The variable, when it is in one.',
     example: 'PARTNER_URL',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   variable: string | null;
 
   @ApiProperty({
@@ -162,7 +162,7 @@ export class CopyPlanToConfirmDto {
 
 export class CopyPlanRefusalDto {
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   component: string;
 
   @ApiProperty({
@@ -171,7 +171,7 @@ export class CopyPlanRefusalDto {
     description: 'Where it is. Never what is written there.',
     example: 'variable DATABASE_URL',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   field: string | null;
 
   @ApiProperty({ example: 'It points at "db" of the original stack.' })
@@ -258,7 +258,7 @@ export class StackCopyPlanDto {
     type: [String],
     description: 'Names of the copy that something else already has.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   taken: string[];
 
   @ApiProperty({ type: [String] })

@@ -43,7 +43,7 @@ const ON_FORCE_PUSH_MEANS =
 
 export class PreviewToRemoveDto {
   @ApiProperty({ example: 'acme/shop' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
@@ -138,7 +138,7 @@ export class SetStackPreviewsDto {
       'Components to set previews up for: Flui adds a workflow and its secrets to the repository of each. `plan` shows the file first. One that has it already gets the current one.',
     example: ['api'],
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(50)
@@ -151,7 +151,7 @@ export class SetStackPreviewsDto {
     description:
       'Components whose workflow and secrets Flui takes out of their repository.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(50)
@@ -198,7 +198,7 @@ export class AskPreviewDto {
     description:
       'Its repository. Needed when the stack has previews set up in more than one.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   @IsOptional()
   @IsString()
   @MaxLength(255)

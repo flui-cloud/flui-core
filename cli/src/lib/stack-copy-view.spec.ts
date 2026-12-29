@@ -5,7 +5,11 @@ jest.mock('chalk', () => {
 });
 
 import type { RealDataPlan } from './stack-copy-client';
-import { cloneLines, realDataPlanLines } from './stack-copy-view';
+import {
+  cloneLines,
+  cloneProgress,
+  realDataPlanLines,
+} from './stack-copy-view';
 
 const shown = (choice: object): string =>
   realDataPlanLines({
@@ -86,4 +90,22 @@ describe('a permanent copy', () => {
       );
     },
   );
+});
+
+describe('how far a copy is', () => {
+  const at = (progress: number, waitingFor: string[]): string =>
+    cloneProgress({
+      name: 'Shop copy',
+      state: 'making',
+      progress,
+      waitingFor,
+    } as unknown as Parameters<typeof cloneProgress>[0]);
+
+  it('gives no figure while only data is copied, and one afterwards', () => {
+    expect(at(0, ['a new backup of "db"'])).toBe(
+      'Making Shop copy, waiting for a new backup of "db"',
+    );
+    expect(at(45, ['api'])).toBe('Making Shop copy: 45%, waiting for api');
+    expect(at(0, [])).toBe('Making Shop copy');
+  });
 });

@@ -547,7 +547,7 @@ describe('what of a backup is seen before it is asked for', () => {
     expect(replaced[1].message).toContain('What is in "umami-db" of this');
     const { artifactId } = seen.choices[0];
     expect(await why(askFor(artifactId))).toMatch(
-      /cannot be told before it is loaded.*uncheckedBackups/,
+      /cannot be told before it is loaded.*say on purpose/,
     );
     await askFor(artifactId, { uncheckedBackups: true });
     expect(w.instance.realData.uncheckedBackups).toBe(true);

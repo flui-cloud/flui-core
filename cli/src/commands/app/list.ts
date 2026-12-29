@@ -198,7 +198,7 @@ export default class AppList extends Command {
       const short = c.slug.startsWith(`${group.slug}-`)
         ? c.slug.slice(group.slug.length + 1)
         : c.slug;
-      const shown = group.stackId ? (c.componentName ?? c.name) : short;
+      const shown = group.stackId ? c.name : short;
       this.printRow({
         name: `    ${branch} ${shown}${c.isPrimary ? chalk.dim(' (primary)') : ''}`,
         slug: c.slug,

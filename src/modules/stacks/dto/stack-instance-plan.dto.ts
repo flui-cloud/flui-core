@@ -120,6 +120,6 @@ export class StackInstancePlanDto extends StackCopyPlanDto {
       'What it shares with its stack, and anybody who opened it would use through it. Only when `signIn` is false: say it before asking for one.',
     example: ['"mail" of the original'],
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   usedByAnybody: string[];
 }

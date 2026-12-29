@@ -197,17 +197,21 @@ export function cloneLines(c: Clone): string[] {
   ];
 }
 
+/** It counts applications that run, so while data is copied it says nothing yet. */
+const percent = (progress: number, waitingFor?: string[]): string =>
+  progress ? `: ${progress}%${waiting(waitingFor)}` : waiting(waitingFor);
+
 export const cloneProgress = (c: Clone): string =>
   c.state === 'leaving'
     ? `Removing ${c.name}`
-    : `Making ${c.name}: ${c.progress}%${waiting(c.waitingFor)}`;
+    : `Making ${c.name}${percent(c.progress, c.waitingFor)}`;
 
 export const instanceProgress = (i: InstanceDetail): string => {
   if (i.state === 'removing') return `Removing ${i.name}`;
   if (i.waitingForRoom) {
     return `${i.name} waits for a server with room for it`;
   }
-  return `${i.asleep ? 'Waking' : 'Preparing'} ${i.name}: ${i.attempt?.progress ?? 0}%${waiting(i.attempt?.waitingFor)}`;
+  return `${i.asleep ? 'Waking' : 'Preparing'} ${i.name}${percent(i.attempt?.progress ?? 0, i.attempt?.waitingFor)}`;
 };
 
 const waiting = (list: string[] | undefined): string =>

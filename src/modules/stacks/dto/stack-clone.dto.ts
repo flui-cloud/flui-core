@@ -161,7 +161,7 @@ export class StackCloneComponentDto {
   applicationId: string;
 
   @ApiProperty({ example: 'api' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({ enum: ApplicationStatus })
@@ -184,7 +184,7 @@ export class StackCloneDto {
   clusterId: string;
 
   @ApiProperty({ example: 'Shop staging' })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   name: string;
 
   @ApiProperty({
@@ -201,7 +201,7 @@ export class StackCloneDto {
     nullable: true,
     description: 'What it is a copy of, by the name that had then.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   copyOf: string | null;
 
   @ApiProperty({
@@ -225,7 +225,7 @@ export class StackCloneDto {
     type: [String],
     description: 'Components that do not run yet.',
   })
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
   waitingFor: string[];
 
   @ApiProperty({

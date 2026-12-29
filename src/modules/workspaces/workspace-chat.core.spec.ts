@@ -70,6 +70,7 @@ describe('What a conversation says', () => {
         state: 'asking',
         seen: false,
         failed: true,
+        stopped: false,
         at: '2026-12-29T01:00:00.000Z',
       },
     ]);
