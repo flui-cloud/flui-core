@@ -16,6 +16,8 @@ export interface ProviderBilling {
   /** A node is billed by the hour but never more than its monthly price in one calendar month. */
   capsAtMonthlyPrice: boolean;
   vat: VatSource;
+  /** Whether a server that is off costs what it costs running. */
+  billsStoppedServers: boolean;
   /** One sentence for a person, about how this provider turns hours into a bill. */
   billedAs: string;
 }
@@ -32,22 +34,36 @@ export const PROVIDER_BILLING: Partial<Record<string, ProviderBilling>> = {
   [CloudProvider.HETZNER]: {
     capsAtMonthlyPrice: true,
     vat: 'provider-account',
+    billsStoppedServers: true,
     billedAs:
       'Billed by the hour, never more than the monthly price in one month',
   },
   [CloudProvider.SCALEWAY]: {
     capsAtMonthlyPrice: true,
     vat: 'excluded',
+    billsStoppedServers: false,
     billedAs:
       'Billed by the hour, never more than the monthly price in one month',
   },
   [CloudProvider.OVH]: {
     capsAtMonthlyPrice: false,
     vat: 'excluded',
+    billsStoppedServers: true,
     billedAs: 'Billed by the hour, with no monthly cap',
   },
 };
 
 export function billingOf(provider: string): ProviderBilling | null {
   return PROVIDER_BILLING[provider] ?? null;
+}
+
+/** What stopping servers does to the bill, in one sentence for a person. */
+export function costWhileStopped(provider: string): string {
+  const billing = billingOf(provider);
+  if (!billing) {
+    return 'Whether a stopped server is charged depends on who hosts it.';
+  }
+  return billing.billsStoppedServers
+    ? 'This provider charges for stopped servers as if they were running: stopping them saves nothing.'
+    : 'This provider does not charge for stopped servers. It still charges for their volumes and public addresses.';
 }

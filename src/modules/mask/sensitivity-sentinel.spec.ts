@@ -1301,7 +1301,7 @@ const MASK_EXEMPT: string[] = [
   'ClusterStartResponseDto.total_servers', // modules/infrastructure/clusters/dto/cluster-power-management.dto.ts
   'ClusterStopResponseDto.cluster_id', // modules/infrastructure/clusters/dto/cluster-power-management.dto.ts
   'ClusterStopResponseDto.cluster_name', // modules/infrastructure/clusters/dto/cluster-power-management.dto.ts
-  'ClusterStopResponseDto.monthly_savings_estimate', // modules/infrastructure/clusters/dto/cluster-power-management.dto.ts
+  'ClusterStopResponseDto.cost_while_stopped', // modules/infrastructure/clusters/dto/cluster-power-management.dto.ts
   'ClusterStopResponseDto.servers_stopped', // modules/infrastructure/clusters/dto/cluster-power-management.dto.ts
   'ClusterStopResponseDto.status', // modules/infrastructure/clusters/dto/cluster-power-management.dto.ts
   'ClusterStopResponseDto.total_servers', // modules/infrastructure/clusters/dto/cluster-power-management.dto.ts

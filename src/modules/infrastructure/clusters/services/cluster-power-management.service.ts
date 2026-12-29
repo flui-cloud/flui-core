@@ -9,6 +9,9 @@ import { Repository } from 'typeorm';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { ClusterEntity, ClusterStatus } from '../entities/cluster.entity';
+import { ClusterNodeEntity } from '../entities/cluster-node.entity';
+import { costWhileStopped } from '../costs/provider-billing';
+import { isOff, isRunning, rereadAddress } from '../utils/server-power.util';
 import {
   ClusterStopResponseDto,
   ClusterStartResponseDto,
@@ -47,6 +50,8 @@ export class ClusterPowerManagementService {
   constructor(
     @InjectRepository(ClusterEntity)
     private readonly clusterRepository: Repository<ClusterEntity>,
+    @InjectRepository(ClusterNodeEntity)
+    private readonly nodeRepository: Repository<ClusterNodeEntity>,
     @InjectRepository(InfrastructureOperationEntity)
     private readonly operationRepository: Repository<InfrastructureOperationEntity>,
     @InjectQueue('infrastructure') private readonly infrastructureQueue: Queue,
@@ -239,7 +244,7 @@ export class ClusterPowerManagementService {
         status: ClusterStatus.STOPPED,
         servers_stopped: 0,
         total_servers: cluster.nodes.length,
-        monthly_savings_estimate: this.calculateSavings(cluster.nodes.length),
+        cost_while_stopped: costWhileStopped(cluster.provider),
       };
     }
 
@@ -255,7 +260,7 @@ export class ClusterPowerManagementService {
           node.providerResourceId,
         );
 
-        if (serverDto && serverDto.status !== 'off') {
+        if (serverDto && !isOff(serverDto.status)) {
           this.logger.log(
             `Powering off server ${node.serverName} (${node.providerResourceId})`,
           );
@@ -288,7 +293,7 @@ export class ClusterPowerManagementService {
       status: ClusterStatus.STOPPED,
       servers_stopped: stoppedCount,
       total_servers: cluster.nodes.length,
-      monthly_savings_estimate: this.calculateSavings(cluster.nodes.length),
+      cost_while_stopped: costWhileStopped(cluster.provider),
     };
   }
 
@@ -336,7 +341,7 @@ export class ClusterPowerManagementService {
           node.providerResourceId,
         );
 
-        if (serverDto?.status === 'off') {
+        if (isOff(serverDto?.status)) {
           this.logger.log(
             `Powering on server ${node.serverName} (${node.providerResourceId})`,
           );
@@ -345,6 +350,7 @@ export class ClusterPowerManagementService {
         } else {
           this.logger.log(`Server ${node.serverName} is already running`);
         }
+        await this.follow(provider, cluster, node);
       } catch (error) {
         this.logger.error(
           `Failed to start server ${node.serverName}: ${error.message}`,
@@ -491,8 +497,8 @@ export class ClusterPowerManagementService {
           node.providerResourceId,
         );
         if (!serverDto) continue;
-        if (serverDto.status === 'running') runningCount++;
-        else if (serverDto.status === 'off') stoppedCount++;
+        if (isRunning(serverDto.status)) runningCount++;
+        else if (isOff(serverDto.status)) stoppedCount++;
         else otherCount++;
       } catch (error) {
         this.logger.warn(
@@ -604,12 +610,12 @@ export class ClusterPowerManagementService {
               const providerStatus = serverDto.status;
               const isSynced =
                 (cluster.status === ClusterStatus.READY &&
-                  providerStatus === 'running') ||
+                  isRunning(providerStatus)) ||
                 (cluster.status === ClusterStatus.STOPPED &&
-                  providerStatus === 'off');
+                  isOff(providerStatus));
 
-              if (providerStatus === 'running') runningCount++;
-              if (providerStatus === 'off') stoppedCount++;
+              if (isRunning(providerStatus)) runningCount++;
+              if (isOff(providerStatus)) stoppedCount++;
 
               return {
                 ...node,
@@ -731,14 +737,8 @@ export class ClusterPowerManagementService {
         );
 
         try {
-          // Validate providerResourceId
-          if (
-            !node.providerResourceId ||
-            Number.isNaN(Number(node.providerResourceId))
-          ) {
-            throw new Error(
-              `Node ${node.serverName} has invalid providerResourceId: ${node.providerResourceId}`,
-            );
+          if (!node.providerResourceId) {
+            throw new Error(`Node ${node.serverName} has no server recorded`);
           }
 
           // Check current server status
@@ -752,7 +752,7 @@ export class ClusterPowerManagementService {
             );
           }
 
-          if (serverDto.status === 'off') {
+          if (isOff(serverDto.status)) {
             this.logger.log(`Server ${node.serverName} is already off`);
           } else {
             this.logger.log(
@@ -791,7 +791,7 @@ export class ClusterPowerManagementService {
         message: `Cluster stopped successfully. ${stoppedCount}/${totalNodes} servers stopped`,
         serversStopped: stoppedCount,
         totalServers: totalNodes,
-        monthlySavingsEstimate: this.calculateSavings(totalNodes),
+        costWhileStopped: costWhileStopped(cluster.provider),
       });
 
       this.logger.log(
@@ -856,14 +856,8 @@ export class ClusterPowerManagementService {
         );
 
         try {
-          // Validate providerResourceId
-          if (
-            !node.providerResourceId ||
-            Number.isNaN(Number(node.providerResourceId))
-          ) {
-            throw new Error(
-              `Node ${node.serverName} has invalid providerResourceId: ${node.providerResourceId}`,
-            );
+          if (!node.providerResourceId) {
+            throw new Error(`Node ${node.serverName} has no server recorded`);
           }
 
           // Check current server status
@@ -877,7 +871,7 @@ export class ClusterPowerManagementService {
             );
           }
 
-          if (serverDto.status === 'off') {
+          if (isOff(serverDto.status)) {
             this.logger.log(
               `Powering on server ${node.serverName} (${node.providerResourceId})`,
             );
@@ -886,6 +880,7 @@ export class ClusterPowerManagementService {
           } else {
             this.logger.log(`Server ${node.serverName} is already running`);
           }
+          await this.follow(provider, cluster, node);
 
           // Update progress within step
           const stepProgress = Math.floor(((i + 1) / totalNodes) * 100);
@@ -1002,6 +997,29 @@ export class ClusterPowerManagementService {
     await this.operationRepository.save(operation);
   }
 
+  /** Its address is read again: DNS would otherwise go on naming the old one. */
+  private async follow(
+    provider: ICloudProvider,
+    cluster: ClusterEntity,
+    node: ClusterNodeEntity,
+  ): Promise<void> {
+    try {
+      const moved = await rereadAddress(provider, cluster, node, {
+        clusters: this.clusterRepository,
+        nodes: this.nodeRepository,
+      });
+      if (moved) {
+        this.logger.log(
+          `Server ${node.serverName} came back with another address: ${moved.from ?? 'none'} → ${moved.to}`,
+        );
+      }
+    } catch (error) {
+      this.logger.warn(
+        `The address of ${node.serverName} could not be read again: ${error.message}`,
+      );
+    }
+  }
+
   /**
    * Get provider and verify it supports power management
    */
@@ -1025,14 +1043,5 @@ export class ClusterPowerManagementService {
       );
     }
     return provider;
-  }
-
-  /**
-   * Calculate monthly savings when cluster is stopped
-   */
-  private calculateSavings(nodeCount: number): string {
-    const savingsPerNode = 6.9; // ~7.50€ running - ~0.60€ storage = ~6.90€ savings
-    const totalSavings = savingsPerNode * nodeCount;
-    return `~${totalSavings.toFixed(2)}€`;
   }
 }

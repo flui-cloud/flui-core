@@ -1575,9 +1575,9 @@ export class ClustersController {
   @ApiOperation({
     summary: 'Stop all cluster servers (async)',
     description:
-      'Initiates asynchronous power-off of all servers in the cluster to save costs while preserving data. ' +
+      'Initiates asynchronous power-off of all servers in the cluster while preserving data. ' +
       'Returns an operation ID for tracking. All data (volumes, configurations) is preserved. ' +
-      'Estimated cost savings: ~92% per server (~6.90€/month per node). ' +
+      'Whether a stopped server is still charged depends on the provider: `cost_while_stopped` in the operation says it. ' +
       'Expected duration: 2-5 minutes.',
   })
   @ApiParam({

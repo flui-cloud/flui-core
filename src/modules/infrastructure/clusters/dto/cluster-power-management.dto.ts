@@ -74,10 +74,11 @@ export class ClusterStopResponseDto {
   total_servers: number;
 
   @ApiProperty({
-    description: 'Estimated monthly cost savings',
-    example: '~20.70€',
+    description: 'What stopping does to the bill of this provider',
+    example:
+      'This provider charges for stopped servers as if they were running: stopping them saves nothing.',
   })
-  monthly_savings_estimate: string;
+  cost_while_stopped: string;
 }
 
 /**

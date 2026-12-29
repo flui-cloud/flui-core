@@ -425,9 +425,9 @@ describe('what the local path still resolves out of its own container', () => {
   const IN_PROCESS: Record<string, string> = {
     'commands/env/create.ts  ::  FirewallProviderFactory':
       'Creates the cluster’s first firewall before the cluster exists.',
-    'commands/env/restart.ts  ::  HetznerProviderService':
+    'commands/env/restart.ts  ::  ProviderFactory':
       'Powers servers on. The provider is the only party that can, and the API is off.',
-    'commands/env/stop.ts  ::  HetznerProviderService':
+    'commands/env/stop.ts  ::  ProviderFactory':
       'Powers them off, taking the API with them.',
     'commands/env/scale-master.ts  ::  ClusterCapacityService':
       'Plans the resize of the host the API runs on.',

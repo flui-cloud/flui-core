@@ -10,6 +10,7 @@ import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { IsNull, Repository } from 'typeorm';
 import { ClusterEntity } from '../entities/cluster.entity';
+import { isOff, isRunning, rereadAddress } from '../utils/server-power.util';
 import { ClusterNodeEntity, NodeType } from '../entities/cluster-node.entity';
 import { NodePriceService } from './node-price.service';
 import {
@@ -376,7 +377,7 @@ export class ClusterNodeScalingService {
       message: 'Powering off node',
     });
     if (before?.server_type !== meta.targetServerType) {
-      if (before?.status !== 'off') {
+      if (!isOff(before?.status)) {
         await provider.powerOffServer!(node.providerResourceId);
       }
       run.poweredOff = true;
@@ -400,7 +401,7 @@ export class ClusterNodeScalingService {
     await this.advanceStep(operationId, 3, 0, {
       message: 'Powering on node',
     });
-    if ((await details())?.status !== 'running') {
+    if (!isRunning((await details())?.status)) {
       await provider.powerOnServer!(node.providerResourceId);
     }
     await this.waitForServerStatus(
@@ -409,6 +410,14 @@ export class ClusterNodeScalingService {
       'running',
     );
     run.poweredOff = false;
+    await rereadAddress(provider, run.cluster, node, {
+      clusters: this.clusterRepository,
+      nodes: this.nodeRepository,
+    }).catch((err: Error) =>
+      this.logger.warn(
+        `The address of ${node.serverName} could not be read again: ${err.message}`,
+      ),
+    );
     await this.advanceStep(operationId, 3, 100);
   }
 
@@ -812,7 +821,7 @@ export class ClusterNodeScalingService {
       try {
         const details = await provider.getServerDetailsAsDto(serverId);
         last = details?.status;
-        if (last && this.matchesExpectedStatus(last, expected)) return;
+        if (expected === 'off' ? isOff(last) : isRunning(last)) return;
       } catch (err) {
         this.logger.warn(
           `waitForServerStatus poll error: ${(err as Error).message}`,
@@ -822,26 +831,6 @@ export class ClusterNodeScalingService {
     }
     throw new Error(
       `Server ${serverId} did not reach status="${expected}" within ${Math.round(timeoutMs / 1000)}s (last=${last ?? 'unknown'})`,
-    );
-  }
-
-  /**
-   * Cross-provider status reconciliation. Hetzner returns `off`/`running`,
-   * Scaleway returns `stopped`/`running`, Contabo and others have their own
-   * vocabulary. Normalise to the two canonical states we care about during
-   * a scale operation.
-   */
-  private matchesExpectedStatus(
-    raw: string,
-    expected: 'off' | 'running',
-  ): boolean {
-    const r = raw.toLowerCase();
-    if (expected === 'running') return r === 'running' || r === 'ready';
-    return (
-      r === 'off' ||
-      r === 'stopped' ||
-      r === 'stopped in place' ||
-      r === 'stopped_in_place'
     );
   }
 
