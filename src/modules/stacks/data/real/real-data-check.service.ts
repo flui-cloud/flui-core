@@ -89,7 +89,7 @@ const needsStop = (name: string) =>
   );
 const mayBeRefused = (name: string) =>
   noteOf(
-    'copy_may_stop',
+    'files_may_lead_back',
     `"${name}": a permanent copy is refused if an address or a password of the original is in its files, or if they cannot all be searched for one. That shows only while they are read.`,
   );
 const whyLeftBehind = (why: string) =>

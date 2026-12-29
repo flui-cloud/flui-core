@@ -21,7 +21,6 @@ export const COPY_NOTE_WORDS: Record<CopyNoteCode, RegExp[]> = {
     /goes first, and the copy ends\.$/,
     /another server takes over meanwhile, the copy stops/,
     /the copy stops by itself and nothing of it is kept/,
-    /a permanent copy is refused if an address or a password/,
   ],
   cut_off: [
     /reaches neither the internet nor/,
@@ -37,6 +36,9 @@ export const COPY_NOTE_WORDS: Record<CopyNoteCode, RegExp[]> = {
   databases_reachable: [/may reach the databases of the copy that way/],
   empty_backup: [/held no tables, so this backup is empty/],
   exists_already: [/^There is an instance for this key already/],
+  files_may_lead_back: [
+    /a permanent copy is refused if an address or a password/,
+  ],
   fixed_size: [/it runs a fixed number of them until/],
   from_backup: [
     /comes from the backup taken on/,

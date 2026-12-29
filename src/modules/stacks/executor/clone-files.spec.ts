@@ -303,10 +303,13 @@ describe('the files of the original in a permanent copy', () => {
   });
 
   it('are planned with a word on what they may be refused for', async () => {
-    const { realData } = await plan();
-    expect(codedWords(realData.noted).join('\n')).toMatch(
-      /"umami-umami": a permanent copy is refused if an address or a password/,
-    );
+    const { noted } = (await plan()).realData;
+    const said = noted.filter((n) => n.code === 'files_may_lead_back');
+    expect(codedWords(said)).toEqual([
+      expect.stringMatching(
+        /"umami-umami": a permanent copy is refused if an address or a password/,
+      ),
+    ]);
   });
 
   it('are planned at once, however long what is marked as secret there', async () => {

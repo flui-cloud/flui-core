@@ -664,9 +664,7 @@ export class AppManagementService {
       appId: app.id,
     }).catch((err: Error) => {
       if (err instanceof HttpException) throw err;
-      throw new BadRequestException(
-        `${err.message}. The volume it was to use is not removed: it is among the volumes of the application while it is there.`,
-      );
+      throw new BadRequestException(err.message);
     });
     await this.appRevisionsRepository.createAuditEvent({
       applicationId: app.id,

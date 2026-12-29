@@ -16,6 +16,7 @@ export const COPY_NOTE_CODES = [
   'databases_reachable',
   'empty_backup',
   'exists_already',
+  'files_may_lead_back',
   'fixed_size',
   'from_backup',
   'image_by_name',

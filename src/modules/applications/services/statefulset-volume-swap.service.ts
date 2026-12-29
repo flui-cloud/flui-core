@@ -7,14 +7,29 @@ import {
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { PAUSED_LABEL } from '../../infrastructure/shared/utils/volume-pause-marks';
 import { dropFinishedDataJobs } from '../utils/finished-data-jobs';
+import {
+  type SwapEnd,
+  howItEnded,
+  stoppedForIt,
+  whyItFailed,
+} from './volume-swap-words.core';
 
 const PVC = { apiVersion: 'v1', kind: 'PersistentVolumeClaim' } as const;
 const PV = { apiVersion: 'v1', kind: 'PersistentVolume' } as const;
 const STS = { apiVersion: 'apps/v1', kind: 'StatefulSet' } as const;
 export const PREVIOUS_VOLUME_LABEL = 'flui.cloud/previous-volume';
+/** The swap failed, and the database was left with the restored data all the same. */
+export const RESTORED_DATA_IN_USE_CODE = 'RESTORED_DATA_IN_USE';
+/** The swap failed, and the database is without its volume, or nobody knows whether it is. */
+export const VOLUME_SWAP_UNFINISHED_CODE = 'VOLUME_SWAP_UNFINISHED';
 
 const POLL_MS = 2_000;
 const WAIT_MS = 3 * 60 * 1000;
+/** For what the database stays stopped meanwhile. */
+const RETRY_MS = 60 * 1000;
+
+const STILL_HELD =
+  'A copy of its data still has the volume: it is being taken, or Flui has yet to read how it ended.';
 
 export interface StatefulSetSwapInput {
   kubeconfig: string;
@@ -100,7 +115,9 @@ export class StatefulSetVolumeSwapService {
       );
     }
     const claims = [claim, input.restoredClaim];
-    await this.assertNoneHolds(claims, namespace, kubeconfig);
+    if (await this.isHeld(claims, namespace, kubeconfig)) {
+      throw new ConflictException(`${STILL_HELD} Try again later.`);
+    }
     const currentPv = current.spec.volumeName as string;
     const restoredPv = restored.spec.volumeName as string;
     const reclaim = {
@@ -114,16 +131,21 @@ export class StatefulSetVolumeSwapService {
       .toISOString()
       .replaceAll(/[-:T]/g, '')
       .slice(0, 14);
-    const previousClaim = `${claim}-previous-${stamp}`.slice(0, 63);
+    const suffix = `-previous-${stamp}`;
+    const previousClaim = `${claim.slice(0, 63 - suffix.length)}${suffix}`;
 
-    await this.k8s.scaleWorkload(
-      kubeconfig,
-      'StatefulSet',
-      namespace,
-      statefulSet,
-      0,
-    );
+    let failure: Error | null = null;
+    let isHeld = false;
+    let isDropping = false;
+    let isDropped = false;
     try {
+      await this.k8s.scaleWorkload(
+        kubeconfig,
+        'StatefulSet',
+        namespace,
+        statefulSet,
+        0,
+      );
       await this.waitGone(
         { apiVersion: 'v1', kind: 'Pod' },
         `${statefulSet}-0`,
@@ -131,18 +153,21 @@ export class StatefulSetVolumeSwapService {
         kubeconfig,
       );
       // One may have begun while the database was stopping.
-      await this.assertNoneHolds(claims, namespace, kubeconfig);
+      isHeld = await this.isHeld(claims, namespace, kubeconfig);
+      if (isHeld) throw new Error(STILL_HELD);
 
       // Keep both volumes whatever happens to their claims from here on.
       await this.setReclaim(currentPv, 'Retain', kubeconfig);
       await this.setReclaim(restoredPv, 'Retain', kubeconfig);
 
+      isDropping = true;
       await this.k8s.deleteResource(
         kubeconfig,
         'PersistentVolumeClaim',
         claim,
         namespace,
       );
+      isDropped = true;
       await this.k8s.deleteResource(
         kubeconfig,
         'PersistentVolumeClaim',
@@ -163,46 +188,97 @@ export class StatefulSetVolumeSwapService {
         kubeconfig,
         this.claimFor(current, claim, restoredPv, current.metadata?.labels),
       );
-      await this.k8s.createObject(
-        kubeconfig,
-        this.claimFor(current, previousClaim, currentPv, {
-          ...current.metadata?.labels,
-          'flui-app-id': input.appId,
-          [PREVIOUS_VOLUME_LABEL]: 'true',
-        }),
-      );
+      const notKept = await this.insist(async () => {
+        const kept = await this.read(kubeconfig, PVC, previousClaim, namespace);
+        if (isOn(kept, currentPv)) return;
+        if (kept) throw new Error(`${previousClaim} is there already`);
+        await this.k8s.createObject(
+          kubeconfig,
+          this.claimFor(current, previousClaim, currentPv, {
+            ...current.metadata?.labels,
+            'flui-app-id': input.appId,
+            [PREVIOUS_VOLUME_LABEL]: 'true',
+          }),
+        );
+      }, RETRY_MS);
+      if (notKept) throw notKept;
       await this.waitBound(claim, namespace, kubeconfig);
       await this.waitBound(previousClaim, namespace, kubeconfig);
     } catch (err) {
-      await this.putBack(input, claim, currentPv, kubeconfig);
-      throw err;
-    } finally {
-      await this.k8s
-        .scaleWorkload(
-          kubeconfig,
-          'StatefulSet',
-          namespace,
-          statefulSet,
-          replicas,
-        )
-        .catch((e: Error) =>
-          this.logger.error(
-            `[sts-swap] could not scale ${namespace}/${statefulSet} back to ${replicas}: ${e.message}`,
-          ),
-        );
+      failure = err as Error;
     }
 
+    let holds: SwapEnd['holds'] = failure ? 'own' : 'restored';
+    if (failure && isDropping) {
+      holds = await this.putBack(
+        input,
+        claim,
+        { currentPv, restoredPv },
+        kubeconfig,
+      );
+      if (holds === 'unseen' && isDropped) holds = 'lost';
+    }
+    const ran = replicas > 0;
+    const scale = (to: number) =>
+      this.insist(
+        () =>
+          this.k8s.scaleWorkload(
+            kubeconfig,
+            'StatefulSet',
+            namespace,
+            statefulSet,
+            to,
+          ),
+        WAIT_MS,
+      );
+    let told = false;
+    // Whoever started it meanwhile had it run on a new claim, with nothing in it.
+    if (holds === 'lost') told = !(await scale(0));
+    else if (holds !== 'unseen') told = !ran || !(await scale(replicas));
+
     // Deleting a claim frees its volume again, as it did before the swap.
-    await this.setReclaim(
-      restoredPv,
-      reclaim[restoredPv] ?? 'Delete',
-      kubeconfig,
-    );
-    await this.setReclaim(
-      currentPv,
-      reclaim[currentPv] ?? 'Delete',
-      kubeconfig,
-    );
+    for (const pv of [restoredPv, currentPv]) {
+      await this.freeWithItsClaim(pv, reclaim[pv] ?? 'Delete', kubeconfig);
+    }
+
+    if (failure || !told) {
+      const seen = (name: string) =>
+        this.read(kubeconfig, PVC, name, namespace).catch(() => undefined);
+      const [on, previous, left] = await Promise.all(
+        [claim, previousClaim, input.restoredClaim].map(seen),
+      );
+      const end: SwapEnd = {
+        why: failure && whyItFailed(failure),
+        holds,
+        ran,
+        told,
+        isBound: on === undefined ? undefined : on?.status?.phase === 'Bound',
+        ownVolume: currentPv,
+        restoredVolume: restoredPv,
+        previous:
+          previous === undefined || isOn(previous, currentPv)
+            ? previous && previousClaim
+            : null,
+        isRestoredListed:
+          left === undefined ? undefined : isOn(left, restoredPv),
+      };
+      if (isHeld) {
+        throw new ConflictException(
+          `${STILL_HELD}${stoppedForIt(end)} Try again later.`,
+        );
+      }
+      const message = howItEnded(end);
+      this.logger.error(
+        `[sts-swap] ${namespace}/${statefulSet}: ${message}`,
+        failure?.stack,
+      );
+      if (holds === 'own') throw new BadRequestException(message);
+      const code =
+        holds === 'restored'
+          ? RESTORED_DATA_IN_USE_CODE
+          : VOLUME_SWAP_UNFINISHED_CODE;
+      throw new BadRequestException({ code, message });
+    }
 
     this.logger.log(
       `[sts-swap] ${namespace}/${claim} now holds the restored data (${restoredPv}); the previous data is kept as ${previousClaim} (${currentPv})`,
@@ -211,41 +287,72 @@ export class StatefulSetVolumeSwapService {
   }
 
   /** The volume would not go while a job has it, and the database would not start again on it. */
-  private async assertNoneHolds(
+  private isHeld(
     claims: string[],
     namespace: string,
     kubeconfig: string,
+  ): Promise<boolean> {
+    return dropFinishedDataJobs(this.k8s, kubeconfig, namespace, claims);
+  }
+
+  /** A volume that is on no claim is kept: nothing else says that its data is there. */
+  private async freeWithItsClaim(
+    pv: string,
+    policy: string,
+    kubeconfig: string,
   ): Promise<void> {
-    if (!(await dropFinishedDataJobs(this.k8s, kubeconfig, namespace, claims)))
-      return;
-    throw new ConflictException(
-      'A copy of its data still has the volume: it is being taken, or Flui has yet to read how it ended. Try again later.',
-    );
+    try {
+      const ref = (await this.read(kubeconfig, PV, pv))?.spec?.claimRef;
+      if (!ref?.name) return;
+      const claimed = () =>
+        this.read(kubeconfig, PVC, ref.name, ref.namespace).then((c) =>
+          isOn(c, pv) ? c : null,
+        );
+      if (!(await claimed())) return;
+      await this.poll(
+        async () => (await claimed())?.status?.phase === 'Bound',
+        `${ref.name} did not bind`,
+        RETRY_MS,
+      );
+      await this.setReclaim(pv, policy, kubeconfig);
+    } catch (err) {
+      this.logger.warn(
+        `[sts-swap] ${pv} will be kept when its claim is deleted: ${(err as Error).message}`,
+      );
+    }
   }
 
   /**
-   * After a failure: the database's own claim must exist and hold its own
-   * data again before it is scaled back up.
+   * After a failure: which data the database's own claim holds, once it may be
+   * scaled back up. One that is gone, or being deleted, is made again on its
+   * own data; one that has the restored data already stays.
    */
   private async putBack(
     input: StatefulSetSwapInput,
     claim: string,
-    currentPv: string,
+    { currentPv, restoredPv }: { currentPv: string; restoredPv: string },
     kubeconfig: string,
-  ): Promise<void> {
-    try {
-      const existing = await this.read(kubeconfig, PVC, claim, input.namespace);
-      if (existing) return;
-      await this.release(
-        currentPv,
-        { namespace: input.namespace, name: claim },
-        kubeconfig,
-      );
+  ): Promise<SwapEnd['holds']> {
+    const { namespace } = input;
+    let why = 'it is still being deleted';
+    let holds = 'unseen' as SwapEnd['holds'];
+    const isSettled = async () => {
+      const existing = await this.read(kubeconfig, PVC, claim, namespace);
+      holds = 'lost';
+      if (existing) {
+        if (existing.metadata?.deletionTimestamp) return false;
+        const pv = existing.spec?.volumeName;
+        if (pv === currentPv) holds = 'own';
+        else if (pv && pv === restoredPv) holds = 'restored';
+        else why = `it is on ${pv ?? 'no volume'}`;
+        return true;
+      }
+      await this.release(currentPv, { namespace, name: claim }, kubeconfig);
       const pv = await this.read(kubeconfig, PV, currentPv);
       await this.k8s.createObject(kubeconfig, {
         apiVersion: 'v1',
         kind: 'PersistentVolumeClaim',
-        metadata: { name: claim, namespace: input.namespace },
+        metadata: { name: claim, namespace },
         spec: {
           accessModes: ['ReadWriteOnce'],
           volumeName: currentPv,
@@ -260,11 +367,23 @@ export class StatefulSetVolumeSwapService {
       this.logger.warn(
         `[sts-swap] ${claim} put back on its own volume ${currentPv}`,
       );
-    } catch (err) {
+      holds = 'own';
+      return true;
+    };
+    await this.poll(
+      () =>
+        isSettled().catch((err: Error) => {
+          why = err.message;
+          return false;
+        }),
+      claim,
+    ).catch(() => undefined);
+    if (holds === 'lost' || holds === 'unseen') {
       this.logger.error(
-        `[sts-swap] could not put ${claim} back on ${currentPv}: ${(err as Error).message}`,
+        `[sts-swap] could not put ${claim} back on ${currentPv}: ${why}`,
       );
     }
+    return holds;
   }
 
   private claimFor(
@@ -361,14 +480,47 @@ export class StatefulSetVolumeSwapService {
     );
   }
 
-  private async poll(done: () => Promise<boolean>, timeoutMessage: string) {
-    const deadline = Date.now() + WAIT_MS;
+  /** Again and again until it is done, within a time. The last error when it never was. */
+  private async insist(
+    work: () => Promise<void>,
+    withinMs: number,
+  ): Promise<Error | null> {
+    let last: Error;
+    return this.poll(
+      () =>
+        work().then(
+          () => true,
+          (err: Error) => {
+            last = err;
+            return false;
+          },
+        ),
+      '',
+      withinMs,
+    ).then(
+      () => null,
+      () => last,
+    );
+  }
+
+  private async poll(
+    done: () => Promise<boolean>,
+    timeoutMessage: string,
+    withinMs = WAIT_MS,
+  ) {
+    const deadline = Date.now() + withinMs;
     while (!(await done())) {
       if (Date.now() > deadline) throw new Error(timeoutMessage);
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
   }
 }
+
+/** Whether a claim has that volume, and is there to stay. */
+const isOn = (claim: any, pv: string): boolean =>
+  !!claim &&
+  !claim.metadata?.deletionTimestamp &&
+  claim.spec?.volumeName === pv;
 
 /** A volume named as the database's claim (`data-pg-0`) or as its template (`data`). */
 export function templateNameOf(
