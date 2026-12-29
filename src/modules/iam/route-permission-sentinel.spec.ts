@@ -379,6 +379,7 @@ describe('destructive routes the ceiling cannot see', () => {
     // One's own Workspace, its scheduled jobs and its backups, matched on the
     // caller's own userId; an agent, a key and a guest are refused.
     'DELETE /workspaces/:id',
+    'DELETE /workspaces/:id/chats/:chatId',
     'DELETE /workspaces/:id/jobs/:jobId',
     'DELETE /workspaces/backups/:backupId',
   ];

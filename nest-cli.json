@@ -26,6 +26,11 @@
         "watchAssets": true
       },
       {
+        "include": "modules/workspaces/agent-chat/**/*",
+        "outDir": "dist",
+        "watchAssets": true
+      },
+      {
         "include": "modules/dns/templates/**/*",
         "outDir": "dist",
         "watchAssets": true

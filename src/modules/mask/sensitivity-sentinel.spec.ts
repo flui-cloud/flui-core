@@ -1183,6 +1183,7 @@ const MASK_EXEMPT: string[] = [
   'CleanupBuildNamespaceDto.olderThanMinutes', // modules/app-builds/dto/build-namespace.dto.ts
   'ClearBuildCacheResponseDto.operationId', // modules/app-builds/dto/build-namespace.dto.ts
   'ClearBuildCacheResponseDto.status', // modules/app-builds/dto/build-namespace.dto.ts
+  'CloseTerminalDto.force', // modules/workspaces/dto/workspace.dto.ts
   'ClusterAppDistributionDto.clusters', // modules/visualizations/dto/cluster-app-distribution.dto.ts
   'ClusterAppDistributionDto.totals', // modules/visualizations/dto/cluster-app-distribution.dto.ts
   'ClusterAppsMetricsHistoryResponseDto.applications', // modules/observability/dto/application-metrics.dto.ts
@@ -3940,7 +3941,15 @@ const MASK_EXEMPT: string[] = [
   'WorkspaceAgentDto.label', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceAgentDto.maker', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceAgentDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceAgentDto.planInChat', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceAgentDto.version', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.agent', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.folder', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.id', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.label', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.state', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.title', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.updatedAt', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceClusterDto.ready', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceCopyDto.broughtBack', // modules/workspaces/dto/workspace-copy.dto.ts
   'WorkspaceCopyDto.broughtBackTo', // modules/workspaces/dto/workspace-copy.dto.ts
@@ -3957,6 +3966,7 @@ const MASK_EXEMPT: string[] = [
   'WorkspaceDestinationDto.name', // modules/workspaces/dto/workspace-copy.dto.ts
   'WorkspaceDto.backupDestinationId', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceDto.blocked', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.chats', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceDto.cluster', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceDto.createdAt', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceDto.filesGb', // modules/workspaces/dto/workspace.dto.ts
@@ -4004,9 +4014,13 @@ const MASK_EXEMPT: string[] = [
   'WorkspaceNamedDto.id', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceNamedDto.name', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceOptionsDto.allowed', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceOptionsDto.claudePlanInChat', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceOptionsDto.clusters', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceOptionsDto.max', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceOptionsDto.sizes', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSeenChatDto.agent', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSeenChatDto.id', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSeenChatDto.state', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceSettingsDto.idleMinutes', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceSettingsDto.keepOn', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceSettingsDto.projectIds', // modules/workspaces/dto/workspace.dto.ts

@@ -14,6 +14,8 @@
 !*.config.js
 !jest.config.js
 !/cli/jest.config.js
+# Runs in a Workspace as it is, never compiled
+!/src/modules/workspaces/agent-chat/*.js
 
 # Logs
 logs

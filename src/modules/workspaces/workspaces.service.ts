@@ -36,7 +36,10 @@ import {
 } from './dto/workspace.dto';
 import { WorkspaceJobEntity } from './entities/workspace-job.entity';
 import { WorkspaceProjectEntity } from './entities/workspace-project.entity';
-import { WorkspaceEntity } from './entities/workspace.entity';
+import {
+  WorkspaceActivity,
+  WorkspaceEntity,
+} from './entities/workspace.entity';
 import {
   FIRST_UID,
   LAST_UID,
@@ -44,6 +47,7 @@ import {
   WorkspaceSize,
   workspaceNamespace,
 } from './workspace-manifests';
+import { plansMayChat } from './workspace-chat.core';
 import { WorkspaceKeyService } from './workspace-key.service';
 import {
   WorkspaceLifecycleService,
@@ -121,6 +125,7 @@ export class WorkspacesService {
           ready: await this.runtime.isolated(id).catch(() => false),
         })),
       ),
+      claudePlanInChat: plansMayChat(),
     };
   }
 
@@ -245,6 +250,11 @@ export class WorkspacesService {
     return workspace;
   }
 
+  /** Whether its programs have a key for Flui: only with a project to use it on. */
+  reachesFlui(id: string): Promise<boolean> {
+    return this.links.existsBy({ workspaceId: id });
+  }
+
   /** Something running is named, and stopped only once its owner says so. */
   async stop(
     owner: AuthenticatedUser,
@@ -268,6 +278,46 @@ export class WorkspacesService {
     }
     await this.lifecycle.stop(id);
     return this.get(owner, id);
+  }
+
+  /** Ends one terminal. A program in front of it is ended only once its owner says so. */
+  async closeTerminal(
+    owner: AuthenticatedUser,
+    id: string,
+    name: string,
+    force: boolean,
+  ): Promise<WorkspaceDto> {
+    const workspace = await this.on(owner, id);
+    const now = await this.look(workspace);
+    const terminal = now.terminals.find((t) => t.name === name);
+    if (terminal) {
+      if (!force && !(await this.runtime.atRest(workspace, name))) {
+        throw refused(
+          WORKSPACE_CODE.BUSY,
+          `Something is still running in ${name}, and closing ends it.`,
+        );
+      }
+      await this.runtime
+        .endTerminal(workspace, name)
+        .catch((error) =>
+          this.logger.debug(`Workspace ${id}, ${name}: ${String(error)}`),
+        );
+      workspace.activity = await this.look(workspace);
+      if (workspace.activity.terminals.some((t) => t.name === name)) {
+        throw new ServiceUnavailableException(
+          `${name} did not close. Try again in a moment.`,
+        );
+      }
+    }
+    return this.show(workspace);
+  }
+
+  private async look(workspace: WorkspaceEntity): Promise<WorkspaceActivity> {
+    const seen = await this.runtime.activity(workspace);
+    if (seen) return seen;
+    throw new ServiceUnavailableException(
+      `${workspace.name} did not answer as expected. Try again, or turn it off and on.`,
+    );
   }
 
   async remove(
@@ -300,6 +350,7 @@ export class WorkspacesService {
       label: AGENTS[name].label,
       maker: AGENTS[name].maker,
       version: installed[name] ?? null,
+      planInChat: name !== 'claude' || plansMayChat(),
     }));
   }
 
@@ -375,10 +426,8 @@ export class WorkspacesService {
     return workspace;
   }
 
-  private async on(
-    owner: AuthenticatedUser,
-    id: string,
-  ): Promise<WorkspaceEntity> {
+  /** One of their own that is on. */
+  async on(owner: AuthenticatedUser, id: string): Promise<WorkspaceEntity> {
     const workspace = await this.owned(owner, id);
     if (workspace.status !== WORKSPACE_STATUS.RUNNING) {
       throw refused(WORKSPACE_CODE.NOT_ON, `${workspace.name} is off.`);
@@ -499,6 +548,13 @@ export class WorkspacesService {
       keepOn: workspace.keepOn,
       running: running ? namedRunning(workspace.activity?.busy ?? []) : [],
       terminals: running ? (workspace.activity?.terminals ?? []) : [],
+      chats: running
+        ? (workspace.activity?.chats ?? []).map(({ id, agent, state }) => ({
+            id,
+            agent,
+            state,
+          }))
+        : [],
       offAt: quiet
         ? new Date(
             workspace.lastUsedAt.getTime() + workspace.idleMinutes * 60_000,

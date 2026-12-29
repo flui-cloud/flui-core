@@ -4,7 +4,9 @@ import { InboxService } from '../inbox/inbox.service';
 import { WorkspaceJobRunEntity } from './entities/workspace-job-run.entity';
 import { WorkspaceJobEntity } from './entities/workspace-job.entity';
 import { WorkspaceEntity } from './entities/workspace.entity';
+import { CHAT_STATE, SeenChat } from './workspace-chat.core';
 import {
+  AGENTS,
   JOB_REASON,
   JOB_STATUS,
   JobReason,
@@ -97,6 +99,50 @@ export class WorkspaceNewsService {
     });
   }
 
+  /** An agent that asks or has finished while nobody was looking. */
+  async chats(workspace: WorkspaceEntity, now: SeenChat[]): Promise<void> {
+    const before = workspace.activity?.chats ?? [];
+    for (const chat of now) {
+      const { label } = AGENTS[chat.agent];
+      const asks = chat.state === CHAT_STATE.ASKING;
+      if (chat.seen || (!asks && chat.state !== CHAT_STATE.IDLE)) continue;
+      const was = before.find((b) => b.id === chat.id && b.at === chat.at);
+      if (was && !was.seen) continue;
+      await this.put(
+        workspace,
+        {
+          topicKey: `workspace-chat:${chat.id}`,
+          state: asks ? INBOX_STATE.ATTENTION : INBOX_STATE.DONE,
+          tone: asks ? 'warning' : 'success',
+          // Left again without an answer, it comes after what was said since.
+          round: was ? new Date() : new Date(chat.at),
+          title: asks ? `${label} needs an answer` : `${label} has finished`,
+          body: `In ${workspace.name}.`,
+        },
+        {
+          link: `/workspaces/${workspace.id}/chats/${chat.id}`,
+          linkLabel: asks ? 'Answer' : 'Open the conversation',
+        },
+      );
+    }
+    const waited = before.filter(
+      (b) => b.state === CHAT_STATE.ASKING && !b.seen,
+    );
+    for (const { id, agent } of waited) {
+      const still = now.find((c) => c.id === id);
+      if (still && !still.seen) continue;
+      await this.put(workspace, {
+        topicKey: `workspace-chat:${id}`,
+        state: INBOX_STATE.DONE,
+        tone: 'success',
+        round: new Date(),
+        title: `${AGENTS[agent].label} is not waiting any more`,
+        quiet: true,
+        onlyIfThere: true,
+      });
+    }
+  }
+
   /** The same trouble again is the same news. */
   async jobEnded(
     workspace: WorkspaceEntity,
@@ -130,14 +176,17 @@ export class WorkspaceNewsService {
   private async put(
     workspace: WorkspaceEntity,
     note: Omit<InboxNote, 'recipientUserId' | 'kind' | 'link' | 'linkLabel'>,
+    to = {
+      link: `/workspaces/${workspace.id}`,
+      linkLabel: 'Open the Workspace',
+    },
   ): Promise<void> {
     if (!workspace.ownerUserId) return;
     await this.inbox.put({
       ...note,
       recipientUserId: workspace.ownerUserId,
       kind: INBOX_KIND.WORKSPACE,
-      link: `/workspaces/${workspace.id}`,
-      linkLabel: 'Open the Workspace',
+      ...to,
       clusterId: workspace.clusterId,
     });
   }

@@ -4,6 +4,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
 import { WorkspaceJobEntity } from './entities/workspace-job.entity';
 import { WorkspaceEntity } from './entities/workspace.entity';
+import { CHAT_PROGRAM, CHAT_STATE, SeenChat } from './workspace-chat.core';
+import { WorkspaceChatService } from './workspace-chat.service';
 import { WorkspaceLifecycleService } from './workspace-lifecycle.service';
 import { WorkspaceOwnerService } from './workspace-owner.service';
 import { WorkspaceNewsService } from './workspace-news.service';
@@ -37,6 +39,7 @@ export class WorkspaceWatchService {
     private readonly runtime: WorkspaceRuntimeService,
     private readonly owners: WorkspaceOwnerService,
     private readonly news: WorkspaceNewsService,
+    private readonly chats: WorkspaceChatService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
@@ -123,6 +126,16 @@ export class WorkspaceWatchService {
     if (activity) {
       activity.machine = `${machine.pod}:${machine.restarts}`;
       const before = workspace.activity?.machine;
+      if (activity.busy.includes(CHAT_PROGRAM)) {
+        activity.chats = await this.seenChats(workspace);
+      }
+      await this.news
+        .chats(workspace, activity.chats ?? [])
+        .catch((error) =>
+          this.logger.warn(
+            `Workspace ${workspace.id}: its owner was not told about a conversation: ${String(error)}`,
+          ),
+        );
       await this.workspaces.update(
         { id: workspace.id, generation: workspace.generation },
         {
@@ -154,6 +167,24 @@ export class WorkspaceWatchService {
       await this.workspaces.update({ id: workspace.id }, { lastUsedAt: now });
     } else if (answer === 'stop') {
       await this.lifecycle.stopIdle(workspace);
+    }
+  }
+
+  /** Without their titles, which are the words of their owner. */
+  private async seenChats(workspace: WorkspaceEntity): Promise<SeenChat[]> {
+    try {
+      const chats = await this.chats.look(workspace);
+      return chats
+        .filter((c) => c.state !== CHAT_STATE.OFF)
+        .map(({ id, agent, state, seen, at }) => ({
+          id,
+          agent,
+          state,
+          seen,
+          at,
+        }));
+    } catch {
+      return workspace.activity?.chats ?? [];
     }
   }
 

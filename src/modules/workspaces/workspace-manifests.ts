@@ -199,6 +199,12 @@ export function buildFluiDoor(
   });
 }
 
+const CONFINED = {
+  allowPrivilegeEscalation: false,
+  readOnlyRootFilesystem: true,
+  capabilities: { drop: ['ALL'] },
+};
+
 const onlyOn = (servers: string[]) => ({
   nodeAffinity: {
     requiredDuringSchedulingIgnoredDuringExecution: {
@@ -248,6 +254,26 @@ export function buildWorkspaceMachine(
             fsGroupChangePolicy: 'OnRootMismatch',
             seccompProfile: { type: 'RuntimeDefault' },
           },
+          // A volume is writable by everybody and has no sticky bit, which some
+          // programs refuse to trust: /tmp is a folder of its own inside it.
+          initContainers: [
+            {
+              name: 'tmp',
+              image: spec.image,
+              imagePullPolicy: 'IfNotPresent',
+              command: [
+                '/bin/sh',
+                '-c',
+                'mkdir -p /scratch/tmp && chmod 1777 /scratch/tmp',
+              ],
+              resources: {
+                requests: { cpu: `${RESERVED_CPU}m`, memory: '1Mi' },
+                limits: { cpu: '100m', memory: '64Mi' },
+              },
+              securityContext: CONFINED,
+              volumeMounts: [{ name: 'tmp', mountPath: '/scratch' }],
+            },
+          ],
           containers: [
             {
               name: WORKSPACE_APP,
@@ -271,16 +297,12 @@ export function buildWorkspaceMachine(
                   'ephemeral-storage': '4Gi',
                 },
               },
-              securityContext: {
-                allowPrivilegeEscalation: false,
-                readOnlyRootFilesystem: true,
-                capabilities: { drop: ['ALL'] },
-              },
+              securityContext: CONFINED,
               volumeMounts: [
                 { name: 'files', mountPath: '/work' },
                 { name: 'home', mountPath: '/home/dev' },
                 { name: 'cache', mountPath: '/home/dev/.cache' },
-                { name: 'tmp', mountPath: '/tmp' },
+                { name: 'tmp', mountPath: '/tmp', subPath: 'tmp' },
                 {
                   name: 'user',
                   mountPath: '/etc/passwd',

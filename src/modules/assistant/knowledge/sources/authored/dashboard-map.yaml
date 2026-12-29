@@ -2207,12 +2207,17 @@ entries:
     menu: ['Administration', 'Workspaces']
     route: /workspaces
     title: 'Workspaces'
-    shows: 'Your Workspaces: a terminal on your own server with your project folders and the coding agent you choose, which keeps working when you close the page. Opening one shows its terminal, files and folders, scheduled jobs, backups and the agents installed in it.'
+    shows: 'Your Workspaces: a terminal on your own server with your project folders and the coding agent you choose, which keeps working when you close the page. Opening one shows its terminals, its conversations with the agents, files and folders, scheduled jobs, backups and the agents installed in it. Pressing an agent opens a conversation with it, on a computer and on a phone: you write, watch what it does, allow or refuse what it asks, and stop it, without the terminal.'
     actions:
       [
         'Create a Workspace',
         'Turn a Workspace on or off',
         'Open its terminal',
+        'Close a terminal',
+        'Talk to Claude Code, Codex, OpenCode, Pi or Vibe in a conversation',
+        'Allow or refuse what an agent asks',
+        'Delete a conversation',
+        'Continue a chat in Claude Code',
         'Schedule a job',
         'Back it up or bring files back',
         'Delete a Workspace',
@@ -2224,6 +2229,7 @@ entries:
         'flui workspaces open',
         'flui workspaces start',
         'flui workspaces stop',
+        'flui workspaces close',
         'flui workspaces update',
         'flui workspaces delete',
         'flui workspaces jobs list',
@@ -2235,8 +2241,9 @@ entries:
         'flui-dashboard/src/app/workspaces.routes.ts:1',
         'flui-dashboard/src/app/features/components/workspaces/workspaces.component.ts:1',
         'flui-dashboard/src/app/features/components/workspaces/workspace.component.ts:1',
+        'flui-dashboard/src/app/features/components/workspaces/chat/agent-chat.component.ts:1',
       ]
-    notes: 'You sign in to the coding agent yourself, inside the terminal: Flui never sees or keeps that sign-in. The page is not shown when the installation does not offer Workspaces or when you cannot create applications.'
+    notes: 'You sign in to the coding agent yourself, inside the terminal: Flui never sees or keeps that sign-in. A conversation with Claude Code needs an Anthropic API key unless who runs the installation allows Claude plans there; its terminal works with both. The page is not shown when the installation does not offer Workspaces or when you cannot create applications.'
 
   - id: mgmt-settings
     kind: page

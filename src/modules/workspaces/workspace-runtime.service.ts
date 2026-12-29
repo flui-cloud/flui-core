@@ -37,6 +37,7 @@ import {
   activitySaid,
   WorkspaceReason,
 } from './workspaces.core';
+import { NODE } from './workspace-chat.program';
 import {
   Room,
   ServerRoom,
@@ -55,12 +56,41 @@ const LEAVE_LIMIT_MS = 5_000;
 const LEAVE = '\x1b[7701~';
 const UNSENT_MAX = 1_024 * 1_024;
 const TOOLS = '/opt/workspace/bin';
+const TMUX = '/usr/bin/tmux';
+/** Programs of the environment itself, named whole so that none of the person's is run instead. */
+const OF_THE_SYSTEM: readonly string[] = [TMUX, NODE];
+
+/**
+ * A script being run looks like the shell it runs in, so what counts is whether
+ * the shell of the terminal has anything under it.
+ */
+const AT_REST = `
+const { execFileSync } = require('node:child_process');
+const { readdirSync, readFileSync } = require('node:fs');
+const [shell, name] = execFileSync('${TMUX}', ['display-message', '-p', '-t', process.argv[1], '#{pane_pid} #{pane_current_command}'], { encoding: 'utf8' }).trim().split(' ');
+const parents = readdirSync('/proc').filter((p) => /^[0-9]+$/.test(p)).map((p) => {
+  try { return readFileSync('/proc/' + p + '/stat', 'utf8').split(') ').pop().split(' ')[1]; } catch { return ''; }
+});
+process.stdout.write(String(/^(bash|sh|zsh|fish|dash)$/.test(name) && !parents.includes(shell)));
+`;
 
 export type Machine =
   | { state: 'none' }
   | { state: 'leaving' }
   | { state: 'coming'; problem: WorkspaceReason | null }
   | { state: 'ready'; pod: string; generation: number; restarts: number };
+
+interface Listener {
+  /** False when it has more than it can take: nothing more is sent until `resume`. */
+  data: (text: string) => boolean;
+  end: () => void;
+}
+
+export interface OpenStream {
+  send(message: object): void;
+  resume(): void;
+  close(): void;
+}
 
 export interface OpenTerminal {
   write(data: string): void;
@@ -284,6 +314,48 @@ export class WorkspaceRuntimeService {
     }
   }
 
+  /** Ends a terminal and what runs in it. Every page that has it open is told. */
+  async endTerminal(workspace: WorkspaceEntity, name: string): Promise<void> {
+    await this.run(workspace, [TMUX, 'kill-session', '-t', `=${name}`]);
+  }
+
+  /** Whether a terminal is there with nothing but its prompt. Not knowing is no. */
+  async atRest(workspace: WorkspaceEntity, name: string): Promise<boolean> {
+    try {
+      const said = await this.run(workspace, [
+        NODE,
+        '-e',
+        AT_REST,
+        `=${name}:`,
+      ]);
+      return said === 'true';
+    } catch (error) {
+      this.logger.debug(`Workspace ${workspace.id}, ${name}: ${String(error)}`);
+      return false;
+    }
+  }
+
+  /** Types a command at the prompt of a terminal, as its owner would. */
+  async typeAt(
+    workspace: WorkspaceEntity,
+    name: string,
+    command: string,
+  ): Promise<void> {
+    const at = `=${name}:`;
+    const to = ['send-keys', '-t', at];
+    await this.run(workspace, [
+      TMUX,
+      // Scrolled back, a terminal would take the keys for itself.
+      ...['if-shell', '-F', '-t', at, '#{pane_in_mode}'],
+      ...[`send-keys -t '${at}' -X cancel`, ';'],
+      // What was half written goes away, on both sides of the cursor.
+      ...[...to, 'C-e', ';'],
+      ...[...to, 'C-u', ';'],
+      ...[...to, '-l', command, ';'],
+      ...[...to, 'Enter'],
+    ]);
+  }
+
   /** Runs one of the Workspace's own commands and reads its answer. */
   async run(
     workspace: WorkspaceEntity,
@@ -320,7 +392,12 @@ export class WorkspaceRuntimeService {
         kubeconfig,
         workspace.namespace,
         WORKSPACE_SELECTOR,
-        [`${TOOLS}/${command[0]}`, ...command.slice(1)],
+        [
+          OF_THE_SYSTEM.includes(command[0])
+            ? command[0]
+            : `${TOOLS}/${command[0]}`,
+          ...command.slice(1),
+        ],
         {
           stdout,
           stdin: input === undefined ? null : Readable.from([input]),
@@ -337,37 +414,16 @@ export class WorkspaceRuntimeService {
     workspace: WorkspaceEntity,
     command: string[],
     size: { cols: number; rows: number },
-    on: {
-      /** False when it has more than it can take: nothing more is sent until `resume`. */
-      data: (text: string) => boolean;
-      end: () => void;
-    },
+    on: Listener,
   ): Promise<OpenTerminal> {
-    const kubeconfig = await this.kubeconfigOf(workspace.clusterId);
-    const machine = await this.machine(workspace);
-    if (machine.state !== 'ready') throw new Error('The Workspace is not on');
-    const input = new PassThrough();
     const screen = new Screen(size.cols, size.rows);
-    // A character may arrive in two halves.
-    const decoder = new TextDecoder('utf-8');
-    screen._write = (chunk: Buffer, _encoding, done) => {
-      if (!on.data(decoder.decode(chunk, { stream: true }))) socket?.pause();
-      done();
-    };
-    const socket: Awaited<ReturnType<k8s.Exec['exec']>> = await new k8s.Exec(
-      this.kube.makeKubeConfig(kubeconfig),
-    ).exec(
-      workspace.namespace,
-      machine.pod,
-      WORKSPACE_APP,
+    const { socket, input } = await this.join(
+      workspace,
       [`${TOOLS}/${command[0]}`, ...command.slice(1)],
       screen,
-      null,
-      input,
+      on,
       true,
     );
-    socket.on('close', on.end);
-    socket.on('error', on.end);
     screen.set(size.cols, size.rows);
     return {
       write: (data) => {
@@ -392,6 +448,68 @@ export class WorkspaceRuntimeService {
         input.write(LEAVE);
       },
     };
+  }
+
+  /** One of Flui's own programs in there, spoken to a line at a time. */
+  async openStream(
+    workspace: WorkspaceEntity,
+    command: string[],
+    on: Listener,
+  ): Promise<OpenStream> {
+    const { socket, input } = await this.join(
+      workspace,
+      command,
+      new Writable(),
+      on,
+      false,
+    );
+    const send = (message: object) => {
+      if (socket.bufferedAmount > UNSENT_MAX) socket.terminate();
+      else input.write(`${JSON.stringify(message)}\n`);
+    };
+    return {
+      send,
+      resume: () => socket.resume(),
+      close: () => {
+        const limit = setTimeout(() => socket.terminate(), LEAVE_LIMIT_MS);
+        socket.on('close', () => clearTimeout(limit));
+        send({ do: 'bye' });
+      },
+    };
+  }
+
+  private async join(
+    workspace: WorkspaceEntity,
+    command: string[],
+    output: Writable,
+    on: Listener,
+    screen: boolean,
+  ) {
+    const kubeconfig = await this.kubeconfigOf(workspace.clusterId);
+    const machine = await this.machine(workspace);
+    if (machine.state !== 'ready') throw new Error('The Workspace is not on');
+    const input = new PassThrough();
+    // A character may arrive in two halves.
+    const decoder = new TextDecoder('utf-8');
+    output._write = (chunk: Buffer, _encoding, done) => {
+      if (!on.data(decoder.decode(chunk, { stream: true }))) socket?.pause();
+      done();
+    };
+    const socket: Awaited<ReturnType<k8s.Exec['exec']>> = await new k8s.Exec(
+      this.kube.makeKubeConfig(kubeconfig),
+    ).exec(
+      workspace.namespace,
+      machine.pod,
+      WORKSPACE_APP,
+      command,
+      output,
+      null,
+      input,
+      screen,
+    );
+    socket.on('close', on.end);
+    socket.on('error', on.end);
+    return { socket, input };
   }
 
   async removeAll(workspace: WorkspaceEntity): Promise<boolean> {
@@ -534,8 +652,11 @@ export function specOf(workspace: WorkspaceEntity): WorkspaceSpec {
 }
 
 function problemOf(pod: k8s.V1Pod): WorkspaceReason | null {
-  const waiting = pod.status?.containerStatuses?.[0]?.state?.waiting?.reason;
-  if (/ErrImage|ImagePull|InvalidImage/.test(waiting ?? '')) {
+  const waiting = [
+    ...(pod.status?.initContainerStatuses ?? []),
+    ...(pod.status?.containerStatuses ?? []),
+  ].map((c) => c.state?.waiting?.reason ?? '');
+  if (waiting.some((why) => /ErrImage|ImagePull|InvalidImage/.test(why))) {
     return WORKSPACE_REASON.IMAGE;
   }
   const scheduled = pod.status?.conditions?.find(

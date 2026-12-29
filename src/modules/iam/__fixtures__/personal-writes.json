@@ -8,6 +8,7 @@
   "DELETE /inbox/:id",
   "DELETE /operators/:id",
   "DELETE /workspaces/:id",
+  "DELETE /workspaces/:id/chats/:chatId",
   "DELETE /workspaces/:id/jobs/:jobId",
   "DELETE /workspaces/backups/:backupId",
   "PATCH /operators/:id",
@@ -34,6 +35,7 @@
   "POST /workspaces/:id/jobs/resume",
   "POST /workspaces/:id/start",
   "POST /workspaces/:id/stop",
+  "POST /workspaces/:id/terminals/:terminal/close",
   "POST /workspaces/:id/unblock",
   "PUT /account/notifications",
   "PUT /workspaces/:id/backups/destination"

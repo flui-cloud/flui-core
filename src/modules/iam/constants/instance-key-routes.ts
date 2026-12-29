@@ -167,6 +167,7 @@ export const INSTANCE_KEY_CLOSED_READS: ReadonlySet<string> = new Set([
   'GET /workspaces',
   'GET /workspaces/:id',
   'GET /workspaces/:id/agents',
+  'GET /workspaces/:id/chats',
   'GET /workspaces/:id/folders',
   'GET /workspaces/:id/jobs',
   'GET /workspaces/:id/jobs/runs',

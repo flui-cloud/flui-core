@@ -122,6 +122,7 @@
     "GET /workspaces",
     "GET /workspaces/:id",
     "GET /workspaces/:id/agents",
+    "GET /workspaces/:id/chats",
     "GET /workspaces/:id/folders",
     "GET /workspaces/:id/jobs",
     "GET /workspaces/:id/jobs/runs",

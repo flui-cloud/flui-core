@@ -176,13 +176,18 @@ export function agentsSaid(answer: string): Partial<Record<AgentName, string>> {
   );
 }
 
+/** A job and a conversation are told on their own. */
+const OF_FLUI = new Set(['workspace-job', 'agent-chat']);
 const SHELLS = new Set(['bash', 'sh', 'zsh', 'fish', 'dash']);
 
 /** What a person would call running: a job is told on its own, a shell says nothing beside what it runs. */
 export function namedRunning(busy: readonly string[]): string[] {
-  const told = busy.filter((name) => name !== 'workspace-job');
+  const told = busy.filter((name) => !OF_FLUI.has(name));
   const programs = told.filter((name) => !SHELLS.has(name));
-  if (programs.length) return programs;
+  if (programs.length) {
+    // What Node calls its first thread, when the program did not name itself.
+    return [...new Set(programs.map((p) => (p === 'MainThread' ? 'node' : p)))];
+  }
   return told.length < busy.length ? [] : told;
 }
 
@@ -326,17 +331,34 @@ export type AgentName = keyof typeof AGENTS;
 
 export const AGENT_NAMES = Object.keys(AGENTS) as AgentName[];
 
+export interface Opening {
+  do: 'install' | 'run';
+  agent: AgentName;
+}
+
+/** Handed over at its start, so nothing is written in the person's own settings. */
+const WITH_FLUI = JSON.stringify({
+  mcpServers: { flui: { command: 'flui', args: ['mcp'] } },
+}).replaceAll('"', String.raw`\"`);
+
 /**
  * What a terminal starts with. Chosen from this list by name: a page never
- * hands Flui a command to run.
+ * hands Flui a command to run. It goes between single quotes, so it holds none.
+ * One asked for and not there yet is installed first.
  */
 export function openingCommand(
-  opening: { do: 'install' | 'run'; agent: AgentName } | undefined,
+  opening: Opening | undefined,
+  /** Whether this Workspace has a key of its own for Flui. */
+  reachesFlui = false,
 ): string | null {
   if (!opening || !AGENT_NAMES.includes(opening.agent)) return null;
+  const start =
+    opening.agent === 'claude' && reachesFlui
+      ? `claude --mcp-config "${WITH_FLUI}"`
+      : AGENTS[opening.agent].command;
   return opening.do === 'install'
-    ? `workspace-client install ${opening.agent}`
-    : AGENTS[opening.agent].command;
+    ? `workspace-client install ${opening.agent} && ${start}`
+    : `command -v ${AGENTS[opening.agent].command} >/dev/null || workspace-client install ${opening.agent} && ${start}`;
 }
 
 export type { WorkspaceSize };
