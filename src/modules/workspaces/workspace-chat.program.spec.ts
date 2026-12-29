@@ -21,6 +21,18 @@ describe('The program for conversations', () => {
     expect(Buffer.byteLength(install.input)).toBe(Number(size));
   });
 
+  it('has no file that git leaves out of a release', () => {
+    const left = spawnSync(
+      'git',
+      ['ls-files', '--others', '--ignored', '--exclude-standard', '.'],
+      { cwd: join(__dirname, 'agent-chat') },
+    );
+    expect({ status: left.status, files: String(left.stdout) }).toEqual({
+      status: 0,
+      files: '',
+    });
+  });
+
   it('is put in place, starts, and takes the older one away', () => {
     const root = mkdtempSync(join(tmpdir(), 'chat-'));
     try {
