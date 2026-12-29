@@ -860,3 +860,33 @@ describe('OvhProviderService.createVNet — subnet gateway clear targets the res
     expect(clearSubnetGateway).toHaveBeenCalledWith('GRA11', 'subnet-1');
   });
 });
+
+describe('OvhProviderService.getNodeSizes — machines with a graphics card', () => {
+  it('leaves them out, the newest ones included', async () => {
+    (buildOvhOpenStackClient as jest.Mock).mockRejectedValueOnce(
+      new Error('no credentials'),
+    );
+    (InfraOvhProviderService as unknown as jest.Mock).mockImplementation(
+      () => ({
+        getNodeSizes: jest
+          .fn()
+          .mockResolvedValue(
+            ['d2-2', 'h200-240', 'b300-1920', 'b3-8'].map((id) => ({ id })),
+          ),
+      }),
+    );
+    const credentialProvider = {
+      getActiveAccessKeyPair: jest
+        .fn()
+        .mockResolvedValue({ accessKey: 'ak', secretKey: 'sk' }),
+    };
+    const service = new OvhProviderService(
+      {} as never,
+      credentialProvider as never,
+    );
+
+    const sizes = await service.getNodeSizes();
+
+    expect(sizes.map((size) => size.id)).toEqual(['d2-2', 'b3-8']);
+  });
+});

@@ -48,12 +48,13 @@ import {
  * node by mistake. @flui-cloud/infra doesn't expose the catalog's
  * `technical.gpu` field, so this list stands in for it — verified against
  * OVH's live public catalog (eu.api.ovh.com/v1/order/catalog/public/cloud)
- * on 2026-09-12: every flavor with a non-null `technical.gpu` falls under one
+ * on 2026-12-29: every flavor with a non-null `technical.gpu` falls under one
  * of these plan-code prefixes.
  */
 const OVH_GPU_FLAVOR_PREFIXES = [
   'a10-',
   'a100-',
+  'b300-',
   'g1-',
   'g2-',
   'g3-',
