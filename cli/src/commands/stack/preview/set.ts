@@ -14,7 +14,7 @@ import { openPreviews } from '../../../lib/stack-previews';
 export default class StackPreviewSet extends Command {
   static readonly description =
     'Set what Flui does by itself for the pull requests of a stack. What is not said stays as it is. It shows the files and secrets that go into each repository and the values whoever opens a pull request will be able to read, and asks before saving.\n\n' +
-    'What is on is done in your name. The instances there are stay until they end, except that with --remove those of pull requests closed already, and once last backups are turned off those past their end that are there only for their last backup, can go as soon as it is saved: it says which before asking.';
+    'What is on is done in your name. The instances there are stay until they end, except that with --remove those of pull requests closed already, and once last backups are turned off those past their end whose last backup has not begun, can go as soon as it is saved: it says which before asking.';
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> shop --set-up api --create --update --remove --for 24h',
     '<%= config.bin %> <%= command.id %> shop --set-up api --via pull-request',

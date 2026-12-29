@@ -15,7 +15,10 @@ import { answersOf } from '../stacks/dto/stack-copy-request.dto';
 import type { StackInstanceDependencyChoice } from '../stacks/entities/stack-instance.entity';
 import { isLastBackupBegun } from '../stacks/last-backup/last-backup.core';
 import { settingsFrom } from '../stacks/previews/preview-settings.core';
-import type { StackPreviewSettings } from '../stacks/previews/stack-previews.core';
+import {
+  type StackPreviewSettings,
+  isPreviewKey,
+} from '../stacks/previews/stack-previews.core';
 import { StackCopyReader } from '../stacks/services/stack-copy-reader.service';
 import type { ActionBinding } from './action-cycle.core';
 import {
@@ -25,6 +28,7 @@ import {
   MAKES_INSTANCE,
   SETS_DEFAULTS,
   SETS_PREVIEWS,
+  STOPS_FORKS,
   UPDATES_INSTANCE,
   UUID,
   livePreviews,
@@ -59,6 +63,7 @@ export const DEPENDS_ON_STATE: ReadonlySet<string> = new Set([
   ASKS_PREVIEW,
   SETS_PREVIEWS,
   SETS_DEFAULTS,
+  STOPS_FORKS,
   COPIES_DATA_AGAIN,
   ...CLONES,
 ]);
@@ -129,6 +134,9 @@ export class StackStateReader {
     if (action === MAKES_INSTANCE) return this.instanceOf(stack, asked);
     if (action === ASKS_PREVIEW) return this.previewOf(stack, asked);
     if (action === SETS_PREVIEWS) return this.previewsOf(stack, asked);
+    if (action === STOPS_FORKS) {
+      return { removesClosed: !!stack.previews?.remove };
+    }
     if (action === SETS_DEFAULTS) {
       return { network: stack.defaults?.network?.mode ?? null };
     }
@@ -141,11 +149,19 @@ export class StackStateReader {
     projectId,
   }: ActionBinding): Promise<StackState | null> {
     if (![instanceId, projectId].every((id) => UUID.test(id))) return null;
-    const [row]: { expiresAt: Date }[] = await this.db.query(
-      `SELECT "expiresAt" FROM "stack_instances" WHERE id = $1 AND "projectId" = $2`,
+    const [row]: {
+      expiresAt: Date;
+      originKey: string;
+      previews: StackPreviewSettings | null;
+    }[] = await this.db.query(
+      `SELECT i."expiresAt", i."originKey", s.previews FROM "stack_instances" i LEFT JOIN "stacks" s ON s.id = i."stackId" WHERE i.id = $1 AND i."projectId" = $2`,
       [instanceId, projectId],
     );
-    return row ? { endsAt: new Date(row.expiresAt).toISOString() } : null;
+    if (!row) return null;
+    return {
+      endsAt: new Date(row.expiresAt).toISOString(),
+      lastBackup: isPreviewKey(row.originKey) && !!row.previews?.lastBackup,
+    };
   }
 
   private async stackOf({
@@ -242,11 +258,12 @@ export class StackStateReader {
         : null;
     const live = await livePreviews(this.db, stack.id);
     const now = new Date();
+    const stopsLastBackup = !!stack.previews?.lastBackup && !next.lastBackup;
     return {
       lastBackup: next.lastBackup,
+      stopsLastBackup,
       losesKept:
-        !!stack.previews?.lastBackup &&
-        !next.lastBackup &&
+        stopsLastBackup &&
         live.some(
           (i) => i.expiresAt <= now && !isLastBackupBegun(i, i.expiresAt),
         ),

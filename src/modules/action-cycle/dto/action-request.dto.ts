@@ -38,7 +38,8 @@ export class RequestRiskDto {
   message: string;
   @ApiProperty({
     enum: ['risk', 'note'],
-    description: 'risk: something is lost, opened, copied or spent.',
+    description:
+      'risk: something is lost, opened, copied or run that would not be otherwise.',
   })
   @Sensitivity(Sensitivity.PUBLIC)
   level: 'risk' | 'note';

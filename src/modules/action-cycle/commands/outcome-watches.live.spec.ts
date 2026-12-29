@@ -198,6 +198,7 @@ live('outcome watches on Postgres', () => {
       originKey: 'pull-request:900:7',
       origin: JSON.stringify({ pullRequest: { repository: 'acme/shop' } }),
       realData: JSON.stringify({ generation: 1 }),
+      state: 'ready',
       expiresAt: new Date('2027-01-10T10:00:00Z'),
     });
     // The copy itself is read by the entities, which need no statement of their own.
@@ -214,11 +215,13 @@ live('outcome watches on Postgres', () => {
     const body = { expiresAt: '2027-01-01' };
     expect(await of(ENDS, body)).toEqual({
       endsAt: '2027-01-10T10:00:00.000Z',
+      lastBackup: true,
     });
     expect(await of(ENDS, body, randomUUID())).toBeNull();
     const SETS = 'PUT stacks/:stackId/previews';
     expect(await of(SETS, { remove: true })).toEqual({
       lastBackup: true,
+      stopsLastBackup: false,
       losesKept: false,
       removeAfterHours: 24,
       forks: false,
@@ -230,11 +233,21 @@ live('outcome watches on Postgres', () => {
       [instanceId],
     );
     expect(await losesKept()).toBe(true);
-    await db.query(
-      `UPDATE stack_instances SET "dataWanted" = jsonb_build_object('leaves', jsonb_build_object('at', now(), 'by', 'u1')) WHERE id = $1`,
-      [instanceId],
-    );
+    const leaves = (left: object) =>
+      db.query(
+        `UPDATE stack_instances SET "dataWanted" = jsonb_build_object('leaves', $2::jsonb) WHERE id = $1`,
+        [instanceId, JSON.stringify(left)],
+      );
+    const longAgo = '2026-01-01T00:00:00.000Z';
+    await leaves({ at: longAgo, auto: true });
+    expect(await losesKept()).toBe(true);
+    await leaves({ at: longAgo, by: 'u1' });
     expect(await losesKept()).toBe(false);
+    await leaves({ at: new Date().toISOString(), auto: true });
+    expect(await losesKept()).toBe(false);
+    expect(await of('DELETE stacks/:stackId/previews/forks', {})).toEqual({
+      removesClosed: false,
+    });
     expect(await of('PUT stacks/:stackId/instance-defaults', {})).toEqual({
       network: null,
     });

@@ -204,13 +204,19 @@ export const isToldToGo = ({
 }: Pick<StackInstanceEntity, 'state' | 'dataWanted'>): boolean =>
   isWanted(state) && !!dataWanted?.leaves && !dataWanted.leaves.auto;
 
-/** What was begun for its last backup goes on, also once the settings are turned off. */
+/** What was begun for its last backup, or promised to a person, goes on also once the settings are turned off. */
 export const isLastBackupBegun = (
-  { asleep, dataWanted }: Pick<StackInstanceEntity, 'asleep' | 'dataWanted'>,
+  instance: Pick<StackInstanceEntity, 'state' | 'asleep' | 'dataWanted'>,
   since: Date,
-): boolean =>
-  !!asleep?.forLastBackup ||
-  (!!dataWanted?.leaves && Date.parse(dataWanted.leaves.at) >= since.getTime());
+): boolean => {
+  const { asleep, dataWanted } = instance;
+  return (
+    isToldToGo(instance) ||
+    !!asleep?.forLastBackup ||
+    (!!dataWanted?.leaves &&
+      Date.parse(dataWanted.leaves.at) >= since.getTime())
+  );
+};
 
 /** Its end came, and only its last backup keeps it. */
 export const sleepsPastItsEnd = ({

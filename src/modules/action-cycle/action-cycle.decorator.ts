@@ -132,7 +132,7 @@ export interface ActionCycleDecl {
    */
   consequence?: string;
   /**
-   * What is lost, opened, copied or spent by a yes, in short lines a surface
+   * What is lost, opened, copied or run by a yes, in short lines a surface
    * shows without reading the arguments. An empty list says there is nothing;
    * left out, whoever shows the request keeps all of its words in view.
    */

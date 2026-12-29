@@ -119,7 +119,7 @@ export class StackForkPreviewsController {
     sentence:
       'stop running pull requests of other repositories for stack {stackId}',
     consequence:
-      'None is built or gets an instance from now on, until an administrator allows it again. The instances there are stay until their pull request is closed, their end, or somebody removes them.',
+      'None is built or gets an instance from now on, until an administrator allows it again. The instances there are stay until their end or until somebody removes them, and until their pull request is closed where Flui removes those.',
   })
   @ApiOperation({
     summary: 'Stop building and running pull requests of other repositories',

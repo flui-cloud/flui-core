@@ -72,6 +72,8 @@ const ALL = now({
   open: true,
   losesRewritten: true,
   losesKept: true,
+  stopsLastBackup: true,
+  removesClosed: true,
   forks: true,
   lastBackup: true,
   removeAfterHours: 8760,
@@ -248,7 +250,7 @@ const CASES: Case[] = [
     ['code_of_anybody', 'reaches_the_cluster'],
     [],
   ],
-  [`DELETE ${STACK}/previews/forks`, {}, [], ['from_now_on']],
+  [`DELETE ${STACK}/previews/forks`, {}, [], ['from_now_on'], now()],
 ];
 
 const saidOf = (action: string, body: unknown, taken: readonly string[] = []) =>

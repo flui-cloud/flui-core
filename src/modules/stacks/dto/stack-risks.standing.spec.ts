@@ -124,6 +124,7 @@ describe('a standing permission', () => {
       SETS,
       {},
     ],
+    ['none is past its end', having(BACKED_UP), SETS, { create: false }],
     ['only the next ones change', having({}), DEFAULTS, {}],
   ];
   it.each(COVERED)('is enough where %s', async (_why, world, action, body) => {

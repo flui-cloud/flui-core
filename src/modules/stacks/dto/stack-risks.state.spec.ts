@@ -6,11 +6,13 @@ jest.mock('@octokit/auth-app', () => ({ createAppAuth: jest.fn() }));
 jest.mock('libsodium-wrappers', () => ({ ready: Promise.resolve() }));
 
 import { StackClonesController } from '../controllers/stack-clones.controller';
+import { StackForkPreviewsController } from '../controllers/stack-fork-previews.controller';
 import { StackInstanceDefaultsController } from '../controllers/stack-instance-defaults.controller';
 import { StackInstanceController } from '../controllers/stack-instance.controller';
 import { StackInstancesController } from '../controllers/stack-instances.controller';
 import { StackPreviewsController } from '../controllers/stack-previews.controller';
 import { StacksController } from '../controllers/stacks.controller';
+import { StackInstanceState } from '../core/stack-instance-state.core';
 import { SharedDependencyOnCopy } from '../entities/stack.entity';
 import { PREVIEWS_OFF } from '../previews/stack-previews.core';
 import { declsOf, requestStateWorld } from '../testing/request-state-world';
@@ -22,6 +24,7 @@ const decls = declsOf(
   StackInstanceDefaultsController,
   StackClonesController,
   StackPreviewsController,
+  StackForkPreviewsController,
 ).map(({ decl }) => decl);
 const STACK = '/projects/:projectId/stacks/:stackId';
 const INSTANCE = '/projects/:projectId/stack-instances/:instanceId';
@@ -137,6 +140,28 @@ describe('moving the end of an instance', () => {
         level: 'note',
       },
     ]);
+  });
+
+  it('says so only as far as a last backup lets it', async () => {
+    const at = async (previews: object, more: object = {}) => {
+      const world = requestStateWorld({
+        previews: { ...PREVIEWS_OFF, ...previews },
+      });
+      world.preview(more);
+      return (await said(world, PATCHES, { expiresAt: '2027-01-09' }))[0];
+    };
+    expect(await at({ lastBackup: true })).toEqual({
+      code: 'data_deleted',
+      message:
+        'It is deleted on 2027-01-09 00:00:00 UTC. PostgreSQL and MariaDB are backed up first where they can be; the rest of its data is lost.',
+      level: 'risk',
+    });
+    const lost = 'It is deleted with its data on';
+    expect((await at({ lastBackup: false })).message).toContain(lost);
+    // One made by hand is not backed up at its end.
+    expect(
+      (await at({ lastBackup: true }, { originKey: 'by-hand' })).message,
+    ).toContain(lost);
   });
 
   it('is asked again once the end is another', async () => {
@@ -359,7 +384,7 @@ describe('the settings of the previews', () => {
     const LOST = {
       code: 'instances_deleted',
       message:
-        'Instances kept only for their last backup are deleted now, without it.',
+        'Instances past their end whose last backup has not begun are deleted now, without it.',
       level: 'risk',
     };
     const CALM = 'stay until they end';
@@ -392,6 +417,11 @@ describe('the settings of the previews', () => {
         // What was begun goes on, and one that could not be woken stays too.
         having({ asleep: { forLastBackup: { at, reason: 'No room.' } } }),
         having({ dataWanted: { leaves: { at, by: 'u1', auto: true } } }),
+        // Somebody asked to remove it with a backup, before its end came.
+        having({
+          state: StackInstanceState.READY,
+          dataWanted: { leaves: { at: '2026-01-01T00:00:00Z', by: 'u1' } },
+        }),
         // Its backup failed: it waits for a person, whatever is saved.
         having({ cleaningSince: PAST }),
         having({}, { lastBackup: false }),
@@ -399,11 +429,35 @@ describe('the settings of the previews', () => {
       for (const world of calm) {
         const words = await wordsOf(world, {});
         expect(words).toContain(CALM);
-        expect(words).not.toContain('last backup');
+        expect(words).not.toContain('are deleted now');
       }
       expect(await said(having({}), SETS, { create: true })).not.toContainEqual(
         LOST,
       );
+    });
+
+    it('says that the others go without one', async () => {
+      const line = {
+        code: 'no_last_backup',
+        message: 'They go without a last backup.',
+        level: 'note',
+      };
+      for (const body of [{}, { create: true, lastBackup: false }]) {
+        expect(await said(having(), SETS, body)).toContainEqual(line);
+      }
+      expect(await said(having({}), SETS, {})).toContainEqual({
+        ...line,
+        message: 'The others go without a last backup.',
+      });
+      const never = having(undefined, { lastBackup: false });
+      expect(await codes(never, SETS, {})).not.toContain('no_last_backup');
+      expect(await codes(having(), SETS, { create: true })).not.toContain(
+        'no_last_backup',
+      );
+      // Said by the line of what goes.
+      expect(
+        await codes(having(), SETS, { remove: true, lastBackup: false }),
+      ).not.toContain('no_last_backup');
     });
 
     it('is asked again when one is kept so meanwhile', async () => {
@@ -416,7 +470,7 @@ describe('the settings of the previews', () => {
     it('has whole words that say so too', () => {
       const { consequence, everyTime } = declOf(SETS);
       for (const words of [consequence, everyTime.consequence]) {
-        expect(words).toContain('only for their last backup');
+        expect(words).toContain('whose last backup has not begun');
       }
     });
   });
@@ -543,6 +597,24 @@ describe('a server that may be added, and paid for', () => {
   });
 });
 
+describe('stopping the pull requests of other repositories', () => {
+  const STOPS = `DELETE ${STACK}/previews/forks`;
+  it('says that closing one removes it only when it does', async () => {
+    const of = async (remove: boolean) =>
+      (
+        await said(
+          requestStateWorld({ previews: { ...PREVIEWS_OFF, remove } }),
+          STOPS,
+        )
+      )[0].message;
+    const stay = 'No new ones from now on. The instances there are stay until ';
+    expect(await of(false)).toBe(`${stay}their end.`);
+    expect(await of(true)).toBe(
+      `${stay}their end, or until their pull request is closed.`,
+    );
+  });
+});
+
 describe('an import', () => {
   it('says when applications may run beside the control panel', async () => {
     const IMPORTS = 'POST /projects/:projectId/stacks/import';
@@ -613,6 +685,7 @@ describe('what is there', () => {
     [SETS, {}],
     [PATCHES, { expiresAt: '2027-02-01' }],
     [`PUT ${STACK}/instance-defaults`, {}],
+    [`DELETE ${STACK}/previews/forks`, {}],
   ];
 
   it.each(DEPENDS)(

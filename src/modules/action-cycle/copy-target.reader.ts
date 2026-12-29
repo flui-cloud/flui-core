@@ -16,6 +16,8 @@ export const MAKES_INSTANCE =
   'POST /projects/:projectId/stacks/:stackId/instances';
 export const SETS_PREVIEWS =
   'PUT /projects/:projectId/stacks/:stackId/previews';
+export const STOPS_FORKS =
+  'DELETE /projects/:projectId/stacks/:stackId/previews/forks';
 export const SETS_DEFAULTS =
   'PUT /projects/:projectId/stacks/:stackId/instance-defaults';
 const REPLACES_DATA =
@@ -148,6 +150,7 @@ export type LivePreview = Pick<
   | 'settings'
   | 'versions'
   | 'expiresAt'
+  | 'state'
   | 'asleep'
   | 'dataWanted'
 >;
@@ -159,7 +162,7 @@ export const livePreviews = (
   number: number | '%' = '%',
 ): Promise<LivePreview[]> =>
   db.query(
-    `SELECT id, "clusterId", origin, "realData", settings, versions, "expiresAt", asleep, "dataWanted" FROM "stack_instances" WHERE "stackId" = $1 AND "originKey" LIKE $2 AND "cleaningSince" IS NULL`,
+    `SELECT id, "clusterId", origin, "realData", settings, versions, "expiresAt", state, asleep, "dataWanted" FROM "stack_instances" WHERE "stackId" = $1 AND "originKey" LIKE $2 AND "cleaningSince" IS NULL`,
     [stackId, previewKey('%', number)],
   );
 

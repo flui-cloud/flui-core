@@ -104,12 +104,12 @@ export class StackPreviewsController {
     bind: ['projectId', 'stackId'],
     sentence: 'change the preview settings of stack {stackId}',
     consequence:
-      'Flui stops making, updating and removing temporary instances of its pull requests by itself. Those there are stay until they end. With last backups turned off, those past their end that are there only for their last backup are deleted at once, without it.',
+      'Flui stops making, updating and removing temporary instances of its pull requests by itself. Those there are stay until they end. With last backups turned off, those past their end whose last backup has not begun are deleted at once, without it, and the others go without one.',
     clause: previewsClause,
     everyTime: {
       asks: turnsPreviewsOn,
       consequence:
-        'From now on, and until somebody turns it off, Flui makes, updates or removes temporary instances of its pull requests by itself, in your name. They use room on the cluster and the build minutes of the repositories, where Flui may add or remove a workflow. With `onForcePush` at `recreate`, the data in one is thrown away when the history of its pull request is rewritten. With removing on, the instances of pull requests closed already can go as soon as it is saved, with the data inside: the plan says which. With `lastBackup` turned off, those past their end that are there only for their last backup are deleted at once, without it.',
+        'From now on, and until somebody turns it off, Flui makes, updates or removes temporary instances of its pull requests by itself, in your name. They use room on the cluster and the build minutes of the repositories, where Flui may add or remove a workflow. With `onForcePush` at `recreate`, the data in one is thrown away when the history of its pull request is rewritten. With removing on, the instances of pull requests closed already can go as soon as it is saved, with the data inside: the plan says which. With `lastBackup` turned off, those past their end whose last backup has not begun are deleted at once, without it, and the others go without one.',
     },
   })
   @ApiOperation({

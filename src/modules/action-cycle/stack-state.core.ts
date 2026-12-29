@@ -12,15 +12,19 @@ export interface StackState {
   open?: boolean;
   /** The data in an instance there is now goes with a history that was rewritten. */
   losesRewritten?: boolean;
-  /** Last backups were on and will not be, and an instance past its end is there only for its own. */
+  /** Last backups were on and will not be. */
+  stopsLastBackup?: boolean;
+  /** So an instance past its end, whose own has not begun, goes without it at once. */
   losesKept?: boolean;
+  /** One goes when its pull request is closed, as things are. */
+  removesClosed?: boolean;
   /** What the next instances reach as things are. Null when nobody chose. */
   network?: InstanceNetwork['mode'] | null;
   /** Where the instance of a pull request is or will be. Null when nobody can tell. */
   clusterId?: string | null;
   /** Pull requests of other repositories are allowed. */
   forks?: boolean;
-  /** As it will be once saved. */
+  /** One is backed up before Flui removes it: as it will be once saved, or as things are for one that is there. */
   lastBackup?: boolean;
   /** As it will be once saved. */
   removeAfterHours?: number | null;

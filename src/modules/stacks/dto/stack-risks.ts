@@ -224,9 +224,16 @@ export const instanceWithDataRisks: RisksOf = (body) => [
 function newEnd(expiresAt: unknown, taken: readonly string[]): ActionRisk {
   const at = new Date(expiresAt as string);
   const moment = momentLabel(at.toISOString());
-  return at < new Date(stateIn(taken).endsAt)
-    ? risk('data_deleted', `It is deleted with its data on ${moment}.`)
-    : note('new_end', `Its end moves to ${moment}.`);
+  const { endsAt, lastBackup } = stateIn(taken);
+  if (at >= new Date(endsAt)) {
+    return note('new_end', `Its end moves to ${moment}.`);
+  }
+  return risk(
+    'data_deleted',
+    lastBackup
+      ? `It is deleted on ${moment}. PostgreSQL and MariaDB are backed up first where they can be; the rest of its data is lost.`
+      : `It is deleted with its data on ${moment}.`,
+  );
 }
 
 export const changeInstanceRisks: RisksOf = (body, taken) => {
@@ -438,8 +445,13 @@ const readsComments = ({ open: isOpen }: StackState): ActionRisk =>
 
 const KEPT_DELETED = risk(
   'instances_deleted',
-  'Instances kept only for their last backup are deleted now, without it.',
+  'Instances past their end whose last backup has not begun are deleted now, without it.',
 );
+const noLastBackup = ({ losesKept }: StackState): ActionRisk =>
+  note(
+    'no_last_backup',
+    `${losesKept ? 'The others' : 'They'} go without a last backup.`,
+  );
 
 export const previewsRisks: RisksOf = (body, taken) => {
   const said = fieldsOf(body);
@@ -470,6 +482,7 @@ export const previewsRisks: RisksOf = (body, taken) => {
           ? 'Flui stops doing it by itself.'
           : 'Flui stops doing it by itself. The instances there are stay until they end.',
       ),
+      ...(now.stopsLastBackup ? [noLastBackup(now)] : []),
     ];
   }
   const makes = isOn(said.create) || isOn(said.recreate);
@@ -510,6 +523,7 @@ export const previewsRisks: RisksOf = (body, taken) => {
       'in_your_name',
       'Flui does it by itself from now on, in your name, until somebody turns it off.',
     ),
+    ...(now.stopsLastBackup && !isOn(said.remove) ? [noLastBackup(now)] : []),
     ...(now.lastBackup && !isOn(said.remove)
       ? [
           note(
@@ -563,9 +577,9 @@ export const allowForksRisks: RisksOf = () => [
   ),
 ];
 
-export const stopForksRisks: RisksOf = () => [
+export const stopForksRisks: RisksOf = (_body, taken) => [
   note(
     'from_now_on',
-    'No new ones from now on. The instances there are stay until their end, or until their pull request is closed.',
+    `No new ones from now on. The instances there are stay until their end${stateIn(taken).removesClosed ? ', or until their pull request is closed' : ''}.`,
   ),
 ];

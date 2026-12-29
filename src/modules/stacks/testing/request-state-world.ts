@@ -30,9 +30,11 @@ export function requestStateWorld(stack: Partial<StackEntity> = {}) {
           const key = new RegExp(`^${String(args[1]).replaceAll('%', '.*')}$`);
           return live().filter((i) => key.test(i.originKey));
         }
-        return tables.instances.filter(
-          (i) => i.id === args[0] && i.projectId === (args[1] ?? i.projectId),
-        );
+        return tables.instances
+          .filter(
+            (i) => i.id === args[0] && i.projectId === (args[1] ?? i.projectId),
+          )
+          .map((i) => ({ ...i, previews: row.previews }));
       }
       if (sql.includes('FROM "stacks"')) {
         return tables.stacks
