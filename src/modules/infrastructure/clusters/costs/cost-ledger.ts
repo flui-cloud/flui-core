@@ -35,6 +35,7 @@ export interface LedgerCluster {
 
 export interface LedgerProvider {
   billing: ProviderBilling | null;
+  pricingUrl?: string | null;
   vatIncluded: boolean;
   vatRatePercent: string | null;
 }
@@ -62,6 +63,7 @@ export interface LedgerProviderRow {
   provider: string;
   priced: boolean;
   billedAs: string | null;
+  pricingUrl: string | null;
   vatIncluded: boolean;
   vatRatePercent: string | null;
   months: LedgerMonth[];
@@ -275,6 +277,7 @@ export function buildLedger(
       provider: name,
       priced,
       billedAs: info?.billing?.billedAs ?? null,
+      pricingUrl: info?.pricingUrl ?? null,
       vatIncluded: grossKnown,
       vatRatePercent: grossKnown ? (info?.vatRatePercent ?? null) : null,
       months: toMonths(provider.buckets, months, now, grossKnown),

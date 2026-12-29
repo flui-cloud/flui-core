@@ -103,18 +103,23 @@ function clusterRow(c: CostClusterDto, currency: string): string {
   return `    ${name.padEnd(34)}${figures}${unpriced}`;
 }
 
+function pricesAt(provider: CostProviderDto): string[] {
+  return provider.pricingUrl ? [`  Prices: ${provider.pricingUrl}`] : [];
+}
+
 function providerLines(provider: CostProviderDto, currency: string): string[] {
   const out: string[] = [`${provider.provider}`];
   if (!provider.priced) {
     out.push(
       `  ${provider.note ?? 'Not priced.'}`,
       `  ${provider.unpriced} machine(s) and volume(s) counted.`,
+      ...pricesAt(provider),
       '',
     );
     return out;
   }
   const billedAs = provider.billedAs ? `${provider.billedAs} · ` : '';
-  out.push(`  ${billedAs}${vatLine(provider)}`);
+  out.push(`  ${billedAs}${vatLine(provider)}`, ...pricesAt(provider));
   for (const m of provider.months) {
     out.push(`  ${monthRow(m, currency, provider.vatIncluded)}`);
   }
@@ -160,7 +165,7 @@ export function costLines(
     return out;
   }
 
-  out.push(`Amounts in ${currency}, excluding VAT unless marked.`);
+  out.push(`Estimated amounts in ${currency}, excluding VAT unless marked.`);
   if (costs.recordedSince) {
     out.push(
       `Recorded since ${new Date(costs.recordedSince).toISOString().slice(0, 10)}; nothing earlier is known.`,

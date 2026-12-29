@@ -23,8 +23,9 @@ export const DEFAULT_COST_MONTHS = 6;
 export const MAX_COST_MONTHS = 24;
 
 export const COST_NOTES = [
+  'These are estimates from the list prices of each provider. The invoice of the provider can differ.',
   'Costs are the machines and volumes of your clusters; applications cost nothing on their own.',
-  'Traffic above what each machine includes is not counted.',
+  'Traffic, public addresses and backups can cost extra and are not counted.',
   'The forecast assumes what runs now keeps running until the end of the month.',
 ];
 
@@ -169,6 +170,7 @@ export class CostsService {
         : { included: false, ratePercent: null };
       out.set(provider, {
         billing: priced ? billingOf(provider) : null,
+        pricingUrl: await this.rates.pricingUrl(provider),
         vatIncluded: vat.included,
         vatRatePercent: vat.ratePercent,
       });

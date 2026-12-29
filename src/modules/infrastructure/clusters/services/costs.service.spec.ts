@@ -16,6 +16,17 @@ function queryable(rows: any[]) {
   };
 }
 
+const prices = {
+  getCapabilitiesService: (provider: string) => {
+    if (provider === 'byos') throw new Error('nothing to say');
+    return {
+      getProviderInfo: async () => ({
+        pricingUrl: `https://${provider}.example/prices`,
+      }),
+    };
+  },
+};
+
 function rates() {
   const service = {
     getNodeSizes: jest.fn(async () => [
@@ -32,10 +43,13 @@ function rates() {
     ]),
     getPricing: jest.fn(async () => ({ vatRate: '19.00', serverTypes: [] })),
   };
-  return new CostRatesService({
-    getSupportedProviders: () => ['hetzner', 'byos'],
-    getProvider: () => service,
-  } as never);
+  return new CostRatesService(
+    {
+      getSupportedProviders: () => ['hetzner', 'byos'],
+      getProvider: () => service,
+    } as never,
+    prices as never,
+  );
 }
 
 const lifetime = (overrides: Record<string, unknown>) => ({
@@ -96,6 +110,9 @@ describe('the Costs section', () => {
     expect(hetzner.vatRatePercent).toBe('19');
     const byos = costs.providers.find((p) => p.provider === 'byos')!;
     expect(byos).toMatchObject({ priced: false, unpriced: 1 });
+    expect(hetzner.pricingUrl).toBe('https://hetzner.example/prices');
+    expect(byos.pricingUrl).toBeNull();
+    expect(costs.notes[0]).toContain('estimates');
     expect(costs.totals[1].forecastNet).toBeGreaterThan(
       costs.totals[1].spentNet,
     );

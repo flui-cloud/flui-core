@@ -264,6 +264,14 @@ export class ClusterBillingResponseDto {
   billedAs: string | null;
 
   @ApiProperty({
+    nullable: true,
+    description: 'The page where the provider publishes its prices',
+    example: 'https://www.hetzner.com/cloud#pricing',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  pricingUrl: string | null;
+
+  @ApiProperty({
     description:
       'Machines and volumes this month that Flui could not price, so the totals leave them out',
   })

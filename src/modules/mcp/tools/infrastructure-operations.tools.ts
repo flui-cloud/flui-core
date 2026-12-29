@@ -1062,6 +1062,7 @@ interface CostsWire {
     provider: string;
     priced: boolean;
     billedAs: string | null;
+    pricingUrl?: string | null;
     vatIncluded: boolean;
     vatRatePercent: string | null;
     months: CostMonthWire[];
@@ -1092,7 +1093,7 @@ function monthView(m: CostMonthWire) {
 export function costsForModel(data: CostsWire) {
   return {
     currency: data.currency,
-    amounts: 'excluding VAT unless named InclVat',
+    amounts: 'estimates from list prices, excluding VAT unless named InclVat',
     recordedSince: data.recordedSince ?? null,
     total: (data.totals ?? []).map(monthView),
     providers: (data.providers ?? []).map((p) => ({
@@ -1106,6 +1107,7 @@ export function costsForModel(data: CostsWire) {
             months: (p.months ?? []).map(monthView),
           }
         : { note: p.note }),
+      ...(p.pricingUrl ? { pricesAt: p.pricingUrl } : {}),
       unpriced: p.unpriced,
       listPriced: p.listPriced,
       clusters: (p.clusters ?? []).map((c) => {

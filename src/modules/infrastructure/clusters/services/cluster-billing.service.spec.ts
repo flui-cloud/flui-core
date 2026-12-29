@@ -64,6 +64,17 @@ function interval(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const prices = {
+  getCapabilitiesService: (provider: string) => {
+    if (provider === 'byos') throw new Error('nothing to say');
+    return {
+      getProviderInfo: async () => ({
+        pricingUrl: `https://${provider}.example/prices`,
+      }),
+    };
+  },
+};
+
 function build(
   provider: string,
   nodes: unknown[],
@@ -79,7 +90,7 @@ function build(
       nodes: [],
     })),
   };
-  const rates = new CostRatesService(factory as never);
+  const rates = new CostRatesService(factory as never, prices as never);
   return new ClusterBillingService(
     clusters as never,
     queryable(nodes) as never,

@@ -95,6 +95,14 @@ export class CostProviderDto {
   billedAs: string | null;
 
   @ApiProperty({
+    nullable: true,
+    description: 'The page where the provider publishes its prices',
+    example: 'https://www.hetzner.com/cloud#pricing',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  pricingUrl: string | null;
+
+  @ApiProperty({
     description:
       'Gross amounts include VAT at the rate the provider applies to the account',
   })

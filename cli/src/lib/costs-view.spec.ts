@@ -31,6 +31,7 @@ const COSTS = {
       priced: true,
       billedAs:
         'Billed by the hour, never more than the monthly price in one month',
+      pricingUrl: 'https://www.hetzner.com/cloud#pricing',
       vatIncluded: true,
       vatRatePercent: '19',
       months: [
@@ -97,6 +98,8 @@ describe('flui costs', () => {
       /Sep 2026 +€11.24 so far · forecast €12.31  \(incl. VAT €14.65\)/,
     );
     expect(text).toContain('VAT 19% on this account');
+    expect(text).toContain('Estimated amounts in EUR');
+    expect(text).toContain('Prices: https://www.hetzner.com/cloud#pricing');
     expect(text).toContain('wc-1 (deleted)');
     expect(text).toContain("priced at today's list price");
     expect(text).toContain('no price list for this provider');

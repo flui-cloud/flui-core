@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { CapabilitiesProviderFactory } from '../../../providers/core/factories/capabilities-provider.factory';
 import { ProviderFactory } from '../../../providers/core/factories/provider.factory';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import { NodeSizeDto } from '../../../providers/dto/node-size.dto';
@@ -58,13 +59,28 @@ export class CostRatesService {
     { fetchedAt: number; pricing: PricingDto | null }
   >();
 
-  constructor(private readonly providerFactory: ProviderFactory) {}
+  constructor(
+    private readonly providerFactory: ProviderFactory,
+    private readonly capabilities: CapabilitiesProviderFactory,
+  ) {}
 
   isPriced(provider: string): boolean {
     if (!billingOf(provider)) return false;
     return (this.providerFactory.getSupportedProviders() as string[]).includes(
       provider,
     );
+  }
+
+  /** The page where the provider publishes its prices. */
+  async pricingUrl(provider: string): Promise<string | null> {
+    try {
+      const info = await this.capabilities
+        .getCapabilitiesService(provider as CloudProvider)
+        .getProviderInfo();
+      return info.pricingUrl ?? null;
+    } catch {
+      return null;
+    }
   }
 
   async vat(provider: string): Promise<VatInfo> {
