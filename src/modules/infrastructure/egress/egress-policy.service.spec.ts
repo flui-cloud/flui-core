@@ -71,6 +71,27 @@ describe('EgressPolicyService', () => {
     return { service, applied, deleted, state };
   };
 
+  describe('on its schedule', () => {
+    const before = process.env.SANDBOX_CLUSTER_ID;
+    beforeEach(() => (process.env.SANDBOX_CLUSTER_ID = 'c1'));
+    afterEach(() => {
+      if (before === undefined) delete process.env.SANDBOX_CLUSTER_ID;
+      else process.env.SANDBOX_CLUSTER_ID = before;
+    });
+
+    it.each([
+      ['ready', 1],
+      ['deleted', 0],
+    ])('looks at a cluster that is %s %i time(s)', async (status, times) => {
+      const { service } = build(null, { status });
+      const reconcile = jest
+        .spyOn(service, 'reconcile')
+        .mockResolvedValue({ applied: [], failed: [] });
+      await service.keepGuestFenceCurrent();
+      expect(reconcile).toHaveBeenCalledTimes(times);
+    });
+  });
+
   it('writes the new rule into every application namespace and guest area, never the platform', async () => {
     const { service, applied, state } = build(null);
     const result = await service.setPolicy('c1', [

@@ -9,13 +9,14 @@ function axiosError(opts: {
   status?: number;
   headers?: Record<string, string>;
   code?: string;
+  data?: unknown;
 }): AxiosError {
   const err = new AxiosError('upstream boom', opts.code);
   if (opts.status !== undefined) {
     err.response = {
       status: opts.status,
       statusText: '',
-      data: { message: 'raw provider body' },
+      data: opts.data ?? { message: 'raw provider body' },
       headers: opts.headers ?? {},
       config: {} as never,
     } as never;
@@ -40,6 +41,49 @@ describe('toInferenceError', () => {
     expect(ex.code).toBe('rate_limit');
     expect(ex.retryAfter).toBeUndefined();
     expect(ex.message).toContain('wait a moment');
+  });
+
+  it.each([
+    [402, { message: 'Payment needed' }],
+    [429, { error: { message: 'x', code: 'insufficient_quota' } }],
+    [429, { message: 'x', code: 'insufficient_quota' }],
+    [429, { error: { message: 'x', type: 'exceeded_current_quota_error' } }],
+    [429, { error: { message: 'Insufficient balance', code: '1113' } }],
+    [429, { error: { message: 'You used all available credits' } }],
+    [400, { error: { message: 'Your credit balance is too low' } }],
+    [403, { error: "Your team doesn't have any credits" }],
+  ])('tells an empty account from too many requests (%s)', (status, data) => {
+    const ex = toInferenceError(axiosError({ status, data }));
+    expect(ex.code).toBe('credit');
+    expect(ex.message).toContain('Choose another model');
+    expect(ex.message).not.toContain('wait');
+  });
+
+  it.each([
+    [{ 'retry-after': '20' }, 'Insufficient quota for now'],
+    [{}, 'You exceeded your current quota. Please retry in 34.2s.'],
+    [{}, 'You exceeded your current quota, check your plan and billing'],
+    [{}, 'Insufficient quota: 10 requests per minute'],
+  ])('asks nobody to pay for a limit that passes', (headers, message) => {
+    const ex = toInferenceError(
+      axiosError({ status: 429, headers, data: { error: { message } } }),
+    );
+    expect(ex.code).toBe('rate_limit');
+  });
+
+  it('does not take the words of the person for those of the provider', () => {
+    const ex = toInferenceError(
+      axiosError({
+        status: 403,
+        data: {
+          error: {
+            message: 'Refused by moderation',
+            metadata: { flagged_input: 'I am out of credit' },
+          },
+        },
+      }),
+    );
+    expect(ex.code).toBe('auth');
   });
 
   it('maps 401/403 to an auth error (502)', () => {
