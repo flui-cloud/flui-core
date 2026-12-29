@@ -7,6 +7,8 @@ COPY package.json pnpm-lock.yaml .npmrc* ./
 RUN pnpm install --frozen-lockfile --shamefully-hoist
 COPY . .
 RUN pnpm run build
+# It travels as an asset, so the compiler does not notice a file left out of it.
+RUN node dist/modules/workspaces/agent-chat/agent-chat list
 
 FROM node:22.23-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS deps
 WORKDIR /app

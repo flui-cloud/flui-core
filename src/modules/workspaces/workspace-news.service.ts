@@ -106,6 +106,7 @@ export class WorkspaceNewsService {
       const { label } = AGENTS[chat.agent];
       const asks = chat.state === CHAT_STATE.ASKING;
       if (chat.seen || (!asks && chat.state !== CHAT_STATE.IDLE)) continue;
+      const ended = chat.failed ? 'did not finish' : 'has finished';
       const was = before.find((b) => b.id === chat.id && b.at === chat.at);
       if (was && !was.seen) continue;
       await this.put(
@@ -113,10 +114,10 @@ export class WorkspaceNewsService {
         {
           topicKey: `workspace-chat:${chat.id}`,
           state: asks ? INBOX_STATE.ATTENTION : INBOX_STATE.DONE,
-          tone: asks ? 'warning' : 'success',
+          tone: asks || chat.failed ? 'warning' : 'success',
           // Left again without an answer, it comes after what was said since.
           round: was ? new Date() : new Date(chat.at),
-          title: asks ? `${label} needs an answer` : `${label} has finished`,
+          title: asks ? `${label} needs an answer` : `${label} ${ended}`,
           body: `In ${workspace.name}.`,
         },
         {

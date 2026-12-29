@@ -15,9 +15,10 @@ import { dirname, join } from 'node:path';
 import { CHAT_PROGRAM } from './workspace-chat.core';
 
 const PROGRAM = join(__dirname, CHAT_PROGRAM, CHAT_PROGRAM);
-const kept = jest.requireActual<{ socketOf(id: string): string }>(
-  join(__dirname, CHAT_PROGRAM, 'kept.js'),
-);
+const kept = jest.requireActual<{
+  socketOf(id: string): string;
+  runningOn(id: string): number;
+}>(join(__dirname, CHAT_PROGRAM, 'kept.js'));
 
 /** Speaks as Claude Code does, and writes down what it was told. */
 const CLAUDE = `#!${process.execPath}
@@ -38,7 +39,12 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
     const input = { command: 'x'.repeat(50000) + 'THE END' };
     if (m.message.content === 'ask') out({ type: 'control_request', request_id: 'r', request: {
       subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: 't', input } });
-    else {
+    else if (m.message.content === 'break') {
+      out({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm' } } });
+      out({ type: 'stream_event', event: { type: 'content_block_start', index: 0, content_block: { type: 'text' } } });
+      out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'half' } } });
+      out({ type: 'result', is_error: true, result: 'It broke' });
+    } else {
       out({ type: 'assistant', message: { content: [{ type: 'text', text: 're ' + m.message.content }] } });
       out({ type: 'result', result: '' });
     }
@@ -74,10 +80,10 @@ describe('A conversation inside a Workspace', () => {
       : [];
   const env = () => ({ HOME: home, PATH: process.env.PATH });
 
-  const page = (after = 0) => {
+  const page = (after = 0, ...flags: string[]) => {
     const child = spawn(
       process.execPath,
-      [PROGRAM, 'attach', id, String(after), 'claude', home],
+      [PROGRAM, 'attach', id, String(after), 'claude', home, ...flags],
       { env: env() },
     );
     open.push(child);
@@ -99,6 +105,7 @@ describe('A conversation inside a Workspace', () => {
       texts: () => events.filter((e) => e.type === 'text').map((e) => e.text),
       ready: () => until(() => events.some((e) => e.type === 'ready')),
       state: () => events.filter((e) => e.type === 'state').at(-1)?.state,
+      failed: () => events.filter((e) => e.type === 'state').at(-1)?.failed,
     };
   };
   const forget = () =>
@@ -166,6 +173,83 @@ describe('A conversation inside a Workspace', () => {
     expect(a.texts()).toEqual(['re two']);
     expect(a.of('note')).toHaveLength(1);
     expect(a.state()).toBe('idle');
+  });
+
+  it('says it is not done, until it goes well', async () => {
+    start({ account: { tokenSource: 'none' } });
+    const a = page();
+    await a.ready();
+    a.say('one');
+    await until(() => a.of('note').length && a.state() === 'idle');
+    expect(a.failed()).toBe(true);
+    expect(list()[0].failed).toBe(true);
+    start({});
+    a.say('two');
+    await until(() => a.texts().length && a.state() === 'idle');
+    expect(a.failed()).toBe(false);
+    expect(list()[0].failed).toBe(false);
+  });
+
+  it('keeps what was written before it went wrong in its place', async () => {
+    const a = page();
+    await a.ready();
+    a.say('break');
+    await until(() => a.of('note').length && a.state() === 'idle');
+    expect(a.failed()).toBe(true);
+    const b = page();
+    await b.ready();
+    const kept = b.events.filter((e) => e.n).map((e) => e.text);
+    expect(kept).toEqual(['break', 'half', 'It broke']);
+  });
+
+  it('is told by the page opened last what Flui lets it do', async () => {
+    start({ account: { tokenSource: 'claude.ai' } });
+    const old = page();
+    await old.ready();
+    const last = page(0, 'plans');
+    await last.ready();
+    last.say('hi');
+    await until(() => last.texts().length && last.state() === 'idle');
+    process.kill(kept.runningOn(id), 'SIGTERM');
+    await until(() => old.state() === 'off' && !kept.runningOn(id));
+    old.say('again');
+    await until(() => old.state() === 'idle' && last.state() === 'idle');
+    last.say('more');
+    await until(() => last.texts().includes('re more'));
+    expect(last.texts()).toContain('re more');
+  });
+
+  it('follows what Flui lets it do, though it was already running', async () => {
+    start({ account: { tokenSource: 'claude.ai' } });
+    const a = page();
+    await a.ready();
+    a.say('one');
+    await until(() => a.of('note').length && a.state() === 'idle');
+    expect(a.of('note')[0].code).toBe('plan');
+    a.leave();
+    const b = page(0, 'plans');
+    await b.ready();
+    b.say('two');
+    await until(() => b.texts().length && b.state() === 'idle');
+    expect(b.texts()).toEqual(['re two']);
+    b.leave();
+    const c = page();
+    await c.ready();
+    c.say('three');
+    await until(() => c.of('note').length === 2 && c.state() === 'idle');
+    expect(heard()).toEqual(['two']);
+  });
+
+  it('is not done when it was cut off half way', async () => {
+    start({ takes: 60_000 });
+    const a = page();
+    await a.ready();
+    a.say('hi');
+    await until(() => a.state() === 'working');
+    process.kill(kept.runningOn(id), 'SIGKILL');
+    await until(() => a.state() === 'off');
+    expect(a.failed()).toBe(true);
+    expect(list()[0]).toMatchObject({ state: 'off', failed: true });
   });
 
   it('is heard of by a page that opened it before it was running', async () => {
