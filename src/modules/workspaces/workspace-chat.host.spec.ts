@@ -33,11 +33,15 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
   const m = JSON.parse(line);
   if (m.request?.subtype === 'initialize') setTimeout(() => out({ type: 'control_response', response: {
     request_id: m.request_id, response: { account: start.account } } }), start.takes ?? 0);
-  else if (m.request?.subtype === 'interrupt') out({ type: 'result', result: '' });
+  else if (m.request?.subtype === 'interrupt') {
+    if (heard.last === 'ask and leave') process.exit(1);
+    out({ type: 'result', result: '' });
+  }
   else if (m.type === 'user') {
     heard(m.message.content);
     const input = { command: 'x'.repeat(50000) + 'THE END' };
-    if (m.message.content === 'ask') out({ type: 'control_request', request_id: 'r', request: {
+    heard.last = m.message.content;
+    if (m.message.content.startsWith('ask')) out({ type: 'control_request', request_id: 'r', request: {
       subtype: 'can_use_tool', tool_name: 'Bash', tool_use_id: 't', input } });
     else if (m.message.content === 'break') {
       out({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm' } } });
@@ -106,6 +110,7 @@ describe('A conversation inside a Workspace', () => {
       ready: () => until(() => events.some((e) => e.type === 'ready')),
       state: () => events.filter((e) => e.type === 'state').at(-1)?.state,
       failed: () => events.filter((e) => e.type === 'state').at(-1)?.failed,
+      stopped: () => events.filter((e) => e.type === 'state').at(-1)?.stopped,
     };
   };
   const forget = () =>
@@ -155,10 +160,33 @@ describe('A conversation inside a Workspace', () => {
     a.stop();
     await until(() => a.state() === 'idle');
     expect(a.of('stopped')).toHaveLength(1);
+    expect(a.stopped()).toBe(true);
+    expect(list()[0]).toMatchObject({ stopped: true, failed: false });
     a.say('right');
-    await until(() => a.texts().length);
+    await until(() => a.texts().length && a.state() === 'idle');
     expect(heard()).toEqual(['right']);
+    expect(a.stopped()).toBe(false);
+    expect(list()[0].stopped).toBe(false);
   });
+
+  it.each(['ask', 'ask and leave'])(
+    'stays stopped, also once its program is gone, when it was told to %s',
+    async (words) => {
+      const a = page();
+      await a.ready();
+      a.say(words);
+      await until(() => a.of('ask').length);
+      a.stop();
+      await until(() => a.state() === 'idle');
+      expect(a.stopped()).toBe(true);
+      expect(a.failed()).toBe(false);
+      expect(list()[0]).toMatchObject({ stopped: true, failed: false });
+      process.kill(kept.runningOn(id), 'SIGTERM');
+      await until(() => a.state() === 'off');
+      expect(a.stopped()).toBe(true);
+      expect(list()[0]).toMatchObject({ state: 'off', stopped: true });
+    },
+  );
 
   it('goes on with a new agent while the refused one is still leaving', async () => {
     start({ account: { tokenSource: 'none' }, lingers: 1_500 });

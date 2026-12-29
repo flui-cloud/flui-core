@@ -44,8 +44,15 @@ function attach(id, afterArg, agent, folder, ...flags) {
     out(event);
   };
 
-  const isOff = () =>
-    out({ type: 'state', state: 'off', failed: endedBadly(metaOf(id)) });
+  const isOff = () => {
+    const meta = metaOf(id);
+    out({
+      type: 'state',
+      state: 'off',
+      failed: endedBadly(meta),
+      stopped: !!meta?.stopped,
+    });
+  };
 
   const isMissing = () => {
     missing ||= isGone(id) || (!metaOf(id) && (known || !agent));

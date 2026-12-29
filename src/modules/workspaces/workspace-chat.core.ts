@@ -26,6 +26,8 @@ export interface SeenChat {
   seen: boolean;
   /** Its last turn ended with something wrong. */
   failed: boolean;
+  /** Its owner stopped its last turn. */
+  stopped: boolean;
   at: string;
 }
 
@@ -76,6 +78,7 @@ const READ: Record<string, (event: Said) => Said> = {
   state: (e) => ({
     state: oneOf(e.state, STATES),
     failed: e.failed === true || undefined,
+    stopped: e.stopped === true || undefined,
   }),
   you: (e) => ({
     text: text(e.text, MESSAGE_MAX),
@@ -201,6 +204,7 @@ export function chatsSaid(answer: string): Chat[] {
         state: oneOf(c.state, STATES) ?? CHAT_STATE.OFF,
         seen: c.seen !== false,
         failed: c.failed === true,
+        stopped: c.stopped === true,
         at: dateOf(c.updatedAt),
       },
     ];

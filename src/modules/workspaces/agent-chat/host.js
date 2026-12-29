@@ -81,6 +81,7 @@ function host(id, agent, folder, ...startedWith) {
     state: 'idle',
     seen: true,
     failed: false,
+    stopped: false,
     updatedAt: now(),
   };
   /** Every page open on it, and whether somebody has that page in front of them. */
@@ -104,6 +105,8 @@ function host(id, agent, folder, ...startedWith) {
   let maySince = 0;
   /** Something went wrong, and nothing was said after it. */
   let failed = false;
+  /** Its owner stopped it, and nothing was asked of it since. */
+  let stopped = false;
   let lastMoved = Date.now();
   let leaving = false;
 
@@ -130,12 +133,16 @@ function host(id, agent, folder, ...startedWith) {
     type: 'state',
     state: meta.state,
     failed: meta.failed,
+    stopped: meta.stopped,
   });
   const setState = (state) => {
     const bad = state === 'idle' && failed;
-    if (meta.state === state && meta.failed === bad) return;
+    const halted = state === 'idle' && stopped && !failed;
+    const same = meta.failed === bad && meta.stopped === halted;
+    if (meta.state === state && same) return;
     meta.state = state;
     meta.failed = bad;
+    meta.stopped = halted;
     meta.seen = watched();
     meta.updatedAt = now();
     lastMoved = Date.now();
@@ -218,7 +225,7 @@ function host(id, agent, folder, ...startedWith) {
       if (code) {
         // What it was writing came before what went wrong.
         for (const [key, half] of [...partial]) say.text(key, half);
-        failed = true;
+        failed = !stopped;
       }
       record({
         type: 'note',
@@ -346,6 +353,7 @@ function host(id, agent, folder, ...startedWith) {
     const mine = ++turn;
     told = false;
     failed = false;
+    stopped = false;
     setState('working');
     void (async () => {
       try {
@@ -442,6 +450,7 @@ function host(id, agent, folder, ...startedWith) {
       if (meta.state === 'idle') return;
       dropQueue();
       failed = false;
+      stopped = true;
       const trust = asks.get(trusting);
       if (trust) {
         say.withdraw(trusting);

@@ -131,6 +131,7 @@ function list() {
       state: runningOn(id) ? meta.state : 'off',
       seen: runningOn(id) ? !!meta.seen : true,
       failed: runningOn(id) ? !!meta.failed : endedBadly(meta),
+      stopped: !!meta.stopped,
       updatedAt: meta.updatedAt,
     }))
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))

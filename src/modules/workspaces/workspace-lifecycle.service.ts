@@ -8,6 +8,7 @@ import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import { withAdvisoryLock } from '../common/leadership/advisory-lock';
+import { ClusterStatus } from '../infrastructure/clusters/entities/cluster.entity';
 import { WorkspaceJobRunEntity } from './entities/workspace-job-run.entity';
 import { WorkspaceUseEntity } from './entities/workspace-use.entity';
 import { WorkspaceEntity } from './entities/workspace.entity';
@@ -242,11 +243,22 @@ export class WorkspaceLifecycleService implements BeforeApplicationShutdown {
   @Cron(CronExpression.EVERY_10_SECONDS)
   async sweep(): Promise<void> {
     const passing = await this.workspaces.find({
-      where: [{ status: In(PASSING) }, { ownerUserId: IsNull() }],
-      select: { id: true, status: true, ownerUserId: true },
+      where: [
+        { status: In(PASSING) },
+        { ownerUserId: IsNull() },
+        { cluster: { status: ClusterStatus.DELETED } },
+      ],
+      relations: { cluster: true },
+      select: {
+        id: true,
+        status: true,
+        ownerUserId: true,
+        cluster: { id: true, status: true },
+      },
     });
-    for (const { id, status, ownerUserId } of passing) {
-      if (!ownerUserId && status !== WORKSPACE_STATUS.DELETING) {
+    for (const { id, status, ownerUserId, cluster } of passing) {
+      const lost = !ownerUserId || cluster?.status === ClusterStatus.DELETED;
+      if (lost && status !== WORKSPACE_STATUS.DELETING) {
         await this.remove(id);
       } else if (PASSING.includes(status)) this.drive(id);
     }
@@ -388,8 +400,11 @@ export class WorkspaceLifecycleService implements BeforeApplicationShutdown {
 
   private async gone(row: WorkspaceEntity): Promise<boolean> {
     await this.keys.takeBack(row);
-    if (!(await this.runtime.removeAll(row))) return false;
+    // With its cluster went the servers it was on: there is nobody left to ask.
+    const nowhere = await this.runtime.clusterDeleted(row.clusterId);
+    if (!nowhere && !(await this.runtime.removeAll(row))) return false;
     await this.keys.revoke(row);
+    if (nowhere) await this.news.wentWithCluster(row);
     await this.workspaces.delete({ id: row.id });
     return true;
   }
