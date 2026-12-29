@@ -226,3 +226,19 @@ print(json.dumps([server.asked, server.order, aside]))`),
     ).toEqual([[0, 0, 0, 44, 0, 0, 44, 0], [], {}]);
   });
 });
+
+describe('what has to be packed in another way to be numbered again', () => {
+  it('is left in one that every client can read', () => {
+    expect(
+      looked(`
+def give(server, changes):
+    packed.append(changes['orders']['compression.type'])
+packed = []
+for codec in (1, 2, 3, 4):
+    writing = Writing(None, {})
+    writing.insist = lambda topic, p, batch: None
+    writing.put_unpacked('orders', 0, b'', codec)
+print(json.dumps(packed))`),
+    ).toEqual(['uncompressed', 'gzip', 'gzip', 'gzip']);
+  });
+});

@@ -274,7 +274,8 @@ class Writing:
         """A server numbers what is packed again only when it has to pack it in another way."""
         # Answers come in the order of what was asked, on the one connection there is.
         self.settle()
-        other = 'lz4' if codec == 1 else 'gzip'
+        # Gzip is all that some clients can unpack.
+        other = 'uncompressed' if codec == 1 else 'gzip'
         if self.packed.get(topic) != other:
             give(self.server, {topic: {'compression.type': other}})
             self.packed[topic] = other
