@@ -3,7 +3,9 @@ import { postgresLoad } from './logical-dump-postgres.util';
 import {
   DUMP_OF,
   DumpFamilySpec,
+  MARIADB_ANSWERS,
   MARIADB_CREDENTIALS,
+  POSTGRES_ANSWERS,
   POSTGRES_CREDENTIALS,
 } from './logical-dump.util';
 
@@ -174,6 +176,7 @@ export function loadScript(
       'set -euo pipefail',
       readingPipes('echo FLUI_LOAD_UNREAD; exit 1'),
       POSTGRES_CREDENTIALS,
+      POSTGRES_ANSWERS,
       postgresLoad(
         hasDescription ? { description: first, dump: second } : { dump: first },
       ),
@@ -184,6 +187,7 @@ export function loadScript(
     'set -euo pipefail',
     readingPipes('echo FLUI_LOAD_UNREAD; exit 1'),
     MARIADB_CREDENTIALS,
+    MARIADB_ANSWERS,
     'CLIENT=$(command -v mariadb || command -v mysql)',
     String.raw`ENDS=$(gunzip < ${first.pipe} | tail -c 400 | tr -d "\000") || { ${first.whole}; echo FLUI_LOAD_INCOMPLETE; exit 1; }`,
     first.whole,

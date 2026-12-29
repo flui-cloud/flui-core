@@ -80,6 +80,20 @@ const MARIADB_DUMP = String.raw`#!/usr/bin/env bash
 printf dump
 `;
 
+/** The network does not let a new pod in at once: each line of `late` is one connection refused. */
+const connects = (program: string) =>
+  program.replace(
+    '\n',
+    String.raw`
+if [ -s "$STAND/late" ]; then
+  sed -i.bak 1d "$STAND/late"
+  echo 'connection refused' >&2
+  exit 2
+fi
+`,
+  );
+const ANSWERS = '#!/usr/bin/env bash\n';
+
 describe('which database of a Postgres server a dump holds', () => {
   let stand: string;
 
@@ -87,12 +101,17 @@ describe('which database of a Postgres server a dump holds', () => {
     stand = mkdtempSync(join(tmpdir(), 'flui-dump-'));
     mkdirSync(join(stand, 'bin'));
     for (const [name, body] of Object.entries({
-      psql: PSQL,
-      pg_dump: PG_DUMP,
-      pg_restore: PG_RESTORE,
+      psql: connects(PSQL),
+      pg_dump: connects(PG_DUMP),
+      pg_restore: connects(PG_RESTORE),
+      // Of an image whose user has no name, it tries nothing until it is given one.
+      pg_isready: connects(
+        `${ANSWERS}case "$*" in *"-U "*) ;; *) exit 3 ;; esac\n`,
+      ),
       rclone: RCLONE,
-      mariadb: MARIADB,
-      'mariadb-dump': MARIADB_DUMP,
+      mariadb: connects(MARIADB),
+      'mariadb-dump': connects(MARIADB_DUMP),
+      'mariadb-admin': connects(ANSWERS),
     })) {
       writeFileSync(join(stand, 'bin', name), body);
       chmodSync(join(stand, 'bin', name), 0o755);
@@ -134,6 +153,53 @@ describe('which database of a Postgres server a dump holds', () => {
     run(dumpScript(DumpFamily.POSTGRES), {
       FLUI_REMOTE_DATABASE: 'flui:b/database.sql',
     });
+
+  describe('of a server that refuses a new pod at first', () => {
+    const MARIADB_ENV = {
+      MARIADB_DATABASE: 'shop',
+      MARIADB_ROOT_PASSWORD: 'pw',
+      FLUI_REMOTE: 'flui:b/dump.sql.gz',
+    };
+    let began: number;
+    beforeEach(() => {
+      databases({ postgres: 3, shop: 3 });
+      writeFileSync(join(stand, 'late'), 'x\n');
+      began = Date.now();
+    });
+    afterEach(() => {
+      expect(read('late')).toBe('');
+      expect(Date.now() - began).toBeLessThan(20_000);
+    });
+
+    it.each([
+      ['PostgreSQL', DumpFamily.POSTGRES, {}],
+      ['MariaDB', DumpFamily.MARIADB, MARIADB_ENV],
+    ])('waits before it reads %s', (_name, family, env) => {
+      const { status, stderr } = run(dumpScript(family), env);
+      expect({ status, stderr }).toEqual({ status: 0, stderr: '' });
+    });
+
+    it('waits before it loads PostgreSQL', () => {
+      writeFileSync(join(stand, 'dump.pgdump'), 'dump');
+      const { status, stdout } = load(DumpFamily.POSTGRES);
+      expect({ status, stdout }).toMatchObject({
+        status: 0,
+        stdout: expect.stringContaining('FLUI_LOAD_DONE'),
+      });
+    });
+
+    it('waits before it loads MariaDB', () => {
+      writeFileSync(
+        join(stand, 'dump.sql.gz'),
+        gzipSync('SELECT 1;\n-- Dump completed\n'),
+      );
+      const { status, stdout } = load(DumpFamily.MARIADB, MARIADB_ENV);
+      expect({ status, stdout }).toMatchObject({
+        status: 0,
+        stdout: expect.stringContaining('FLUI_LOAD_DONE'),
+      });
+    });
+  });
 
   it('dumps the database that holds the tables when the declared one holds none', () => {
     databases({ postgres: 0, zitadel: 144 });

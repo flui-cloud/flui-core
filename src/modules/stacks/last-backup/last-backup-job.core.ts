@@ -6,7 +6,9 @@ import {
 } from '../../backups/services/logical-dump-postgres.util';
 import {
   DumpFamily,
+  MARIADB_ANSWERS,
   MARIADB_CONTENTS,
+  POSTGRES_ANSWERS,
 } from '../../backups/services/logical-dump.util';
 import { cryptSetupScript } from '../../backups/utils/rclone-crypt.util';
 import { DATA_JOB_LABEL } from '../../infrastructure/egress/egress-policy.core';
@@ -42,6 +44,7 @@ const bounded = (dump: string): string[] => [
 
 const POSTGRES = [
   'export PGPASSWORD="$PASSWORD" PGCONNECT_TIMEOUT=20 PGAPPNAME=flui-last-backup',
+  POSTGRES_ANSWERS,
   USER_TABLES,
   DATABASES,
   CHOOSE_DATABASE,
@@ -57,6 +60,7 @@ const POSTGRES = [
 const MARIADB = [
   'export MYSQL_PWD="$PASSWORD"',
   'DUMPS=$(command -v mariadb-dump || command -v mysqldump)',
+  MARIADB_ANSWERS,
   'EXTRA="--triggers"',
   'if [ "$U" = root ]; then EXTRA="--routines --triggers --events"; fi',
   ...bounded(

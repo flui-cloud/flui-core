@@ -98,6 +98,23 @@ export const POSTGRES_CREDENTIALS = [
   'export PGPASSWORD="${POSTGRES_PASSWORD:-}"',
 ].join('\n');
 
+/**
+ * The rules of the network know a new pod a moment after it starts, and until
+ * then a database they protect refuses it. A database that refuses only the
+ * password has answered. What comes next says why one never does.
+ */
+const onceItAnswers = (ask: string): string =>
+  `for _ in $(seq 1 60); do if ${ask} > /dev/null 2>&1; then break; fi; sleep 1; done`;
+export const POSTGRES_ANSWERS = onceItAnswers(
+  'pg_isready -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -t 5',
+);
+export const MARIADB_ANSWERS = [
+  'ADMIN=$(command -v mariadb-admin || command -v mysqladmin || true)',
+  onceItAnswers(
+    '"$ADMIN" --connect-timeout=5 -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" ping',
+  ),
+].join('\n');
+
 /** Reported after the dump and never able to fail it. */
 export const MARIADB_CONTENTS = [
   'CLIENT=$(command -v mariadb || command -v mysql)',
@@ -126,6 +143,7 @@ export function dumpScript(family: DumpFamilySpec): string {
       'set -euo pipefail',
       CRYPT_SETUP,
       POSTGRES_CREDENTIALS,
+      POSTGRES_ANSWERS,
       POSTGRES_DUMP,
       REPORT_SIZE,
     ].join('\n');
@@ -134,6 +152,7 @@ export function dumpScript(family: DumpFamilySpec): string {
     'set -euo pipefail',
     CRYPT_SETUP,
     MARIADB_CREDENTIALS,
+    MARIADB_ANSWERS,
     'DUMP=$(command -v mariadb-dump || command -v mysqldump)',
     `"$DUMP" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" --single-transaction --skip-lock-tables $EXTRA "$DB" | gzip | /flui/rclone rcat "$FLUI_REMOTE" --s3-no-check-bucket`,
     MARIADB_CONTENTS,
