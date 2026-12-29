@@ -21,6 +21,7 @@ import {
   IsIanaTimezone,
 } from '../../applications/validators/schedule.validators';
 import { WORKSPACE_SIZES, WorkspaceSize } from '../workspace-manifests';
+import { CHAT_STATE, ChatState } from '../workspace-chat.core';
 import {
   AGENT_NAMES,
   FILES_BOUNDS,
@@ -134,6 +135,15 @@ export class StopWorkspaceDto {
   force?: boolean;
 }
 
+export class CloseTerminalDto {
+  @ApiPropertyOptional({
+    description: 'Close it even though something is running in it.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
+}
+
 export class DeleteWorkspaceDto {
   @ApiProperty({ description: 'Its name, typed to confirm.' })
   @IsString()
@@ -162,6 +172,17 @@ export class WorkspaceTerminalDto {
       'At the last look: a program is writing, a program went quiet and most likely waits for you, or there is only the shell.',
   })
   state?: TerminalState;
+}
+
+export class WorkspaceSeenChatDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty({ enum: AGENT_NAMES })
+  agent: string;
+
+  @ApiProperty({ enum: Object.values(CHAT_STATE) })
+  state: ChatState;
 }
 
 export class WorkspaceDto {
@@ -210,6 +231,12 @@ export class WorkspaceDto {
 
   @ApiProperty({ type: [WorkspaceTerminalDto] })
   terminals: WorkspaceTerminalDto[];
+
+  @ApiProperty({
+    type: [WorkspaceSeenChatDto],
+    description: 'The conversations with its agents at the last look.',
+  })
+  chats: WorkspaceSeenChatDto[];
 
   @ApiPropertyOptional({
     nullable: true,
@@ -283,6 +310,43 @@ export class WorkspaceAgentDto {
     description: 'The version installed in this Workspace, if it is.',
   })
   version: string | null;
+
+  @ApiProperty({
+    description:
+      'Whether a plan of its maker works in the conversations here, or only in its terminal.',
+  })
+  planInChat: boolean;
+}
+
+export class WorkspaceChatDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty({ enum: AGENT_NAMES })
+  agent: string;
+
+  @ApiProperty({ description: 'What people call the agent.' })
+  label: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    description: 'How it began.',
+  })
+  title: string | null;
+
+  @ApiProperty({ description: 'The folder the agent works in.' })
+  folder: string;
+
+  @ApiProperty({
+    enum: Object.values(CHAT_STATE),
+    description:
+      'Asking waits for its owner. Off starts again with the next message.',
+  })
+  state: ChatState;
+
+  @ApiProperty()
+  updatedAt: string;
 }
 
 export class WorkspaceOptionsDto {
@@ -297,6 +361,12 @@ export class WorkspaceOptionsDto {
 
   @ApiProperty({ type: [WorkspaceClusterDto] })
   clusters: WorkspaceClusterDto[];
+
+  @ApiProperty({
+    description:
+      'Whether Claude Code answers in the page of Flui while signed in with a Claude plan. Otherwise it needs an API key there.',
+  })
+  claudePlanInChat: boolean;
 }
 
 export class WorkspaceFolderDto {

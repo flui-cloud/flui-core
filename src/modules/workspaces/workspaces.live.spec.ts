@@ -163,6 +163,7 @@ live('Workspaces on Postgres', () => {
       lab.runtime as never,
       owners,
       news,
+      { look: () => Promise.resolve([]) } as never,
     );
     return { lifecycle, schedule, watch };
   };

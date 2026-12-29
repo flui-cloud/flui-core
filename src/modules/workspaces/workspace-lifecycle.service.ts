@@ -81,9 +81,10 @@ export class WorkspaceLifecycleService implements BeforeApplicationShutdown {
    * Keeps the Workspace on for one use, starting it when it is off. The use and
    * the start are written together: a stop decided meanwhile sees them both.
    */
-  async takeUp(id: string, use?: Use): Promise<WorkspaceEntity> {
+  async takeUp(id: string, use?: Use, wake = true): Promise<WorkspaceEntity> {
     const seen = await this.workspaces.findOneByOrFail({ id });
     const checked = this.isOff(seen.status);
+    if (checked && !wake) return seen;
     if (checked) await this.assertCanStart(seen);
     const { workspace, started, again } = await this.held(
       id,
@@ -101,6 +102,9 @@ export class WorkspaceLifecycleService implements BeforeApplicationShutdown {
           );
         }
         const starts = this.isOff(row.status);
+        if (starts && !wake) {
+          return { workspace: row, started: false, again: false };
+        }
         // It went off since it was looked at: whether it may start was not asked.
         if (starts && !checked) {
           return { workspace: row, started: false, again: true };

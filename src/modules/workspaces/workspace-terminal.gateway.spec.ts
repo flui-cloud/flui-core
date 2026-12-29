@@ -4,6 +4,8 @@ import { WorkspaceTerminalGateway } from './workspace-terminal.gateway';
 jest.mock('@kubernetes/client-node', () => ({}));
 
 const WS = '7751f9a9-b686-4adf-a01a-ac31af6f9d66';
+const CLAUDE =
+  'command -v claude >/dev/null || workspace-client install claude && claude';
 const ADA = { userId: 'ada', email: 'ada@example.test' };
 
 function bench(status = 'running') {
@@ -17,6 +19,7 @@ function bench(status = 'running') {
   const workspaces = {
     opened: jest.fn().mockResolvedValue(row),
     owned: jest.fn().mockResolvedValue(row),
+    reachesFlui: jest.fn().mockResolvedValue(false),
   };
   const lifecycle = {
     takeUp: jest.fn().mockResolvedValue(undefined),
@@ -29,6 +32,8 @@ function bench(status = 'running') {
       out = listener;
       return terminal;
     }),
+    atRest: jest.fn().mockResolvedValue(false),
+    typeAt: jest.fn().mockResolvedValue(undefined),
   };
   const audit = { record: jest.fn().mockResolvedValue(undefined) };
   const gateway = new WorkspaceTerminalGateway(
@@ -134,10 +139,48 @@ describe('WorkspaceTerminalGateway', () => {
       rows: -1,
     });
     expect(b.runtime.openTerminal.mock.calls[0].slice(1, 3)).toEqual([
-      ['workspace-terminal', 'claude-shop', '/work/shop', 'claude', 'sock'],
+      [
+        'workspace-terminal',
+        'claude-shop',
+        '/work/shop',
+        `set -m; ${CLAUDE}`,
+        'sock',
+      ],
       { cols: 500, rows: 5 },
     ]);
     expect(b.heard('opened')).toHaveLength(1);
+  });
+
+  const start = { terminal: 'claude', opening: { do: 'run', agent: 'claude' } };
+
+  it('starts an agent that had ended again, at the prompt it left', async () => {
+    const b = made();
+    b.runtime.atRest.mockResolvedValue(true);
+    await b.gateway.open(b.socket(), { workspaceId: WS, ...start });
+    expect(b.runtime.typeAt.mock.calls[0].slice(1)).toEqual(['claude', CLAUDE]);
+  });
+
+  it('types nothing where something runs, or where it cannot be told', async () => {
+    const b = made();
+    await b.gateway.open(b.socket(), { workspaceId: WS, ...start });
+    expect(b.runtime.typeAt).not.toHaveBeenCalled();
+    expect(b.heard('opened')).toHaveLength(1);
+  });
+
+  it('types nothing when the page only comes back to a terminal', async () => {
+    const b = made();
+    b.runtime.atRest.mockResolvedValue(true);
+    await b.gateway.open(b.socket(), { workspaceId: WS, terminal: 'claude' });
+    expect(b.runtime.typeAt).not.toHaveBeenCalled();
+  });
+
+  it('hands Claude Code the way to Flui only where there is a key for it', async () => {
+    const b = made();
+    b.workspaces.reachesFlui.mockResolvedValue(true);
+    await b.gateway.open(b.socket(), { workspaceId: WS, ...start });
+    const command: string = b.runtime.openTerminal.mock.calls[0][1][3];
+    expect(command).toContain('--mcp-config');
+    expect(command).not.toContain("'");
   });
 
   it('passes what is typed to its own terminal only, and nothing outsized', async () => {

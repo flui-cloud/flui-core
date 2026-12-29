@@ -83,16 +83,30 @@ describe('what a Workspace is made of', () => {
       seccompProfile: { type: 'RuntimeDefault' },
     });
     expect(pod.containers).toHaveLength(1);
-    expect(pod.containers[0].securityContext).toEqual({
-      allowPrivilegeEscalation: false,
-      readOnlyRootFilesystem: true,
-      capabilities: { drop: ['ALL'] },
-    });
+    for (const container of [...pod.initContainers, ...pod.containers]) {
+      expect(container.securityContext).toEqual({
+        allowPrivilegeEscalation: false,
+        readOnlyRootFilesystem: true,
+        capabilities: { drop: ['ALL'] },
+      });
+    }
     expect(pod.hostNetwork ?? pod.hostPID ?? pod.hostIPC).toBeUndefined();
     for (const volume of pod.volumes) {
       expect(volume.hostPath).toBeUndefined();
       expect(volume.secret).toBeUndefined();
     }
+  });
+
+  it('has a /tmp of its own that programs trust', () => {
+    const { initContainers, containers } = (
+      load(buildWorkspaceMachine(spec, 1)) as any
+    ).spec.template.spec;
+    expect(initContainers[0].command[2]).toContain('chmod 1777 /scratch/tmp');
+    expect(containers[0].volumeMounts).toContainEqual({
+      name: 'tmp',
+      mountPath: '/tmp',
+      subPath: 'tmp',
+    });
   });
 
   it('is held to the servers with room for it, any one of them', () => {

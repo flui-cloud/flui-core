@@ -19,6 +19,7 @@ export interface WorkspaceView extends Named {
   idleMinutes: number;
   keepOn: boolean;
   running: string[];
+  terminals: { name: string }[];
   offAt?: string | null;
   nextOnAt?: string | null;
   jobsPaused: boolean;

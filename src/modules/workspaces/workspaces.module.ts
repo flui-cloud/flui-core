@@ -23,6 +23,8 @@ import { WorkspaceJobEntity } from './entities/workspace-job.entity';
 import { WorkspaceProjectEntity } from './entities/workspace-project.entity';
 import { WorkspaceUseEntity } from './entities/workspace-use.entity';
 import { WorkspaceEntity } from './entities/workspace.entity';
+import { WorkspaceChatGateway } from './workspace-chat.gateway';
+import { WorkspaceChatService } from './workspace-chat.service';
 import { WorkspaceCopiesService } from './workspace-copies.service';
 import { WorkspaceJobsService } from './workspace-jobs.service';
 import { WorkspaceKeyService } from './workspace-key.service';
@@ -68,6 +70,8 @@ import { WorkspacesService } from './workspaces.service';
   controllers: [WorkspacesController],
   providers: [
     WorkspacesService,
+    WorkspaceChatGateway,
+    WorkspaceChatService,
     WorkspaceCopiesService,
     WorkspaceJobsService,
     WorkspaceKeyService,

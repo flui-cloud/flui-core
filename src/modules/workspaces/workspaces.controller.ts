@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -30,6 +31,7 @@ import { actorFromRequest } from '../auth/utils/actor.util';
 import { IAM_PERMISSION } from '../iam/constants/iam-permissions';
 import { RequirePermission } from '../iam/decorators/require-permission.decorator';
 import {
+  CloseTerminalDto,
   CreateWorkspaceDto,
   CreateWorkspaceJobDto,
   DeleteWorkspaceDto,
@@ -38,6 +40,7 @@ import {
   UpdateWorkspaceDto,
   UpdateWorkspaceJobDto,
   WorkspaceAgentDto,
+  WorkspaceChatDto,
   WorkspaceDto,
   WorkspaceFolderDto,
   WorkspaceJobDto,
@@ -49,10 +52,11 @@ import {
   WorkspaceCopyDto,
   WorkspaceDestinationDto,
 } from './dto/workspace-copy.dto';
+import { WorkspaceChatService } from './workspace-chat.service';
 import { WorkspaceCopiesService } from './workspace-copies.service';
 import { WorkspaceJobsService } from './workspace-jobs.service';
 import { WorkspacesService } from './workspaces.service';
-import { WORKSPACE_CODE } from './workspaces.core';
+import { TERMINAL_NAME, WORKSPACE_CODE } from './workspaces.core';
 
 type WorkspacesRequest = HttpRequest & { user: AuthenticatedUser };
 
@@ -69,6 +73,7 @@ export class WorkspacesController {
     private readonly workspaces: WorkspacesService,
     private readonly jobs: WorkspaceJobsService,
     private readonly copies: WorkspaceCopiesService,
+    private readonly chats: WorkspaceChatService,
     private readonly access: ApplicationAccessService,
   ) {}
 
@@ -186,6 +191,30 @@ export class WorkspacesController {
     return this.workspaces.stop(await this.person(req), id, !!dto?.force);
   }
 
+  @Post(':id/terminals/:terminal/close')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Close one of its terminals; something running in it is said first',
+  })
+  @ApiOkResponse({ type: WorkspaceDto })
+  async closeTerminal(
+    @Request() req: WorkspacesRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('terminal') terminal: string,
+    @Body() dto: CloseTerminalDto,
+  ): Promise<WorkspaceDto> {
+    if (!TERMINAL_NAME.test(terminal)) {
+      throw new BadRequestException('Not the name of a terminal');
+    }
+    return this.workspaces.closeTerminal(
+      await this.person(req),
+      id,
+      terminal,
+      !!dto?.force,
+    );
+  }
+
   @Delete(':id')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Delete it with its files. Its backups stay' })
@@ -206,6 +235,30 @@ export class WorkspacesController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<WorkspaceAgentDto[]> {
     return this.workspaces.agents(await this.person(req), id);
+  }
+
+  @Get(':id/chats')
+  @ApiOperation({ summary: 'The conversations with its agents, last first' })
+  @ApiOkResponse({ type: [WorkspaceChatDto] })
+  async listChats(
+    @Request() req: WorkspacesRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<WorkspaceChatDto[]> {
+    return this.chats.list(await this.person(req), id);
+  }
+
+  @Delete(':id/chats/:chatId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'End a conversation and delete it from the Workspace',
+  })
+  @ApiNoContentResponse()
+  async removeChat(
+    @Request() req: WorkspacesRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('chatId', ParseUUIDPipe) chatId: string,
+  ): Promise<void> {
+    await this.chats.forget(await this.person(req), id, chatId);
   }
 
   @Get(':id/folders')

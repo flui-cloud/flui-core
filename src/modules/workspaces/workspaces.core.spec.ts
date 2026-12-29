@@ -125,9 +125,11 @@ describe('Whether an unused Workspace is turned off', () => {
 describe('What a terminal may start with', () => {
   it('is one of the agents Flui knows, and nothing written by the page', () => {
     expect(openingCommand({ do: 'install', agent: 'codex' })).toBe(
-      'workspace-client install codex',
+      'workspace-client install codex && codex',
     );
-    expect(openingCommand({ do: 'run', agent: 'claude' })).toBe('claude');
+    expect(openingCommand({ do: 'run', agent: 'claude' })).toBe(
+      'command -v claude >/dev/null || workspace-client install claude && claude',
+    );
     expect(
       openingCommand({ do: 'run', agent: 'rm -rf /' as never }),
     ).toBeNull();
@@ -170,6 +172,8 @@ describe('What is said to be running', () => {
     [['bash', 'claude'], ['claude']],
     [['bash', 'sleep', 'workspace-job'], ['sleep']],
     [['bash', 'workspace-job'], []],
+    [['bash', 'agent-chat'], []],
+    [['bash', 'MainThread', 'MainThread'], ['node']],
     [['bash'], ['bash']],
     [[], []],
   ])('%j is told as %j', (busy, told) => {
