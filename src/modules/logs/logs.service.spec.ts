@@ -32,6 +32,7 @@ function build(all: Partial<LogReach>, asked: Partial<LogReach> = all) {
   const loki = {
     streams: jest.fn().mockResolvedValue([]),
     series: jest.fn().mockResolvedValue([]),
+    writers: jest.fn().mockResolvedValue([]),
   };
   const reach = {
     all: jest.fn().mockResolvedValue({ ...NOTHING, ...all }),
@@ -239,6 +240,53 @@ describe('LogsService.overview', () => {
     const { sources, buckets } = await service.overview(me, {});
     expect(sources[0].errors).toBe(2);
     expect(buckets.at(-2)?.errors).toBe(0);
+  });
+
+  it('counts only what is wrong over more than a day, and says who else wrote', async () => {
+    const { service, loki } = build({
+      applications,
+      linesFrom: new Map([['a2', NOW - 3_600_000]]),
+    });
+    const from = new Date(NOW - 7 * 86_400_000).toISOString();
+    loki.writers.mockImplementation((words: string) =>
+      Promise.resolve(words.includes('"web"') ? [metric('web', 'info')] : []),
+    );
+    const { sources, everyLine } = await service.overview(me, { from });
+    expect(everyLine).toBe(false);
+    expect(sources.map((s) => [s.name, s.wrote])).toEqual([
+      ['WEB', true],
+      ['API', false],
+    ]);
+    for (const [words] of loki.series.mock.calls) {
+      expect(words).toContain('level=~');
+    }
+    const starts = loki.writers.mock.calls.map(([words, range]) => [
+      words.includes('"api"') ? 'api' : 'web',
+      range.startNs,
+    ]);
+    expect(starts).toContainEqual(['api', at(3_600)]);
+    expect(starts).toContainEqual(['web', at(7 * 86_400)]);
+  });
+
+  it('counts every line within a day', async () => {
+    const { service, loki } = build({ applications });
+    const from = new Date(NOW - 86_400_000).toISOString();
+    const { everyLine } = await service.overview(me, { from });
+    expect(everyLine).toBe(true);
+    expect(loki.writers).not.toHaveBeenCalled();
+    expect(loki.series.mock.calls[0][0]).not.toContain('level=~');
+  });
+
+  it('leaves out of Flui what collects the lines', async () => {
+    const { service, loki } = build({ flui: true });
+    await service.overview(me, {});
+    await service.lines(me, {});
+    for (const [words] of [
+      ...loki.series.mock.calls,
+      ...loki.streams.mock.calls,
+    ]) {
+      expect(words).toContain('container!~"loki|vmagent"');
+    }
   });
 
   it('moves refused sign-ins from the rest to the warnings', async () => {

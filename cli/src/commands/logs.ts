@@ -96,7 +96,12 @@ export default class Logs extends Command {
       return view;
     }
     const scope = names.length
-      ? this.scope(names, await read<OverviewView>('/logs/overview', range))
+      ? this.scope(
+          names,
+          await read<OverviewView>('/logs/overview', {
+            clusterId: range.clusterId,
+          }),
+        )
       : {};
     const query = {
       ...range,

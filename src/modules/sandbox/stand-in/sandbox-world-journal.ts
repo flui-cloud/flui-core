@@ -134,7 +134,13 @@ export function exampleLogOverview(
   );
   const shown = new Set(asked(query).map(({ id }) => id));
   const counted = sources.map((source) => {
-    const total = { ...source, errors: 0, warnings: 0, others: 0 };
+    const total = {
+      ...source,
+      errors: 0,
+      warnings: 0,
+      others: 0,
+      wrote: false,
+    };
     for (const { at, level } of written(
       now,
       source,
@@ -148,6 +154,7 @@ export function exampleLogOverview(
             ? 'warnings'
             : 'others';
       total[as] += 1;
+      total.wrote = true;
       const bucket = buckets[Math.floor((Date.parse(at) - first) / stepMs)];
       if (bucket && shown.has(source.id)) bucket[as] += 1;
     }
@@ -157,6 +164,7 @@ export function exampleLogOverview(
     sources: counted,
     buckets,
     step,
+    everyLine: true,
     infrastructure: false,
     from: new Date(from).toISOString(),
     to: new Date(to).toISOString(),

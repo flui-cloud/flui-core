@@ -23,6 +23,7 @@ import {
   stepFor,
   workloadKey,
   workloadLabels,
+  noneOf,
 } from './log-line.core';
 import {
   LogBucketDto,
@@ -35,6 +36,10 @@ import { nsOf, rangeOf, workloadOf } from './log-range';
 import { LogReach, LogReachService } from './log-reach.service';
 
 export const FLUI_NAMESPACES = ['flui-system', 'flui-control'];
+/** They collect lines and metrics, and write about each reading: every look at the logs would add to them. */
+const COLLECTORS = ['loki', 'vmagent'];
+/** Past this, counting plain lines takes Loki longer than anybody waits. */
+const EVERY_LINE_MS = 25 * 3_600_000;
 /** A query names this many applications at most: each one is up to eight series. */
 const TOGETHER = 60;
 const LIMIT = 200;
@@ -166,10 +171,11 @@ export class LogsService {
       stepSeconds: step,
     };
 
+    const everyLine = to - from <= EVERY_LINE_MS;
     const sources = new Map(
       sourcesOf(all).map((source) => [
         keyOf(source),
-        { ...source, errors: 0, warnings: 0, others: 0 },
+        { ...source, errors: 0, warnings: 0, others: 0, wrote: false },
       ]),
     );
     const shown = new Set(sourcesOf(asked).map(keyOf));
@@ -192,23 +198,43 @@ export class LogsService {
       const since = linesFrom.get(source.id ?? '') ?? 0;
       if (endsAt * 1_000 - stepMs < since) return;
       const total = sources.get(keyOf(source));
-      if (total) total[as] += n;
+      if (total) {
+        total[as] += n;
+        if (n > 0) total.wrote = true;
+      }
       const bucket = buckets.get(endsAt * 1_000 - stepMs);
       if (bucket && shown.has(keyOf(source))) bucket[as] += n;
     };
 
     await Promise.all(
       questionsOf(together(all, asked), query.clusterId).flatMap((question) => [
-        this.counted(question, query.search, range, count),
+        this.counted(question, query.search, range, everyLine, count),
         ...(question.server
-          ? [this.countedAsRefused(question, query.search, range, count)]
+          ? [
+              this.countedAsRefused(
+                question,
+                query.search,
+                range,
+                everyLine,
+                count,
+              ),
+            ]
           : []),
+        ...(everyLine
+          ? []
+          : [
+              this.whoWrote(question, from, to, (source) => {
+                const total = sources.get(keyOf(source));
+                if (total) total.wrote = true;
+              }),
+            ]),
       ]),
     );
     return {
       sources: [...sources.values()],
       buckets: [...buckets.values()],
       step,
+      everyLine,
       infrastructure: all.infrastructure,
       from: new Date(from).toISOString(),
       to: new Date(to).toISOString(),
@@ -238,9 +264,10 @@ export class LogsService {
     { labels, by, source }: Question,
     search: string | undefined,
     range: { startNs: string; endNs: string; stepSeconds: number },
+    everyLine: boolean,
     count: (s: LogSource, at: number, as: keyof Counts, n: number) => void,
   ): Promise<void> {
-    const words = `sum by (${[...by, 'level'].join(', ')}) (count_over_time(${selector(labels)}${searching(search)} [${range.stepSeconds}s]))`;
+    const words = `sum by (${[...by, 'level'].join(', ')}) (count_over_time(${selector(labels, everyLine ? 'all' : 'warning')}${searching(search)} [${range.stepSeconds}s]))`;
     for (const { metric, values } of await this.loki.series(words, range)) {
       const whose = source(metric);
       if (!whose) continue;
@@ -253,6 +280,7 @@ export class LogsService {
     { labels, by, source }: Question,
     search: string | undefined,
     range: { startNs: string; endNs: string; stepSeconds: number },
+    everyLine: boolean,
     count: (s: LogSource, at: number, as: keyof Counts, n: number) => void,
   ): Promise<void> {
     const words = `sum by (${[...by, 'level'].join(', ')}) (count_over_time(${refusedSignIns(labels)}${searching(search)} [${range.stepSeconds}s]))`;
@@ -261,8 +289,27 @@ export class LogsService {
       if (!whose || COUNTED_AS[levelOf(metric.level)] !== 'others') continue;
       for (const [at, n] of values) {
         count(whose, at, 'warnings', Number(n));
-        count(whose, at, 'others', -Number(n));
+        if (everyLine) count(whose, at, 'others', -Number(n));
       }
+    }
+  }
+
+  /** The labels of who wrote cost Loki next to nothing, whatever the range. */
+  private async whoWrote(
+    { labels, source, notBefore }: Question,
+    from: number,
+    to: number,
+    wrote: (source: LogSource) => void,
+  ): Promise<void> {
+    const since = Math.max(from, notBefore ?? 0);
+    if (since >= to) return;
+    const writers = await this.loki.writers(selector(labels), {
+      startNs: nsOf(since),
+      endNs: nsOf(to),
+    });
+    for (const writer of writers) {
+      const whose = source(writer);
+      if (whose) wrote(whose);
     }
   }
 }
@@ -347,6 +394,7 @@ function questionsOf(
     questions.push({
       labels: [
         labelsOf('namespace', FLUI_NAMESPACES),
+        noneOf('container', COLLECTORS),
         ...(clusterId ? [labelsOf('cluster_id', [clusterId])] : []),
       ],
       by: [],

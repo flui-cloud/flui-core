@@ -505,6 +505,7 @@ const MASK_EXEMPT: string[] = [
   'LogLineDto.text', // modules/logs/log.dto.ts
   'LogLineDto.times', // modules/logs/log.dto.ts
   'LogOverviewDto.buckets', // modules/logs/log.dto.ts
+  'LogOverviewDto.everyLine', // modules/logs/log.dto.ts
   'LogOverviewDto.from', // modules/logs/log.dto.ts
   'LogOverviewDto.infrastructure', // modules/logs/log.dto.ts
   'LogOverviewDto.sources', // modules/logs/log.dto.ts
@@ -520,6 +521,7 @@ const MASK_EXEMPT: string[] = [
   'LogSourceCountDto.errors', // modules/logs/log.dto.ts
   'LogSourceCountDto.others', // modules/logs/log.dto.ts
   'LogSourceCountDto.warnings', // modules/logs/log.dto.ts
+  'LogSourceCountDto.wrote', // modules/logs/log.dto.ts
   'LogSourceDto.clusterId', // modules/logs/log.dto.ts
   'LogSourceDto.id', // modules/logs/log.dto.ts
   'LogSourceDto.name', // modules/logs/log.dto.ts
