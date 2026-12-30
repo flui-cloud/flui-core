@@ -1,4 +1,5 @@
 import { ApiClient, ApiError } from './api-client';
+import { ConnectionGuide } from './connection-guide';
 
 export interface CredentialField {
   key: string;
@@ -14,7 +15,11 @@ export interface ProviderDefinition {
   displayName: string;
   enabled: boolean;
   accessKeyDocumentationUrl?: string;
-  credentialFields: { type: string; fields: CredentialField[] };
+  credentialFields: {
+    type: string;
+    fields: CredentialField[];
+    guide?: ConnectionGuide;
+  };
 }
 
 export interface ProviderConfiguration {

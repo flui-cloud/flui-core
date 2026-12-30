@@ -1,7 +1,7 @@
 import { CredentialType } from '../../management/entities/credentials.entity';
 import { Descriptor } from './contract.generated';
 import { ModuleCapabilities } from './module-capabilities';
-import { connectionFrom } from './module-connection';
+import { connectionFrom, savedGuide } from './module-connection';
 import { NoSavedKeyException } from '../utils/no-saved-key.exception';
 import { ModuleGateway } from './provider-modules';
 
@@ -61,6 +61,27 @@ describe('the account of a provider with its own field names', () => {
       secrets: { clientSecret: 's' },
       settings: { tenant: 't' },
     });
+  });
+
+  it.each([
+    ['the names Flui saves', [], ['apiKey', 'team']],
+    ['its own names', [field('group')], ['token', 'team']],
+  ])('is guided under %s', (_, others, asked) => {
+    const guide = {
+      steps: [{ title: 't', why: 'w', do: [], fields: ['token', 'team'] }],
+      checks: { token: { pattern: 'x' } },
+      command: { does: 'd', run: 'r', prints: 'p', finds: { token: 'f' } },
+    };
+    const { connection } = descriptor(
+      field('token', { savedAs: 'apiKey' }),
+      field('team', { required: false }),
+      ...others,
+    );
+    const saved = savedGuide({ connection: { ...connection, guide } });
+    expect(saved?.steps[0].fields).toEqual(asked);
+    expect(Object.keys(saved!.checks!)).toEqual([asked[0]]);
+    expect(Object.keys(saved!.command!.finds)).toEqual([asked[0]]);
+    expect(savedGuide({ connection })).toBeUndefined();
   });
 
   it('still works when a newer module asks for one field more', async () => {

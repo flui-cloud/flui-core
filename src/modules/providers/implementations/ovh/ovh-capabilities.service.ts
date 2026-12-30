@@ -26,6 +26,7 @@ import { ICredentialProvider } from '../../interfaces/credential-provider.interf
 import { CloudProvider } from '../../enums/cloud-provider.enum';
 import { NodeTopology } from '../../core/node-topology';
 import { HaTopology } from '../../core/ha-topology';
+import { OVH_CONNECTION_GUIDE } from './ovh-connection-guide';
 
 /**
  * Flui-native OVH capabilities — delegates catalog/regions/pricing to
@@ -123,11 +124,12 @@ export class OvhCapabilitiesService implements IProviderCapabilitiesService {
       credentialFields: {
         type: CredentialType.ACCESS_KEY_SECRET,
         supportsExpiry: false,
+        guide: OVH_CONNECTION_GUIDE,
         fields: [
           {
             key: 'accessKey',
             label: 'OpenStack Username',
-            providerLabel: 'OS_USERNAME',
+            providerLabel: 'User name',
             hint: 'OVH Manager → Public Cloud → Users & Roles',
             secret: false,
             required: true,
@@ -135,7 +137,7 @@ export class OvhCapabilitiesService implements IProviderCapabilitiesService {
           {
             key: 'secretKey',
             label: 'OpenStack Password',
-            providerLabel: 'OS_PASSWORD',
+            providerLabel: 'Password',
             hint: 'Set when the OpenStack user was created',
             secret: true,
             required: true,

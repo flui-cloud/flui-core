@@ -441,18 +441,20 @@ export async function runProviderSetupWizard(
 }
 
 /**
- * Prompt user for yes/no confirmation
+ * Prompt user for yes/no confirmation. Ctrl+C answers no, or stops with the
+ * error of `stop` where a no would carry on.
  */
 export async function confirmPrompt(
   message: string,
   defaultValue = true,
+  stop?: () => Error,
 ): Promise<boolean> {
   if (!process.stdin.isTTY) {
     throw new Error(
       `Refusing to prompt for "${message}" in non-TTY mode. Pass --yes to confirm non-interactively.`,
     );
   }
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     process.stdout.write(`${message} (${defaultValue ? 'Y/n' : 'y/N'}): `);
 
     let answer = '';
@@ -475,7 +477,8 @@ export async function confirmPrompt(
       } else if (c === '\u0003') {
         cleanup();
         process.stdout.write('\n');
-        resolve(false);
+        if (stop) reject(stop());
+        else resolve(false);
       } else if (c === '\u007F' || c === '\b') {
         if (answer.length > 0) {
           answer = answer.slice(0, -1);

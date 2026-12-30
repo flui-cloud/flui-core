@@ -96,6 +96,15 @@ export interface ConnectionForm {
   kind: string;
   expires: boolean;
   fields: ConnectionField[];
+  guide?: ConnectionGuide;
+}
+
+export interface ConnectionGuide {
+  needs?: string;
+  steps: GuideStep[];
+  checks?: Record<string, GuideCheck>;
+  command?: GuideCommand;
+  remove?: string;
 }
 
 export interface ConnectionReport {
@@ -294,6 +303,57 @@ export interface FixedPublicAddress extends Ref {
   ip: string;
   server?: string;
   labels: Record<string, string>;
+}
+
+export interface GuideAction {
+  text: string;
+  link?: GuideLink;
+}
+
+export interface GuideCheck {
+  pattern?: string;
+  example?: string;
+  mistakes?: GuideMistake[];
+}
+
+export interface GuideCommand {
+  open?: GuideLink;
+  does: string;
+  run: string;
+  finds: Record<string, string>;
+  prints: string;
+}
+
+export interface GuideDrawing {
+  where: string;
+  rows: GuideRow[];
+}
+
+export interface GuideLink {
+  label: string;
+  url: string;
+}
+
+export type GuideMark = 'copy' | 'not';
+
+export interface GuideMistake {
+  pattern: string;
+  says: string;
+}
+
+export interface GuideRow {
+  name: string;
+  value?: string;
+  mark?: GuideMark;
+}
+
+export interface GuideStep {
+  title: string;
+  why: string;
+  do: GuideAction[];
+  shows?: GuideDrawing;
+  fields?: string[];
+  optional?: boolean;
 }
 
 export interface HALayout {

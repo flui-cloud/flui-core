@@ -30,6 +30,7 @@ import {
 import { getRegionCoordinates } from '../../data/region-coordinates';
 import { macroRegionOf } from '@flui-cloud/infra';
 import { SCALEWAY_INFERENCE } from './scaleway-inference';
+import { SCALEWAY_CONNECTION_GUIDE } from './scaleway-connection-guide';
 
 @Injectable()
 export class ScalewayCapabilitiesService
@@ -115,6 +116,7 @@ export class ScalewayCapabilitiesService
       credentialFields: {
         type: CredentialType.ACCESS_KEY_SECRET,
         supportsExpiry: true,
+        guide: SCALEWAY_CONNECTION_GUIDE,
         fields: [
           {
             key: 'accessKey',

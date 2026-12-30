@@ -3,6 +3,9 @@ import { CredentialField, CredentialValues } from './installation-providers';
 import { promptInput, promptMaskedInput } from './prompts';
 import { stdinValue } from './stdin-value';
 
+/** An answer that can be given again. */
+export class AnswerError extends Error {}
+
 export async function fillMissing(
   fields: CredentialField[],
   values: CredentialValues,
@@ -16,7 +19,7 @@ export async function fillMissing(
   return values;
 }
 
-async function answer(
+export async function answer(
   field: CredentialField,
   piped: boolean,
 ): Promise<string | undefined> {
@@ -47,7 +50,7 @@ async function answer(
         allowEmpty: !field.required,
       });
   if (value) return value.trim();
-  if (field.required) throw new Error(`${field.label} is required.`);
+  if (field.required) throw new AnswerError(`${field.label} is required.`);
   return undefined;
 }
 
@@ -66,8 +69,15 @@ export function given(
 }
 
 function contentOf(path: string): string {
-  const content = readFileSync(path, 'utf8').trim();
-  if (!content) throw new Error(`${path} is empty.`);
+  let content: string;
+  try {
+    content = readFileSync(path, 'utf8').trim();
+  } catch (error) {
+    throw new AnswerError(
+      `${path} cannot be read: ${(error as Error).message}`,
+    );
+  }
+  if (!content) throw new AnswerError(`${path} is empty.`);
   return content;
 }
 

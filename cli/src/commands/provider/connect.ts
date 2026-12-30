@@ -24,6 +24,7 @@ import {
   given,
   pipedTogether,
 } from '../../lib/credential-answers';
+import { guidedAnswers } from '../../lib/guided-answers';
 import { confirmPrompt } from '../../lib/prompts';
 import { stdinRequested } from '../../lib/stdin-value';
 
@@ -138,6 +139,8 @@ export default class ProviderConnect extends Command {
         if (result.enabledRegions?.length) {
           this.log(chalk.dim(`  Regions: ${result.enabledRegions.join(', ')}`));
         }
+        const remove = definition.credentialFields.guide?.remove;
+        if (remove) this.log(chalk.dim(`  To remove access: ${remove}`));
         this.log('');
       } catch (error) {
         spinner.fail(`${definition.displayName} was not connected`);
@@ -237,6 +240,11 @@ export default class ProviderConnect extends Command {
         { ...values, ...pipedTogether(fields) },
         false,
       );
+    }
+
+    const { guide } = definition.credentialFields;
+    if (guide && process.stdin.isTTY && !piped) {
+      return guidedAnswers(guide, fields, values, (line) => this.log(line));
     }
 
     if (definition.accessKeyDocumentationUrl && process.stdin.isTTY && !piped) {

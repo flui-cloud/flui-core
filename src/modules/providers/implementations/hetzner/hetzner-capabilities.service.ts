@@ -27,6 +27,7 @@ import {
 import { getRegionCoordinates } from '../../data/region-coordinates';
 import { allServerTypes } from './all-server-types';
 import { macroRegionOf } from '@flui-cloud/infra';
+import { HETZNER_CONNECTION_GUIDE } from './hetzner-connection-guide';
 
 @Injectable()
 export class HetznerCapabilitiesService
@@ -124,6 +125,7 @@ export class HetznerCapabilitiesService
       credentialFields: {
         type: CredentialType.API_KEY,
         supportsExpiry: true,
+        guide: HETZNER_CONNECTION_GUIDE,
         fields: [
           {
             key: 'apiKey',

@@ -6,6 +6,7 @@ import { HttpModule } from '@nestjs/axios';
 
 // Entities
 import { ProviderConfigurationEntity } from './entities/provider-configuration.entity';
+import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
 
 // Controllers
 import { ManagementController } from './controllers/management.controller';
@@ -14,6 +15,7 @@ import { ManagementController } from './controllers/management.controller';
 import { ManagementService } from './services/management.service';
 import { ProviderDefinitionsService } from './services/provider-definitions.service';
 import { ConfigurationModeService } from './services/configuration-mode.service';
+import { OwnAddressService } from './services/own-address.service';
 
 // Repositories
 import { ProviderConfigurationRepository } from './repositories/provider-configuration.repository';
@@ -28,13 +30,14 @@ import { ProvidersModule } from '../providers/providers.module';
     HttpModule,
     AccessModule,
     ProvidersModule,
-    TypeOrmModule.forFeature([ProviderConfigurationEntity]),
+    TypeOrmModule.forFeature([ProviderConfigurationEntity, ClusterEntity]),
   ],
   controllers: [ManagementController],
   providers: [
     ManagementService,
     ProviderDefinitionsService,
     ConfigurationModeService,
+    OwnAddressService,
     ProviderConfigurationRepository,
   ],
   exports: [

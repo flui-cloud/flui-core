@@ -15,7 +15,7 @@ import {
   ProviderInfo,
 } from '../interfaces/provider-capabilities.interface';
 import { FirewallRules, KnownLocation, Location } from './contract.generated';
-import { savedName, savedTogether } from './module-connection';
+import { savedGuide, savedName, savedTogether } from './module-connection';
 import { toNodeSize } from './module-mappers';
 import { ModuleGateway } from './provider-modules';
 
@@ -86,6 +86,7 @@ export class ModuleCapabilities implements IProviderCapabilitiesService {
       credentialFields: {
         type: this.credentialType(),
         supportsExpiry: connection.expires,
+        guide: savedGuide(this.module.descriptor),
         fields: connection.fields.map((field) => ({
           key: savedName(this.module.descriptor, field),
           label: field.label,

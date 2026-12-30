@@ -82,6 +82,8 @@ export interface ProviderCredentialFields {
    * The expiry cannot be inferred from the key — it must be entered by the user.
    */
   supportsExpiry: boolean;
+  /** Where to find the values in the provider's console, step by step. */
+  guide?: import('../module-host/contract.generated').ConnectionGuide;
 }
 
 export interface DnsZoneDelegation {

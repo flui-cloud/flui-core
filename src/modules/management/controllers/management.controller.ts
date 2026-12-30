@@ -24,6 +24,7 @@ import {
 } from '@nestjs/swagger';
 import { Public } from '../../auth/decorators/public.decorator';
 import { ManagementService } from '../services/management.service';
+import { OwnAddressService } from '../services/own-address.service';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 import { ProviderDefinition } from '../entities/provider-definition.entity';
 import { ProviderRegionDto } from '../dto/provider-capabilities.dto';
@@ -50,7 +51,10 @@ import { InstallationKeys } from '../../iam/decorators/installation-keys.decorat
 @ApiBearerAuth()
 @RequireSection('providers')
 export class ManagementController {
-  constructor(private readonly managementService: ManagementService) {}
+  constructor(
+    private readonly managementService: ManagementService,
+    private readonly ownAddress: OwnAddressService,
+  ) {}
 
   @Get('providers')
   @ApiOperation({ summary: 'Get all available providers' })
@@ -60,7 +64,8 @@ export class ManagementController {
     type: [ProviderDefinitionDto],
   })
   async getAvailableProviders(): Promise<ProviderDefinition[]> {
-    return this.managementService.getAvailableProviders();
+    const providers = await this.managementService.getAvailableProviders();
+    return Promise.all(providers.map((p) => this.ownAddress.writtenIn(p)));
   }
 
   @Get('providers/:provider')
@@ -75,7 +80,9 @@ export class ManagementController {
   async getProvider(
     @Param('provider') provider: CloudProvider,
   ): Promise<ProviderDefinition> {
-    return this.managementService.getProvider(provider);
+    return this.ownAddress.writtenIn(
+      await this.managementService.getProvider(provider),
+    );
   }
 
   @Get('providers/:provider/logo')
