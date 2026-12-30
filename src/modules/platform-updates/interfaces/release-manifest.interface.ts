@@ -10,9 +10,9 @@ export interface PlatformReleaseEntry {
   /** Database migrations the new API applies at start-up. */
   migrations: number;
   /**
-   * True when the release changes bootstrap manifests and not only image tags.
-   * An in-app update can only move tags, so this makes the release explicitly
-   * un-appliable from here instead of leaving it to fail halfway.
+   * True when the release changes the bootstrap manifests or scripts, not only
+   * image tags. A planned update brings the manifests forward; the scripts
+   * reach only servers built afterwards.
    */
   requiresBootstrap: boolean;
   /** Oldest installed version that may jump straight to this one. */

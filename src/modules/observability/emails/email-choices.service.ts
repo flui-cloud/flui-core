@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import {
   LOGIN_ATTEMPTS_ALERT,
@@ -26,6 +26,7 @@ import {
 } from './email-topics';
 import {
   NotificationSettingEntity,
+  SOLVED_BY_DEFAULT,
   SolvedNews,
 } from './notification-setting.entity';
 
@@ -105,27 +106,32 @@ export class EmailChoicesService {
   }
 
   /**
-   * Who is not written to as it happens, and how instead. Unreadable choices
-   * silence nobody: an alert too many beats one lost.
+   * Who of these people is not written to as it happens, and how instead.
+   * Unreadable choices silence nobody: an alert too many beats one lost.
    */
   async heldBack(
     topic: EmailTopic,
     kind: 'fired' | 'resolved',
+    people: string[],
   ): Promise<Map<string, EmailHow>> {
     try {
-      const [daily, never, quiet] = await Promise.all([
+      const [daily, never, told] = await Promise.all([
         this.daily.find({ where: { topic } }),
         this.mutes.find({ where: { topic } }),
         kind === 'resolved'
-          ? this.settings.find({ where: { solved: 'inbox' } })
+          ? this.settings.find({
+              where: { userId: In(people), solved: In(['email', 'same']) },
+            })
           : [],
       ]);
+      const wants = new Set(told.map((row) => row.userId));
+      const quiet =
+        kind === 'resolved' ? people.filter((id) => !wants.has(id)) : [];
       return new Map([
         ...daily.map((row): [string, EmailHow] => [row.userId, 'daily']),
-        ...[...never, ...quiet].map((row): [string, EmailHow] => [
-          row.userId,
-          'never',
-        ]),
+        ...[...never.map((row) => row.userId), ...quiet].map(
+          (id): [string, EmailHow] => [id, 'never'],
+        ),
       ]);
     } catch (error) {
       this.logger.warn(
@@ -137,7 +143,7 @@ export class EmailChoicesService {
 
   async solvedFor(userId: string): Promise<SolvedNews> {
     const row = await this.settings.findOne({ where: { userId } });
-    return row?.solved ?? 'email';
+    return row?.solved ?? SOLVED_BY_DEFAULT;
   }
 
   async chooseSolved(userId: string, solved: SolvedNews): Promise<void> {

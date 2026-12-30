@@ -40,7 +40,7 @@ export class NotificationTopicsDto {
   @ApiProperty({
     enum: SOLVED_NEWS,
     description:
-      'How you hear that a problem is over. email: by email. inbox: only in the Inbox. same: on your devices too, when the problem rang there.',
+      'How you hear that a problem is over. inbox: only in the Inbox, the default. email: by email. same: by email, and on your devices when the problem rang there.',
   })
   solved: SolvedNews;
   @ApiProperty({
