@@ -122,6 +122,20 @@ export function reasonOf(suggestion: StackSuggestion): string {
   return [...new Set(said)].join(', ');
 }
 
+/** What leaves the repositories when these applications leave the stack. Null when nothing does. */
+export function previewFilesGo(
+  stack: Pick<StackDetail, 'previewFiles'>,
+  leaving: (applicationId: string) => boolean = () => true,
+): string | null {
+  const where = new Set(
+    (stack.previewFiles ?? [])
+      .filter((f) => leaving(f.applicationId))
+      .map((f) => f.repository),
+  );
+  if (!where.size) return null;
+  return `Flui also takes the files it added for previews out of ${[...where].join(', ')}, or opens a pull request there to do it.`;
+}
+
 export function dissolveQuestion(stack: Stack): string {
   const apps = stack.components.flatMap((c) => c.applications).length;
   return `   Dissolve ${chalk.bold(stack.name)} (${plural(apps, 'application')})? ${KEEPS_RUNNING}`;

@@ -275,19 +275,19 @@ export class StacksController {
     bind: ['projectId', 'stackId'],
     sentence: 'dissolve stack {stackId}, keeping its applications',
     consequence:
-      'The group goes. Its applications and their data stay as they are.',
+      'The group goes, and the files Flui added for its previews are taken out of the repositories, or a pull request is opened to do it. Its applications and their data stay as they are.',
     clause: instancesClause,
     everyTime: {
       asks: asksForInstances,
       consequence:
-        'The group goes, and its temporary instances are removed with the data inside them, which cannot be recovered. Its own applications and their data stay as they are.',
+        'The group goes, and its temporary instances are removed with the data inside them, which cannot be recovered. The files Flui added for its previews are taken out of the repositories, or a pull request is opened to do it. Its own applications and their data stay as they are.',
     },
   })
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Dissolve a stack',
     description:
-      'Removes the group and nothing else: every application keeps running with its data. Refused while it has temporary instances, unless every one of them is named: those are then removed, with their data.',
+      'Removes the group and nothing else: every application keeps running with its data. Refused while it has temporary instances, unless every one of them is named: those are then removed, with their data. About ten minutes later the files Flui added to the repositories for previews are taken out, or a pull request is opened to do it.',
   })
   @ApiParam({ name: 'stackId', format: 'uuid' })
   @ApiBody({ type: ConfirmedInstancesDto, required: false })

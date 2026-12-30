@@ -5,6 +5,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, JsonContains, Not, Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { PullRequestFacts } from '../../preview-builds/core/preview-build.core';
+import { DepartedPreviewsService } from '../../preview-builds/services/departed-previews.service';
 import { PreviewBuildsService } from '../../preview-builds/services/preview-builds.service';
 import {
   PreviewPullRequestsService,
@@ -44,6 +45,7 @@ export class PreviewRoundsService {
     private readonly previews: StackPreviewsService,
     private readonly builds: PreviewBuildsService,
     private readonly pullRequests: PreviewPullRequestsService,
+    private readonly departed: DepartedPreviewsService,
   ) {}
 
   @Cron(process.env.FLUI_PREVIEWS_CRON || '*/2 * * * *')
@@ -53,6 +55,7 @@ export class PreviewRoundsService {
     try {
       await this.part('builds', () => this.checkBuilds());
       await this.part('pull requests', () => this.look());
+      await this.part('files left', () => this.departed.settle());
       await this.part('old images', () => this.tidy());
     } finally {
       this.going = false;

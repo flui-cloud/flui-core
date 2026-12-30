@@ -14,7 +14,7 @@ import {
   findSavedStack,
   sharedInputs,
 } from '../../lib/stack-refs';
-import { stackLines } from '../../lib/stack-view';
+import { previewFilesGo, stackLines } from '../../lib/stack-view';
 
 export default class StackEdit extends Command {
   static readonly description =
@@ -96,6 +96,11 @@ export default class StackEdit extends Command {
     }
     this.log('');
     for (const line of stackLines(after)) this.log(line);
+    const stays = new Set(
+      after.components.flatMap((c) => c.applications.map((a) => a.id)),
+    );
+    const files = previewFilesGo(before, (id) => !stays.has(id));
+    if (files) this.log(`\n   ${files}`);
     for (const name of flags.unshare ?? []) {
       if (after.sharedDependencies.some((d) => d.name === name)) {
         this.log(

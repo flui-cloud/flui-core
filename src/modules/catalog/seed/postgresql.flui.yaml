@@ -16,7 +16,7 @@ metadata:
     - building-block
   license: PostgreSQL
   version: '17'
-  maintainedAt: '2026-07-03'
+  maintainedAt: '2026-12-30'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/postgresql.svg
   links:
     website: https://www.postgresql.org
@@ -30,8 +30,7 @@ spec:
   image:
     registry: ghcr.io
     repository: flui-cloud/flui-postgres
-    tag: '17-dev@sha256:c9b37707e6cb7d5043c957bde934502009a4c3c6781cc40013d620b396f61c66'
-  imagePullPolicy: Always
+    tag: '17-f13311a@sha256:bc88508d40d56ad4177a58fa806f0ea12e03b7431395dd6a717bc4deab49c81f'
 
   ports:
     - name: postgres

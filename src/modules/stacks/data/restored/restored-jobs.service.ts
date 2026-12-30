@@ -25,6 +25,7 @@ import { isCopySpace } from '../../core/instance-space.manifest';
 import { CannotGoOnError } from '../../executor/executor-errors';
 import type { CopyJob } from '../real/copy-scripts.core';
 import { volumeBytesOf } from '../real/real-data.core';
+import { mariadbShipperImage } from '../../../backups/utils/mariadb-shipper-image';
 import { engineOf, familyOf } from '../step-scripts.core';
 import {
   type BringBackup,
@@ -141,7 +142,11 @@ export class RestoredJobsService {
     );
     return {
       ...common,
-      ...this.opened(family, common.image),
+      ...this.opened(
+        family,
+        common.image,
+        artifact.engineVersion ?? imageServerVersion(installed),
+      ),
       files: baseFiles(family, copy),
       env: {
         ...baseEnv(family, copy, facts, randomBytes(18).toString('hex')),
@@ -195,12 +200,12 @@ export class RestoredJobsService {
   }
 
   /** What lays the files of a base down: the image of the database itself, or its companion. */
-  private opened(family: DumpFamily, image: string) {
+  private opened(family: DumpFamily, image: string, version?: string) {
     return family.name === 'postgres'
       ? { before: { image, command: layDown('flui-entrypoint.sh true') } }
       : {
           before: {
-            image: process.env.MARIADB_SHIPPER_IMAGE?.trim(),
+            image: mariadbShipperImage(image, version),
             command: layDown('/usr/local/bin/restore.sh'),
           },
         };
@@ -240,10 +245,7 @@ export class RestoredJobsService {
         'This backup is of another kind of database than the original is now.',
       );
     }
-    const engine = this.engines.forEngine(artifact.engine);
-    const problem = engine.restoreProblem?.();
-    if (problem) throw new CannotGoOnError(problem);
-    return engine;
+    return this.engines.forEngine(artifact.engine);
   }
 }
 

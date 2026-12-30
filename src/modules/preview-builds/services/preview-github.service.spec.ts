@@ -377,3 +377,58 @@ describe('which repository it is', () => {
     });
   });
 });
+
+describe('the pull requests Flui opened itself', () => {
+  const HEAD = 'abcdef1' + '0'.repeat(33);
+  const pull = (number: number, ref: string, repo = 1) => ({
+    number,
+    state: 'open',
+    created_at: '2026-01-02T03:04:05Z',
+    head: { sha: HEAD, ref, repo: { id: repo } },
+    base: { repo: { id: 1 } },
+  });
+  const wired = (over: object = {}) => {
+    const { service, github } = harness();
+    const update = jest.fn(async () => ({}));
+    const deleteRef = jest.fn(async () => ({}));
+    Object.assign(github.pulls, {
+      list: async () => ({
+        data: [
+          pull(1, 'flui/remove-preview-workflow-abcdef1'),
+          pull(2, 'flui/remove-preview-workflow-abcdef1', 2),
+          pull(3, 'flui/preview-workflow-abcdef1'),
+          pull(4, 'feature/x'),
+        ],
+      }),
+      listFiles: async () => ({ data: [{ filename: 'a.yml' }] }),
+      update,
+      ...over,
+    });
+    Object.assign(github.git, { deleteRef });
+    return { service, update, deleteRef };
+  };
+
+  it('are told from those of others, forks included, by branch and by what they touch', async () => {
+    const { service } = wired();
+    const numbers = async (what: 'add' | 'remove', file: string) =>
+      (await service.proposals(REPOSITORY, what, (f) => f.includes(file))).map(
+        (p) => p.number,
+      );
+    expect(await numbers('remove', 'a.yml')).toEqual([1]);
+    expect(await numbers('add', 'a.yml')).toEqual([3]);
+    expect(await numbers('remove', 'b.yml')).toEqual([]);
+  });
+
+  it('are closed with their branch, which stays when somebody added to it', async () => {
+    const { service, update, deleteRef } = wired();
+    const [ours] = await service.proposals(REPOSITORY, 'remove', () => true);
+    await service.withdraw(REPOSITORY, ours);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({ pull_number: 1, state: 'closed' }),
+    );
+    expect(deleteRef).toHaveBeenCalledTimes(1);
+    await service.withdraw(REPOSITORY, { ...ours, headSha: '9'.repeat(40) });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(deleteRef).toHaveBeenCalledTimes(1);
+  });
+});

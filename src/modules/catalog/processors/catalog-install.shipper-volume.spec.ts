@@ -13,19 +13,46 @@ import { CatalogInstallProcessor } from './catalog-install.processor';
  * every Nextcloud installed with the shipper enabled would never start.
  */
 describe('binlog shipper volume', () => {
-  const companions = (volumes: Array<{ name: string; mountPath: string }>) =>
+  const companions = (
+    volumes: Array<{ name: string; mountPath: string }>,
+    server: object = { repository: 'library/mariadb', tag: '12.3-noble' },
+    trialArea = false,
+  ) =>
     (
       CatalogInstallProcessor.prototype as unknown as {
-        continuousBackupCompanions: (e: string, v: unknown) => any;
+        continuousBackupCompanions: (
+          engine: string,
+          volumes: unknown,
+          server: object,
+          trialArea?: boolean,
+        ) => any;
       }
-    ).continuousBackupCompanions.call(null, 'mariadb', volumes);
+    ).continuousBackupCompanions('mariadb', volumes, server, trialArea);
 
   const previous = process.env.MARIADB_SHIPPER_IMAGE;
-  beforeAll(() => {
-    process.env.MARIADB_SHIPPER_IMAGE = 'ghcr.io/flui-cloud/mariadb-shipper:11';
-  });
+  beforeAll(() => delete process.env.MARIADB_SHIPPER_IMAGE);
   afterAll(() => {
-    process.env.MARIADB_SHIPPER_IMAGE = previous;
+    if (previous === undefined) delete process.env.MARIADB_SHIPPER_IMAGE;
+    else process.env.MARIADB_SHIPPER_IMAGE = previous;
+  });
+  const data = [{ name: 'data', mountPath: '/var/lib/mysql' }];
+
+  it.each([
+    ['11', /mariadb-shipper:11@sha256:/],
+    ['12.3-noble', /mariadb-shipper:12\.3@sha256:/],
+  ])('comes with every MariaDB %s, in the same version', (tag, image) => {
+    const { initContainers, sidecars } = companions(data, {
+      repository: 'library/mariadb',
+      tag,
+    });
+    for (const container of [...initContainers, ...sidecars]) {
+      expect(container.image).toMatch(image);
+      expect(container.imagePullPolicy).toBe('IfNotPresent');
+    }
+  });
+
+  it('is left out of a trial area, where nothing is backed up', () => {
+    expect(companions(data, undefined, true)).toBeUndefined();
   });
 
   it("mounts the database's own data volume, whatever it is called", () => {

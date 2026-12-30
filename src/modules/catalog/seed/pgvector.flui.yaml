@@ -21,7 +21,7 @@ metadata:
     - building-block
   license: PostgreSQL
   version: 'pg17'
-  maintainedAt: '2026-06-17'
+  maintainedAt: '2026-12-30'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/postgresql.svg
   links:
     website: https://github.com/pgvector/pgvector
@@ -33,9 +33,9 @@ spec:
   engine: postgres
 
   image:
-    registry: docker.io
-    repository: pgvector/pgvector
-    tag: 'pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd'
+    registry: ghcr.io
+    repository: flui-cloud/flui-postgres
+    tag: '17-f13311a@sha256:bc88508d40d56ad4177a58fa806f0ea12e03b7431395dd6a717bc4deab49c81f'
 
   ports:
     - name: postgres
@@ -63,6 +63,47 @@ spec:
         length: 32
     - name: PGDATA
       value: /var/lib/postgresql/data/pgdata
+    # The same as in postgresql.flui.yaml: empty on a normal install, set by a
+    # restore or a live migration.
+    - name: FLUI_PG_RESTORE
+      value: ''
+      description: Internal — set to 1 by a PITR restore install.
+    - name: FLUI_PG_RESTORE_TARGET
+      value: ''
+      description: Internal — PITR recovery target timestamp.
+    - name: FLUI_PG_RESTORE_SET
+      value: ''
+      description: Internal — pgBackRest backup set to restore (as-of-backup).
+    - name: FLUI_PG_S3_ENDPOINT
+      value: ''
+      description: Internal — pgBackRest repo S3 endpoint (restore).
+    - name: FLUI_PG_S3_BUCKET
+      value: ''
+      description: Internal — pgBackRest repo S3 bucket (restore).
+    - name: FLUI_PG_S3_REGION
+      value: ''
+      description: Internal — pgBackRest repo S3 region (restore).
+    - name: FLUI_PG_S3_KEY
+      value: ''
+      secret: true
+      description: Internal — pgBackRest repo S3 access key (restore).
+    - name: FLUI_PG_S3_KEY_SECRET
+      value: ''
+      secret: true
+      description: Internal — pgBackRest repo S3 secret key (restore).
+    - name: FLUI_PG_S3_URI_STYLE
+      value: ''
+      description: Internal — pgBackRest repo S3 uri-style (restore).
+    - name: FLUI_PG_S3_PATH
+      value: ''
+      description: Internal — pgBackRest repo path (restore).
+    - name: FLUI_PG_CIPHER_PASS
+      value: ''
+      secret: true
+      description: Internal — pgBackRest repo passphrase (restore of an encrypted backup).
+    - name: FLUI_PG_STANDBY
+      value: ''
+      description: Internal — set to 1 by a live migration; the install starts as a standby of the source.
 
   resources:
     requests:

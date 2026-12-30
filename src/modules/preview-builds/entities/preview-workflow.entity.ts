@@ -60,6 +60,24 @@ export class PreviewWorkflowEntity {
   @Column({ type: 'boolean', default: false })
   forks: boolean;
 
+  /** How the person had it put there. Null when nobody wrote it down. */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  delivery?: 'push' | 'pull-request' | null;
+
+  /** Set once its application is deleted or left that stack, while its files are taken away. */
+  @Column({ type: 'jsonb', nullable: true })
+  leaving?: {
+    since: string;
+    tries: number;
+    nextAt: string;
+    /** The branch refused a push once. It may have been for a moment. */
+    refused?: boolean;
+    /** When a pull request that takes them away was opened. */
+    proposedAt?: string;
+    /** It is in its stack again, and that pull request is still to be closed. */
+    back?: boolean;
+  } | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 

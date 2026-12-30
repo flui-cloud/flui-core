@@ -2,9 +2,8 @@
 #
 # Sample database: Pagila, tag `pagila-v3.1.0` (commit fef9675714cf), PostgreSQL
 # License. Later tags (v4.x and master) need PostgreSQL 18 (`uuidv7()`, VIRTUAL
-# generated columns) and pgvector, so they do not load on the catalog's
-# PostgreSQL 17 (`flui-postgres:17-dev`, no `vector` extension). Files and
-# checksums:
+# generated columns), so they do not load on the catalog's PostgreSQL 17. Files
+# and checksums:
 #   pagila-schema.sql  sha256 8ce358e4c8014087b85296694a0893887bd7a4190e3ce407f2721b86b98e5707
 #   pagila-data.sql    sha256 fb81bec377687c83e11d2a24916ae28656d85550bf0ada798305bf7e2af9823b
 # The schema file needs a `postgres` role to exist (it runs `OWNER TO postgres`).

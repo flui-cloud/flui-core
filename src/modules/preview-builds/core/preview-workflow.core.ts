@@ -315,12 +315,16 @@ export const PROPOSAL_BRANCHES = {
   remove: 'flui/remove-preview-workflow',
 };
 
+export const isProposalTo = (
+  what: keyof typeof PROPOSAL_BRANCHES,
+  headBranch: string,
+): boolean =>
+  new RegExp(`^${PROPOSAL_BRANCHES[what]}-[0-9a-f]{7}$`).test(headBranch);
+
 /** A pull request Flui opened about its own workflow. It changes nothing of the application. */
 export const isWorkflowProposal = ({
   headBranch,
 }: {
   headBranch: string;
 }): boolean =>
-  Object.values(PROPOSAL_BRANCHES).some((branch) =>
-    new RegExp(`^${branch}-[0-9a-f]{7}$`).test(headBranch),
-  );
+  isProposalTo('add', headBranch) || isProposalTo('remove', headBranch);

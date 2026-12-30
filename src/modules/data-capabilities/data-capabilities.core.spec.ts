@@ -273,16 +273,6 @@ describe('what a copy asks of the person', () => {
       /Ask for the app to be stopped/,
     );
   });
-
-  it('says a pgvector database may be copied to another cluster without the extension', () => {
-    const described = describeApp({
-      ...postgres,
-      imageRef: 'pgvector/pgvector:pg17',
-    });
-    expect(at(described, 'live_clone', 'other_cluster').reason).toMatch(
-      /vector extension/,
-    );
-  });
 });
 
 describe('a set of components', () => {

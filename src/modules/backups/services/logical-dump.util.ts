@@ -145,6 +145,9 @@ export const MARIADB_CONTENTS = [
 
 const CRYPT_SETUP = cryptSetupScript({ rclone: '/flui/rclone' });
 
+/** The image of a database may hold none: the official Debian ones do not. */
+const CERTIFICATES = '/flui/ca-certificates.crt';
+
 const REPORT_SIZE = String.raw`echo "FLUI_DUMP_BYTES=$(/flui/rclone size --json "$FLUI_REMOTE" | sed -E 's/.*"bytes":([0-9]+).*/\1/')"`;
 
 /** Over the network, which the server only opens once its first start is over. */
@@ -219,7 +222,7 @@ export function renderDumpJob(args: {
               command: [
                 '/bin/sh',
                 '-c',
-                'cp "$(command -v rclone)" /flui/rclone',
+                `cp "$(command -v rclone)" /flui/rclone && cp /etc/ssl/certs/ca-certificates.crt ${CERTIFICATES}`,
               ],
               volumeMounts: [{ name: 'flui', mountPath: '/flui' }],
             },
@@ -229,7 +232,10 @@ export function renderDumpJob(args: {
               name: 'dump',
               image: args.image,
               command: ['bash', '-c', args.script],
-              env: args.env,
+              env: [
+                ...args.env,
+                { name: 'RCLONE_CA_CERT', value: CERTIFICATES },
+              ],
               envFrom: [
                 ...args.envFrom,
                 { secretRef: { name: args.secretName } },

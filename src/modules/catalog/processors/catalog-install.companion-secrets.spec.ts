@@ -23,7 +23,7 @@ const loader = new CatalogManifestLoaderService(
   new CatalogSchemaValidatorService(),
 );
 
-type Deployable = Pick<CatalogComponent, 'engine' | 'volumes'> & {
+type Deployable = Pick<CatalogComponent, 'engine' | 'volumes' | 'image'> & {
   companions?: CatalogCompanions;
 };
 
@@ -35,6 +35,8 @@ const processor = CatalogInstallProcessor.prototype as unknown as {
   continuousBackupCompanions: (
     engine: string | undefined,
     volumes: Deployable['volumes'],
+    server: unknown,
+    trialArea: boolean,
   ) => CompanionsSpec | undefined;
 };
 
@@ -49,7 +51,7 @@ function deployablesOf(file: string): Deployable[] {
 
 const companionsOf = (d: Deployable) =>
   processor.resolveCompanions(d.companions, {}) ??
-  processor.continuousBackupCompanions(d.engine, d.volumes);
+  processor.continuousBackupCompanions(d.engine, d.volumes, d.image, false);
 
 describe('the Secrets a catalog companion reads', () => {
   const previous = process.env.MARIADB_SHIPPER_IMAGE;

@@ -174,13 +174,6 @@ export class MariadbPitrService implements ContinuousBackupEngine {
     if (unreadable) throw new BadRequestException(unreadable);
   }
 
-  /** Its companion lays the data down before the server starts: without one the server starts empty. */
-  restoreProblem(): string | null {
-    return process.env.MARIADB_SHIPPER_IMAGE?.trim()
-      ? null
-      : 'This installation has no backup companion for MariaDB (MARIADB_SHIPPER_IMAGE is not set), and only that can bring this backup back.';
-  }
-
   async logShippingProblem(appId: string): Promise<string | null> {
     return logShippingProblem(this.k8s, await this.resolveTarget(appId));
   }

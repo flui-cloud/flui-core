@@ -5,9 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationCategory } from '../../applications/enums/application-category.enum';
+import { PreviewWorkflowEntity } from '../../preview-builds/entities/preview-workflow.entity';
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { ownerUserIdFor } from '../../applications/utils/application-owner.util';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
@@ -21,6 +22,7 @@ import {
 } from '../dto/stack-request.dto';
 import {
   StackDetailResponseDto,
+  StackPreviewFilesDto,
   StackResponseDto,
   StackSuggestionsResponseDto,
 } from '../dto/stack-response.dto';
@@ -352,7 +354,23 @@ export class StacksService {
     return {
       ...this.savedDto(stack, view, shared),
       notices: await this.notices.of(user, stack, view, shared),
+      previewFiles: await this.previewFilesOf(
+        view.apps.filter((a) => isMember(stack, a) && view.readable.has(a.id)),
+      ),
     };
+  }
+
+  private async previewFilesOf(
+    members: ApplicationEntity[],
+  ): Promise<StackPreviewFilesDto[]> {
+    if (!members.length) return [];
+    const rows = await this.stacks.manager
+      .getRepository(PreviewWorkflowEntity)
+      .find({ where: { applicationId: In(members.map((a) => a.id)) } });
+    return rows.map((r) => ({
+      applicationId: r.applicationId,
+      repository: r.repositoryFullName,
+    }));
   }
 
   /** The components nobody grouped, of which the caller may read at least one application. */

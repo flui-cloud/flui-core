@@ -148,7 +148,7 @@ describe('every catalog component that stores data is described', () => {
       cache: keyOf('nextcloud/redis'),
     }).toEqual({
       postgresql: 'postgres',
-      pgvector: 'pgvector',
+      pgvector: 'postgres',
       ferretdb: 'postgres-documentdb',
       umami: 'postgres-vendor',
       zitadel: 'postgres-vendor',

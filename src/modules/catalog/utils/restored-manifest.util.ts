@@ -10,6 +10,8 @@ import {
 export interface RestoredInstall {
   /** The restore it was made for, so one that is taken up again finds it. A copy of the install has none. */
   job?: string;
+  /** The moment it was told to stop at while its data was replayed. */
+  until?: string;
   /** Its data is there, so what comes after must neither restore nor remove it. */
   loaded?: boolean;
   /** The one database of a composed application that is installed. */
@@ -25,7 +27,7 @@ export function asCopied(
   restored: RestoredInstall | null | undefined,
 ): RestoredInstall | undefined {
   if (!restored) return undefined;
-  const { job: _job, loaded: _loaded, ...part } = restored;
+  const { job: _job, loaded: _loaded, until: _until, ...part } = restored;
   return part;
 }
 

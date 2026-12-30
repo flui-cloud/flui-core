@@ -25,6 +25,8 @@ export interface PullRequestFacts {
   open: boolean;
   headSha: string;
   headBranch: string;
+  /** The branch it would be merged into. */
+  baseBranch?: string;
   /** Its commits come from another repository, or from one that is gone. */
   fork: boolean;
   /** What GitHub calls the repository its commits come from. Null when that is gone. */

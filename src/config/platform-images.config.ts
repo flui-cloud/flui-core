@@ -26,6 +26,13 @@ export const NODE_PROBE_IMAGE =
 export const BACKUP_RCLONE_IMAGE =
   'rclone/rclone:1.76@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134';
 
+/** Beside a MariaDB of the catalog, for its continuous backup. One for each version it runs. */
+export const MARIADB_SHIPPER_11_IMAGE =
+  'ghcr.io/flui-cloud/mariadb-shipper:11@sha256:436a3e5d66efdedc370e0e3ef0de37ae73ccf5e8a5e3a02ee7951998bc5ad6f3';
+
+export const MARIADB_SHIPPER_12_IMAGE =
+  'ghcr.io/flui-cloud/mariadb-shipper:12.3@sha256:89b1ad513644fc684bec9169bec7ff0a0080b126e051fc8301b68588d1d1ed6f';
+
 /** Volume exports and restores from a rebuilt cluster. */
 export const VOLUME_RCLONE_IMAGE =
   'rclone/rclone:1.76@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134';

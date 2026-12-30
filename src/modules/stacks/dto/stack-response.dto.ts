@@ -279,6 +279,16 @@ export class StackNoticeDto {
   variable?: string;
 }
 
+export class StackPreviewFilesDto {
+  @ApiProperty({ format: 'uuid' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  applicationId: string;
+
+  @ApiProperty({ example: 'acme/shop' })
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
+  repository: string;
+}
+
 export class StackDetailResponseDto extends StackResponseDto {
   @ApiProperty({
     type: [StackNoticeDto],
@@ -286,6 +296,14 @@ export class StackDetailResponseDto extends StackResponseDto {
   })
   @Sensitivity(Sensitivity.PUBLIC)
   notices: StackNoticeDto[];
+
+  @ApiPropertyOptional({
+    type: [StackPreviewFilesDto],
+    description:
+      'Components with files for previews in their repository. Flui takes them out once the application leaves the stack or is deleted.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  previewFiles?: StackPreviewFilesDto[];
 }
 
 export class StackLinkDto {

@@ -99,7 +99,11 @@ describe('CatalogSchemaValidatorService', () => {
   });
 
   it('keeps the pull policy of an image whose tag moves', () => {
-    const manifest = service.validate(seed('postgresql.flui.yaml'));
+    const given = seed('postgresql.flui.yaml') as { spec: object };
+    const manifest = service.validate({
+      ...given,
+      spec: { ...given.spec, imagePullPolicy: 'Always' },
+    });
     expect(
       (manifest.spec as { imagePullPolicy?: string }).imagePullPolicy,
     ).toBe('Always');

@@ -245,7 +245,7 @@ export class GitHubWorkflowService {
         ref: `refs/heads/${head}`,
         sha: commitSha,
       });
-      const { data: pr } = await octokit.pulls.create({
+      const { data: pr } = await this.openPullRequest(octokit, {
         owner,
         repo,
         base: branch,
@@ -280,6 +280,29 @@ export class GitHubWorkflowService {
       workflowUrl: `https://github.com/${owner}/${repo}/blob/${branch}/${workflowPath}`,
       sha: commitSha,
     };
+  }
+
+  /** A branch without its pull request is nothing to anybody, and each new try would leave one more. */
+  private async openPullRequest(
+    octokit: Awaited<ReturnType<GitHubTokenResolverService['getOctokit']>>,
+    proposal: {
+      owner: string;
+      repo: string;
+      base: string;
+      head: string;
+      title: string;
+      body: string;
+    },
+  ) {
+    try {
+      return await octokit.pulls.create(proposal);
+    } catch (error) {
+      const { owner, repo, head } = proposal;
+      await octokit.git
+        .deleteRef({ owner, repo, ref: `heads/${head}` })
+        .catch(() => undefined);
+      throw error;
+    }
   }
 
   /**

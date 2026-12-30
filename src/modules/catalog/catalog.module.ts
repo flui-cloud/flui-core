@@ -41,6 +41,7 @@ import { ClustersModule } from '../infrastructure/clusters/clusters.module';
 import { SharedInfrastructureModule } from '../infrastructure/shared/shared-infrastructure.module';
 import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { BackupPolicyEntity } from '../backups/entities/backup-policy.entity';
+import { PreviewWorkflowEntity } from '../preview-builds/entities/preview-workflow.entity';
 import { BackupArtifactEntity } from '../backups/entities/backup-artifact.entity';
 
 @Module({
@@ -53,6 +54,7 @@ import { BackupArtifactEntity } from '../backups/entities/backup-artifact.entity
       SandboxTenantEntity,
       BackupPolicyEntity,
       BackupArtifactEntity,
+      PreviewWorkflowEntity,
     ]),
     BullModule.registerQueue({ name: CATALOG_INSTALL_QUEUE }),
     ApplicationsModule,

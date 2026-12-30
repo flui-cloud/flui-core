@@ -1,7 +1,10 @@
 /* eslint-disable sonarjs/function-return-type --
    What they return is one union, told apart by whoever reads it. */
 import { NOT_LAID_DOWN, STORAGE_UNREAD } from '../utils/restore-reasons.util';
-import type { RestoreRefusal } from './continuous-backup-engine.interface';
+import type {
+  LastChange,
+  RestoreRefusal,
+} from './continuous-backup-engine.interface';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { BackupDestinationEntity } from '../entities/backup-destination.entity';
 import { PG_COMPRESS_LEVEL, PG_COMPRESS_TYPE } from './db-compression.util';
@@ -30,6 +33,8 @@ export const NO_PGBACKREST =
 const DEFAULT_PGDATA = '/var/lib/postgresql/data/pgdata';
 export const PGBACKREST_STANZA = 'main';
 const LAST_ARCHIVED_MARKER = 'FLUI_LAST_ARCHIVED=';
+const LAST_CHANGE_MARKER = 'FLUI_LAST_CHANGE=';
+const NONE_SINCE_MARKER = 'FLUI_NONE_SINCE=';
 // WAL replay keeps running well past the pod turning Ready on big restores.
 export const RESTORE_RECONCILE_POLL_INTERVAL_MS = 5_000;
 export const RESTORE_RECONCILE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -308,6 +313,39 @@ export function markRestorePointScript(
     `${psql} -c "SELECT pg_switch_wal()" >/dev/null`,
     `echo "${RESTORE_POINT_MARKER}$MARK"`,
   ].join('\n');
+}
+
+/**
+ * Where a recovery ended. The server names the last commit it replayed, and
+ * forgets it when it starts again: naming none means that none came after the
+ * base copy only while it is the one that took that copy up, which is when
+ * Postgres renames its label. The checkpointer of that start is older than the
+ * renaming; a newer one betrays every other start, those that follow a crash of
+ * one of its processes included.
+ */
+export function lastChangeScript(target: PgBackrestTarget): string {
+  const psql = `gosu postgres psql -U ${target.pgUser} -d ${target.pgDb} -v ON_ERROR_STOP=1 -tA -F ' '`;
+  return [
+    `SAID="$(${psql} -c "SELECT coalesce(ceil(extract(epoch from pg_last_xact_replay_timestamp()) * 1000)::bigint::text, '-'), (SELECT floor(extract(epoch from max(backend_start)))::bigint FROM pg_stat_activity WHERE backend_type = 'checkpointer')")" || exit 1`,
+    'COMMIT="${SAID% *}"; UP="${SAID#* }"',
+    `[ "$COMMIT" = - ] || { echo "${LAST_CHANGE_MARKER}$COMMIT"; exit 0; }`,
+    'LABEL="$PGDATA/backup_label.old"',
+    'TAKEN_UP="$(stat -c %Z "$LABEL" 2>/dev/null)" || exit 0',
+    `[ -n "$UP" ] && [ "$UP" -le "$TAKEN_UP" ] || exit 0`,
+    String.raw`BASE="$(sed -n 's/^START TIME: //p' "$LABEL")"`,
+    'BASE="$(date -d "${BASE:-none}" +%s 2>/dev/null)" || exit 0',
+    `echo "${NONE_SINCE_MARKER}$BASE"`,
+  ].join('\n');
+}
+
+export function parseLastChange(out: string): LastChange | null {
+  const number = (marker: string) =>
+    Number(new RegExp(String.raw`^${marker}(\d+)$`, 'm').exec(out)?.[1]);
+  const commit = number(LAST_CHANGE_MARKER);
+  if (commit > 0) return { at: new Date(commit), beforeCopy: false };
+  // Written to the second, so it may have begun at the end of it.
+  const base = number(NONE_SINCE_MARKER) * 1000 + 999;
+  return base > 0 ? { at: new Date(base), beforeCopy: true } : null;
 }
 
 export function infoScript(target: PgBackrestTarget): string {

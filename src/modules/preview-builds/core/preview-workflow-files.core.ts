@@ -1,4 +1,5 @@
 import { previewSecretNames } from '../../flui-registry/registry-image';
+import type { ApplicationEntity } from '../../applications/entities/application.entity';
 import type { PreviewWorkflowEntity } from '../entities/preview-workflow.entity';
 import type {
   PreviewRepository,
@@ -26,6 +27,14 @@ export const REMOVAL = {
     'It takes away the workflow that builds temporary copies of this application. The releases are not touched. Merge it, then remove the previews in Flui once more to delete their secrets too.',
 };
 
+/** For an application that is deleted or left its stack: there is no page to go back to. */
+export const FAREWELL = {
+  ...REMOVAL,
+  body:
+    'Flui opened this instead of pushing to your branch.\n\n' +
+    'The application this workflow built temporary copies of was deleted or left its stack in Flui, so nothing uses it any more. The releases are not touched. Merge it within two weeks and Flui also deletes the secrets it had added; later than that they stay, and open nothing.',
+};
+
 export const FORKS_PROPOSAL = {
   branch: PROPOSAL_BRANCHES.add,
   title: 'Add the Flui preview workflow for forks',
@@ -47,6 +56,21 @@ export function secretsOf({
     ...(registryHost ? [username, password] : []),
   ];
 }
+
+/** Said before an application leaves its stack or is deleted. */
+export function previewFilesGo(repositories: string[]): string {
+  const where = [...new Set(repositories)];
+  return (
+    `Flui also takes the files it added for previews out of ${where.join(', ')}, ` +
+    `or opens a pull request there to do it.`
+  );
+}
+
+/** Previews of it cannot be built any more: its key is good for one stack only. */
+export const hasLeft = (
+  app: Pick<ApplicationEntity, 'deletedAt' | 'stackId'>,
+  { stackId }: Pick<PreviewWorkflowEntity, 'stackId'>,
+): boolean => !!app.deletedAt || app.stackId !== stackId;
 
 /** The one previews were set up in, if they were, and still where it was connected. */
 export function sameRepository(

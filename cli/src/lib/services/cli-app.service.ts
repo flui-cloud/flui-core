@@ -353,6 +353,7 @@ export interface RemovalPreview {
   snapshotOffer?: RemovalPreviewService[];
   keptNote?: string | null;
   backupNote?: string | null;
+  previewNote?: string | null;
 }
 
 /** A database or service that goes with the app. */

@@ -117,7 +117,7 @@ describe('the entry of the catalog a backup goes back into', () => {
       },
       'pgvector',
       undefined,
-      /pgvector/,
+      /flui-postgres:17/,
     ],
     [
       'pgvector known by its image alone',
@@ -128,7 +128,19 @@ describe('the entry of the catalog a backup goes back into', () => {
       },
       'pgvector',
       undefined,
-      /pgvector/,
+      /flui-postgres:17/,
+    ],
+    [
+      'pgvector backed up continuously, which starts on the restored files',
+      {
+        engine: 'postgres',
+        version: '17.12',
+        image: PG('17-f13311a'),
+        labels: from('pgvector'),
+      },
+      'pgvector',
+      undefined,
+      /flui-postgres:17/,
     ],
     [
       'the MariaDB 11 of a WordPress',

@@ -69,8 +69,8 @@ function upToWhen({
     return {
       restoresTo: plan.savedUpTo.toISOString(),
       warning:
-        `The last change in the backup storage is of ${readableUtc(plan.savedUpTo)}, before the moment you chose, ` +
-        'so the new database will be as it was then.',
+        `The last change in the backup storage is of ${readableUtc(plan.savedUpTo)}, before the moment you chose. ` +
+        'The new database will have the changes saved by when it is made, and none from after that moment.',
     };
   }
   if (plan.endsBeforeMoment) {

@@ -1,6 +1,6 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { ApplicationService } from '../../applications/services/application.service';
@@ -33,6 +33,8 @@ import {
 import { DB_ENGINE_LABEL } from '../../database-console/engine/engine-profile';
 import { BackupPolicyEntity } from '../../backups/entities/backup-policy.entity';
 import { BackupArtifactEntity } from '../../backups/entities/backup-artifact.entity';
+import { previewFilesGo } from '../../preview-builds/core/preview-workflow-files.core';
+import { PreviewWorkflowEntity } from '../../preview-builds/entities/preview-workflow.entity';
 import { describeBackupsAfterRemoval } from '../../backups/utils/deleted-application-backups.util';
 
 const NOT_SEEN =
@@ -81,6 +83,9 @@ export class RemovalPreviewService {
     private readonly backupArtifacts?: Repository<BackupArtifactEntity>,
     @Optional()
     private readonly blockUsage?: BlockUsageService,
+    @Optional()
+    @InjectRepository(PreviewWorkflowEntity)
+    private readonly previewWorkflows?: Repository<PreviewWorkflowEntity>,
   ) {}
 
   /** `confirmed` narrows it to a removal already asked for. */
@@ -130,6 +135,7 @@ export class RemovalPreviewService {
       snapshotOffer: attached.offer,
       keptNote: attached.keptNote,
       backupNote: await this.backupNote(members.map((m) => m.id)),
+      previewNote: await this.previewNote(members.map((m) => m.id)),
     };
 
     const cluster = await this.clusters.findOne({
@@ -184,6 +190,19 @@ export class RemovalPreviewService {
       volumesKnown: true,
       dataWarning: this.warn(deduped.length, totalBytes, attached.offer),
     };
+  }
+
+  private async previewNote(applicationIds: string[]): Promise<string | null> {
+    const rows = await this.previewWorkflows
+      ?.find({ where: { applicationId: In(applicationIds) } })
+      .catch((err: Error) => {
+        this.logger.warn(
+          `removal preview could not read preview files: ${err.message}`,
+        );
+        return [];
+      });
+    if (!rows?.length) return null;
+    return previewFilesGo(rows.map((r) => r.repositoryFullName));
   }
 
   private async backupNote(applicationIds: string[]): Promise<string | null> {

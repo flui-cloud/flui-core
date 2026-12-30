@@ -76,6 +76,11 @@ export class ApplicationsRepository {
     return this.repository.findOne({ where: { id, deletedAt: IsNull() } });
   }
 
+  /** For what an application left outside Flui, which may outlast it. */
+  async findEvenDeleted(id: string): Promise<ApplicationEntity | null> {
+    return this.repository.findOne({ where: { id } });
+  }
+
   /** With the stack, which tells a permanent copy still being made from a finished one. */
   async findWithStack(id: string): Promise<ApplicationEntity | null> {
     return this.repository.findOne({
