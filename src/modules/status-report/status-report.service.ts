@@ -32,6 +32,7 @@ import {
   VulnerabilityLine,
   buildStatusReport,
 } from './status-report.core';
+import { EmailMuteEntity } from '../observability/emails/email-mute.entity';
 import { InboxBellService } from '../inbox/inbox-bell.service';
 import {
   renderStatusReportMail,
@@ -65,6 +66,9 @@ export class StatusReportService {
     @Optional()
     @InjectRepository(BackupJobEntity)
     private readonly backupJobs?: Repository<BackupJobEntity>,
+    @Optional()
+    @InjectRepository(EmailMuteEntity)
+    private readonly emailMutes?: Repository<EmailMuteEntity>,
   ) {}
 
   async report(now = new Date()): Promise<StatusReport> {
@@ -240,6 +244,7 @@ export class StatusReportService {
       });
       if (admins.length === 0) return;
       const report = await this.report(now);
+      const muted = await this.withoutReport();
       await Promise.all([
         this.ring(
           admins.map((u) => u.id),
@@ -247,7 +252,7 @@ export class StatusReportService {
           now,
         ),
         this.mail(
-          admins.map((u) => u.email).filter((e): e is string => !!e),
+          admins.flatMap((u) => (u.email && !muted.has(u.id) ? [u.email] : [])),
           report,
         ),
       ]);
@@ -256,6 +261,13 @@ export class StatusReportService {
         `Weekly status report not sent: ${(error as Error).message}`,
       );
     }
+  }
+
+  private async withoutReport(): Promise<Set<string>> {
+    const rows = await this.emailMutes
+      ?.find({ where: { topic: 'weekly-report' } })
+      .catch(() => []);
+    return new Set(rows?.map((row) => row.userId));
   }
 
   /** One item that each week's report renews: the day is its round, so a second copy of Flui adds nothing. */

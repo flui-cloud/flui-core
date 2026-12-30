@@ -83,9 +83,14 @@ export class AlertAudienceService {
    * exists in a person's token, so it reaches the bell of a signed-in session
    * but cannot be looked up for an email.
    */
-  async mailRecipients(alertname: string): Promise<string[]> {
+  async mailRecipients(
+    alertname: string,
+    muted: ReadonlySet<string> = new Set(),
+  ): Promise<string[]> {
     const people = await this.hearers(alertname);
-    return people.flatMap((p) => (p.email ? [p.email] : []));
+    return people.flatMap((p) =>
+      p.email && !muted.has(p.id) ? [p.email] : [],
+    );
   }
 
   /** The same people, by id: whether or not they are signed in now. */

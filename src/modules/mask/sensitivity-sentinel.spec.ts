@@ -479,6 +479,8 @@ const MASK_EXEMPT: string[] = [
   'ApplicationGroupDto.type', // modules/applications/dto/application-group.dto.ts
   'ApplicationGroupDto.updatedAt', // modules/applications/dto/application-group.dto.ts
   'ApplicationGroupDto.url', // modules/applications/dto/application-group.dto.ts
+  'ApplicationProblemsQueryDto.limit', // modules/problems/problem.dto.ts
+  'ApplicationProblemsQueryDto.status', // modules/problems/problem.dto.ts
   'ApplicationReleaseDto.applicationId', // modules/applications/dto/application-release.dto.ts
   'ApplicationReleaseDto.buildId', // modules/applications/dto/application-release.dto.ts
   'ApplicationReleaseDto.completedAt', // modules/applications/dto/application-release.dto.ts
@@ -2059,6 +2061,7 @@ const MASK_EXEMPT: string[] = [
   'AccessRequestScopeDto.kind', // modules/iam/dto/access-request.dto.ts
   'AccessRequestScopeDto.id', // modules/iam/dto/access-request.dto.ts
   'AccessRequestScopeDto.slug', // modules/iam/dto/access-request.dto.ts
+  'ChooseEmailDto.on', // modules/observability/emails/email-choices.dto.ts
   'ChooseNotificationsDto.level', // modules/push/dto/push.dto.ts
   'CreateAccessRequestDto.scope', // modules/iam/dto/access-request.dto.ts
   'CreateAccessRequestDto.reason', // modules/iam/dto/access-request.dto.ts
@@ -2217,6 +2220,28 @@ const MASK_EXEMPT: string[] = [
   'UpdateSandboxSettingsDto.maxSlots', // modules/sandbox/dto/sandbox-settings.dto.ts
   'UpdateSandboxSettingsDto.trialRequestToken', // modules/sandbox/dto/sandbox-settings.dto.ts
   'UpdateSandboxSettingsDto.trialRequestUrl', // modules/sandbox/dto/sandbox-settings.dto.ts
+  'ProblemDto.cause', // modules/problems/problem.dto.ts
+  'ProblemDto.clusterId', // modules/problems/problem.dto.ts
+  'ProblemDto.detail', // modules/problems/problem.dto.ts
+  'ProblemDto.diagnosisId', // modules/problems/problem.dto.ts
+  'ProblemDto.endIsRough', // modules/problems/problem.dto.ts
+  'ProblemDto.endedAt', // modules/problems/problem.dto.ts
+  'ProblemDto.id', // modules/problems/problem.dto.ts
+  'ProblemDto.means', // modules/problems/problem.dto.ts
+  'ProblemDto.place', // modules/problems/problem.dto.ts
+  'ProblemDto.severity', // modules/problems/problem.dto.ts
+  'ProblemDto.short', // modules/problems/problem.dto.ts
+  'ProblemDto.since', // modules/problems/problem.dto.ts
+  'ProblemDto.subjectId', // modules/problems/problem.dto.ts
+  'ProblemDto.subjectKind', // modules/problems/problem.dto.ts
+  'ProblemDto.subjectName', // modules/problems/problem.dto.ts
+  'ProblemDto.times', // modules/problems/problem.dto.ts
+  'ProblemDto.title', // modules/problems/problem.dto.ts
+  'ProblemsDto.infrastructure', // modules/problems/problem.dto.ts
+  'ProblemsDto.open', // modules/problems/problem.dto.ts
+  'ProblemsDto.problems', // modules/problems/problem.dto.ts
+  'ProblemsQueryDto.clusterId', // modules/problems/problem.dto.ts
+  'ProblemsQueryDto.server', // modules/problems/problem.dto.ts
   'PromoteCaRotationDto.privateKey', // modules/access/ca-rotation/ca-rotation.dto.ts
   'InviteSandboxTrialDto.email', // modules/sandbox/dto/sandbox-trial.dto.ts
   'InviteSandboxTrialDto.early', // modules/sandbox/dto/sandbox-trial.dto.ts
@@ -3460,6 +3485,13 @@ const MASK_EXEMPT: string[] = [
   'NextPurchaseDto.reason', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'NextPurchaseDto.region', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'NextPurchaseDto.server', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'EmailChoicesDto.available', // modules/observability/emails/email-choices.dto.ts
+  'EmailChoicesDto.topics', // modules/observability/emails/email-choices.dto.ts
+  'EmailChoicesDto.warnings', // modules/observability/emails/email-choices.dto.ts
+  'EmailTopicDto.label', // modules/observability/emails/email-choices.dto.ts
+  'EmailTopicDto.on', // modules/observability/emails/email-choices.dto.ts
+  'EmailTopicDto.onlyWarnings', // modules/observability/emails/email-choices.dto.ts
+  'EmailTopicDto.topic', // modules/observability/emails/email-choices.dto.ts
   'NotificationAboutDto.about', // modules/push/dto/push.dto.ts
   'NotificationAboutDto.id', // modules/push/dto/push.dto.ts
   'NotificationAboutDto.level', // modules/push/dto/push.dto.ts

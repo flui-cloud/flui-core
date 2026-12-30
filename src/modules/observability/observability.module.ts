@@ -44,6 +44,9 @@ import { AlertRoutingService } from './services/alert-routing.service';
 import { AlertDestinationsService } from './services/alert-destinations.service';
 import { AlertDestinationsController } from './controllers/alert-destinations.controller';
 import { AlertDestinationEntity } from './entities/alert-destination.entity';
+import { EmailChoicesController } from './emails/email-choices.controller';
+import { EmailChoicesService } from './emails/email-choices.service';
+import { EmailMuteEntity } from './emails/email-mute.entity';
 import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { IamModule } from '../iam/iam.module';
 
@@ -78,6 +81,7 @@ import { ApplicationsModule } from '../applications/applications.module';
       ClusterEntity,
       AlertEventEntity,
       AlertDestinationEntity,
+      EmailMuteEntity,
       SandboxWaitlistEntity,
       UserEntity,
       ApplicationEntity,
@@ -98,6 +102,7 @@ import { ApplicationsModule } from '../applications/applications.module';
     ApplicationLogsController,
     AlertEventsController,
     AlertDestinationsController,
+    EmailChoicesController,
   ],
   providers: [
     TrafficWatchService,
@@ -115,6 +120,7 @@ import { ApplicationsModule } from '../applications/applications.module';
     AlertAudienceService,
     AlertRoutingService,
     AlertDestinationsService,
+    EmailChoicesService,
     AlertMaintenanceScheduler,
   ],
   exports: [

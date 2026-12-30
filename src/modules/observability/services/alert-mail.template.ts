@@ -3,6 +3,7 @@ import { splitReason } from '../utils/alert-words';
 import {
   NOTICE_TONES as TONES,
   NoticeTone as Tone,
+  TURN_OFF_EMAILS as TURN_OFF,
   dashboardAsset,
   dashboardLogo,
   formatUtc as formatTime,
@@ -19,6 +20,8 @@ export interface AlertMailContext {
   dashboardUrl?: string | null;
   clusterName?: string | null;
   audience: AlertMailAudience;
+  /** Where these emails are turned off, on that dashboard. */
+  choosePath?: string;
 }
 
 export interface RenderedAlertMail {
@@ -39,12 +42,15 @@ interface AlertMailContent {
   link: string | null;
   closing: string | null;
   why: string;
+  choose: string | null;
 }
 
 const SUBJECT_HEADLINE_MAX = 90;
 
+/** Told, with nothing wrong: the page of the problems would say so. */
+const ONLY_NEWS = new Set(['FluiAppTrafficPeak', 'FluiTrafficSurge']);
+
 const CLUSTER_TAB_BY_KIND: Record<string, string> = {
-  node: 'nodes',
   volume: 'storage',
   certificate: 'dns',
 };
@@ -52,7 +58,8 @@ const CLUSTER_TAB_BY_KIND: Record<string, string> = {
 /** The dashboard page that answers "what is this about", by what the alert is about. */
 export function alertDashboardPath(event: AlertEventEntity): string {
   if (event.applicationId) {
-    return `/apps/applications/${event.applicationId}/monitoring`;
+    const tab = ONLY_NEWS.has(event.alertname) ? 'monitoring' : 'problems';
+    return `/apps/applications/${event.applicationId}/${tab}`;
   }
   if (event.fluiKind === 'backup') return '/management/backup/overview';
   if (event.fluiKind === 'registry') return '/management/registry';
@@ -61,8 +68,14 @@ export function alertDashboardPath(event: AlertEventEntity): string {
   if (event.fluiKind === 'scaling' && scalingGroup) {
     return `/scaling/${scalingGroup}/now`;
   }
+  if (event.clusterId && event.fluiKind === 'node' && event.nodeInstance) {
+    const server = encodeURIComponent(event.nodeInstance);
+    return `/monitor/servers/${event.clusterId}/${server}/problems`;
+  }
   if (event.clusterId) {
-    const tab = CLUSTER_TAB_BY_KIND[event.fluiKind ?? ''] ?? 'overview';
+    const tab = ONLY_NEWS.has(event.alertname)
+      ? 'overview'
+      : (CLUSTER_TAB_BY_KIND[event.fluiKind ?? ''] ?? 'problems');
     return `/cluster/${event.clusterId}/${tab}`;
   }
   return '/';
@@ -167,6 +180,9 @@ function content(
       ? null
       : 'You will get one more message when it recovers.',
     why: why(context.audience, event),
+    choose: context.choosePath
+      ? dashboardAsset(context.choosePath, context.dashboardUrl)
+      : null,
   };
 }
 
@@ -183,6 +199,7 @@ function textOf(c: AlertMailContent): string {
   if (c.link) lines.push('', `Open in the dashboard: ${c.link}`);
   if (c.closing) lines.push('', c.closing);
   lines.push('', '--', c.why);
+  if (c.choose) lines.push(`${TURN_OFF}: ${c.choose}`);
   return lines.join('\n');
 }
 

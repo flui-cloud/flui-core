@@ -1,7 +1,9 @@
+import { emailsPath } from '../observability/emails/email-topics';
 import {
   NOTICE_TONES,
   NoticeMail,
   NoticeTone,
+  TURN_OFF_EMAILS,
   dashboardAsset,
   dashboardLogo,
   formatUtc,
@@ -185,6 +187,7 @@ function textOf(c: NoticeMail): string {
   if (c.button) lines.push('', `${c.button.label}: ${c.button.link}`);
   if (c.block) lines.push('', `${c.block.label}: ${c.block.value}`);
   lines.push('', '--', c.why);
+  if (c.choose) lines.push(`${TURN_OFF_EMAILS}: ${c.choose}`);
   return lines.join('\n');
 }
 
@@ -243,6 +246,7 @@ export function renderStatusReportMail(
     button: link ? { label: 'Open the dashboard', link } : null,
     closing: null,
     why: 'You are receiving this because you are an administrator of this installation.',
+    choose: dashboardAsset(emailsPath('weekly-report'), context.dashboardUrl),
   };
   const prefix = installation ? `[${installation}] ` : '';
   return {

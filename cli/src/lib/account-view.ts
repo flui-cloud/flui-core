@@ -1,5 +1,6 @@
 import type {
   AccountOverview,
+  EmailChoices,
   NotificationChoice,
   SignedInBrowser,
 } from './account-client';
@@ -71,4 +72,24 @@ export function choiceTable(choices: NotificationChoice[]): string {
     ['ABOUT', 'NAME', 'TELLS YOU'],
     choices.map((c) => [c.about, c.name, c.level]),
   );
+}
+
+export function emailTable({
+  available,
+  warnings,
+  topics,
+}: EmailChoices): string {
+  const told = (t: EmailChoices['topics'][number]) => {
+    if (!t.on) return 'off';
+    return t.onlyWarnings && !warnings
+      ? 'on, but warnings are not emailed'
+      : 'on';
+  };
+  const table = tableOf(
+    ['TOPIC', 'ABOUT', 'EMAIL'],
+    topics.map((t) => [t.topic, t.label, told(t)]),
+  );
+  return available
+    ? table
+    : `${table}\n\nThis installation has no email set up, so none is sent.`;
 }

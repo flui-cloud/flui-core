@@ -206,7 +206,7 @@ describe('AlertRoutingService — where the bell leads', () => {
       '/management/backup/overview',
     );
     expect(await linkOf({ clusterId: 'c1', fluiKind: 'node' })).toBe(
-      '/cluster/c1/nodes',
+      '/monitor/servers/c1/node-1/problems',
     );
     expect(await linkOf({ applicationId: 'a1' })).toBeUndefined();
     expect(await linkOf({})).toBeUndefined();
@@ -248,9 +248,13 @@ describe('AlertRoutingService — email', () => {
     expect(mail.sendTo).not.toHaveBeenCalled();
 
     await service.deliver('fired', event({ severity: 'critical' }), {});
-    expect(mail.sendTo).toHaveBeenCalledWith('fired', expect.anything(), [
-      'oncall@example.com',
-    ]);
+    expect(mail.sendTo).toHaveBeenCalledWith(
+      'fired',
+      expect.anything(),
+      ['oncall@example.com'],
+      'destination',
+      '/account/emails?address=m1',
+    );
   });
 });
 

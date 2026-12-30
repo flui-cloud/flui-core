@@ -28,6 +28,7 @@ import { SCALING_TOOLS } from './scaling.tools';
 import { TOPOLOGY_TOOLS } from './topology.tools';
 import { REQUEST_TOOLS } from './request.tools';
 import { INBOX_TOOLS } from './inbox.tools';
+import { PROBLEM_TOOLS } from './problem.tools';
 import { OPERATOR_TOOLS } from './operator.tools';
 import { WORKSPACE_TOOLS } from './workspace.tools';
 import { PLATFORM_UPDATE_TOOLS } from './platform-update.tools';
@@ -46,6 +47,7 @@ export const ALL_TOOLS: ToolDef[] = [
   ...OPERATING_CONTEXT_TOOLS,
   ...REQUEST_TOOLS,
   ...INBOX_TOOLS,
+  ...PROBLEM_TOOLS,
   ...OPERATOR_TOOLS,
   ...WORKSPACE_TOOLS,
   ...CATALOG_TOOLS,

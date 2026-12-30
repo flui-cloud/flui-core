@@ -5,6 +5,7 @@ import { CrashDiagnosesRepository } from '../repositories/crash-diagnoses.reposi
 import { CrashCategory } from '../enums/crash-category.enum';
 import { DiagnosisSeverity } from '../enums/diagnosis-severity.enum';
 import { SuggestedActionType } from '../enums/suggested-action-type.enum';
+import { NO_ENDPOINT_PATTERN_KEY } from './recovery.core';
 import { toCrashDiagnosisDto } from '../mappers/crash-diagnosis.mapper';
 
 /**
@@ -25,7 +26,6 @@ import { toCrashDiagnosisDto } from '../mappers/crash-diagnosis.mapper';
  * other code path writes.
  */
 const NO_ENDPOINT_POD_NAME = '(no pod — deploy-level issue)';
-const NO_ENDPOINT_PATTERN_KEY = 'no-public-endpoint';
 const NO_ENDPOINT_CATEGORY = CrashCategory.UNKNOWN;
 
 @Injectable()
@@ -68,7 +68,7 @@ export class EndpointDiagnosisService {
 
   /**
    * Clears any open "no endpoint" diagnosis for this application — the same
-   * gesture `CrashRecoveryService` makes for a container that stabilizes,
+   * gesture `DiagnosisSweepService` makes for a container that stabilizes,
    * reused here for the same reason: a diagnosis someone already fixed must
    * not keep reading as open.
    */

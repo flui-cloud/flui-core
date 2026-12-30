@@ -26,7 +26,11 @@ export interface NoticeMail {
   buttonFirst?: boolean;
   closing: string | null;
   why: string;
+  /** Where the reader turns emails like this one off. */
+  choose?: string | null;
 }
+
+export const TURN_OFF_EMAILS = 'Turn off emails like this';
 
 /**
  * The installation as a reader recognises it: the dashboard's host, without
@@ -117,6 +121,10 @@ export function noticeMailHtml(c: NoticeMail): string {
   const blockCell = block ? cell('padding:16px 24px 0 24px', block) : '';
   const buttonCell = button ? cell('padding:20px 24px 4px 24px', button) : '';
 
+  const choose = c.choose
+    ? `<br><a href="${e(c.choose)}" style="color:#667085;text-decoration:underline">${TURN_OFF_EMAILS}</a>`
+    : '';
+
   const body = [
     cell('padding:20px 24px 0 24px;color:#667085;font-size:13px', brand),
     cell('padding:12px 24px 0 24px', badge),
@@ -140,7 +148,7 @@ export function noticeMailHtml(c: NoticeMail): string {
       : '',
     cell(
       'padding:16px 24px 20px 24px;color:#98a2b3;font-size:12px;border-top:1px solid #eaecf0',
-      e(c.why),
+      `${e(c.why)}${choose}`,
     ),
   ].join('\n');
 
