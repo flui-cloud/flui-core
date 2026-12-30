@@ -39,6 +39,27 @@ const run = (volumes: Array<{ volume: string; reason: string }>) => ({
 });
 
 describe('volumes that need a decision, per cluster', () => {
+  it('leaves out an application a person chose not to back up', () => {
+    const notBackedUp = {
+      notBackedUp: true,
+      decidedBy: 'u1',
+      decidedAt: '2026-12-30T12:00:00Z',
+    };
+    const items = needsDecision(
+      [
+        app('bao', {
+          labels: { 'flui.cloud/db-engine': 'openbao' },
+          backupDecision: notBackedUp,
+        }),
+        app('copied', { backupDecision: notBackedUp }),
+      ],
+      [copyPolicy('copied')],
+      new Map([[`p-copied`, run([{ volume: 'data', reason: 'busy' }])]]),
+      support,
+    );
+    expect(items).toEqual([]);
+  });
+
   it('names a database Flui does not recognise and nothing protects', () => {
     const items = needsDecision(
       [

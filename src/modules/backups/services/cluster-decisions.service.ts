@@ -14,6 +14,7 @@ import {
   ExistingCover,
   planAppProtection,
 } from '../utils/cluster-protection.plan';
+import { notBackedUpByChoice } from '../utils/app-backup-decision.rules';
 
 export type DecisionOption = 'stop_during_copy' | 'leave_out';
 
@@ -152,6 +153,7 @@ type DecisionApp = Pick<
   | 'systemProtected'
   | 'volumes'
   | 'labels'
+  | 'backupDecision'
 >;
 
 type LastRun = Pick<BackupJobEntity, 'metadata' | 'finishedAt' | 'createdAt'>;
@@ -162,9 +164,10 @@ export function needsDecision(
   lastRuns: ReadonlyMap<string, LastRun>,
   support: EngineSupport,
 ): NeedsDecisionItem[] {
-  const byId = new Map(apps.map((a) => [a.id, a]));
+  const backedUp = apps.filter((a) => !notBackedUpByChoice(a.backupDecision));
+  const byId = new Map(backedUp.map((a) => [a.id, a]));
   return [
-    ...apps.flatMap((app) => engineDecision(app, policies, support)),
+    ...backedUp.flatMap((app) => engineDecision(app, policies, support)),
     ...policies.flatMap((policy) => lastRunDecisions(policy, byId, lastRuns)),
   ];
 }
