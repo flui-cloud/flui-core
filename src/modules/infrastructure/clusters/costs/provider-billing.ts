@@ -1,4 +1,7 @@
-import { moduleProvider } from '../../../providers/core/known-providers';
+import {
+  ModuleProvider,
+  moduleProvider,
+} from '../../../providers/core/known-providers';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 
 /**
@@ -14,6 +17,8 @@ import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 export type VatSource = 'provider-account' | 'excluded';
 
 export interface ProviderBilling {
+  /** ISO 4217 code of every price the provider publishes. */
+  currency: string;
   /** A node is billed by the hour but never more than its monthly price in one calendar month. */
   capsAtMonthlyPrice: boolean;
   vat: VatSource;
@@ -22,6 +27,9 @@ export interface ProviderBilling {
   /** One sentence for a person, about how this provider turns hours into a bill. */
   billedAs: string;
 }
+
+const CAPPED =
+  'Billed by the hour, never more than the monthly price in one month';
 
 /**
  * Only providers whose node prices Flui can read. Contabo exposes no price
@@ -33,20 +41,21 @@ export interface ProviderBilling {
  */
 export const PROVIDER_BILLING: Partial<Record<string, ProviderBilling>> = {
   [CloudProvider.HETZNER]: {
+    currency: 'EUR',
     capsAtMonthlyPrice: true,
     vat: 'provider-account',
     billsStoppedServers: true,
-    billedAs:
-      'Billed by the hour, never more than the monthly price in one month',
+    billedAs: CAPPED,
   },
   [CloudProvider.SCALEWAY]: {
+    currency: 'EUR',
     capsAtMonthlyPrice: true,
     vat: 'excluded',
     billsStoppedServers: false,
-    billedAs:
-      'Billed by the hour, never more than the monthly price in one month',
+    billedAs: CAPPED,
   },
   [CloudProvider.OVH]: {
+    currency: 'EUR',
     capsAtMonthlyPrice: false,
     vat: 'excluded',
     billsStoppedServers: true,
@@ -54,8 +63,46 @@ export const PROVIDER_BILLING: Partial<Record<string, ProviderBilling>> = {
   },
 };
 
+/** A module that names no currency publishes no price Flui could count. */
+function billingFromModule(
+  facts: ModuleProvider | undefined,
+): ProviderBilling | null {
+  const rules = facts?.billing;
+  if (!rules?.currency) return null;
+  const hourly = rules.monthlyCap
+    ? CAPPED
+    : 'Billed by the hour, with no monthly cap';
+  return {
+    currency: rules.currency,
+    capsAtMonthlyPrice: rules.monthlyCap,
+    vat: rules.vatIncluded ? 'provider-account' : 'excluded',
+    billsStoppedServers: rules.stoppedServersBilled,
+    billedAs: rules.cycle === 'monthly' ? 'Billed by the month' : hourly,
+  };
+}
+
 export function billingOf(provider: string): ProviderBilling | null {
-  return PROVIDER_BILLING[provider] ?? null;
+  return (
+    PROVIDER_BILLING[provider] ?? billingFromModule(moduleProvider(provider))
+  );
+}
+
+export function currencyOf(provider: string): string {
+  return billingOf(provider)?.currency ?? 'EUR';
+}
+
+const SIGNS: Record<string, string> = { EUR: '€', USD: '$' };
+
+/** An amount in a sentence; without `decimals` the value is written as it is. */
+export function money(
+  value: number | string,
+  currency: string,
+  decimals?: number,
+): string {
+  const text =
+    decimals === undefined ? String(value) : Number(value).toFixed(decimals);
+  const sign = SIGNS[currency];
+  return sign ? `${sign}${text}` : `${text} ${currency}`;
 }
 
 /** What stopping servers does to the bill, in one sentence for a person. */

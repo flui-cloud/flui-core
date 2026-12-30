@@ -116,9 +116,10 @@ export class CostsService {
     );
 
     return {
-      currency: 'EUR',
+      currency: ledger.currency,
       months: ledger.months,
       totals: ledger.totals,
+      others: ledger.others,
       providers: ledger.providers,
       recordedSince: ledger.recordedSince,
       notes: COST_NOTES,

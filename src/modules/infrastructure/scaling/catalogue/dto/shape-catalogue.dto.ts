@@ -13,14 +13,14 @@ export class ShapeSpecDto {
   @Sensitivity(Sensitivity.PUBLIC)
   memoryMi: number;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ description: 'An amount in `currency`', nullable: true })
   @Sensitivity(Sensitivity.PUBLIC)
   hourlyEur: number | null;
 
   @ApiProperty({
     nullable: true,
     description:
-      'The monthly price the spend ceiling counts, for the first region the group buys in',
+      'An amount in `currency`. The monthly price the spend ceiling counts, for the first region the group buys in',
   })
   @Sensitivity(Sensitivity.PUBLIC)
   monthlyEur: number | null;
@@ -72,6 +72,12 @@ export class ShapeCatalogueDto {
 
   @ApiProperty({ example: 'hetzner' })
   provider: string;
+
+  @ApiProperty({
+    example: 'EUR',
+    description: 'The currency of `hourlyEur` and `monthlyEur` of every shape',
+  })
+  currency: string;
 
   @ApiProperty({
     enum: CATALOGUE_READINGS,

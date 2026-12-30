@@ -316,7 +316,7 @@ export const INFRASTRUCTURE_OPERATION_TOOLS: ToolDef[] = [
     name: 'cost_overview',
     routes: ['GET /infrastructure/costs'],
     description:
-      'What the machines and volumes of every cluster cost, month by month and provider by provider, deleted clusters included, with the current month forecast to its end (spent so far plus what runs now, kept running). Amounts are in EUR excluding VAT; `vat` says, per provider, whether a VAT-inclusive figure exists and at which rate the provider charges the account. Read only. Say "excluding VAT" when you quote a net figure, and never add VAT yourself. `unpriced` counts machines Flui could not price, left out of the totals; `listPriced` counts ones priced at today\'s list price because they predate the recorded price.',
+      'What the machines and volumes of every cluster cost, month by month and provider by provider, deleted clusters included, with the current month forecast to its end (spent so far plus what runs now, kept running). Amounts are excluding VAT, each in the `currency` beside it: `total` in the top-level one, further currencies in `otherTotals`, never added together or converted; `vat` says, per provider, whether a VAT-inclusive figure exists and at which rate the provider charges the account. Read only. Say "excluding VAT" when you quote a net figure, and never add VAT yourself. `unpriced` counts machines Flui could not price, left out of the totals; `listPriced` counts ones priced at today\'s list price because they predate the recorded price.',
     scope: MCP_SCOPE.INFRA_READ,
     inputSchema: {
       months: coerceNumber(z.number().int().min(1).max(24)).optional(),
@@ -1058,8 +1058,10 @@ interface CostsWire {
   totals: CostMonthWire[];
   recordedSince: string | null;
   notes: string[];
+  others?: Array<{ currency: string; totals: CostMonthWire[] }>;
   providers: Array<{
     provider: string;
+    currency?: string;
     priced: boolean;
     billedAs: string | null;
     pricingUrl?: string | null;
@@ -1096,8 +1098,17 @@ export function costsForModel(data: CostsWire) {
     amounts: 'estimates from list prices, excluding VAT unless named InclVat',
     recordedSince: data.recordedSince ?? null,
     total: (data.totals ?? []).map(monthView),
+    ...(data.others?.length
+      ? {
+          otherTotals: data.others.map((other) => ({
+            currency: other.currency,
+            total: other.totals.map(monthView),
+          })),
+        }
+      : {}),
     providers: (data.providers ?? []).map((p) => ({
       provider: p.provider,
+      currency: p.currency ?? data.currency,
       ...(p.priced
         ? {
             billedAs: p.billedAs,

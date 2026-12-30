@@ -55,7 +55,7 @@ export class ScalingLimitsResponseDto {
   @ApiProperty({
     nullable: true,
     description:
-      'In currency, not in node count. Null is no ceiling, not zero.',
+      "An amount in the group's `currency`, not a node count. Null is no ceiling, not zero.",
   })
   maxMonthlyCost: number | null;
 }
@@ -302,14 +302,15 @@ export class NodePriceDto {
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({
     nullable: true,
-    description: 'Null where the provider publishes no hourly price',
+    description:
+      'An amount in `currency`. Null where the provider publishes no hourly price',
   })
   hourlyEur: number | null;
 
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({
     description:
-      'The provider monthly price, or hourly × 730 where it publishes none',
+      'An amount in `currency`. The provider monthly price, or hourly × 730 where it publishes none',
   })
   monthlyEur: number;
 }
@@ -327,14 +328,15 @@ export class CostScenarioDto {
   @ApiProperty({
     nullable: true,
     description:
-      'With the cheapest machine on the list. Null where it cannot be priced (a peak with no hourly price).',
+      'An amount in `currency`. With the cheapest machine on the list. Null where it cannot be priced (a peak with no hourly price).',
   })
   lowEur: number | null;
 
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({
     nullable: true,
-    description: 'With the dearest machine on the list',
+    description:
+      'An amount in `currency`. With the dearest machine on the list',
   })
   highEur: number | null;
 }
@@ -343,7 +345,8 @@ export class SpendingCeilingDto {
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({
     nullable: true,
-    description: 'The spending ceiling a month, null when none is set',
+    description:
+      'An amount in `currency`. The spending ceiling a month, null when none is set',
   })
   monthlyEur: number | null;
 
@@ -372,6 +375,13 @@ export class SpendingCeilingDto {
  * the minimum to the maximum, and where the spending ceiling sits under them.
  */
 export class ScalingCostDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    example: 'EUR',
+    description: 'The currency of every amount here, `*Eur` fields included',
+  })
+  currency: string;
+
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({
     description:
@@ -413,7 +423,7 @@ export class ScalingCostDto {
   @ApiProperty({
     nullable: true,
     description:
-      'A spending ceiling that covers the worst case, so it only stops a runaway',
+      'An amount in `currency`. A spending ceiling that covers the worst case, so it only stops a runaway',
   })
   suggestedCeilingEur: number | null;
 }
@@ -433,6 +443,14 @@ export class ScalingGroupResponseDto {
 
   @ApiProperty()
   provider: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    example: 'EUR',
+    description:
+      'The currency the provider of the cluster publishes: every price of the group, and `limits.maxMonthlyCost`, are in it',
+  })
+  currency: string;
 
   @ApiProperty({ type: ProviderScalingCapabilityDto })
   capability: ProviderScalingCapabilityDto;
@@ -526,7 +544,7 @@ export class ConsideredCandidateDto {
   @ApiProperty({ nullable: true })
   region: string | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ description: 'An amount in `currency`', nullable: true })
   hourlyEur: number | null;
 
   @ApiProperty({
@@ -583,7 +601,7 @@ export class ScalingDecisionResponseDto {
   @ApiProperty({ nullable: true })
   region: string | null;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ description: 'An amount in `currency`', nullable: true })
   hourlyEur: number | null;
 
   @ApiProperty({
@@ -693,7 +711,7 @@ export class GiveBackAlarmDto {
     type: Number,
     nullable: true,
     description:
-      'What the node costs a month at list price; null when it carries no price',
+      'An amount in `currency`. What the node costs a month at list price; null when it carries no price',
   })
   monthlyEur: number | null;
 
@@ -771,6 +789,14 @@ export class ClusterScalingRowDto {
   @ApiProperty()
   clusterName: string;
 
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    example: 'EUR',
+    description:
+      'The currency of `monthlyEur`, `monthlyCap` and every price of this cluster',
+  })
+  currency: string;
+
   @ApiProperty({ type: ProviderScalingCapabilityDto })
   capability: ProviderScalingCapabilityDto;
 
@@ -802,7 +828,7 @@ export class ClusterScalingRowDto {
   @ApiProperty({
     nullable: true,
     description:
-      'What the fleet commits to a month, over the nodes that carry a price. Null where Flui has no bill to show: the operator’s own machines, permanently, and any fleet where no node carries a price yet. Never 0 for either — a zero would read as free. Where `unpricedNodes` is not 0 this is a floor, not the bill.',
+      'An amount in `currency`. What the fleet commits to a month, over the nodes that carry a price. Null where Flui has no bill to show: the operator’s own machines, permanently, and any fleet where no node carries a price yet. Never 0 for either — a zero would read as free. Where `unpricedNodes` is not 0 this is a floor, not the bill.',
   })
   monthlyEur: number | null;
 
@@ -812,7 +838,7 @@ export class ClusterScalingRowDto {
   })
   unpricedNodes: number;
 
-  @ApiProperty({ nullable: true })
+  @ApiProperty({ description: 'An amount in `currency`', nullable: true })
   monthlyCap: number | null;
 
   @ApiProperty({

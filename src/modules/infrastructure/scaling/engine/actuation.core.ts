@@ -1,3 +1,4 @@
+import { money } from '../../clusters/costs/provider-billing';
 import {
   NO_MONEY_CEILING,
   ProvisionMode,
@@ -46,6 +47,8 @@ export const HOLD_AFTER_ADD_MINUTES = 10;
 
 export interface ActuationFacts {
   canProvision: boolean;
+  /** Of the ceiling; euros when not said. */
+  currency?: string;
   provision: ProvisionMode;
   clusterReady: boolean;
   /** A machine already on its way. Nothing may be added while one is in flight. */
@@ -175,7 +178,7 @@ export function mayAct(facts: ActuationFacts): ActuationVerdict {
   if (intent.hourlyEur === null && facts.monthlyCap !== null) {
     return no(
       'unpriced-purchase',
-      `The shape that won carries no published price, and this group's ceiling of €${facts.monthlyCap} a month cannot be honoured against an unknown amount. It is named in the alarm instead.`,
+      `The shape that won carries no published price, and this group's ceiling of ${money(facts.monthlyCap, facts.currency ?? 'EUR')} a month cannot be honoured against an unknown amount. It is named in the alarm instead.`,
     );
   }
 
@@ -185,6 +188,11 @@ export function mayAct(facts: ActuationFacts): ActuationVerdict {
     because:
       'This group adds nodes automatically, and the ladder chose within its ceilings.',
   };
+}
+
+function unitOf(currency: string): string {
+  if (currency === 'EUR') return 'euros';
+  return currency === 'USD' ? 'dollars' : currency;
 }
 
 function justAddedRefusal(facts: ActuationFacts): ActuationVerdict | null {
@@ -229,7 +237,7 @@ function consentRefusal(facts: ActuationFacts): ActuationVerdict | null {
     return no(
       'no-money-ceiling',
       intent.kind === 'remove'
-        ? 'This group is set to automatic but names no monthly ceiling in euros, so it acts on nothing on its own — it removes nothing either. Set a monthly ceiling to let it act.'
+        ? `This group is set to automatic but names no monthly ceiling in ${unitOf(facts.currency ?? 'EUR')}, so it acts on nothing on its own — it removes nothing either. Set a monthly ceiling to let it act.`
         : NO_MONEY_CEILING,
     );
   }

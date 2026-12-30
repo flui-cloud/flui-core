@@ -1,5 +1,6 @@
 import { ValidateBy, ValidationOptions } from 'class-validator';
 import { CloudProvider } from '../enums/cloud-provider.enum';
+import type { BillingRules } from '../module-host/contract.generated';
 
 /** What the rest of Flui has to know about a provider it has no code for. */
 export interface ModuleProvider {
@@ -8,6 +9,8 @@ export interface ModuleProvider {
   managedFirewall: boolean;
   /** Unknown when the module does not say. */
   billsStoppedServers?: boolean;
+  /** As the module states it; absent where it publishes no price. */
+  billing?: BillingRules;
 }
 
 const fromModules = new Map<string, ModuleProvider>();

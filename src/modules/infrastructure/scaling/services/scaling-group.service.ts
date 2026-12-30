@@ -1,3 +1,4 @@
+import { currencyOf, money } from '../../clusters/costs/provider-billing';
 import {
   BadRequestException,
   Injectable,
@@ -585,7 +586,11 @@ export class ScalingGroupService {
 
     const saved = await this.groups.save(group);
     await this.stopBalancing(before, saved, cluster);
-    const changes = groupChanges(before, snapshotOf(saved));
+    const changes = groupChanges(
+      before,
+      snapshotOf(saved),
+      currencyOf(cluster.provider),
+    );
     if (changes.length) {
       await this.recordPerson(
         saved,
@@ -948,7 +953,7 @@ export class ScalingGroupService {
     }
     return {
       acts: true,
-      says: `This group adds nodes through the provider API on its own, each one a server the provider bills, up to ${group.maxNodes} ${group.maxNodes === 1 ? 'node' : 'nodes'}. Under that, the engine never lets the fleet's monthly list price pass the spending ceiling of €${group.maxMonthlyCost} a month.`,
+      says: `This group adds nodes through the provider API on its own, each one a server the provider bills, up to ${group.maxNodes} ${group.maxNodes === 1 ? 'node' : 'nodes'}. Under that, the engine never lets the fleet's monthly list price pass the spending ceiling of ${money(group.maxMonthlyCost, currencyOf(cluster.provider))} a month.`,
       ...named,
     };
   }
@@ -968,6 +973,7 @@ export class ScalingGroupService {
       clusterId: group.clusterId,
       clusterName: cluster.name,
       provider: cluster.provider,
+      currency: currencyOf(cluster.provider),
       capability: this.capabilityOf(cluster.provider),
       buyableRegions,
       bounds: {

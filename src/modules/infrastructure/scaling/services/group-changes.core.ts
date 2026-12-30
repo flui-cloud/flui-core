@@ -1,3 +1,4 @@
+import { money } from '../../clusters/costs/provider-billing';
 import { ScalingGroupEntity } from '../entities/scaling-group.entity';
 
 type GroupFields = Pick<
@@ -44,6 +45,7 @@ export function snapshotOf(group: GroupFields): GroupFields {
 export function groupChanges(
   before: GroupFields,
   after: GroupFields,
+  currency = 'EUR',
 ): string[] {
   const out: string[] = [];
   if (before.name !== after.name)
@@ -60,8 +62,10 @@ export function groupChanges(
     out.push(`regions ${list(before.regions)} → ${list(after.regions)}`);
   }
   if (before.maxMonthlyCost !== after.maxMonthlyCost) {
+    const ceiling = (value: number | null) =>
+      value === null ? 'none' : money(value, currency);
     out.push(
-      `spending ceiling ${eur(before.maxMonthlyCost)} → ${eur(after.maxMonthlyCost)}`,
+      `spending ceiling ${ceiling(before.maxMonthlyCost)} → ${ceiling(after.maxMonthlyCost)}`,
     );
   }
   if (before.provision !== after.provision) {
@@ -113,8 +117,4 @@ function same(a: string[], b: string[]): boolean {
 
 function list(values: string[]): string {
   return values.length ? values.join(', ') : 'any';
-}
-
-function eur(value: number | null): string {
-  return value === null ? 'none' : `€${value}`;
 }

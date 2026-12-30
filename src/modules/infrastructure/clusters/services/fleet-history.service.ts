@@ -1,3 +1,4 @@
+import { currencyOf } from '../costs/provider-billing';
 import {
   Injectable,
   Logger,
@@ -190,6 +191,7 @@ export class FleetHistoryService {
 
     return {
       clusterId,
+      currency: currencyOf(cluster.provider),
       from: new Date(from),
       to: new Date(to),
       stepSeconds: stepMs / 1000,

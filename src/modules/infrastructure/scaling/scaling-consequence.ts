@@ -1,3 +1,4 @@
+import { currencyOf, money } from '../clusters/costs/provider-billing';
 import { buysOnItsOwn } from './scaling.core';
 
 /**
@@ -27,14 +28,22 @@ export interface ScalingAuthority {
    * request" — two different sentences, and neither of them is zero.
    */
   monthlyCapEur: number | null | undefined;
+  /** Of the ceiling; euros when not said. */
+  currency?: string;
   provision: 'automatic' | 'manual' | undefined;
 }
 
-function moneyPhrase(cap: number | null | undefined): string | null {
+/** Set by the server on the body a sentence is written from, never by the caller. */
+export const CLUSTER_CURRENCY = Symbol('clusterCurrency');
+
+function moneyPhrase(
+  cap: number | null | undefined,
+  currency = 'EUR',
+): string | null {
   if (cap === undefined) return null;
   return cap === null
     ? 'with no spending ceiling'
-    : `never past a spending ceiling of €${cap} a month`;
+    : `never past a spending ceiling of ${money(cap, currency)} a month`;
 }
 
 /** The bare authority, with no provider in the picture. */
@@ -43,8 +52,8 @@ export function scalingAuthoritySentence(
 ): string | undefined {
   const parts: string[] = [];
   if (authority.max !== null) parts.push(`up to ${authority.max} nodes`);
-  const money = moneyPhrase(authority.monthlyCapEur);
-  if (money) parts.push(money);
+  const ceiling = moneyPhrase(authority.monthlyCapEur, authority.currency);
+  if (ceiling) parts.push(ceiling);
   if (!parts.length) return undefined;
   const tail = authority.provision
     ? PROVISION_TAIL[authority.provision]
@@ -71,6 +80,7 @@ export function scalingConsequenceClause(body: unknown): string | undefined {
     bounds?: { max?: unknown } | null;
     limits?: { maxMonthlyCost?: unknown } | null;
     provision?: unknown;
+    [CLUSTER_CURRENCY]?: string;
   };
   const provision =
     b.provision === 'automatic' || b.provision === 'manual'
@@ -79,6 +89,7 @@ export function scalingConsequenceClause(body: unknown): string | undefined {
   return scalingAuthoritySentence({
     max: finiteNumber(b.bounds?.max),
     monthlyCapEur: b.limits ? finiteNumber(b.limits.maxMonthlyCost) : undefined,
+    currency: b[CLUSTER_CURRENCY],
     provision,
   });
 }
@@ -88,6 +99,7 @@ export interface ScalingGroupAuthorityFacts {
   limits: { maxMonthlyCost: number | null };
   provision: 'automatic' | 'manual';
   capability: { canProvision: boolean; hasCatalogue: boolean };
+  currency?: string;
 }
 
 /**
@@ -108,16 +120,13 @@ export function scalingConsequenceOf(
     return `${nodes}, and Flui adds none of them: with no catalogue there is no shape and no price to name, so this group can only say what a machine has to hold and raise an alarm for a person`;
   }
 
-  const money =
-    group.limits.maxMonthlyCost === null
-      ? 'with no spending ceiling'
-      : `never past a spending ceiling of €${group.limits.maxMonthlyCost} a month`;
+  const ceiling = moneyPhrase(group.limits.maxMonthlyCost, group.currency);
 
   if (!group.capability.canProvision) {
-    return `${nodes}, ${money} — and Flui adds none of them here: it names a shape and its price in an alarm, and a person adds it`;
+    return `${nodes}, ${ceiling} — and Flui adds none of them here: it names a shape and its price in an alarm, and a person adds it`;
   }
 
-  return `${nodes}, ${money}, ${PROVISION_TAIL[group.provision]}`;
+  return `${nodes}, ${ceiling}, ${PROVISION_TAIL[group.provision]}`;
 }
 
 /**
@@ -188,7 +197,7 @@ export function scalingModeLabel(facts: ScalingModeFacts): ScalingModeLabel {
   const nodes = `${facts.maxNodes} ${facts.maxNodes === 1 ? 'node' : 'nodes'}`;
   return {
     mode: 'automatic',
-    label: `Automatic — adds up to ${nodes} (spending ceiling €${facts.maxMonthlyCost}/mo)`,
+    label: `Automatic — adds up to ${nodes} (spending ceiling ${money(facts.maxMonthlyCost, currencyOf(facts.provider))}/mo)`,
     attention: false,
   };
 }

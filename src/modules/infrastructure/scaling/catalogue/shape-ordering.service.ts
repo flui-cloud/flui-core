@@ -1,3 +1,4 @@
+import { currencyOf } from '../../clusters/costs/provider-billing';
 import { Injectable } from '@nestjs/common';
 import { AvailabilityOutlookDto } from '../dto/scaling-response.dto';
 import { AvailabilityCatalogueService } from './availability-catalogue.service';
@@ -71,6 +72,7 @@ export class ShapeOrderingService {
     return {
       groupId: group.id,
       provider: group.provider,
+      currency: currencyOf(group.provider),
       reading: reading.state,
       ageSeconds: reading.ageSeconds,
       stale: reading.stale,

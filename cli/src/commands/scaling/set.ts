@@ -64,7 +64,7 @@ export default class ScalingSet extends Command {
     }),
     'max-monthly': Flags.string({
       description:
-        'Spending ceiling in euros a month: the safety net the engine checks before every node it adds. "none" removes it (only on a manual group: automatic needs one)',
+        'Spending ceiling a month, in the currency of the cluster’s provider: the safety net the engine checks before every node it adds. "none" removes it (only on a manual group: automatic needs one)',
     }),
     'hourly-only': Flags.boolean({
       description: 'Add only machines billed by the hour',

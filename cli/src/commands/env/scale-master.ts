@@ -1,3 +1,4 @@
+import { money } from '../../lib/money';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { archLabel, armWarningLine } from '../../lib/server-architecture-view';
@@ -149,7 +150,7 @@ export default class EnvScaleMaster extends Command {
           deltaStr = sign + cand.monthlyDeltaEur;
         }
         console.log(
-          `   ${chalk.bold('Cost/month:')}  €${cand.monthlyCostEur} (${deltaStr} delta)`,
+          `   ${chalk.bold('Cost/month:')}  ${money(cand.monthlyCostEur, preview.currency)} (${deltaStr} delta)`,
         );
         console.log(
           `   ${chalk.bold('Resources:')}   ${cand.cores} CPU, ${cand.memoryGb} GB RAM, ${cand.diskGb} GB disk`,

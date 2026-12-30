@@ -174,7 +174,7 @@ export default class ScalingGet extends Command {
     parts.push(
       group.limits.maxMonthlyCost === null
         ? chalk.dim(`no spending ceiling (${NO_PRICE}, which is not 0)`)
-        : `spending ceiling ${formatEurPerMonth(group.limits.maxMonthlyCost)} ${chalk.dim('(safety net, always enforced)')}`,
+        : `spending ceiling ${formatEurPerMonth(group.limits.maxMonthlyCost, group.currency)} ${chalk.dim('(safety net, always enforced)')}`,
     );
     return parts.join(chalk.dim(' · '));
   }

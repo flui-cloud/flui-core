@@ -58,7 +58,7 @@ import {
   ScalingRemovalPreviewDto,
   NextPurchaseDto,
 } from './dto/scaling-response.dto';
-import { money } from './cost-scenarios.core';
+import { currencyOf, money } from '../clusters/costs/provider-billing';
 import { ShapeOrderingService } from './catalogue/shape-ordering.service';
 import { ScalingEngineService } from './engine/scaling-engine.service';
 import { ScalingReconcilerService } from './engine/scaling-reconciler.service';
@@ -512,7 +512,11 @@ export class ScalingController {
     return {
       server: next.shape,
       region: next.region,
-      price: priceLine(monthly ?? null, next.hourlyEur),
+      price: priceLine(
+        monthly ?? null,
+        next.hourlyEur,
+        currencyOf(group.provider),
+      ),
       reason: next.saw,
     };
   }
@@ -663,9 +667,10 @@ function askOf(body: WhatIfRequestDto): WhatIfAsk {
 function priceLine(
   monthly: number | null,
   hourly: number | null,
+  currency: string,
 ): string | null {
-  const perHour = hourly === null ? null : `€${hourly}/h`;
+  const perHour = hourly === null ? null : `${money(hourly, currency)}/h`;
   if (monthly === null) return perHour;
-  const perMonth = `€${money(monthly)} a month`;
+  const perMonth = `${money(monthly, currency, 2)} a month`;
   return perHour ? `${perMonth} (${perHour})` : perMonth;
 }

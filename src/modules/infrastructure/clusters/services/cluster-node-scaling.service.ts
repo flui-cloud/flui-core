@@ -10,6 +10,7 @@ import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { IsNull, Repository } from 'typeorm';
 import { ClusterEntity } from '../entities/cluster.entity';
+import { currencyOf } from '../costs/provider-billing';
 import { providerName } from '../utils/provider-name';
 import { isOff, isRunning, rereadAddress } from '../utils/server-power.util';
 import { ClusterNodeEntity, NodeType } from '../entities/cluster-node.entity';
@@ -42,6 +43,8 @@ import { HOST_TOOLS_IMAGE } from '../../../../config/platform-images.config';
 
 export interface ScaleNodeImpactDto {
   clusterId: string;
+  /** Of the price of every candidate. */
+  currency: string;
   node: {
     id: string;
     name: string;
@@ -157,6 +160,7 @@ export class ClusterNodeScalingService {
     const isLocked = node.nodeType === NodeType.MASTER || affected.length > 0;
     return {
       clusterId,
+      currency: currencyOf(cluster.provider),
       node: {
         id: node.id,
         name: node.serverName,

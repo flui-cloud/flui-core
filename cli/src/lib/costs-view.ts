@@ -1,3 +1,4 @@
+import { money } from './money';
 import type {
   CostMonthDto,
   CostProviderDto,
@@ -36,8 +37,7 @@ export function formatMoney(
   if (value === null || value === undefined || !Number.isFinite(value)) {
     return '—';
   }
-  const fixed = value.toFixed(2);
-  return currency === 'EUR' ? `€${fixed}` : `${fixed} ${currency}`;
+  return money(value, currency, 2);
 }
 
 const MONTH_NAMES = [
@@ -165,7 +165,11 @@ export function costLines(
     return out;
   }
 
-  out.push(`Estimated amounts in ${currency}, excluding VAT unless marked.`);
+  const others = costs.others ?? [];
+  const currencies = [currency, ...others.map((o) => o.currency)];
+  out.push(
+    `Estimated amounts in ${currencies.join(' and ')}, excluding VAT unless marked.`,
+  );
   if (costs.recordedSince) {
     out.push(
       `Recorded since ${new Date(costs.recordedSince).toISOString().slice(0, 10)}; nothing earlier is known.`,
@@ -174,13 +178,19 @@ export function costLines(
   out.push('');
 
   if (!providerFilter) {
-    out.push('All providers');
-    for (const m of costs.totals) out.push(`  ${monthRow(m, currency, true)}`);
-    out.push('');
+    for (const sum of [{ currency, totals: costs.totals }, ...others]) {
+      out.push(
+        others.length ? `All providers in ${sum.currency}` : 'All providers',
+      );
+      for (const m of sum.totals) {
+        out.push(`  ${monthRow(m, sum.currency, true)}`);
+      }
+      out.push('');
+    }
   }
 
   for (const provider of providers) {
-    out.push(...providerLines(provider, currency));
+    out.push(...providerLines(provider, provider.currency ?? currency));
   }
 
   for (const note of costs.notes) out.push(note);

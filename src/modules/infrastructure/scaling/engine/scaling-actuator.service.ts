@@ -1,3 +1,4 @@
+import { currencyOf } from '../../clusters/costs/provider-billing';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
@@ -189,6 +190,7 @@ export class ScalingActuatorService implements OnModuleInit {
 
     const capability = this.groupService.capabilityOf(cluster.provider);
     const verdict = mayAct({
+      currency: currencyOf(cluster.provider),
       canProvision: capability.canProvision,
       provision: group.provision,
       clusterReady: cluster.status === ClusterStatus.READY,

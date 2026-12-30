@@ -1,3 +1,4 @@
+import { addModuleProvider } from '../../providers/core/known-providers';
 import { CostInput, scalingCost } from './cost-scenarios.core';
 import { ShapeFact } from './engine/engine.core';
 
@@ -34,6 +35,24 @@ function input(overrides: Partial<CostInput> = {}): CostInput {
 }
 
 describe('scalingCost', () => {
+  it('writes its sentences in the currency the provider publishes', () => {
+    addModuleProvider('dollars', {
+      name: 'Acme',
+      managedFirewall: true,
+      billing: {
+        currency: 'USD',
+        cycle: 'hourly',
+        stoppedServersBilled: true,
+        monthlyCap: false,
+        vatIncluded: false,
+      },
+    });
+    const cost = scalingCost(input({ provider: 'dollars' }));
+    expect(cost.currency).toBe('USD');
+    expect(cost.says).toContain('$10.00 a month');
+    expect(cost.says).not.toContain('€');
+  });
+
   it('reads the four scenarios off the node limits and the provider price', () => {
     const cost = scalingCost(input());
     expect(cost.priced).toBe(true);

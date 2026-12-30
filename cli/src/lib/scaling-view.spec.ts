@@ -67,6 +67,7 @@ const group = (
   clusterId: '2f1c9e5a-0000-4000-8000-0000000000aa',
   clusterName: 'prod-eu',
   provider: 'hetzner',
+  currency: 'EUR',
   buyableRegions: null,
   capability: hetzner,
   bounds: { min: 1, desired: 3, max: 5 },
@@ -99,6 +100,7 @@ const group = (
   purchaseHeld: null,
   purchase: null,
   cost: {
+    currency: 'EUR',
     priced: true,
     says: "Priced on cx32 (€0.0110/h, €8.00 a month), the provider's list price.",
     cheapest: null,

@@ -1,3 +1,4 @@
+import { currencySign, money } from '../../lib/money';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { archLabel } from '../../lib/server-architecture-view';
@@ -91,7 +92,9 @@ export default class EnvCapacity extends Command {
       );
       console.log(`   ${chalk.bold('Free:')}        ${freeLabel}`);
       if (m.monthlyCostEur) {
-        console.log(`   ${chalk.bold('Cost/month:')}  €${m.monthlyCostEur}`);
+        console.log(
+          `   ${chalk.bold('Cost/month:')}  ${money(m.monthlyCostEur, plan.currency)}`,
+        );
       }
     } else {
       console.log(chalk.yellow('\n⚠️  Master node info unavailable.\n'));
@@ -110,7 +113,7 @@ export default class EnvCapacity extends Command {
       }
       if (plan.storage.pricePerGbMonthlyEur) {
         console.log(
-          `   ${chalk.bold('Price/GB/mo:')}  €${plan.storage.pricePerGbMonthlyEur}`,
+          `   ${chalk.bold('Price/GB/mo:')}  ${money(plan.storage.pricePerGbMonthlyEur, plan.currency)}`,
         );
       }
     }
@@ -134,12 +137,12 @@ export default class EnvCapacity extends Command {
         pad(chalk.bold('RAM'), 8),
         pad(chalk.bold('DISK'), 7),
         pad(chalk.bold('ARCH'), 6),
-        pad(chalk.bold('€/MONTH'), 10),
+        pad(chalk.bold(`${currencySign(plan.currency)}/MONTH`), 10),
         pad(chalk.bold('Δ/MONTH'), 10),
       ].join('');
       console.log('   ' + header);
       for (const c of shown) {
-        console.log('   ' + this.formatRow(c));
+        console.log('   ' + this.formatRow(c, plan.currency));
       }
       if (filtered.length > shown.length) {
         console.log(
@@ -164,7 +167,7 @@ export default class EnvCapacity extends Command {
     console.log('');
   }
 
-  private formatRow(c: CapacityCandidateDto): string {
+  private formatRow(c: CapacityCandidateDto, currency?: string): string {
     let dirColor: typeof chalk.cyan;
     if (c.direction === 'current') dirColor = chalk.cyan;
     else if (c.direction === 'upgrade') dirColor = chalk.yellow;
@@ -185,7 +188,7 @@ export default class EnvCapacity extends Command {
       pad(`${c.memoryGb} GB`, 8),
       pad(`${c.diskGb} GB`, 7),
       pad(archLabel(c.architecture), 6),
-      pad(`€${c.monthlyCostEur}`, 10),
+      pad(money(c.monthlyCostEur, currency), 10),
       pad(deltaColor(deltaStr), 10),
     ].join('');
   }

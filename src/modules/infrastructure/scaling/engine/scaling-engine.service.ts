@@ -1,3 +1,4 @@
+import { currencyOf } from '../../clusters/costs/provider-billing';
 import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
@@ -234,7 +235,10 @@ export class ScalingEngineService {
         ladder: walkLadder(input),
       });
     }
-    return answerWhatIf(ask, room, judged);
+    return {
+      ...answerWhatIf(ask, room, judged),
+      currency: currencyOf(cluster.provider),
+    };
   }
 
   async assess(
@@ -1049,6 +1053,7 @@ function toPreview(
   const demand = demandOf(waiting);
   return {
     groupId,
+    currency: currencyOf(input.group.provider),
     pending: demand
       ? {
           app: demand.name,
@@ -1116,7 +1121,8 @@ function toConsidered(rung: LadderRung): ConsideredCandidate {
 }
 
 function priced(rung: LadderRung, input: LadderInput): string {
-  return pricePhrase(rung, input.shapes) ?? ' (no price published)';
+  const currency = currencyOf(input.group.provider);
+  return pricePhrase(rung, input.shapes, currency) ?? ' (no price published)';
 }
 
 /**

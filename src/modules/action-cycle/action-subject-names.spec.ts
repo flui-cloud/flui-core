@@ -1,10 +1,23 @@
 import { ActionSubjectNames, withNameOf } from './action-subject-names';
 import { subjectTableOf } from './action-cycle.core';
 import { targetIn } from './copy-target.core';
+import { CLUSTER_CURRENCY } from '../infrastructure/scaling/scaling-consequence';
 
 const ID = '9f68e8cd-1259-44eb-bcaa-74beeef24ba1';
 
 describe('a request names its subject', () => {
+  it('tells a spending ceiling the currency of its cluster, out of sight', async () => {
+    const query = jest.fn().mockResolvedValue([{ provider: 'hetzner' }]);
+    const names = new ActionSubjectNames({ query } as never);
+    const told = (await names.told(
+      'PATCH /infrastructure/scaling-groups/:id',
+      { id: ID },
+      { limits: { maxMonthlyCost: 30 } },
+    )) as Record<symbol, string>;
+    expect(told[CLUSTER_CURRENCY]).toBe('EUR');
+    expect(JSON.stringify(told)).toBe('{"limits":{"maxMonthlyCost":30}}');
+  });
+
   it('knows which routes name an application, a key, a cluster or a scaling group', () => {
     expect(subjectTableOf('DELETE /applications/:id/install')).toBe(
       'applications',

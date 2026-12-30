@@ -1,3 +1,4 @@
+import { money } from '../../infrastructure/clusters/costs/provider-billing';
 import { z } from 'zod';
 import {
   MAX_FLEET_NODES,
@@ -132,6 +133,7 @@ interface GroupDto extends ScalingGroupAuthorityFacts {
 }
 
 interface CostDto {
+  currency?: string;
   priced: boolean;
   says: string;
   unpricedShapes: string[];
@@ -151,7 +153,7 @@ interface CostDto {
 }
 
 const COST_NOTE =
-  'The limits are in NODES; money is their consequence. `scenarios` price them with the provider list prices, from always at the minimum to the maximum all month (`lowEur` with the cheapest machine on the list, `highEur` with the dearest; null is a figure that cannot be priced, never 0). `ceiling` is the SPENDING CEILING, a safety net the engine checks before every node it adds and never passes: relay `ceiling.says`, and when `stopsBeforeMax` is true say that the ceiling, not the node maximum, will stop the fleet. `suggestedCeilingEur` covers the worst case; propose it only as a suggestion the person confirms. `priced: false` means no price is published or none could be read: say so, never estimate one.';
+  'The limits are in NODES; money is their consequence. Every amount, and the ceiling, is in `currency` (the fields named `eur` too): say that currency and never convert. `scenarios` price them with the provider list prices, from always at the minimum to the maximum all month (`lowEur` with the cheapest machine on the list, `highEur` with the dearest; null is a figure that cannot be priced, never 0). `ceiling` is the SPENDING CEILING, a safety net the engine checks before every node it adds and never passes: relay `ceiling.says`, and when `stopsBeforeMax` is true say that the ceiling, not the node maximum, will stop the fleet. `suggestedCeilingEur` covers the worst case; propose it only as a suggestion the person confirms. `priced: false` means no price is published or none could be read: say so, never estimate one.';
 
 function eurRange(
   low: number | null,
@@ -165,6 +167,7 @@ function eurRange(
 function costView(cost: CostDto | undefined): Record<string, unknown> | null {
   if (!cost || !Array.isArray(cost.scenarios)) return null;
   return {
+    currency: cost.currency,
     priced: cost.priced,
     says: cost.says,
     scenarios: cost.scenarios.map((s) => ({
@@ -229,6 +232,7 @@ interface RowDto {
   groups: GroupRefDto[];
   bounds: BoundsDto | null;
   nodes: number;
+  currency?: string;
   monthlyEur: number | null;
   unpricedNodes: number;
   monthlyCap: number | null;
@@ -270,14 +274,16 @@ interface OpenAlarm {
  * too many, and the purchase remedies (a higher ceiling, another shape) would
  * make the bill it is about larger.
  */
-function alarmNote(alarm: OpenAlarm | null): string | null {
+function alarmNote(alarm: OpenAlarm | null, currency = 'EUR'): string | null {
   if (!alarm) return null;
   const back = alarm.kind === 'give-back' ? alarm.giveBack : null;
   if (!back) {
     return 'The group needs a machine it cannot get. Read scaling_preview for what blocks adding a node and the ways out it computes.';
   }
   const cost =
-    back.monthlyEur === null ? '' : ` (about €${back.monthlyEur} a month)`;
+    back.monthlyEur === null
+      ? ''
+      : ` (about ${money(back.monthlyEur, currency)} a month)`;
   return `No node is being added: the fleet has ${back.nodes} nodes against a target of ${back.target}, and ${back.node ?? 'the node that would be removed'}${cost} cannot be emptied. Relay \`giveBack.reasons\` by application, with each reason's fix. Two ways out: keep the node by setting the group's \`bounds.desired\` to ${back.keepNodes} with scaling_group_set, or clear the reasons. Never propose raising the spending ceiling or adding a shape for this alarm.`;
 }
 
@@ -429,6 +435,7 @@ function groupView(group: GroupDto): Record<string, unknown> {
     name: group.name,
     cluster: `${group.clusterName} (${group.clusterId})`,
     provider: group.provider,
+    currency: group.currency,
     capability: {
       ...group.capability,
       agentMay: whatAnAgentCanDo(group.capability),
@@ -497,6 +504,7 @@ function rowView(row: RowDto): Record<string, unknown> {
         }
       : null,
     nodes: row.nodes,
+    currency: row.currency,
     monthlyEur: row.monthlyEur,
     monthlyEurMeans: spendNote(row),
     unpricedNodes: row.unpricedNodes ?? 0,
@@ -512,7 +520,7 @@ function rowView(row: RowDto): Record<string, unknown> {
         ? `${row.blockedOrders} standing order(s) on this cluster wait for a node that cannot be emptied. They will never proceed on their own; read the group with scaling_group_get and relay each blocker.`
         : 'No standing order here is held back by a drain that cannot happen.',
     openAlarm: row.openAlarm,
-    openAlarmMeans: alarmNote(row.openAlarm),
+    openAlarmMeans: alarmNote(row.openAlarm, row.currency),
     lastDecisionAt: row.lastDecisionAt,
     needsPerson: row.needsPerson,
   };
@@ -570,7 +578,7 @@ function spendNote(row: RowDto): string {
 }
 
 const NULL_PRICE_NOTE =
-  'A `monthlyEur` of null is NOT zero: it means Flui has no bill to show for that fleet — the operator’s own machines (`capability.billing: "none"`, permanently), or nodes that carry no price yet. Never report it as free, and never add it up. Where `unpricedNodes` is above 0 the figure is a floor rather than the bill, and `monthlyEurMeans` says which case each row is in.';
+  '`monthlyEur` and `monthlyCapEur` are in the row’s `currency`, which is not always euros; never add rows of different currencies. A `monthlyEur` of null is NOT zero: it means Flui has no bill to show for that fleet — the operator’s own machines (`capability.billing: "none"`, permanently), or nodes that carry no price yet. Never report it as free, and never add it up. Where `unpricedNodes` is above 0 the figure is a floor rather than the bill, and `monthlyEurMeans` says which case each row is in.';
 
 const NO_GROUP_NOTE =
   'Rows with `groupId: null` are clusters nobody configured. They are listed on purpose: a cluster with no group will not grow and will raise no alarm when it should have, which is exactly the case a filtered list would hide.';
@@ -865,7 +873,7 @@ export const SCALING_TOOLS: ToolDef[] = [
             .nullable()
             .optional()
             .describe(
-              'The spending ceiling in euros a month: the safety net under the node limits. Leaving it out removes it; it does not set it to zero. Required, above 0, when provision is automatic.',
+              'The spending ceiling a month, in the group’s `currency`: the safety net under the node limits. Leaving it out removes it; it does not set it to zero. Required, above 0, when provision is automatic.',
             ),
         })
         .optional()

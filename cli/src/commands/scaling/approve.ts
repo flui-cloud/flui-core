@@ -1,3 +1,4 @@
+import { money } from '../../lib/money';
 import { Args, Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import {
@@ -65,7 +66,9 @@ export default class ScalingApprove extends Command {
       }
 
       const price =
-        chosen.hourlyEur === null ? 'price unknown' : `€${chosen.hourlyEur}/h`;
+        chosen.hourlyEur === null
+          ? 'price unknown'
+          : `${money(chosen.hourlyEur, preview.currency)}/h`;
       console.log(
         `\n  ${group.name} proposes a ${chalk.bold(chosen.shape)} in ${chosen.region} (${price}).`,
       );

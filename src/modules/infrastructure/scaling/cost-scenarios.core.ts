@@ -1,3 +1,4 @@
+import { currencyOf, money } from '../clusters/costs/provider-billing';
 import { MONTH_HOURS, ShapeFactsReading } from './engine/engine.core';
 
 /**
@@ -48,6 +49,8 @@ export interface SpendingCeilingReading {
 }
 
 export interface ScalingCost {
+  /** Of every amount below, and of the spending ceiling. */
+  currency: string;
   priced: boolean;
   says: string;
   cheapest: NodePrice | null;
@@ -72,7 +75,9 @@ export interface CostInput {
 }
 
 export function scalingCost(input: CostInput): ScalingCost {
+  const currency = currencyOf(input.provider);
   const blank = (says: string, unpricedShapes: string[] = []): ScalingCost => ({
+    currency,
     priced: false,
     says,
     cheapest: null,
@@ -122,11 +127,12 @@ export function scalingCost(input: CostInput): ScalingCost {
 
   const perNode =
     cheapest === dearest || cheapest.monthlyEur === dearest.monthlyEur
-      ? `Priced on ${machine(cheapest)}`
-      : `Priced between ${machine(cheapest)} and ${machine(dearest)}`;
+      ? `Priced on ${machine(cheapest, currency)}`
+      : `Priced between ${machine(cheapest, currency)} and ${machine(dearest, currency)}`;
   const missing = unpricedNote(unpriced);
 
   return {
+    currency,
     priced: true,
     says: `${perNode}, the provider's list price.${missing}`,
     cheapest,
@@ -231,6 +237,7 @@ function ceilingReading(
   } | null,
 ): SpendingCeilingReading {
   const cap = input.maxMonthlyCost;
+  const amount = (value: number) => money(value, currencyOf(input.provider), 2);
   if (typeof cap !== 'number' || cap <= 0) {
     return {
       monthlyEur: null,
@@ -244,7 +251,7 @@ function ceilingReading(
       monthlyEur: cap,
       nodesWithin: null,
       stopsBeforeMax: false,
-      says: `Spending ceiling €${money(cap)} a month, checked before every node it adds against the list price of the whole fleet.`,
+      says: `Spending ceiling ${amount(cap)} a month, checked before every node it adds against the list price of the whole fleet.`,
     };
   }
   const within = Math.floor(cap / priced.dearest.monthlyEur + 1e-9);
@@ -254,7 +261,7 @@ function ceilingReading(
       monthlyEur: cap,
       nodesWithin: within,
       stopsBeforeMax: false,
-      says: `Spending ceiling €${money(cap)} a month, above the worst case of €${money(worst)}: the node limits decide, and the ceiling only stops a runaway.`,
+      says: `Spending ceiling ${amount(cap)} a month, above the worst case of ${amount(worst)}: the node limits decide, and the ceiling only stops a runaway.`,
     };
   }
   return {
@@ -263,15 +270,17 @@ function ceilingReading(
     stopsBeforeMax: within < input.max,
     says:
       within < input.max
-        ? `Spending ceiling €${money(cap)} a month, below the worst case: the engine stops adding nodes at about ${nodes(within)} of ${priced.dearest.shape} (€${money(priced.dearest.monthlyEur)} a month each), before the maximum of ${input.max}.`
-        : `Spending ceiling €${money(cap)} a month, checked before every node it adds against the list price of the whole fleet.`,
+        ? `Spending ceiling ${amount(cap)} a month, below the worst case: the engine stops adding nodes at about ${nodes(within)} of ${priced.dearest.shape} (${amount(priced.dearest.monthlyEur)} a month each), before the maximum of ${input.max}.`
+        : `Spending ceiling ${amount(cap)} a month, checked before every node it adds against the list price of the whole fleet.`,
   };
 }
 
-function machine(price: NodePrice): string {
+function machine(price: NodePrice, currency: string): string {
   const hourly =
-    price.hourlyEur === null ? '' : `€${price.hourlyEur.toFixed(4)}/h, `;
-  return `${price.shape} (${hourly}€${money(price.monthlyEur)} a month)`;
+    price.hourlyEur === null
+      ? ''
+      : `${money(price.hourlyEur, currency, 4)}/h, `;
+  return `${price.shape} (${hourly}${money(price.monthlyEur, currency, 2)} a month)`;
 }
 
 function nodes(count: number): string {
@@ -291,8 +300,4 @@ function unpricedNote(unpriced: string[]): string {
 
 function roundOrNull(value: number | null): number | null {
   return value === null ? null : Math.round(value * 100) / 100;
-}
-
-export function money(value: number): string {
-  return value.toFixed(2);
 }

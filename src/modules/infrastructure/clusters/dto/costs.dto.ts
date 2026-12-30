@@ -82,6 +82,13 @@ export class CostProviderDto {
   @Sensitivity(Sensitivity.PUBLIC)
   provider: string;
 
+  @ApiProperty({
+    example: 'EUR',
+    description: 'The currency of every amount of this provider',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  currency: string;
+
   @ApiProperty({ description: 'Flui can read the prices of this provider' })
   @Sensitivity(Sensitivity.PUBLIC)
   priced: boolean;
@@ -134,8 +141,25 @@ export class CostProviderDto {
   note: string | null;
 }
 
+export class CostCurrencyTotalsDto {
+  @ApiProperty({ example: 'USD' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  currency: string;
+
+  @ApiProperty({ example: ['2026-08', '2026-09'] })
+  @Sensitivity(Sensitivity.PUBLIC)
+  months: string[];
+
+  @ApiProperty({ type: [CostMonthDto] })
+  @Sensitivity(Sensitivity.PUBLIC)
+  totals: CostMonthDto[];
+}
+
 export class CostsResponseDto {
-  @ApiProperty({ example: 'EUR' })
+  @ApiProperty({
+    example: 'EUR',
+    description: 'The currency of `totals`; other currencies are in `others`',
+  })
   @Sensitivity(Sensitivity.PUBLIC)
   currency: string;
 
@@ -146,10 +170,18 @@ export class CostsResponseDto {
   @ApiProperty({
     type: [CostMonthDto],
     description:
-      'All providers together, excluding VAT; gross only when every provider states its VAT',
+      'All providers that bill in `currency` together, excluding VAT; gross only when every one of them states its VAT',
   })
   @Sensitivity(Sensitivity.PUBLIC)
   totals: CostMonthDto[];
+
+  @ApiProperty({
+    type: [CostCurrencyTotalsDto],
+    description:
+      'One entry for each further currency; never added to `totals` or converted',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  others: CostCurrencyTotalsDto[];
 
   @ApiProperty({ type: [CostProviderDto] })
   @Sensitivity(Sensitivity.PUBLIC)

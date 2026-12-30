@@ -1,3 +1,4 @@
+import { currencyOf, money } from '../../clusters/costs/provider-billing';
 import {
   CatalogueReading,
   ShapeAvailability,
@@ -561,7 +562,8 @@ function judge(input: LadderInput, shape: string, region: string): Candidate {
 export function budgetFloorNote(input: LadderInput): string | null {
   const cap = input.group.maxMonthlyCost;
   if (cap === null || input.fleet.unpricedNodes === 0) return null;
-  return `€${round(input.fleet.committedMonthlyEur)} a month is committed over the priced nodes alone: ${input.fleet.unpricedNodes} node(s) carry no price, so the figure weighed against the €${cap} spending ceiling is a floor and not the bill.`;
+  const currency = currencyOf(input.group.provider);
+  return `${money(round(input.fleet.committedMonthlyEur), currency)} a month is committed over the priced nodes alone: ${input.fleet.unpricedNodes} node(s) carry no price, so the figure weighed against the ${money(cap, currency)} spending ceiling is a floor and not the bill.`;
 }
 
 interface Verdict {
@@ -740,9 +742,10 @@ function overBudget(input: LadderInput, candidate: Candidate): Verdict | null {
   const unpriced = input.fleet.unpricedNodes
     ? ` — and ${input.fleet.unpricedNodes} node(s) carry no price, so the real bill is higher still`
     : '';
+  const currency = currencyOf(input.group.provider);
   return {
     outcome: 'over-budget',
-    note: `€${round(committed)} a month is already committed and ${candidate.shape} in ${candidate.region} adds €${round(monthly)}, against a spending ceiling of €${cap}${unpriced}.`,
+    note: `${money(round(committed), currency)} a month is already committed and ${candidate.shape} in ${candidate.region} adds ${money(round(monthly), currency)}, against a spending ceiling of ${money(cap, currency)}${unpriced}.`,
   };
 }
 
@@ -865,7 +868,9 @@ export function requirementLine(input: LadderInput): string {
 }
 
 function manualPurchaseAsk(rung: LadderRung, input: LadderInput): string {
-  const price = pricePhrase(rung, input.shapes) ?? ', price unknown';
+  const price =
+    pricePhrase(rung, input.shapes, currencyOf(input.group.provider)) ??
+    ', price unknown';
   return `Create a ${rung.shape} in ${rung.region}${price} and join it with \`flui node connect\`. Flui cannot create a server on ${input.group.provider}.`;
 }
 
@@ -1037,6 +1042,7 @@ export function reasonsOf(rungs: LadderRung[]): string {
 export function pricePhrase(
   rung: Pick<LadderRung, 'shape' | 'region' | 'hourlyEur'>,
   shapes: ShapeFactsReading | null | undefined,
+  currency: string,
 ): string | null {
   const monthly = listMonthlyOf(
     shapes,
@@ -1045,8 +1051,9 @@ export function pricePhrase(
     rung.hourlyEur,
   );
   if (monthly === null) return null;
-  const hourly = rung.hourlyEur === null ? '' : ` at €${rung.hourlyEur}/h,`;
-  return `${hourly} €${round(monthly)} a month`;
+  const hourly =
+    rung.hourlyEur === null ? '' : ` at ${money(rung.hourlyEur, currency)}/h,`;
+  return `${hourly} ${money(round(monthly), currency)} a month`;
 }
 
 export function monthlyFrom(hourlyEur: number | null): number | null {
@@ -1145,7 +1152,11 @@ export function alarmBlock(input: LadderInput): AlarmBlock {
   if (cheapestOver !== undefined) {
     const to = Math.ceil(input.fleet.committedMonthlyEur + cheapestOver);
     exits.push(
-      exit('raise-cap', `Raise the spending ceiling to €${to}`, { toEur: to }),
+      exit(
+        'raise-cap',
+        `Raise the spending ceiling to ${money(to, currencyOf(input.group.provider))}`,
+        { toEur: to },
+      ),
     );
   }
 
@@ -1163,7 +1174,7 @@ export function alarmBlock(input: LadderInput): AlarmBlock {
     exits.push(
       exit(
         'raise-cap',
-        `Raise the spending ceiling to €${suggestion.overBudgetTo} (${suggestion.shape} needs it)`,
+        `Raise the spending ceiling to ${money(suggestion.overBudgetTo, currencyOf(input.group.provider))} (${suggestion.shape} needs it)`,
         { toEur: suggestion.overBudgetTo },
       ),
     );

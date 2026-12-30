@@ -1293,6 +1293,7 @@ const MASK_EXEMPT: string[] = [
   'ClusterBillingResponseDto.runRate', // modules/infrastructure/clusters/dto/cluster-billing.dto.ts
   'ClusterCapacityPlanDto.candidates', // modules/infrastructure/clusters/dto/cluster-capacity-plan.dto.ts
   'ClusterCapacityPlanDto.clusterId', // modules/infrastructure/clusters/dto/cluster-capacity-plan.dto.ts
+  'ClusterCapacityPlanDto.currency', // modules/infrastructure/clusters/dto/cluster-capacity-plan.dto.ts
   'ClusterCapacityPlanDto.master', // modules/infrastructure/clusters/dto/cluster-capacity-plan.dto.ts
   'ClusterCapacityPlanDto.message', // modules/infrastructure/clusters/dto/cluster-capacity-plan.dto.ts
   'ClusterCapacityPlanDto.provider', // modules/infrastructure/clusters/dto/cluster-capacity-plan.dto.ts
@@ -2058,6 +2059,7 @@ const MASK_EXEMPT: string[] = [
   'FirewallRuleResponseDto.protocol', // modules/providers/dto/provider-firewall-response.dto.ts
   'FirewallRuleResponseDto.sourceIps', // modules/providers/dto/provider-firewall-response.dto.ts
   'FleetHistoryDto.clusterId', // modules/infrastructure/clusters/dto/fleet-history.dto.ts
+  'FleetHistoryDto.currency', // modules/infrastructure/clusters/dto/fleet-history.dto.ts
   'FleetHistoryDto.from', // modules/infrastructure/clusters/dto/fleet-history.dto.ts
   'FleetHistoryDto.message', // modules/infrastructure/clusters/dto/fleet-history.dto.ts
   'FleetHistoryDto.orphanedIntervals', // modules/infrastructure/clusters/dto/fleet-history.dto.ts
@@ -3733,6 +3735,7 @@ const MASK_EXEMPT: string[] = [
   'SetupOptionsResponse.primary', // modules/backups/dto/quick-setup.dto.ts
   'SetupOptionsResponse.recommendedReplicas', // modules/backups/dto/quick-setup.dto.ts
   'ShapeCatalogueDto.ageSeconds', // modules/infrastructure/scaling/catalogue/dto/shape-catalogue.dto.ts
+  'ShapeCatalogueDto.currency', // modules/infrastructure/scaling/catalogue/dto/shape-catalogue.dto.ts
   'ShapeCatalogueDto.groupId', // modules/infrastructure/scaling/catalogue/dto/shape-catalogue.dto.ts
   'ShapeCatalogueDto.provider', // modules/infrastructure/scaling/catalogue/dto/shape-catalogue.dto.ts
   'ShapeCatalogueDto.reading', // modules/infrastructure/scaling/catalogue/dto/shape-catalogue.dto.ts

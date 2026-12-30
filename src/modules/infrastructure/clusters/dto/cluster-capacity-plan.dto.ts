@@ -39,7 +39,7 @@ export class CapacityMasterDto {
   freeMemoryMi: number;
 
   @ApiPropertyOptional({
-    description: 'Monthly cost of current server type in EUR (net)',
+    description: 'Monthly cost of current server type in `currency` (net)',
   })
   monthlyCostEur?: string;
 }
@@ -60,12 +60,12 @@ export class CapacityCandidateDto {
   @ApiProperty({ description: 'Local disk in GB' })
   diskGb: number;
 
-  @ApiProperty({ description: 'Monthly price EUR (net)' })
+  @ApiProperty({ description: 'Monthly price in `currency` (net)' })
   monthlyCostEur: string;
 
   @ApiProperty({
     description:
-      'Monthly price delta vs current type in EUR (net). Negative = cheaper.',
+      'Monthly price delta vs current type in `currency` (net). Negative = cheaper.',
   })
   monthlyDeltaEur: string;
 
@@ -98,7 +98,7 @@ export class CapacityStorageDto {
 
   @ApiPropertyOptional({
     description:
-      'Monthly cost per additional GB in EUR (net), if the provider charges by volume size.',
+      'Monthly cost per additional GB in `currency` (net), if the provider charges by volume size.',
   })
   pricePerGbMonthlyEur?: string;
 }
@@ -109,6 +109,12 @@ export class ClusterCapacityPlanDto {
 
   @ApiProperty()
   provider: string;
+
+  @ApiProperty({
+    example: 'EUR',
+    description: 'The currency of every price here, `*Eur` fields included',
+  })
+  currency: string;
 
   @ApiPropertyOptional({ type: CapacityMasterDto })
   master?: CapacityMasterDto;

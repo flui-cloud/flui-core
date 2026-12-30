@@ -1,3 +1,4 @@
+import { currencyOf } from '../costs/provider-billing';
 import {
   BadRequestException,
   Injectable,
@@ -174,6 +175,7 @@ export class HaCreationPlanService {
       shapes,
       catalogue: catalogue ?? [],
       completeLater: input.completeLater,
+      currency: currencyOf(input.provider),
     });
     return {
       answer,

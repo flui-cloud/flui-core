@@ -88,7 +88,8 @@ describe('flui costs', () => {
     expect(formatMoney(11.2449)).toBe('€11.24');
     expect(formatMoney(3)).toBe('€3.00');
     expect(formatMoney(null)).toBe('—');
-    expect(formatMoney(4.5, 'USD')).toBe('4.50 USD');
+    expect(formatMoney(4.5, 'USD')).toBe('$4.50');
+    expect(formatMoney(4.5, 'CHF')).toBe('4.50 CHF');
     expect(monthLabel('2026-09')).toBe('Sep 2026');
   });
 

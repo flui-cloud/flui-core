@@ -1,3 +1,4 @@
+import { money } from '../../lib/money';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import ora from 'ora';
@@ -101,7 +102,7 @@ export default class EnvStorageExpand extends Command {
       );
       if (monthlyDelta) {
         console.log(
-          `   ${chalk.bold('Cost:')}       +€${monthlyDelta}/month (€${pricePerGb}/GB)`,
+          `   ${chalk.bold('Cost:')}       +${money(monthlyDelta, plan?.currency)}/month (${money(pricePerGb, plan?.currency)}/GB)`,
         );
       }
       console.log(`   ${chalk.bold('Downtime:')}   none (online ext4 resize)`);

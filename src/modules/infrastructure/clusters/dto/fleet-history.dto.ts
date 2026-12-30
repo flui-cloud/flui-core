@@ -38,7 +38,7 @@ export class FleetHistoryPointDto {
 
   @ApiProperty({
     description:
-      'Fleet cost per hour, over the nodes whose price is known. Nodes ' +
+      'An amount in `currency`. Fleet cost per hour, over the nodes whose price is known. Nodes ' +
       'counted in `unpricedNodes` contribute nothing rather than zero.',
   })
   hourlyEur: number;
@@ -59,6 +59,12 @@ export class FleetHistoryPointDto {
 }
 
 export class FleetHistoryDto {
+  @ApiProperty({
+    example: 'EUR',
+    description: 'The currency of `hourlyEur` of every point',
+  })
+  currency: string;
+
   @ApiProperty() clusterId: string;
   @ApiProperty() from: Date;
   @ApiProperty() to: Date;

@@ -1,3 +1,4 @@
+import { currencyOf, money } from '../../clusters/costs/provider-billing';
 import {
   LadderInput,
   LadderResult,
@@ -38,6 +39,7 @@ export interface WhatIfGroup {
 }
 
 export interface WhatIfAnswer {
+  currency: string;
   verdict: WhatIfVerdict;
   sentence: string;
   node: string | null;
@@ -158,8 +160,10 @@ function monthlyOfRung(group: WhatIfGroup): number | null {
   return price?.monthlyEur ?? monthlyFrom(chosen.hourlyEur);
 }
 
-function priced(monthly: number | null): string {
-  return monthly === null ? '' : ` (€${monthly} a month)`;
+function priced(monthly: number | null, provider: string): string {
+  return monthly === null
+    ? ''
+    : ` (${money(monthly, currencyOf(provider))} a month)`;
 }
 
 export function answerWhatIf(
@@ -168,6 +172,7 @@ export function answerWhatIf(
   groups: WhatIfGroup[],
 ): WhatIfAnswer {
   const base: WhatIfAnswer = {
+    currency: currencyOf(groups[0]?.input.group.provider),
     verdict: 'unknown',
     sentence: 'The cluster could not be asked how much room it has.',
     node: null,
@@ -219,8 +224,8 @@ export function answerWhatIf(
       monthlyEur: monthly,
       largest,
       sentence: automatic
-        ? `${miss}: Flui would add a ${shape} in ${region}${priced(monthly)}.`
-        : `${miss}. The group is manual: it would propose a ${shape} in ${region}${priced(monthly)} and add nothing until a person does.`,
+        ? `${miss}: Flui would add a ${shape} in ${region}${priced(monthly, winner.input.group.provider)}.`
+        : `${miss}. The group is manual: it would propose a ${shape} in ${region}${priced(monthly, winner.input.group.provider)} and add nothing until a person does.`,
     };
   }
 
@@ -254,7 +259,7 @@ function nothingHostsSentence(
     return `${miss}, and no machine the group may add that could take it can be had right now: it would wait for room.`;
   }
   if (holds(largestBuyable(input, false), ask)) {
-    return `${miss}, and a machine that could take it would pass the group's spending ceiling of €${input.group.maxMonthlyCost} a month: it would wait until the spending ceiling is raised.`;
+    return `${miss}, and a machine that could take it would pass the group's spending ceiling of ${money(input.group.maxMonthlyCost, currencyOf(input.group.provider))} a month: it would wait until the spending ceiling is raised.`;
   }
   return `${miss}, and it is bigger than any machine the group may add: it would wait for room.`;
 }

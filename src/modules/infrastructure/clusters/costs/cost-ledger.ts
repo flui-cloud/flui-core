@@ -11,7 +11,7 @@ import {
   addAmount,
   roundAmount,
 } from './cost-accrual';
-import { ProviderBilling } from './provider-billing';
+import { ProviderBilling, currencyOf } from './provider-billing';
 
 export interface RatedLifetime {
   kind: 'node' | 'volume';
@@ -61,6 +61,7 @@ export interface LedgerClusterRow {
 
 export interface LedgerProviderRow {
   provider: string;
+  currency: string;
   priced: boolean;
   billedAs: string | null;
   pricingUrl: string | null;
@@ -73,9 +74,17 @@ export interface LedgerProviderRow {
   note: string | null;
 }
 
-export interface Ledger {
+export interface LedgerCurrencyTotals {
+  currency: string;
   months: string[];
   totals: LedgerMonth[];
+}
+
+export interface Ledger {
+  currency: string;
+  months: string[];
+  totals: LedgerMonth[];
+  others: LedgerCurrencyTotals[];
   providers: LedgerProviderRow[];
   recordedSince: Date | null;
 }
@@ -257,24 +266,21 @@ export function buildLedger(
     tally(byProvider, lifetime, providers, months, now);
   }
 
-  const totals = emptyBuckets(months);
-  let everyGrossKnown = byProvider.size > 0;
+  const sums = new Map<string, CurrencySum>();
+  let everyProviderPriced = true;
   const rows: LedgerProviderRow[] = [];
 
   for (const [name, provider] of byProvider) {
     const info = providers.get(name);
     const priced = !!info?.billing;
     const grossKnown = priced && !!info?.vatIncluded;
-    if (priced && !grossKnown) everyGrossKnown = false;
-    if (priced) {
-      provider.buckets.forEach((bucket, i) => {
-        totals[i].spent = addAmount(totals[i].spent, bucket.spent);
-        totals[i].forecast = addAmount(totals[i].forecast, bucket.forecast);
-      });
-    }
+    const currency = info?.billing?.currency ?? currencyOf(name);
+    if (priced) addToSum(sums, currency, provider.buckets, months, grossKnown);
+    else everyProviderPriced = false;
 
     rows.push({
       provider: name,
+      currency,
       priced,
       billedAs: info?.billing?.billedAs ?? null,
       pricingUrl: info?.pricingUrl ?? null,
@@ -302,10 +308,64 @@ export function buildLedger(
       a.provider.localeCompare(b.provider),
   );
 
+  const keys = months.map((m) => m.key);
+  const main = mainCurrency(rows);
+  const totalsOf = (currency: string) => {
+    const sum = sums.get(currency);
+    return toMonths(
+      sum?.buckets ?? emptyBuckets(months),
+      months,
+      now,
+      sum ? sum.grossKnown : byProvider.size > 0 && everyProviderPriced,
+    );
+  };
+
   return {
-    months: months.map((m) => m.key),
-    totals: toMonths(totals, months, now, everyGrossKnown),
+    currency: main,
+    months: keys,
+    totals: totalsOf(main),
+    others: [...sums.keys()]
+      .filter((currency) => currency !== main)
+      .sort((a, b) => a.localeCompare(b))
+      .map((currency) => ({
+        currency,
+        months: keys,
+        totals: totalsOf(currency),
+      })),
     providers: rows,
     recordedSince,
   };
+}
+
+interface CurrencySum {
+  buckets: Bucket[];
+  grossKnown: boolean;
+}
+
+/** Amounts of one currency are only ever added to each other. */
+function addToSum(
+  sums: Map<string, CurrencySum>,
+  currency: string,
+  buckets: Bucket[],
+  months: CalendarMonth[],
+  grossKnown: boolean,
+): void {
+  const sum = sums.get(currency) ?? {
+    buckets: emptyBuckets(months),
+    grossKnown: true,
+  };
+  sums.set(currency, sum);
+  if (!grossKnown) sum.grossKnown = false;
+  buckets.forEach((bucket, i) => {
+    sum.buckets[i].spent = addAmount(sum.buckets[i].spent, bucket.spent);
+    sum.buckets[i].forecast = addAmount(
+      sum.buckets[i].forecast,
+      bucket.forecast,
+    );
+  });
+}
+
+function mainCurrency(rows: LedgerProviderRow[]): string {
+  const priced = rows.filter((row) => row.priced).map((row) => row.currency);
+  return priced.includes('EUR') ? 'EUR' : (priced[0] ?? 'EUR');
 }

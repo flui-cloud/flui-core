@@ -128,7 +128,7 @@ export default class ScalingWhy extends Command {
             ? group.id
             : null,
         );
-        this.printDecisions(decisions, describeSilence(group));
+        this.printDecisions(decisions, describeSilence(group), group.currency);
         return;
       }
 
@@ -146,10 +146,11 @@ export default class ScalingWhy extends Command {
         console.log(JSON.stringify(decisions, null, 2));
         return;
       }
-      // Only when there is nothing to show: "no group at all" and "no group has
-      // been evaluated yet" are different answers and the decisions cannot tell
-      // them apart, so the second read is bought exactly where it is needed.
-      const groups = decisions.length ? [] : await client.groupsOf(cluster.id);
+      // Only when there is nothing to show ("no group at all" and "no group has
+      // been evaluated yet" are different answers) or a machine to price (the
+      // currency is the groups'): the second read is bought exactly there.
+      const needsGroups = !decisions.length || decisions.some((d) => d.shape);
+      const groups = needsGroups ? await client.groupsOf(cluster.id) : [];
       spinner.stop();
       this.printClusterHeader(cluster.name, decisions.length);
       const latest = decisions.find(
@@ -159,7 +160,11 @@ export default class ScalingWhy extends Command {
         client,
         latest?.outcome === 'alerted' ? latest.groupId : null,
       );
-      this.printDecisions(decisions, describeClusterSilence(groups));
+      this.printDecisions(
+        decisions,
+        describeClusterSilence(groups),
+        groups[0]?.currency,
+      );
     } catch (error: unknown) {
       spinner.stop();
       console.log('');
@@ -187,6 +192,7 @@ export default class ScalingWhy extends Command {
   private printDecisions(
     decisions: Array<ScalingDecisionResponseDto | ClusterScalingDecisionDto>,
     silence: string[],
+    currency: string | undefined,
   ): void {
     if (!decisions.length) {
       for (const line of silence) console.log(`  ${chalk.dim(line)}`);
@@ -194,7 +200,7 @@ export default class ScalingWhy extends Command {
       return;
     }
     for (const decision of decisions) {
-      this.printDecision(decision);
+      this.printDecision(decision, currency);
     }
     if (decisions.some((d) => d.considered?.length)) {
       console.log(
@@ -230,8 +236,9 @@ export default class ScalingWhy extends Command {
 
   private printDecision(
     decision: ScalingDecisionResponseDto | ClusterScalingDecisionDto,
+    currency: string | undefined,
   ): void {
-    const view = describeDecision(decision);
+    const view = describeDecision(decision, new Date(), currency);
     const from = groupNameOf(decision);
     console.log(
       `  ${from ? `${chalk.cyan(from)}  ` : ''}${this.colourHeadline(view)}  ` +

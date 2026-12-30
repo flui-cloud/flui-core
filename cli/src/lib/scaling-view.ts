@@ -1,3 +1,4 @@
+import { money } from './money';
 import type {
   ClusterScalingRowDto,
   DrainCheckDto,
@@ -20,20 +21,29 @@ import { SCALING_GROUP_KIND } from './scaling-file';
 /** No price at all, which is never the same answer as a price of zero. */
 export const NO_PRICE = '—';
 
-export function formatEurPerHour(value: number | null | undefined): string {
+export function formatEurPerHour(
+  value: number | null | undefined,
+  currency = 'EUR',
+): string {
   if (value === null || value === undefined) return NO_PRICE;
-  return `€${value.toFixed(4)}/h`;
+  return `${money(value, currency, 4)}/h`;
 }
 
-export function formatEurPerMonth(value: number | null | undefined): string {
+export function formatEurPerMonth(
+  value: number | null | undefined,
+  currency = 'EUR',
+): string {
   if (value === null || value === undefined) return NO_PRICE;
-  return `€${value.toFixed(2)}/mo`;
+  return `${money(value, currency, 2)}/mo`;
 }
 
 /** The same amount without the period, for a column already headed by one. */
-export function formatEur(value: number | null | undefined): string {
+export function formatEur(
+  value: number | null | undefined,
+  currency = 'EUR',
+): string {
   if (value === null || value === undefined) return NO_PRICE;
-  return `€${value.toFixed(2)}`;
+  return money(value, currency, 2);
 }
 
 /**
@@ -45,13 +55,15 @@ export const FLOOR_MARK = '+';
 type SpendReading = Pick<
   ClusterScalingRowDto,
   'capability' | 'monthlyEur' | 'unpricedNodes' | 'nodes'
->;
+> & { currency?: string };
 
 export function monthlySpendCell(
-  row: Pick<ClusterScalingRowDto, 'monthlyEur' | 'unpricedNodes'>,
+  row: Pick<ClusterScalingRowDto, 'monthlyEur' | 'unpricedNodes'> & {
+    currency?: string;
+  },
 ): string {
   if (row.monthlyEur === null) return NO_PRICE;
-  const amount = formatEur(row.monthlyEur);
+  const amount = formatEur(row.monthlyEur, row.currency);
   return row.unpricedNodes > 0 ? `${amount}${FLOOR_MARK}` : amount;
 }
 
@@ -84,7 +96,7 @@ export function describeMonthlySpend(row: SpendReading): string {
       'nodes carry no price and add nothing to it.'
     );
   }
-  return `${formatEur(row.monthlyEur)} a month, over all ${row.nodes} node${row.nodes === 1 ? '' : 's'}.`;
+  return `${formatEur(row.monthlyEur, row.currency)} a month, over all ${row.nodes} node${row.nodes === 1 ? '' : 's'}.`;
 }
 
 /**
@@ -422,6 +434,7 @@ export interface DecisionView {
 export function describeDecision(
   decision: ScalingDecisionResponseDto,
   now: Date = new Date(),
+  currency = 'EUR',
 ): DecisionView {
   const lines: DecisionLine[] = [
     { label: 'saw', text: decision.saw },
@@ -435,7 +448,7 @@ export function describeDecision(
     const where = decision.region ? ` at ${decision.region}` : '';
     lines.push({
       label: 'shape',
-      text: `${shape}${where} · ${formatEurPerHour(decision.hourlyEur)}`,
+      text: `${shape}${where} · ${formatEurPerHour(decision.hourlyEur, currency)}`,
     });
   }
 
@@ -451,7 +464,7 @@ export function describeDecision(
     candidates: (decision.considered ?? []).map((candidate) => ({
       shape: candidate.shape ?? NO_PRICE,
       region: candidate.region ?? NO_PRICE,
-      price: formatEurPerHour(candidate.hourlyEur),
+      price: formatEurPerHour(candidate.hourlyEur, currency),
       outcome: candidate.outcome,
       reason: candidate.note?.trim() || candidateReason(candidate.outcome),
     })),
@@ -475,7 +488,7 @@ export function ladderRows(preview: ScalingPreviewDto): LadderRow[] {
     describes: rung.describes,
     shape: rung.shape ?? NO_PRICE,
     region: rung.region ?? NO_PRICE,
-    price: formatEurPerHour(rung.hourlyEur),
+    price: formatEurPerHour(rung.hourlyEur, preview.currency),
     outcome: rung.outcome,
     reason: rung.note?.trim() || candidateReason(rung.outcome),
   }));
@@ -508,7 +521,7 @@ export function describeChosen(preview: ScalingPreviewDto): string {
     return 'no node would be added — the answer here is an alarm, not a new node';
   }
   const where = chosen.region ? ` at ${chosen.region}` : '';
-  return `${chosen.shape ?? NO_PRICE}${where} · ${formatEurPerHour(chosen.hourlyEur)}`;
+  return `${chosen.shape ?? NO_PRICE}${where} · ${formatEurPerHour(chosen.hourlyEur, preview.currency)}`;
 }
 
 /**
@@ -586,7 +599,9 @@ export function giveBackLines(row: ClusterScalingRowDto): string[] {
   ]);
   const group = row.groups.find((g) => g.id === alarm.groupId);
   const cost =
-    back.monthlyEur === null ? '' : ` (about €${back.monthlyEur}/month)`;
+    back.monthlyEur === null
+      ? ''
+      : ` (about ${money(back.monthlyEur, row.currency)}/month)`;
   const command = [
     'flui scaling set',
     group?.name,
@@ -706,7 +721,7 @@ export function costLines(cost: ScalingCostDto | null | undefined): {
     says: cost.says,
     scenarios: cost.scenarios.map((scenario) => ({
       label: scenario.label,
-      value: eurRange(scenario.lowEur, scenario.highEur),
+      value: eurRange(scenario.lowEur, scenario.highEur, cost.currency),
     })),
     ceiling: cost.ceiling.says,
     ceilingStops: cost.ceiling.stopsBeforeMax,
@@ -714,11 +729,15 @@ export function costLines(cost: ScalingCostDto | null | undefined): {
   };
 }
 
-function eurRange(low: number | null, high: number | null): string {
+function eurRange(
+  low: number | null,
+  high: number | null,
+  currency: string | undefined,
+): string {
   if (low === null || high === null) return `${NO_PRICE} (no hourly price)`;
   return low === high
-    ? formatEurPerMonth(low)
-    : `${formatEur(low)} – ${formatEurPerMonth(high)}`;
+    ? formatEurPerMonth(low, currency)
+    : `${formatEur(low, currency)} – ${formatEurPerMonth(high, currency)}`;
 }
 
 /** Every bound counts the whole fleet, master included. */

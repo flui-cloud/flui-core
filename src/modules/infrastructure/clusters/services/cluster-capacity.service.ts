@@ -1,3 +1,4 @@
+import { currencyOf } from '../costs/provider-billing';
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -139,6 +140,7 @@ export class ClusterCapacityService {
     return {
       clusterId,
       provider,
+      currency: currencyOf(provider),
       master,
       candidates,
       storage,

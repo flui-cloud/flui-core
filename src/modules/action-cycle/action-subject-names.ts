@@ -7,6 +7,8 @@ import {
 } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { byCodeUnit } from '../../common/utils/by-code-unit.util';
+import { currencyOf } from '../infrastructure/clusters/costs/provider-billing';
+import { CLUSTER_CURRENCY } from '../infrastructure/scaling/scaling-consequence';
 import {
   ONLY_BACKUPS_TRAVEL,
   whyNoneNamed,
@@ -292,6 +294,8 @@ export class ActionSubjectNames {
     binding: ActionBinding | undefined,
     body: unknown,
   ): Promise<unknown> {
+    const spends = SPENDING_CEILING_OF[action];
+    if (spends) return this.withCurrency(spends, binding, body);
     if (!COPIES.has(action)) return body;
     const asked = (body && typeof body === 'object' ? body : {}) as object;
     const databases = choicesIn(body);
@@ -330,6 +334,26 @@ export class ActionSubjectNames {
       throw new ServiceUnavailableException(
         COPIES_DATA.has(action) ? DATA_NOT_READ : PLACE_NOT_READ,
       );
+    }
+  }
+
+  /** A spending ceiling is in the currency of the cluster's provider. */
+  private async withCurrency(
+    { param, query }: { param: string; query: string },
+    binding: ActionBinding | undefined,
+    body: unknown,
+  ): Promise<unknown> {
+    const id = binding?.[param];
+    if (!id || !UUID.test(id) || !body || typeof body !== 'object') return body;
+    try {
+      const rows: { provider?: string }[] = await this.db.query(query, [id]);
+      const provider = rows[0]?.provider;
+      return provider
+        ? { ...body, [CLUSTER_CURRENCY]: currencyOf(provider) }
+        : body;
+    } catch (err) {
+      this.logger.error(`the currency not read: ${(err as Error).message}`);
+      return body;
     }
   }
 
@@ -478,6 +502,17 @@ export class ActionSubjectNames {
     );
   }
 }
+
+const SPENDING_CEILING_OF: Record<string, { param: string; query: string }> = {
+  'POST /infrastructure/clusters/:clusterId/scaling-groups': {
+    param: 'clusterId',
+    query: `SELECT provider FROM "infrastructure_clusters" WHERE id = $1 LIMIT 1`,
+  },
+  'PATCH /infrastructure/scaling-groups/:id': {
+    param: 'id',
+    query: `SELECT c.provider FROM "infrastructure_scaling_groups" g JOIN "infrastructure_clusters" c ON c.id = g."clusterId" WHERE g.id = $1 LIMIT 1`,
+  },
+};
 
 const SUBJECT_OF: Record<string, string> = {
   [COPIES_DATA_AGAIN]: 'stackId',

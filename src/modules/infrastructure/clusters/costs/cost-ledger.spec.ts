@@ -291,4 +291,31 @@ describe('the cost ledger', () => {
     expect(ledger.providers).toEqual([]);
     expect(ledger.totals.map((m) => m.spentNet)).toEqual([0, 0]);
   });
+
+  it('never adds amounts of different currencies', () => {
+    const dollars: LedgerProvider = {
+      billing: { ...PROVIDER_BILLING.hetzner!, currency: 'USD' },
+      vatIncluded: false,
+      vatRatePercent: null,
+    };
+    const ledger = buildLedger(
+      [node({ provider: 'acme' }), node({ clusterId: 'c2' })],
+      new Map(),
+      new Map([
+        ['acme', dollars],
+        ['hetzner', hetzner],
+      ]),
+      months,
+      NOW,
+    );
+    expect(ledger.currency).toBe('EUR');
+    expect(ledger.totals[0].spentNet).toBe(6.49);
+    expect(ledger.others).toHaveLength(1);
+    expect(ledger.others[0].currency).toBe('USD');
+    expect(ledger.others[0].totals[0].spentNet).toBe(6.49);
+    expect(ledger.providers.map((p) => p.currency).sort()).toEqual([
+      'EUR',
+      'USD',
+    ]);
+  });
 });

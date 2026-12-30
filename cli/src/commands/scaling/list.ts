@@ -1,3 +1,4 @@
+import { money } from '../../lib/money';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import ora from 'ora';
@@ -24,6 +25,12 @@ import {
   giveBackLines,
   rowAttention,
 } from '../../lib/scaling-view';
+
+/** "€0" where every row is in one currency, the word where they differ. */
+function zeroOf(rows: ClusterScalingRowDto[]): string {
+  const currencies = [...new Set(rows.map((row) => row.currency ?? 'EUR'))];
+  return currencies.length === 1 ? money(0, currencies[0]) : 'zero';
+}
 
 export default class ScalingList extends Command {
   static readonly description =
@@ -159,7 +166,7 @@ export default class ScalingList extends Command {
     );
     console.log(
       chalk.dim(
-        `  ${NO_PRICE} under MONTHLY is no figure at all, never €0: on machines Flui is not billed for\n` +
+        `  ${NO_PRICE} under MONTHLY is no figure at all, never ${zeroOf(rows)}: on machines Flui is not billed for\n` +
           '  there is no bill and never will be, and elsewhere it means no node carries a price yet.',
       ),
     );
@@ -194,7 +201,7 @@ export default class ScalingList extends Command {
   private spendCell(row: ClusterScalingRowDto): string {
     const spend = monthlySpendCell(row);
     if (row.monthlyCap === null) return spend;
-    return `${spend} of ${formatEur(row.monthlyCap)}`;
+    return `${spend} of ${formatEur(row.monthlyCap, row.currency)}`;
   }
 
   private printGroups(
@@ -227,7 +234,10 @@ export default class ScalingList extends Command {
 
     for (const group of groups) {
       const bounds = `${group.bounds.min}/${group.bounds.desired}/${group.bounds.max}`;
-      const cap = formatEurPerMonth(group.limits.maxMonthlyCost);
+      const cap = formatEurPerMonth(
+        group.limits.maxMonthlyCost,
+        group.currency,
+      );
       const shapes = group.shapes.length
         ? group.shapes.join(' → ')
         : group.requirement

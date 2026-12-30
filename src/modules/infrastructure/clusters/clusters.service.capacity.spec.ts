@@ -47,6 +47,7 @@ function build(options: {
 }
 
 const answer = (over: Partial<WhatIfAnswer>): WhatIfAnswer => ({
+  currency: 'EUR',
   verdict: 'nothing-hosts',
   sentence: 'It would wait.',
   node: null,

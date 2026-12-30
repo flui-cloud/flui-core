@@ -1,3 +1,4 @@
+import { currencyOf, money } from '../../clusters/costs/provider-billing';
 import { Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Not, Repository } from 'typeorm';
@@ -141,6 +142,7 @@ export class ScalingOverviewService {
           }
         : null,
       nodes: fleet.nodes,
+      currency: currencyOf(cluster.provider),
       monthlyEur,
       unpricedNodes: fleet.unpricedNodes,
       monthlyCap: group?.maxMonthlyCost ?? null,
@@ -163,6 +165,7 @@ export class ScalingOverviewService {
       openAlarm,
       lastDecisionAt: lastDecisionAt(current),
       needsPerson: needsPerson({
+        currency: currencyOf(cluster.provider),
         capability,
         group,
         nodes: fleet.nodes,
@@ -336,6 +339,7 @@ export function openAlarmOf(
 
 interface RowFacts {
   capability: { canProvision: boolean };
+  currency?: string;
   group: ScalingGroupEntity | null;
   nodes: number;
   monthlyEur: number | null;
@@ -370,10 +374,11 @@ export function needsPerson(facts: RowFacts): string | null {
   ) {
     // The figure only ever understates: an unpriced node adds nothing to it, so
     // being over the ceiling is certain and being under it never was.
+    const amount = (value: number) => money(value, facts.currency ?? 'EUR');
     reasons.push(
       facts.unpricedNodes
-        ? `Already over its own spending ceiling of €${group.maxMonthlyCost} a month, and €${facts.monthlyEur} is a floor — ${facts.unpricedNodes} node(s) carry no price.`
-        : `Over its own spending ceiling of €${group.maxMonthlyCost} a month.`,
+        ? `Already over its own spending ceiling of ${amount(group.maxMonthlyCost)} a month, and ${amount(facts.monthlyEur)} is a floor — ${facts.unpricedNodes} node(s) carry no price.`
+        : `Over its own spending ceiling of ${amount(group.maxMonthlyCost)} a month.`,
     );
   }
   if (facts.openAlarm) {

@@ -1,3 +1,4 @@
+import { money } from '../costs/provider-billing';
 import { HaTopology, locationList } from '../../../providers/core/ha-topology';
 
 /** A size as the provider's catalogue reports it, live for availability. */
@@ -77,6 +78,7 @@ function everywhere(
   catalogue: CatalogueShape[],
   topology: HaTopology,
   architecture: string | undefined,
+  currency = 'EUR',
 ): string[] {
   const { zones, region } = topology;
   return catalogue
@@ -90,7 +92,9 @@ function everywhere(
     )
     .slice(0, ALTERNATIVES_SHOWN)
     .map((s) =>
-      s.price === null ? s.name : `${s.name} (€${s.price.toFixed(2)}/month)`,
+      s.price === null
+        ? s.name
+        : `${s.name} (${money(s.price, currency, 2)}/month)`,
     );
 }
 
@@ -102,6 +106,8 @@ interface PlanInput {
   shapes: string[];
   catalogue: CatalogueShape[];
   completeLater: boolean;
+  /** Of the catalogue's prices; euros when not said. */
+  currency?: string;
 }
 
 /** Why the request cannot be planned before any size is looked at. */
@@ -192,7 +198,7 @@ export function planHaCreation(input: PlanInput): HaCreationAnswer {
       refusal: noneAvailable(
         missing,
         shapes,
-        everywhere(catalogue, topology, architectures[0]),
+        everywhere(catalogue, topology, architectures[0], input.currency),
         architectures[0],
       ),
     };

@@ -25,7 +25,7 @@ import {
   calendarMonth,
   nodeAmount,
 } from '../costs/cost-accrual';
-import { billingOf } from '../costs/provider-billing';
+import { billingOf, currencyOf } from '../costs/provider-billing';
 import {
   CostRatesService,
   StampedNodePrice,
@@ -110,7 +110,7 @@ export class ClusterBillingService {
       clusterName: cluster.name,
       provider: cluster.provider,
       region: cluster.region,
-      currency: 'EUR',
+      currency: currencyOf(cluster.provider),
       billingPeriod,
       monthToDate: {
         totalGross: grossOf(spentTotal).toFixed(4),
@@ -401,7 +401,7 @@ export class ClusterBillingService {
       clusterName: cluster.name,
       provider: cluster.provider,
       region: cluster.region,
-      currency: 'EUR',
+      currency: currencyOf(cluster.provider),
       billingPeriod,
       monthToDate: {
         totalGross: '0.0000',

@@ -56,6 +56,7 @@ export class AddedProviders {
         name,
         managedFirewall: gateway.has('firewalls.create'),
         billsStoppedServers: billing?.stoppedServersBilled,
+        billing,
       });
       logger.log(
         `${gateway.descriptor.name} ${gateway.descriptor.version} is available`,

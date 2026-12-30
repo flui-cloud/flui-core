@@ -1,3 +1,4 @@
+import { money } from './money';
 import chalk from 'chalk';
 import ora from 'ora';
 import { ApiClient } from './api-client';
@@ -16,6 +17,7 @@ interface Candidate {
 }
 
 interface ResizePreview {
+  currency?: string;
   node: { currentServerType: string };
   affectedDedicatedApps: Array<{ slug: string }>;
   expectedDowntimeMs: number;
@@ -59,7 +61,7 @@ function planLines(
     lines.push(`   ${armWarningLine()}`);
   if (cand) {
     lines.push(
-      `   ${chalk.bold('Cost/month:')}  €${cand.monthlyCostEur} (${deltaOf(cand)} delta)`,
+      `   ${chalk.bold('Cost/month:')}  ${money(cand.monthlyCostEur, preview.currency)} (${deltaOf(cand)} delta)`,
     );
   }
   lines.push(`   ${chalk.bold('Downtime:')}    ~${downtime} min for this node`);

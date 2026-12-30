@@ -1,5 +1,10 @@
 import { addModuleProvider } from '../../../providers/core/known-providers';
-import { costWhileStopped } from './provider-billing';
+import {
+  billingOf,
+  costWhileStopped,
+  currencyOf,
+  money,
+} from './provider-billing';
 
 describe('what a stopped server costs', () => {
   it.each(['hetzner', 'ovh'])('promises no saving on %s', (provider) => {
@@ -22,5 +27,39 @@ describe('what a stopped server costs', () => {
 
   it.each(['byos', 'contabo', 'aws'])('claims nothing about %s', (provider) => {
     expect(costWhileStopped(provider)).toContain('depends on who hosts it');
+  });
+});
+
+describe('the currency of a provider', () => {
+  const facts = { name: 'Acme', managedFirewall: true };
+  const rules = {
+    currency: 'USD',
+    cycle: 'hourly',
+    stoppedServersBilled: true,
+    monthlyCap: true,
+    vatIncluded: false,
+  };
+
+  it('is the one its module publishes prices in', () => {
+    addModuleProvider('dollars', { ...facts, billing: rules });
+    expect(currencyOf('dollars')).toBe('USD');
+    expect(billingOf('dollars')).toMatchObject({
+      currency: 'USD',
+      capsAtMonthlyPrice: true,
+      vat: 'excluded',
+      billsStoppedServers: true,
+    });
+  });
+
+  it('leaves a provider whose module declares no bill unpriced', () => {
+    addModuleProvider('free', facts);
+    expect(billingOf('free')).toBeNull();
+    expect(currencyOf('free')).toBe('EUR');
+  });
+
+  it('is written with each amount', () => {
+    expect(money(8.99, 'EUR')).toBe('€8.99');
+    expect(money(24, 'USD', 2)).toBe('$24.00');
+    expect(money(12, 'CHF', 2)).toBe('12.00 CHF');
   });
 });

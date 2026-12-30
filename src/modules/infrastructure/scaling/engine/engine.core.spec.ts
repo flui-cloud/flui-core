@@ -869,7 +869,11 @@ describe('one monthly price everywhere', () => {
 
   it('says the monthly price the provider bills', () => {
     expect(
-      pricePhrase({ shape: 'cx33', region: 'fsn1', hourlyEur: 0.0136 }, shapes),
+      pricePhrase(
+        { shape: 'cx33', region: 'fsn1', hourlyEur: 0.0136 },
+        shapes,
+        'EUR',
+      ),
     ).toBe(' at €0.0136/h, €8.49 a month');
     expect(listMonthlyOf(shapes, 'cx33', 'nbg1', 0.0136)).toBeCloseTo(9.928, 3);
   });

@@ -29,7 +29,10 @@ export class LadderRungDto {
   @ApiProperty({ nullable: true })
   region: string | null;
 
-  @ApiProperty({ nullable: true, description: 'Null is unknown, never free' })
+  @ApiProperty({
+    nullable: true,
+    description: 'An amount in `currency`. Null is unknown, never free',
+  })
   hourlyEur: number | null;
 
   @ApiProperty({
@@ -128,14 +131,14 @@ export class AlarmExitDto {
   kind: AlarmExitKind;
 
   @Sensitivity(Sensitivity.PUBLIC)
-  @ApiProperty({ example: 'Raise the cap to €30' })
+  @ApiProperty({ example: 'Raise the spending ceiling to €30' })
   label: string;
 
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({
     nullable: true,
     description:
-      'raise-cap: the smallest monthly ceiling that lets the nearest machine through',
+      'An amount in `currency`. raise-cap: the smallest monthly ceiling that lets the nearest machine through',
   })
   toEur: number | null;
 
@@ -182,6 +185,14 @@ export class GiveBackDto {
 export class ScalingPreviewDto {
   @ApiProperty()
   groupId: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    example: 'EUR',
+    description:
+      'The currency of every price in this preview, `hourlyEur` and `toEur` included',
+  })
+  currency: string;
 
   @ApiProperty({
     type: PendingPodDto,
@@ -291,6 +302,13 @@ export class WhatIfAnswerDto {
   @Sensitivity(Sensitivity.ARBITRARY_TEXT)
   sentence: string;
 
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    example: 'EUR',
+    description: 'The currency of `monthlyEur`',
+  })
+  currency: string;
+
   @ApiProperty({ nullable: true, description: 'The node it would run on' })
   @Sensitivity(Sensitivity.NETWORK_IDENTIFIER)
   node: string | null;
@@ -311,7 +329,10 @@ export class WhatIfAnswerDto {
   @Sensitivity(Sensitivity.PUBLIC)
   region: string | null;
 
-  @ApiProperty({ nullable: true, description: 'Null is unknown, never free' })
+  @ApiProperty({
+    nullable: true,
+    description: 'An amount in `currency`. Null is unknown, never free',
+  })
   @Sensitivity(Sensitivity.PUBLIC)
   monthlyEur: number | null;
 

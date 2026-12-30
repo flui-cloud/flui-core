@@ -75,10 +75,10 @@ function memoryTrigger(value: string): number | null {
 
 function monthly(value: string): number | null {
   if (value.trim().toLowerCase() === 'none') return null;
-  const n = Number(value.replace(/^€/, ''));
+  const n = Number(value.replace(/^[€$]/, ''));
   if (!Number.isFinite(n) || n < 0) {
     throw new Error(
-      `--max-monthly takes a number of euros or "none", not "${value}"`,
+      `--max-monthly takes an amount of money or "none", not "${value}"`,
     );
   }
   return n;
