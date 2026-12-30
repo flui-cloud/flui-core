@@ -695,7 +695,8 @@ describe('restore: started again on what it left halfway', () => {
     expect(readFileSync(kept(data), 'utf-8')).toMatch(
       /^replaying the binary logs failed;[^\n']*\n$/,
     );
-    const dies = readFileSync(RESTORE, 'utf-8').match(/\bdie ".*/g) ?? [];
+    const dies: string[] =
+      readFileSync(RESTORE, 'utf-8').match(/\bdie ".*/g) ?? [];
     expect(dies.length).toBeGreaterThan(18);
     expect(dies.filter((line) => line.includes('$('))).toEqual([]);
   });
