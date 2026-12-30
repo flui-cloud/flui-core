@@ -22,6 +22,20 @@ import {
 import { ProviderOperationEntity } from './provider-operation.entity';
 
 const BUNDLED = '/app/provider-modules';
+const NOBODY = 65534;
+
+/**
+ * The user modules run as. Never root, whatever the settings leave out. Only
+ * root can start a program as someone else.
+ */
+export function moduleUser(
+  configured: string | undefined,
+  own: number | undefined,
+): number | undefined {
+  if (own !== 0) return undefined;
+  const wanted = Number(configured);
+  return Number.isInteger(wanted) && wanted > 0 ? wanted : NOBODY;
+}
 
 /** Written once, by whichever copy of the API gets there first. */
 export async function installationIn(
@@ -57,8 +71,10 @@ export async function installationIn(
         operations: Repository<ProviderOperationEntity>,
         installations: Repository<ProviderInstallationEntity>,
       ) => {
-        const uid =
-          Number(config.get('FLUI_PROVIDER_MODULES_UID')) || undefined;
+        const uid = moduleUser(
+          config.get('FLUI_PROVIDER_MODULES_UID'),
+          process.getuid?.(),
+        );
         const runAs = { uid, gid: uid };
         const logger = new Logger('ProviderModules');
         let installation: Promise<string> | undefined;
