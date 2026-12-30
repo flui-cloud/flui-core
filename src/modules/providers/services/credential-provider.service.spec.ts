@@ -52,3 +52,26 @@ describe('a key that is missing, and one that cannot be read', () => {
     }
   });
 });
+
+it('gives back the fields a provider module asked for', async () => {
+  const fields = { tenant: 't', clientSecret: 's' };
+  const service = new CredentialProviderService(
+    {} as never,
+    {
+      findByProviderAndPurpose: async () => [
+        { credential_type: CredentialType.API_KEY, encrypted_token: 'other' },
+        { credential_type: CredentialType.FIELDS, encrypted_token: 'sealed' },
+      ],
+    } as never,
+    {
+      decryptKeyFromString: (sealed: string) =>
+        sealed === 'sealed' ? JSON.stringify(fields) : 'no',
+    } as never,
+  );
+  expect(await service.getActiveFields('azure' as CloudProvider)).toEqual(
+    fields,
+  );
+  expect(
+    await failureOf(make([]).getActiveFields('azure' as CloudProvider)),
+  ).toBeInstanceOf(NoSavedKeyException);
+});

@@ -27,6 +27,7 @@ import {
   VNetDetails,
 } from '../interfaces/network-provider.interface';
 import { ModuleMethod, Ref, SSHKey, Server } from './contract.generated';
+import { carriedKey, carriedKeyId } from './carried-key';
 import { ModuleCallError } from './module-error';
 import { OperationFailedError } from './operation-runner';
 import { ModuleLeftovers } from './module-leftovers';
@@ -60,9 +61,6 @@ const OPTIONAL: Partial<Record<keyof ModuleCloudProvider, ModuleMethod>> = {
   unrescue: 'rescue.leave',
   rescueStatus: 'rescue.enter',
   listSSHKeys: 'sshKeys.list',
-  createSSHKey: 'sshKeys.ensure',
-  resolveSSHKeys: 'sshKeys.ensure',
-  deleteSSHKey: 'sshKeys.delete',
   createVNet: 'networks.create',
   deleteVNet: 'networks.delete',
   getVNet: 'networks.get',
@@ -79,6 +77,8 @@ const OPTIONAL: Partial<Record<keyof ModuleCloudProvider, ModuleMethod>> = {
 
 /** What Flui asks of a cloud provider, answered by its module. */
 export class ModuleCloudProvider implements ICloudProvider {
+  readonly firstScriptOverSsh?: { user: string };
+  readonly volumesGoWithServer?: boolean;
   private readonly logger: Logger;
   private readonly provider: CloudProvider;
   private readonly leftovers: ModuleLeftovers;
@@ -86,6 +86,11 @@ export class ModuleCloudProvider implements ICloudProvider {
   constructor(private readonly module: ModuleGateway) {
     this.provider = module.descriptor.id as CloudProvider;
     this.logger = new Logger(`${module.descriptor.name} module`);
+    const { servers, volumes } = module.descriptor;
+    this.volumesGoWithServer = volumes?.independent === false;
+    if (servers?.bootstrap?.method === 'ssh') {
+      this.firstScriptOverSsh = { user: servers.initialUser };
+    }
     this.leftovers = new ModuleLeftovers(module, this.logger);
     for (const [name, method] of Object.entries(OPTIONAL)) {
       if (!module.has(method)) Object.assign(this, { [name]: undefined });
@@ -246,6 +251,9 @@ export class ModuleCloudProvider implements ICloudProvider {
     publicKey: string,
     labels?: Record<string, string>,
   ): Promise<SSHKeyCreationResult> {
+    if (!this.module.has('sshKeys.ensure')) {
+      return { id: carriedKeyId(name, publicKey) };
+    }
     const { key } = await this.module.call('sshKeys.ensure', {
       name,
       publicKey,
@@ -263,6 +271,7 @@ export class ModuleCloudProvider implements ICloudProvider {
   }
 
   async deleteSSHKey(id: string): Promise<void> {
+    if (carriedKey(id) || !this.module.has('sshKeys.delete')) return;
     const key = (await this.keys()).find((one) => one.id === id);
     if (!key) return;
     if (!isMarked(key)) {

@@ -23,6 +23,8 @@ import { getFirewallRulesForClusterType } from '../templates/firewall-rules.temp
 import { FirewallRuleDto } from '../../../providers/dto/firewall.dto';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import { SSH_VIA_CONTROL_RULE } from '../../../providers/core/firewall/nftables-ruleset';
+import { openToOwnNetwork } from '../utils/own-network-rules';
+import { FirewallNetworkService } from './firewall-network.service';
 import { HostFirewallLayerService } from './host-firewall-layer.service';
 import {
   keepLiveSshSources,
@@ -52,6 +54,8 @@ export class FirewallReconciliationService {
     private readonly clusterRepository: Repository<ClusterEntity>,
     @Optional()
     private readonly hostLayer?: HostFirewallLayerService,
+    @Optional()
+    private readonly network?: FirewallNetworkService,
   ) {}
 
   /** After the provider firewall, never instead of it and never failing it. */
@@ -110,7 +114,7 @@ export class FirewallReconciliationService {
     );
     const firewall = await this.desiredStateService.createFirewall(
       clusterId,
-      rules,
+      await this.openToOwnNetwork(cluster, rules),
     );
     return this.reconcile(firewall.id);
   }
@@ -148,6 +152,16 @@ export class FirewallReconciliationService {
     const existing = await this.findFirewallByClusterId(clusterId);
     if (!existing) return null;
     return this.reconcile(existing.id);
+  }
+
+  async openToOwnNetwork(
+    cluster: Pick<ClusterEntity, 'provider' | 'metadata'>,
+    rules: FirewallRuleDto[],
+  ): Promise<FirewallRuleDto[]> {
+    return openToOwnNetwork(
+      rules,
+      (await this.network?.rangeToOpen(cluster)) ?? null,
+    );
   }
 
   private async findFirewallByClusterId(
@@ -415,8 +429,9 @@ export class FirewallReconciliationService {
           await this.resolveControlEgressIps(),
         ),
       );
-    let canonicalRules =
-      this.desiredStateService.canonicalizeRules(requiredRules);
+    let canonicalRules = this.desiredStateService.canonicalizeRules(
+      await this.openToOwnNetwork(cluster, requiredRules),
+    );
     const newDesiredHash =
       this.desiredStateService.calculateHash(canonicalRules);
 
@@ -510,6 +525,7 @@ export class FirewallReconciliationService {
           labels,
           applyToLabelSelector: labelSelector,
           location: cluster.region,
+          networkId: await this.network?.networkIdFor(cluster),
         });
 
         firewall.providerFirewallId = providerFirewall.firewallId;
@@ -740,6 +756,7 @@ export class FirewallReconciliationService {
           labels,
           applyToLabelSelector: labelSelector,
           location: cluster.region,
+          networkId: await this.network?.networkIdFor(cluster),
         });
 
         this.logger.log(

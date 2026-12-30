@@ -75,6 +75,7 @@ describe('ClusterCreationService.createCluster — provider policies', () => {
     };
     const firewallReconciliation = {
       resolveControlEgressIps: jest.fn().mockResolvedValue(controlEgressIps),
+      openToOwnNetwork: jest.fn(async (_cluster, rules) => rules),
     };
     const byosVNet = {
       ensureClusterVNet: jest.fn().mockResolvedValue({

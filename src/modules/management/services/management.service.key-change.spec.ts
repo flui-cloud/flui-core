@@ -45,3 +45,41 @@ it('tells whoever copied the account key that it was replaced, once the new one 
     .finally(stop);
   expect(order).toEqual(['saved', 'changed hetzner']);
 });
+
+it('keeps the fields a provider module asked for, together', async () => {
+  const createCredentialFields = jest.fn();
+  const fields = { tenant: 't', clientSecret: 's' };
+  const validateCredentials = jest.fn(async () => ({ success: true }));
+  const service = new ManagementService(
+    {
+      getProvider: async () => ({ displayName: 'Azure', capabilities: {} }),
+    } as never,
+    { isHostedMode: () => false } as never,
+    {
+      findByProvider: async () => ({ id: 'p', provider: 'azure' }),
+      update: async () => ({ id: 'p', provider: 'azure' }),
+    } as never,
+    {
+      deleteActiveProviderCredentials: async () => undefined,
+      createCredentialFields,
+      getActiveCredentialMetadata: async () => null,
+    } as never,
+    {} as never,
+    { getCapabilitiesService: () => ({ validateCredentials }) } as never,
+    { buildKey: () => 'k', delete: async () => undefined } as never,
+  );
+  await service.rotateProviderCredentials(
+    'azure' as CloudProvider,
+    {
+      provider: 'azure',
+      type: CredentialType.FIELDS,
+      fields,
+    } as never,
+  );
+  expect(validateCredentials).toHaveBeenCalledWith(
+    expect.objectContaining({ fields }),
+  );
+  expect(createCredentialFields).toHaveBeenCalledWith(
+    expect.objectContaining({ provider: 'azure', fields }),
+  );
+});

@@ -58,15 +58,7 @@ export interface InstanceTypeInfo {
 
 export interface CredentialFieldDefinition {
   /** Internal key used by Flui in the request body (e.g. 'apiKey', 'secretKey') */
-  key:
-    | 'apiKey'
-    | 'accessKey'
-    | 'secretKey'
-    | 'username'
-    | 'password'
-    | 'clientId'
-    | 'clientSecret'
-    | 'bearerToken';
+  key: string;
   /** Label shown in the Flui UI */
   label: string;
   /** Exact name the provider uses for this field (for UI consistency with provider docs) */
@@ -77,6 +69,8 @@ export interface CredentialFieldDefinition {
   secret: boolean;
   /** Whether the field is required */
   required: boolean;
+  /** How the value is written: `json`, `pem` and `multiline` take several lines. */
+  format?: 'text' | 'multiline' | 'json' | 'pem' | 'url';
 }
 
 export interface ProviderCredentialFields {

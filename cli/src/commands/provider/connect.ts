@@ -4,7 +4,6 @@ import ora from 'ora';
 import { ApiClient } from '../../lib/api-client';
 import { ConfigStorage } from '../../lib/config-storage';
 import {
-  CredentialField,
   CredentialValues,
   InstallationProviders,
   ProviderDefinition,
@@ -21,11 +20,12 @@ import {
   storageLines,
 } from '../../lib/provider-keys';
 import {
-  confirmPrompt,
-  promptInput,
-  promptMaskedInput,
-} from '../../lib/prompts';
-import { stdinRequested, stdinValue } from '../../lib/stdin-value';
+  fillMissing,
+  given,
+  pipedTogether,
+} from '../../lib/credential-answers';
+import { confirmPrompt } from '../../lib/prompts';
+import { stdinRequested } from '../../lib/stdin-value';
 
 export default class ProviderConnect extends Command {
   static readonly description =
@@ -59,9 +59,14 @@ export default class ProviderConnect extends Command {
         'A field that is not secret, as key=value (for example accessKey=…). Repeat for several',
       multiple: true,
     }),
+    file: Flags.string({
+      description:
+        'A field read from a file, as key=path (for example privateKey=key.pem). Repeat for several',
+      multiple: true,
+    }),
     stdin: Flags.boolean({
       description:
-        'Read the secret field from standard input instead of prompting',
+        'Read the secret field from standard input instead of prompting. When several fields are still missing, pass them together as a JSON object',
     }),
     regions: Flags.string({
       description:
@@ -148,12 +153,12 @@ export default class ProviderConnect extends Command {
     provider: string,
     use: KeyUse,
     config: ConfigStorage,
-    flags: { field?: string[]; stdin: boolean },
+    flags: { field?: string[]; file?: string[]; stdin: boolean },
   ): Promise<void> {
     const fields = keyFields(provider, use);
-    const values = await this.fillMissing(
+    const values = await fillMissing(
       fields,
-      parseFields(flags.field ?? [], fields),
+      given(flags, fields),
       flags.stdin || stdinRequested(),
     );
     const keys = new ProviderKeys(
@@ -184,7 +189,12 @@ export default class ProviderConnect extends Command {
   private async collect(
     definition: ProviderDefinition,
     config: ConfigStorage,
-    flags: { 'from-profile': boolean; field?: string[]; stdin: boolean },
+    flags: {
+      'from-profile': boolean;
+      field?: string[];
+      file?: string[];
+      stdin: boolean;
+    },
   ): Promise<CredentialValues> {
     const fields = definition.credentialFields.fields;
     const saved = savedCredentials(
@@ -202,13 +212,13 @@ export default class ProviderConnect extends Command {
       return saved;
     }
 
-    const given = parseFields(flags.field ?? [], fields);
+    const values = given(flags, fields);
     const piped = flags.stdin || stdinRequested();
 
     if (
       saved &&
       !piped &&
-      Object.keys(given).length === 0 &&
+      Object.keys(values).length === 0 &&
       process.stdin.isTTY &&
       (await confirmPrompt(
         `Use the ${definition.displayName} key saved in this profile?`,
@@ -218,10 +228,14 @@ export default class ProviderConnect extends Command {
       return saved;
     }
 
-    const secrets = fields.filter((f) => f.secret);
-    if (piped && secrets.length !== 1) {
-      throw new Error(
-        `--stdin reads one secret, and ${definition.displayName} has ${secrets.length}. Answer the prompts instead.`,
+    const secrets = fields.filter(
+      (f) => f.secret && values[f.key] === undefined,
+    );
+    if (piped && secrets.length > 1) {
+      return fillMissing(
+        fields,
+        { ...values, ...pipedTogether(fields) },
+        false,
       );
     }
 
@@ -233,74 +247,6 @@ export default class ProviderConnect extends Command {
       );
     }
 
-    return this.fillMissing(fields, { ...given }, piped);
+    return fillMissing(fields, values, piped);
   }
-
-  private async fillMissing(
-    fields: CredentialField[],
-    values: CredentialValues,
-    piped: boolean,
-  ): Promise<CredentialValues> {
-    for (const field of fields) {
-      if (values[field.key] !== undefined) continue;
-      const value = await answer(field, piped);
-      if (value) values[field.key] = value;
-    }
-    return values;
-  }
-}
-
-async function answer(
-  field: CredentialField,
-  piped: boolean,
-): Promise<string | undefined> {
-  if (field.secret && piped) {
-    const value = stdinValue();
-    if (!value) throw new Error('Nothing arrived on standard input.');
-    return value;
-  }
-  if (!process.stdin.isTTY) {
-    if (!field.required) return undefined;
-    throw new Error(
-      field.secret
-        ? `${field.label} is missing: pipe it with --stdin.`
-        : `${field.label} is missing: pass --field ${field.key}=<value>.`,
-    );
-  }
-  const value = field.secret
-    ? await promptMaskedInput(labelOf(field))
-    : await promptInput({
-        message: labelOf(field),
-        allowEmpty: !field.required,
-      });
-  if (value) return value.trim();
-  if (field.required) throw new Error(`${field.label} is required.`);
-  return undefined;
-}
-
-function labelOf(field: CredentialField): string {
-  return field.hint ? `${field.label} (${field.hint})` : field.label;
-}
-
-function parseFields(
-  pairs: string[],
-  fields: CredentialField[],
-): CredentialValues {
-  const values: CredentialValues = {};
-  for (const pair of pairs) {
-    const at = pair.indexOf('=');
-    const key = at > 0 ? pair.slice(0, at) : '';
-    const field = fields.find((f) => f.key === key);
-    if (!field) {
-      const known = fields.map((f) => f.key).join(', ');
-      throw new Error(`--field ${pair}: the fields are ${known}.`);
-    }
-    if (field.secret) {
-      throw new Error(
-        `${field.label} is secret: pipe it with --stdin or answer the prompt, so it stays out of your shell history.`,
-      );
-    }
-    values[key] = pair.slice(at + 1);
-  }
-  return values;
 }

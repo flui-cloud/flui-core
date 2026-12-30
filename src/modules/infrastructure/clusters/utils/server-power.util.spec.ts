@@ -24,7 +24,11 @@ function setup(shown: string | null, role = NodeType.MASTER) {
     node,
     cluster,
     store,
-    run: () => rereadAddress(provider as never, cluster, node, store as never),
+    run: () =>
+      rereadAddress(provider as never, cluster, node, store as never, {
+        encrypt: (text) => `sealed ${text}`,
+        decrypt: (text) => text.replace('sealed ', ''),
+      }),
   };
 }
 
@@ -37,6 +41,33 @@ describe('the address a server comes back with', () => {
     expect(t.store.nodes.save).toHaveBeenCalledWith(t.node);
     expect(t.store.clusters.save).toHaveBeenCalledWith(t.cluster);
   });
+
+  it.each([
+    ['198.51.100.7', '203.0.113.9'],
+    ['10.250.0.2', '10.250.0.2'],
+  ])('moves the saved access from %s to %s', async (from, to) => {
+    const t = setup('203.0.113.9');
+    t.cluster.kubeconfigEncrypted = `sealed server: https://${from}:6443`;
+    await t.run();
+    expect(t.cluster.kubeconfigEncrypted).toBe(
+      `sealed server: https://${to}:6443`,
+    );
+  });
+
+  it.each(['clusters', 'nodes'] as const)(
+    'is written on a second try when saving the %s failed',
+    async (which) => {
+      const t = setup('203.0.113.9');
+      const before = { node: { ...t.node }, cluster: { ...t.cluster } };
+      t.store[which].save.mockRejectedValueOnce(new Error('no database'));
+      await expect(t.run()).rejects.toThrow('no database');
+      Object.assign(t.node, before.node);
+      if (which === 'clusters') Object.assign(t.cluster, before.cluster);
+      expect(await t.run()).not.toBeNull();
+      expect(t.node.ipAddress).toBe('203.0.113.9');
+      expect(t.cluster.masterIpAddress).toBe('203.0.113.9');
+    },
+  );
 
   it('leaves the cluster’s alone for any other node', async () => {
     const t = setup('203.0.113.9', NodeType.WORKER);

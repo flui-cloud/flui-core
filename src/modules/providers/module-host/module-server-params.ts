@@ -7,6 +7,7 @@ import {
   SSHKey,
   ServerKey,
 } from './contract.generated';
+import { carriedKey } from './carried-key';
 import { ModuleCallError } from './module-error';
 import { record, refOf, unpack } from './module-mappers';
 import { ModuleGateway } from './provider-modules';
@@ -29,14 +30,17 @@ export async function serverParams(
     location: config.location,
     image: image(descriptor, config.image),
     sshKeys: await serverKeys(descriptor, keys, config.ssh_keys),
-    bootstrap: config.user_data ? { script: config.user_data } : undefined,
+    bootstrap:
+      config.user_data && descriptor.servers?.bootstrap?.method !== 'ssh'
+        ? { script: config.user_data }
+        : undefined,
     diskGb: config.diskSizeGb,
     networks: config.networks?.map((id) => ({ ref: unpack(id) })),
     firewalls: managedFirewall ? config.firewalls?.map(unpack) : undefined,
     volumes: config.attachedVolumes?.map((volume, i) => ({
       role: `volume-${i + 1}`,
       name: volume.name,
-      sizeGb: volume.sizeGb,
+      sizeGb: Math.max(volume.sizeGb, descriptor.volumes?.minGb ?? 0),
       labels: record(volume.labels),
     })),
     labels: record(config.labels),
@@ -49,8 +53,10 @@ async function serverKeys(
   ids: string[] = [],
 ): Promise<ServerKey[]> {
   if (!ids.length) return [];
-  const known = await keys();
-  return ids.map((id) => {
+  const carried = ids.map(carriedKey);
+  const known = carried.every(Boolean) ? [] : await keys();
+  return ids.map((id, i) => {
+    if (carried[i]) return carried[i];
     const key = known.find((one) => one.id === id);
     if (!key) {
       throw new NotFoundException(

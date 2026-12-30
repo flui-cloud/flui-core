@@ -31,4 +31,7 @@ export interface ICredentialProvider {
    * Get active bearer token for a specific cloud provider (type: user_password / bearer_token).
    */
   getActiveBearerToken(provider: CloudProvider): Promise<BearerTokenDto>;
+
+  /** The fields a provider module asked for (type: fields). */
+  getActiveFields(provider: CloudProvider): Promise<Record<string, string>>;
 }

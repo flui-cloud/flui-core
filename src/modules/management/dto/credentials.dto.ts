@@ -10,6 +10,7 @@ import {
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 import { IsKnownProvider } from '../../providers/core/known-providers';
 import { CredentialType } from '../entities/credentials.entity';
+import { IsCredentialFields } from './credential-fields.validator';
 
 export class ProviderCredentialsDto {
   @ApiProperty({ enum: CloudProvider })
@@ -108,4 +109,16 @@ export class ProviderCredentialsDto {
   @IsNotEmpty()
   @IsString()
   bearerToken?: string;
+
+  // ── The provider's own fields (type: fields) ────────────────────────────
+
+  @ApiPropertyOptional({
+    description:
+      "Values by field key, as listed in the provider's credentialFields. Required when type is fields",
+    type: 'object',
+    additionalProperties: { type: 'string' },
+  })
+  @ValidateIf((o) => o.type === CredentialType.FIELDS)
+  @IsCredentialFields()
+  fields?: Record<string, string>;
 }

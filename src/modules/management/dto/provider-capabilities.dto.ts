@@ -208,6 +208,7 @@ export class ProviderCapabilitiesDto {
       'access_key_secret',
       'bearer_token',
       'user_password',
+      'fields',
       'ssh',
     ],
   })
@@ -216,6 +217,7 @@ export class ProviderCapabilitiesDto {
     | 'access_key_secret'
     | 'bearer_token'
     | 'user_password'
+    | 'fields'
     | 'ssh';
 
   @ApiProperty({ type: ProviderFeaturesDto })

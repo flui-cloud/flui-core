@@ -3,7 +3,9 @@ import {
   Logger,
   NotFoundException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
+import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { InjectQueue } from '@nestjs/bull';
@@ -56,6 +58,7 @@ export class ClusterPowerManagementService {
     private readonly operationRepository: Repository<InfrastructureOperationEntity>,
     @InjectQueue('infrastructure') private readonly infrastructureQueue: Queue,
     private readonly providerFactory: ProviderFactory,
+    @Optional() private readonly encryption?: EncryptionService,
   ) {}
 
   /**
@@ -1004,10 +1007,13 @@ export class ClusterPowerManagementService {
     node: ClusterNodeEntity,
   ): Promise<void> {
     try {
-      const moved = await rereadAddress(provider, cluster, node, {
-        clusters: this.clusterRepository,
-        nodes: this.nodeRepository,
-      });
+      const moved = await rereadAddress(
+        provider,
+        cluster,
+        node,
+        { clusters: this.clusterRepository, nodes: this.nodeRepository },
+        this.encryption,
+      );
       if (moved) {
         this.logger.log(
           `Server ${node.serverName} came back with another address: ${moved.from ?? 'none'} → ${moved.to}`,

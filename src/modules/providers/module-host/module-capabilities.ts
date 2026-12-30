@@ -10,12 +10,12 @@ import { ProviderRegion } from '../../management/entities/provider-region.entity
 import { HaTopology } from '../core/ha-topology';
 import { NodeTopology } from '../core/node-topology';
 import {
-  CredentialFieldDefinition,
   IProviderCapabilitiesService,
   InstanceTypeInfo,
   ProviderInfo,
 } from '../interfaces/provider-capabilities.interface';
 import { FirewallRules, KnownLocation, Location } from './contract.generated';
+import { savedName, savedTogether } from './module-connection';
 import { toNodeSize } from './module-mappers';
 import { ModuleGateway } from './provider-modules';
 
@@ -87,12 +87,13 @@ export class ModuleCapabilities implements IProviderCapabilitiesService {
         type: this.credentialType(),
         supportsExpiry: connection.expires,
         fields: connection.fields.map((field) => ({
-          key: (field.savedAs ?? field.key) as CredentialFieldDefinition['key'],
+          key: savedName(this.module.descriptor, field),
           label: field.label,
           providerLabel: field.providerLabel,
           hint: field.hint,
           secret: field.secret,
           required: field.required,
+          format: field.format === 'text' ? undefined : field.format,
         })),
       },
       dnsZoneDelegation: links.dnsDelegation
@@ -105,10 +106,22 @@ export class ModuleCapabilities implements IProviderCapabilitiesService {
   async validateCredentials(
     credentials: ProviderCredentials,
   ): Promise<ValidationResultDto> {
-    const saved = credentials as unknown as Record<string, string | undefined>;
-    const missing = this.module.descriptor.connection.fields.filter(
-      (field) => field.required && !saved[field.savedAs ?? field.key],
+    const { descriptor } = this.module;
+    const saved = savedTogether(descriptor)
+      ? (credentials.fields ?? {})
+      : (credentials as unknown as Record<string, string | undefined>);
+    const missing = descriptor.connection.fields.filter(
+      (field) => field.required && !saved[savedName(descriptor, field)],
     );
+    const unknown = Object.keys(credentials.fields ?? {}).filter(
+      (key) => !descriptor.connection.fields.some((field) => field.key === key),
+    );
+    if (unknown.length) {
+      return {
+        success: false,
+        message: `${descriptor.name} does not ask for: ${unknown.join(', ')}`,
+      };
+    }
     if (missing.length) {
       return {
         success: false,
@@ -225,6 +238,7 @@ export class ModuleCapabilities implements IProviderCapabilitiesService {
 
   /** How the values are saved, which existing installations already decided. */
   private credentialType(): CredentialType {
+    if (savedTogether(this.module.descriptor)) return CredentialType.FIELDS;
     const saved = new Set(
       this.module.descriptor.connection.fields.map((field) => field.savedAs),
     );
@@ -242,6 +256,8 @@ function firewallOf(rules: FirewallRules): ProviderCapabilities['firewall'] {
     backend,
     managedEdge: backend === 'managed-api',
     supportsSshAllowlist: rules.allowlistSsh,
+    belongsToNetwork: rules.belongsTo === 'network' || undefined,
+    coversPrivateTraffic: rules.coversPrivateTraffic || undefined,
   };
 }
 

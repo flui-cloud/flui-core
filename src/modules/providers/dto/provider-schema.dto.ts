@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CredentialType } from '../../management/entities/credentials.entity';
 
 export class ProviderSchemaFieldDto {
@@ -19,6 +19,12 @@ export class ProviderSchemaFieldDto {
 
   @ApiProperty()
   required: boolean;
+
+  @ApiPropertyOptional({
+    enum: ['text', 'multiline', 'json', 'pem', 'url'],
+    description: 'How the value is written: some take several lines.',
+  })
+  format?: 'text' | 'multiline' | 'json' | 'pem' | 'url';
 }
 
 export class ProviderSchemaDto {

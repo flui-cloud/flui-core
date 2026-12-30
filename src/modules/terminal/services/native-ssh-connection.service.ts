@@ -220,7 +220,8 @@ export class NativeSSHConnectionService {
   }
 
   /**
-   * Execute a single command over SSH and return stdout.
+   * Execute a single command over SSH and return stdout. What must not show in
+   * the list of processes goes in `input`.
    */
   async execCommand(
     host: string,
@@ -228,7 +229,7 @@ export class NativeSSHConnectionService {
     privateKey: string,
     command: string,
     timeoutMs = 30000,
-    options?: { certificate?: string; port?: number },
+    options?: { certificate?: string; port?: number; input?: string },
   ): Promise<string> {
     let tempDir: string | null = null;
     try {
@@ -266,8 +267,18 @@ export class NativeSSHConnectionService {
             `${username}@${host}`,
             command,
           ],
-          { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true },
+          {
+            stdio: [
+              options?.input === undefined ? 'ignore' : 'pipe',
+              'pipe',
+              'pipe',
+            ],
+            windowsHide: true,
+          },
         );
+        // A server that hangs up early says why on its own.
+        proc.stdin?.on('error', () => undefined);
+        proc.stdin?.end(options?.input);
         const timer = setTimeout(() => {
           // Otherwise a hung ssh session outlives this call and keeps running
           // in the background — one leaked process per timed-out attempt.

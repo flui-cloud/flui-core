@@ -276,9 +276,12 @@ export class ClusterCreationService {
     }
     if (buildsNetwork) await this.buildNetworkAtProvider(savedCluster);
 
-    const desiredRules = await this.buildDesiredFirewallRules(
-      dto.firewallRules || [],
-      envSubnet.ipRange,
+    const desiredRules = await this.firewallReconciliation.openToOwnNetwork(
+      savedCluster,
+      await this.buildDesiredFirewallRules(
+        dto.firewallRules || [],
+        envSubnet.ipRange,
+      ),
     );
 
     // Managed-API firewalls (Hetzner, Scaleway) are a cloud resource that can

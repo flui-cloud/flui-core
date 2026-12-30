@@ -88,7 +88,10 @@ describe('ClusterCreationService.createCluster — across three locations', () =
         createAndReconcileFirewall: jest.fn().mockResolvedValue('fw-1'),
       } as never,
       capabilitiesFactory as never,
-      { resolveControlEgressIps: jest.fn().mockResolvedValue([]) } as never,
+      {
+        resolveControlEgressIps: jest.fn().mockResolvedValue([]),
+        openToOwnNetwork: async (_: unknown, rules: unknown) => rules,
+      } as never,
       new ManagementAddressResolver(),
       {} as never,
       providers as never,

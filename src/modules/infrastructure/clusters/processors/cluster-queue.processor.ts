@@ -184,6 +184,7 @@ export class ClusterQueueProcessor {
       const provider = this.providerFactory.getProvider(
         cluster.provider as CloudProvider,
       );
+      if (provider.volumesGoWithServer) return [];
       if (provider.detachVolume) {
         try {
           await provider.detachVolume(volumeId);

@@ -78,6 +78,18 @@ export class CliCredentialProviderService implements ICredentialProvider {
     return { accessKey: creds.accessKey, secretKey: creds.secretKey };
   }
 
+  async getActiveFields(
+    provider: CloudProvider,
+  ): Promise<Record<string, string>> {
+    const fields = this.configStorage.getCredentials(provider);
+    if (!fields) {
+      throw new NoSavedKeyException(
+        `No credentials configured for ${provider}.`,
+      );
+    }
+    return fields;
+  }
+
   async getActiveBearerToken(provider: CloudProvider): Promise<BearerTokenDto> {
     throw new Error(
       'Bearer token authentication is not supported in CLI. ' +

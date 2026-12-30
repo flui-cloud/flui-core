@@ -2,8 +2,8 @@ import { BYOS_INSTALL_LOG, BYOS_INSTALL_STOPPED } from './byos-install.util';
 
 export const CLOUD_INIT_LOG = '/var/log/cloud-init-output.log';
 
-const BOOT_SCRIPT = '/var/lib/cloud/instance/scripts/part-001';
-const RERUN_UNIT = 'flui-bootstrap';
+export const BOOT_SCRIPT = '/var/lib/cloud/instance/scripts/part-001';
+export const RERUN_UNIT = 'flui-bootstrap';
 const RERUN_COUNT_FILE = '/var/lib/flui/install-reruns';
 const RERUN_LOCK_FILE = '/var/lib/flui/install.lock';
 const RERUN_LINE = '[Flui] Running the installation again';
@@ -47,6 +47,12 @@ export function platformInstallState(
   return 'installing';
 }
 
+/** As cloud-init runs it: what the script leaves in the background outlives it. */
+export function startInstall(): string {
+  const append = `append:${CLOUD_INIT_LOG}`;
+  return `systemd-run --unit=${RERUN_UNIT} --collect --property=KillMode=process --property=TasksMax=infinity --property=StandardOutput=${append} --property=StandardError=${append} /bin/bash ${BOOT_SCRIPT} >/dev/null 2>&1`;
+}
+
 /**
  * Run on a bought server that is not in the cluster yet: when its boot script
  * ended before the end, says why and starts it again. Checked, counted and
@@ -55,7 +61,6 @@ export function platformInstallState(
  * Never once K3s is there: from then on the server may hold data.
  */
 export function resumeInstallScript(): string {
-  const append = `append:${CLOUD_INIT_LOG}`;
   return [
     `state() { ${BOUGHT_SERVER_INSTALL_STATE}; }`,
     '[ "$(state)" = platform-stopped ] || { echo install-goes-on; exit 0; }',
@@ -69,8 +74,7 @@ export function resumeInstallScript(): string {
     `systemctl kill -s KILL ${RERUN_UNIT} >/dev/null 2>&1; systemctl reset-failed ${RERUN_UNIT} >/dev/null 2>&1`,
     `echo $((reruns + 1)) > ${RERUN_COUNT_FILE} &&`,
     `  echo "${RERUN_LINE} ($((reruns + 2)) of ${MAX_INSTALL_RERUNS + 1})" >> ${CLOUD_INIT_LOG} &&`,
-    // As cloud-init runs it: what the script leaves in the background outlives it.
-    `  systemd-run --unit=${RERUN_UNIT} --collect --property=KillMode=process --property=TasksMax=infinity --property=StandardOutput=${append} --property=StandardError=${append} /bin/bash ${BOOT_SCRIPT} >/dev/null 2>&1 &&`,
+    `  ${startInstall()} &&`,
     '  echo "install-restarted $((reruns + 2))" || echo install-goes-on',
   ].join('\n');
 }

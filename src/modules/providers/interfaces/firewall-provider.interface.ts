@@ -44,6 +44,8 @@ export interface CreateFirewallConfig {
   applyToLabelSelector?: string;
   /** Where the protected servers live, for providers whose firewalls are bound to one zone. */
   location?: string;
+  /** The network that holds the firewall, for providers that keep it in one. */
+  networkId?: string;
 }
 
 export interface FirewallCreationResult {

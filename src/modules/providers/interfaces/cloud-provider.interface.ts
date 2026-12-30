@@ -151,6 +151,11 @@ export interface ProviderSnapshot {
 }
 
 export interface ICloudProvider {
+  /** Set when a new server takes no script: Flui runs it over SSH, as this user. */
+  readonly firstScriptOverSsh?: { user: string };
+  /** Set when a volume is part of its server and is deleted with it. */
+  readonly volumesGoWithServer?: boolean;
+
   listInstances(filters?: any): Promise<InstanceEntity[]>;
 
   listServersAsDto(): Promise<ServerResponseDto[]>;

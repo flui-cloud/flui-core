@@ -61,6 +61,19 @@ describe('connecting a provider to the installation', () => {
     };
   }
 
+  it('sends the fields of a provider with its own names together', async () => {
+    const client = api({ success: true });
+    await new InstallationProviders(client as never).connect(
+      { ...definition, credentialFields: { type: 'fields', fields: [] } },
+      { tenant: 't' },
+      { replace: false },
+    );
+    expect(client.post).toHaveBeenCalledWith(
+      '/management/providers/scaleway/validate',
+      { provider: 'scaleway', type: 'fields', fields: { tenant: 't' } },
+    );
+  });
+
   it('checks the key with the provider before the installation keeps it', async () => {
     const client = api({ success: false, message: 'Invalid secret key' });
     await expect(

@@ -11,6 +11,8 @@ import { FirewallDesiredStateService } from './services/firewall-desired-state.s
 import { FirewallReconciliationService } from './services/firewall-reconciliation.service';
 import { CrossProviderFirewallService } from './services/cross-provider-firewall.service';
 import { FirewallReconciliationScheduler } from './schedulers/firewall-reconciliation.scheduler';
+import { FirewallNetworkService } from './services/firewall-network.service';
+import { VNetEntity } from '../vnets/entities/vnet.entity';
 import { HostFirewallLayerService } from './services/host-firewall-layer.service';
 import { FirewallsController } from './controllers/firewalls.controller';
 import { ClusterFirewallsController } from './controllers/cluster-firewalls.controller';
@@ -24,6 +26,7 @@ import { SharedInfrastructureModule } from '../shared/shared-infrastructure.modu
       ClusterFirewallEntity,
       ClusterEntity,
       WireGuardLinkEntity,
+      VNetEntity,
     ]),
     ProvidersModule, // For FirewallProviderFactory and provider services
     SharedInfrastructureModule, // For LabelService
@@ -40,6 +43,7 @@ import { SharedInfrastructureModule } from '../shared/shared-infrastructure.modu
     CrossProviderFirewallService,
     FirewallReconciliationScheduler,
     HostFirewallLayerService,
+    FirewallNetworkService,
   ],
   controllers: [FirewallsController, ClusterFirewallsController],
   exports: [
@@ -48,6 +52,7 @@ import { SharedInfrastructureModule } from '../shared/shared-infrastructure.modu
     FirewallReconciliationService,
     CrossProviderFirewallService,
     HostFirewallLayerService,
+    FirewallNetworkService,
   ],
 })
 export class FirewallsModule {}

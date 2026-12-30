@@ -415,6 +415,24 @@ export class AccessService {
     return ApiTokenMapper.toDto(newToken);
   }
 
+  /** Kept together in one sealed value: only the provider's module reads them. */
+  async createCredentialFields(dto: {
+    provider: CloudProvider;
+    fields: Record<string, string>;
+    label: string;
+    notes?: string;
+    expiresAt?: Date;
+  }): Promise<ApiTokenDto> {
+    const saved = await this.apiTokenRepository.createToken(
+      dto.provider,
+      dto.label,
+      dto.notes ?? null,
+      this.keyStorage.encryptKeyToString(JSON.stringify(dto.fields)),
+      { credentialType: CredentialType.FIELDS, expiresAt: dto.expiresAt },
+    );
+    return ApiTokenMapper.toDto(saved);
+  }
+
   async getActiveAccessKeyPair(
     provider: CloudProvider,
     purpose: CredentialPurpose = CredentialPurpose.COMPUTE,

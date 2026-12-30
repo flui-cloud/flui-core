@@ -22,7 +22,12 @@ import {
   OperationStore,
   RunOptions,
 } from './operation-runner';
-import { SavedCredentials, connectionFrom } from './module-connection';
+import {
+  SavedCredentials,
+  connectionFrom,
+  savedTogether,
+} from './module-connection';
+import { NoSavedKeyException } from '../utils/no-saved-key.exception';
 
 /** Which providers run from a module, separated by commas. */
 export const PROVIDER_MODULES_SWITCH = 'FLUI_PROVIDER_MODULES';
@@ -97,7 +102,7 @@ export class ProviderModules {
 
   /**
    * The modules of providers Flui has no code of its own for: being here is
-   * enough to use them. One whose account cannot be saved yet is left out.
+   * enough to use them.
    */
   async openAdded(
     ownCode: readonly string[],
@@ -107,7 +112,7 @@ export class ProviderModules {
     for (const module of await this.options.library.list()) {
       const { id } = module.descriptor;
       if (ownCode.includes(id) || added.has(id)) continue;
-      if (canBeSaved(module.descriptor)) added.set(id, module);
+      added.set(id, module);
     }
     return [...added.values()].map((module) => this.start(module, access));
   }
@@ -130,9 +135,6 @@ export class ProviderModules {
     await Promise.all(this.running.map((process) => process.close()));
   }
 }
-
-const canBeSaved = ({ connection }: Descriptor) =>
-  connection.fields.every((field) => !field.required || field.savedAs);
 
 /**
  * A key ends up in a label, and the strictest provider takes 63 letters,
@@ -286,8 +288,17 @@ export class ModuleGateway {
       ICredentialProvider['getActiveApiToken']
     >[0];
     const saved = new Set(
-      this.descriptor.connection.fields.map((field) => field.savedAs),
+      this.descriptor.connection.fields.flatMap(({ savedAs }) => savedAs ?? []),
     );
+    if (savedTogether(this.descriptor)) {
+      try {
+        const fields = await credentials.getActiveFields(provider);
+        return connectionFrom(this.descriptor, fields, settings);
+      } catch (error) {
+        // Saved before a newer module asked for one field more.
+        if (!(error instanceof NoSavedKeyException) || !saved.size) throw error;
+      }
+    }
     const values: SavedCredentials = saved.has('apiKey')
       ? { apiKey: await credentials.getActiveApiToken(provider) }
       : { ...(await credentials.getActiveAccessKeyPair(provider)) };

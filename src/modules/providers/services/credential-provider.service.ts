@@ -60,6 +60,26 @@ export class CredentialProviderService implements ICredentialProvider {
     return { accessKey, secretKey };
   }
 
+  async getActiveFields(
+    provider: CloudProvider,
+  ): Promise<Record<string, string>> {
+    const tokens = await this.apiTokenRepository.findByProviderAndPurpose(
+      provider,
+      CredentialPurpose.COMPUTE,
+    );
+    const token = tokens?.find(
+      (t) => t.credential_type === CredentialType.FIELDS,
+    );
+    if (!token) {
+      throw new NoSavedKeyException(
+        `No active credentials found for provider ${provider}`,
+      );
+    }
+    return JSON.parse(
+      this.keyStorage.decryptKeyFromString(token.encrypted_token),
+    );
+  }
+
   async getActiveBearerToken(provider: CloudProvider): Promise<BearerTokenDto> {
     const providerCredentials =
       await this.providerCredentialsRepository.findByProvider(provider);

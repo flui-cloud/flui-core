@@ -3053,6 +3053,7 @@ const MASK_EXEMPT: string[] = [
   'ProviderCredentialsDto.clientId', // modules/management/dto/credentials.dto.ts
   'ProviderCredentialsDto.clientSecret', // modules/management/dto/credentials.dto.ts
   'ProviderCredentialsDto.expiresAt', // modules/management/dto/credentials.dto.ts
+  'ProviderCredentialsDto.fields', // modules/management/dto/credentials.dto.ts
   'ProviderCredentialsDto.password', // modules/management/dto/credentials.dto.ts
   'ProviderCredentialsDto.provider', // modules/management/dto/credentials.dto.ts
   'ProviderCredentialsDto.secretKey', // modules/management/dto/credentials.dto.ts
@@ -3125,6 +3126,7 @@ const MASK_EXEMPT: string[] = [
   'ProviderSchemaDto.documentationUrl', // modules/providers/dto/provider-schema.dto.ts
   'ProviderSchemaDto.fields', // modules/providers/dto/provider-schema.dto.ts
   'ProviderSchemaDto.provider', // modules/providers/dto/provider-schema.dto.ts
+  'ProviderSchemaFieldDto.format', // modules/providers/dto/provider-schema.dto.ts
   'ProviderSchemaFieldDto.hint', // modules/providers/dto/provider-schema.dto.ts
   'ProviderSchemaFieldDto.key', // modules/providers/dto/provider-schema.dto.ts
   'ProviderSchemaFieldDto.label', // modules/providers/dto/provider-schema.dto.ts

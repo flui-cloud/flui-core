@@ -5,6 +5,8 @@ export enum CredentialType {
   ACCESS_KEY_SECRET = 'access_key_secret',
   USER_PASSWORD = 'user_password',
   BEARER_TOKEN = 'bearer_token',
+  /** The fields a provider module asks for, under its own names. */
+  FIELDS = 'fields',
 }
 
 export interface ProviderCredentials {
@@ -28,4 +30,7 @@ export interface ProviderCredentials {
 
   // Bearer Token fields (type: bearer_token)
   bearerToken?: string;
+
+  // The module's own fields (type: fields)
+  fields?: Record<string, string>;
 }

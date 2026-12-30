@@ -6,6 +6,8 @@ import { ServerEntity } from './entities/server.entity';
 import { InfrastructureOperationEntity } from './entities/infrastructure-operations.entity';
 import { InstancesModule } from 'src/modules/instances/instances.moduel';
 import { AccessModule } from 'src/modules/access/access.module';
+import { FirstScriptService } from './services/first-script.service';
+import { NativeSSHConnectionService } from '../../terminal/services/native-ssh-connection.service';
 import { InfrastructureQueueProcessor } from './processors/infrastructure-queue.processor';
 import { BullModule } from '@nestjs/bull';
 import { SharedInfrastructureModule } from '../shared/shared-infrastructure.module';
@@ -34,7 +36,12 @@ import { IamModule } from '../../iam/iam.module';
     }),
   ],
   controllers: [ServersController],
-  providers: [ServersService, InfrastructureQueueProcessor],
+  providers: [
+    ServersService,
+    InfrastructureQueueProcessor,
+    FirstScriptService,
+    NativeSSHConnectionService,
+  ],
   exports: [
     ServersService,
     TypeOrmModule, // Re-export for InfrastructureOperationEntity access

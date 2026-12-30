@@ -68,6 +68,7 @@ export class ProviderSchemasController {
         hint: field.hint ?? '',
         secret: field.secret,
         required: field.required,
+        format: field.format,
       })),
       documentationUrl:
         info.accessKeyDocumentationUrl ?? info.documentationUrl ?? '',

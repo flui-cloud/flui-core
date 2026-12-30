@@ -40,6 +40,7 @@ const NO_CREDENTIALS: ICredentialProvider = {
   getActiveApiToken: noCredentials,
   getActiveAccessKeyPair: noCredentials,
   getActiveBearerToken: noCredentials,
+  getActiveFields: noCredentials,
 };
 
 let catalogue: ProviderDefinitionsService | undefined;

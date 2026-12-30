@@ -89,6 +89,7 @@ export interface ProviderCapabilities {
     | 'access_key_secret'
     | 'bearer_token'
     | 'user_password'
+    | 'fields'
     | 'ssh';
   features: {
     loadBalancers: boolean;
@@ -108,6 +109,10 @@ export interface ProviderCapabilities {
     backend: 'managed-api' | 'host-nftables' | 'none';
     managedEdge: boolean;
     supportsSshAllowlist: boolean;
+    /** The firewall is made inside one private network. */
+    belongsToNetwork?: boolean;
+    /** The servers of one private network are filtered from each other too. */
+    coversPrivateTraffic?: boolean;
   };
   /** VNet topology info — null when privateNetworking is false */
   vnetTopology: VNetTopology | null;

@@ -30,6 +30,7 @@ export class ModuleFirewall implements IFirewallProvider {
       {
         name: config.name,
         location: config.location,
+        network: config.networkId ? unpack(config.networkId) : undefined,
         rules: config.rules.map(toRule),
         labels,
       },

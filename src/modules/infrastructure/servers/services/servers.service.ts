@@ -1,4 +1,7 @@
-import type { ServerDeletionResult } from 'src/modules/providers/interfaces/cloud-provider.interface';
+import type {
+  ICloudProvider,
+  ServerDeletionResult,
+} from 'src/modules/providers/interfaces/cloud-provider.interface';
 import {
   Injectable,
   Logger,
@@ -6,8 +9,10 @@ import {
   BadRequestException,
   ForbiddenException,
   NotImplementedException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { FirstScriptService } from './first-script.service';
 import { Repository } from 'typeorm';
 import { InjectQueue } from '@nestjs/bull';
 import { BackoffOptions, Queue } from 'bull';
@@ -65,6 +70,7 @@ export class ServersService {
     private readonly infraGateway: InfrastructureOperationsGateway,
     private readonly cacheService: CacheService,
     private readonly firewallProviderFactory: FirewallProviderFactory,
+    @Optional() private readonly firstScript?: FirstScriptService,
   ) {}
 
   /**
@@ -545,6 +551,19 @@ export class ServersService {
       }
 
       await this.waitForServerReady(result.serverId, config.provider);
+      const overSsh = providerService.firstScriptOverSsh;
+      if (overSsh && config.user_data) {
+        if (!this.firstScript) {
+          throw new Error(`${config.name} cannot be given its first script`);
+        }
+        await this.firstScript.start({
+          name: config.name,
+          host: await this.addressOf(providerService, result),
+          user: overSsh.user,
+          keyId: config.ssh_keys?.[0],
+          script: config.user_data,
+        });
+      }
 
       // CA installation is now handled by cloud-init during server provisioning
       // No need for post-creation SSH enrollment
@@ -890,6 +909,15 @@ export class ServersService {
     }
 
     return resolved.length ? resolved : undefined;
+  }
+
+  private async addressOf(
+    provider: ICloudProvider,
+    { serverId, ipAddress }: { serverId: string; ipAddress?: string },
+  ): Promise<string | undefined> {
+    if (ipAddress && ipAddress !== 'unknown') return ipAddress;
+    const server = await provider.getServerDetailsAsDto(serverId);
+    return server?.public_ip || server?.private_ip || undefined;
   }
 
   private async waitForServerReady(

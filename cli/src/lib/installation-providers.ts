@@ -6,6 +6,7 @@ export interface CredentialField {
   hint?: string;
   secret: boolean;
   required: boolean;
+  format?: string;
 }
 
 export interface ProviderDefinition {
@@ -79,7 +80,9 @@ export class InstallationProviders {
     const credentials = {
       provider,
       type: definition.credentialFields.type,
-      ...values,
+      ...(definition.credentialFields.type === 'fields'
+        ? { fields: values }
+        : values),
     };
     const validation = await this.api.post<ValidationResult>(
       `/management/providers/${encodeURIComponent(provider)}/validate`,

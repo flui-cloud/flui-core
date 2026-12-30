@@ -404,10 +404,13 @@ export class ClusterNodeScalingService {
       'running',
     );
     run.poweredOff = false;
-    await rereadAddress(provider, run.cluster, node, {
-      clusters: this.clusterRepository,
-      nodes: this.nodeRepository,
-    }).catch((err: Error) =>
+    await rereadAddress(
+      provider,
+      run.cluster,
+      node,
+      { clusters: this.clusterRepository, nodes: this.nodeRepository },
+      this.encryptionService,
+    ).catch((err: Error) =>
       this.logger.warn(
         `The address of ${node.serverName} could not be read again: ${err.message}`,
       ),
@@ -895,6 +898,9 @@ export class ClusterNodeScalingService {
       `RESOLVED=$(ls -1 /dev/disk/by-id/ 2>/dev/null | grep -F -- "${cluster.sharedStorageVolumeId}" | head -1 | xargs -I{} readlink -f /dev/disk/by-id/{}); ` +
       `fi; ` +
       `if [ -z "$RESOLVED" ]; then echo "Could not resolve device for volume ${cluster.sharedStorageVolumeId}"; ls -la /dev/disk/by-id/ 2>&1; exit 1; fi; ` +
+      // Some providers grow a disk without the server noticing until it looks again.
+      `RESCAN="/sys/class/block/$(basename "$RESOLVED")/device/rescan"; ` +
+      `if [ -w "$RESCAN" ]; then echo 1 > "$RESCAN" || true; fi; ` +
       `echo "Resolved to $RESOLVED"; resize2fs "$RESOLVED"`;
     const escapedScript = script.replaceAll('"', String.raw`\"`);
     const manifest = [

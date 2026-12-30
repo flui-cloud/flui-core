@@ -479,6 +479,18 @@ export class ManagementService {
         });
         break;
 
+      case CredentialType.FIELDS:
+        await this.accessService.createCredentialFields({
+          provider: configDto.provider,
+          fields: configDto.credentials.fields ?? {},
+          label: `${providerDef.displayName} credentials`,
+          notes: 'Auto-generated during provider configuration',
+          expiresAt: configDto.credentials.expiresAt
+            ? new Date(configDto.credentials.expiresAt)
+            : undefined,
+        });
+        break;
+
       case CredentialType.USER_PASSWORD:
         if (
           !configDto.credentials.username ||
@@ -555,6 +567,7 @@ export class ManagementService {
           ? new Date(credentials.expiresAt)
           : undefined,
         bearerToken: credentials.bearerToken,
+        fields: credentials.fields,
       });
     } catch (error) {
       return {
