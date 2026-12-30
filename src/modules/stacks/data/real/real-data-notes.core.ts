@@ -379,7 +379,7 @@ function aboutPeople({
     noted.push(
       noteOf(
         'anonymizing_declared',
-        'Flui knows that a step is declared as anonymizing and that its check passes, and nothing more of what is left in the data.',
+        'Flui knows that a step is declared as anonymizing and that its check passes, and nothing more of what is left in the data. The names of the roles of a PostgreSQL are never changed: they come as they are in the original.',
       ),
     );
   }

@@ -258,6 +258,19 @@ describe('logical dumps through rclone crypt', () => {
       );
     });
 
+    it('gives whoever stores a last backup a place for its roles too', async () => {
+      const { service, dest } = make();
+      const writer = await service.dumpWriter({
+        sourceAppId: 'app-1',
+        engineRef: 'L1',
+        destination: dest as never,
+      });
+      expect(writer).toMatchObject({
+        FLUI_REMOTE: 'flui_crypt:b/pre/dumps/app-1/L1/dump.pgdump',
+        FLUI_REMOTE_DATABASE: 'flui_crypt:b/pre/dumps/app-1/L1/database.sql',
+      });
+    });
+
     it("loads into a new install's own database, whose user has to read it", async () => {
       expect((await load('app-2')).FLUI_REMOTE_DATABASE).toBeUndefined();
     });

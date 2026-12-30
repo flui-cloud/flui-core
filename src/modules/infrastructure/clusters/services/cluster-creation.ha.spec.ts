@@ -1,3 +1,4 @@
+import { createClusterTimeoutMs } from '../utils/creation-time-limits.util';
 import { BadRequestException } from '@nestjs/common';
 import { ManagementAddressResolver } from '../../shared/services/management-address.resolver';
 import { ClusterCreationService } from './cluster-creation.service';
@@ -139,7 +140,13 @@ describe('ClusterCreationService.createCluster — across three locations', () =
     expect(queue.add).toHaveBeenCalledWith(
       'create-cluster',
       expect.anything(),
-      expect.anything(),
+      expect.objectContaining({
+        timeout: createClusterTimeoutMs({
+          workers: 0,
+          laterServers: 2,
+          ownServer: false,
+        }),
+      }),
     );
   });
 

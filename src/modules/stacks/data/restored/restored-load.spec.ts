@@ -20,18 +20,28 @@ const TOOLS = {
   psql: String.raw`#!/bin/bash
 SQL=""; FROM=""
 while [ $# -gt 0 ]; do case "$1" in -c) SQL="$2" ;; -f) FROM="$2" ;; esac; shift; done
-if [ "$FROM" = /dev/fd/3 ]; then grep -q gexec /dev/fd/3 || exit 3; SQL=$(cat)
+if [ "$FROM" = /dev/fd/3 ]; then
+  SQL=$(cat /dev/fd/3)
+  case "$SQL" in *'\watch'*) exec sleep 15 ;; esac
+  case "$SQL" in *'\set '*) cat >> "$STAND/given" ;; esac
+  case "$SQL" in *"SELECT count(*) FROM pg_class c"*|*"TEMP TABLE entry"*) echo 0 ;; esac
 elif [ -n "$FROM" ]; then SQL=$(cat "$FROM"); printf '%s\n' "$SQL" | sed -n 's/^\\!//p' | sh; fi
 printf '%s\n' "$SQL" >> "$STAND/asked"
 case "$SQL" in
   *server_version_num*) echo 17 ;;
-  "SELECT 'CREATE DATABASE"*) echo 'CREATE DATABASE own' ;;
+  *is_superuser*) cat "$STAND/superuser" 2> /dev/null || echo on ;;
 esac
 `,
   pg_restore: String.raw`#!/bin/bash
 BREAKS=$(cat "$STAND/breaks" 2> /dev/null)
-if [ "$1" = -l ]; then head -c 4 > /dev/null; [ "$BREAKS" != list ]; exit; fi
-head -c 1000 >> "$STAND/loaded"; echo "$*" >> "$STAND/how"
+for LAST; do :; done
+case "$1" in
+  -l) if [ "$LAST" = -l ]; then head -c 4 > /dev/null; elif [ ! -s "$LAST" ]; then exit 1; fi
+    cat "$STAND/list" 2> /dev/null; [ "$BREAKS" != list ]; exit ;;
+  --file=-) exit ;;
+esac
+case "$*" in *"/head "*) ;; *) head -c 1000 >> "$STAND/loaded" ;; esac
+echo "$*" >> "$STAND/how"
 [ "$BREAKS" != load ]
 `,
   mariadb: String.raw`#!/bin/bash
@@ -107,12 +117,7 @@ function load(
 
 const ran = (name: string) => String.raw`\! touch "$STAND/${name}"`;
 const SQL = gzipSync(`${ran('data')}\nINSERT 1;\n-- Dump completed on x\n`);
-const ROLES = [
-  '-- flui database: own',
-  ran('before'),
-  String.raw`SELECT 'CREATE DATABASE own' \gexec`,
-  ran('after'),
-].join('\n');
+const ROLES = JSON.stringify({ flui: 1, database: { name: ran('before') } });
 
 it('loads a dump, and what recreates its roles, as nothing but SQL', () => {
   const own = load('postgres', { dump: 'PGDMP', roles: ROLES }, { from: OWN });
@@ -121,21 +126,44 @@ it('loads a dump, and what recreates its roles, as nothing but SQL', () => {
   expect(own.read('read')).toBe('dump\nroles\ndump\n');
   expect(own.read('loaded')).toBe('PGDMP');
   expect(own.read('how')).toContain("dbname='own'");
-  expect(own.read('asked')).toMatch(/touch.*before[^]*CREATE DATABASE own\n/);
+  expect(own.read('given')).toContain('touch');
+  expect(own.read('asked')).toMatch(/CREATE ROLE[^]*CREATE DATABASE/);
   expect(own.read('asked')).toContain(`ALTER ROLE "shop" PASSWORD 'new'`);
   const sql = load('mariadb', { dump: SQL }, { from: OF_MARIADB });
   expect(sql.stdout).toContain('FLUI_COPY_DONE=yes');
   expect(sql.read('loaded')).toContain('INSERT 1');
-  for (const name of ['before', 'after', 'data']) {
+  for (const name of ['before', 'data']) {
     expect([own.has(name), sql.has(name)]).toEqual([false, false]);
     expect(own.stdout + sql.stdout).not.toContain('touch');
   }
 });
 
-it('reads no more than the dump when it goes into the declared database', () => {
-  const { status, read } = load('postgres', { dump: 'PGDMP' });
+it('reads no more than the dump when there is nothing beside it', () => {
+  const { status, read } = load(
+    'postgres',
+    { dump: 'PGDMP' },
+    { from: { ...HELD, hasDescription: false } },
+  );
   expect(status).toBe(0);
   expect(read('read')).toBe('dump\ndump\n');
+  expect(read('how')).toContain('--no-owner --no-acl');
+});
+
+it.each([
+  ['with its roles', 'on', false],
+  ['without them when its user may not make them', 'off', true],
+])('loads the declared database %s', (_how, superuser, isLost) => {
+  const { status, stdout, read } = load('postgres', {
+    dump: 'PGDMP',
+    roles: ROLES,
+    superuser,
+  });
+  expect(status).toBe(0);
+  expect(read('read')).toBe('dump\nroles\ndump\n');
+  expect(read('how').includes('--no-owner')).toBe(isLost);
+  expect(stdout.includes('FLUI_COPY_ROLES=lost')).toBe(isLost);
+  expect(read('given').includes('touch')).toBe(!isLost);
+  expect(read('asked')).not.toContain('CREATE DATABASE');
 });
 
 it('does not take a database of its own when nothing recreates its roles', () => {
@@ -149,8 +177,10 @@ it('does not take a database of its own when nothing recreates its roles', () =>
 });
 
 it.each<['postgres' | 'mariadb', DumpFacts, number, boolean]>([
+  ['postgres', HELD, 1, false],
   ['postgres', OWN, 2, false],
-  ['postgres', HELD, 2, true],
+  ['postgres', HELD, 2, false],
+  ['postgres', HELD, 3, true],
   ['mariadb', OF_MARIADB, 1, false],
   ['mariadb', OF_MARIADB, 2, true],
 ])(
@@ -171,7 +201,7 @@ it.each<['postgres' | 'mariadb', DumpFacts, number, boolean]>([
 
 it.each<['postgres' | 'mariadb', DumpFacts, string, number, string]>([
   ['postgres', HELD, 'list', 1, 'FLUI_COPY_REFUSED=damaged'],
-  ['postgres', HELD, 'load', 2, ''],
+  ['postgres', HELD, 'load', 3, ''],
   ['postgres', OWN, 'load', 3, ''],
   ['mariadb', OF_MARIADB, 'load', 2, ''],
 ])(

@@ -3,6 +3,7 @@ import {
   MARIADB_CREDENTIALS,
   POSTGRES_CREDENTIALS,
 } from '../../backups/services/logical-dump.util';
+import { ONLY_ITS_OWN } from '../../backups/services/logical-dump-description.util';
 import type { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationSourceType } from '../../applications/enums/application-source-type.enum';
 import {
@@ -81,9 +82,24 @@ const PSQL =
 const mariadb = (flags = ''): string =>
   `"$CLIENT" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" ${flags}"$DB"`;
 
-const connect = (family: DumpFamily): string[] =>
+/**
+ * A database may give its users little time, or have them only read, and a step
+ * is none of them. An older server refuses a limit it does not know.
+ */
+const WITHOUT_LIMITS = [
+  'export PGOPTIONS="-c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c idle_in_transaction_session_timeout=0"',
+  `LIMITS=$(PGOPTIONS="$PGOPTIONS ${ONLY_ITS_OWN}" ${PSQL} -tA -c "SELECT string_agg(' -c ' || name || '=0', '') FROM pg_settings WHERE name IN ('transaction_timeout', 'idle_session_timeout')")`,
+  'PGOPTIONS="$PGOPTIONS$LIMITS"',
+];
+
+export const connect = (family: DumpFamily): string[] =>
   family.name === 'postgres'
-    ? ['set -eu', POSTGRES_CREDENTIALS, 'export PGDATABASE="$D"']
+    ? [
+        'set -eu',
+        POSTGRES_CREDENTIALS,
+        'export PGDATABASE="$D"',
+        ...WITHOUT_LIMITS,
+      ]
     : [
         'set -eu',
         MARIADB_CREDENTIALS,

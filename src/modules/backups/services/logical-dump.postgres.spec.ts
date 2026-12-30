@@ -18,6 +18,7 @@ const RCLONE = `#!/bin/sh
 case "$1" in
   rcat) cat > "/tmp/store/$(basename "$2")" ;;
   cat) cat "/tmp/store/$(basename "$2")" ;;
+  lsf) basename "$2" ;;
   size) echo '{"count":1,"bytes":4}' ;;
 esac
 `;
@@ -64,7 +65,7 @@ const job = (script: string, more: string[] = []) =>
 const WITH_DATABASE = ['FLUI_REMOTE_DATABASE=flui:b/database.sql'];
 const dump = () => job(dumpScript(DumpFamily.POSTGRES), WITH_DATABASE);
 /** Both sides of a load, in the one container there is. */
-const load = () =>
+const load = (declared = 'postgres') =>
   job(
     `rm -rf /pipe /ended; mkdir /pipe /ended
 PATH="/tmp:$PATH" sh -c "$FETCH" & F=$!
@@ -72,7 +73,9 @@ bash -c "$LOAD"; L=$?
 wait $F && exit $L`,
     [
       ...WITH_DATABASE,
-      `FETCH=${fetchScript(loadFetches(DumpFamily.POSTGRES, true))}`,
+      `POSTGRES_DB=${declared}`,
+      // Not where the other tests of the container keep theirs, as another user.
+      `FETCH=${fetchScript(loadFetches(DumpFamily.POSTGRES, true)).replaceAll('/tmp/said', '/pipe/said')}`,
       `LOAD=${loadScript(DumpFamily.POSTGRES, true)}`,
     ],
   );
@@ -192,7 +195,7 @@ ifPostgres('a dump and its database on a real PostgreSQL', () => {
     expect(stored('database.sql')).toContain(String.raw`\! touch`);
     const loaded = load();
     expect(loaded.status).not.toBe(0);
-    expect(loaded.stderr).toMatch(/syntax error/);
+    expect(loaded.stderr).toMatch(/invalid input syntax for type json/);
     expect(inside(['ls', '/tmp/store/ran-here']).status).not.toBe(0);
   });
 
@@ -214,9 +217,12 @@ ifPostgres('a dump and its database on a real PostgreSQL', () => {
     sql('ALTER DATABASE zitadel SET default_transaction_read_only = on');
     expect(dump().status).toBe(0);
     sql('DROP DATABASE zitadel WITH (FORCE)');
-    const loaded = load();
-    expect(loaded.stderr).toBe('');
-    expect(loaded.status).toBe(0);
+    // The second time it is there already, and may be the one it signs in to.
+    for (const declared of ['postgres', 'zitadel']) {
+      const loaded = load(declared);
+      expect(loaded.stderr).toBe('');
+      expect(loaded.status).toBe(0);
+    }
   });
 
   it.each([

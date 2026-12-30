@@ -12,6 +12,14 @@ export const tellableLog = (logs: string): string =>
     .map((line) => line.slice(0, 300))
     .join(' | ');
 
+/** The whole line: what a row holds is quoted in others. */
+const NO_ROLE =
+  /^pg_restore: error: could not execute query: ERROR: {2}role "(.+)" does not exist$/m;
+
+/** Somebody the dump names, who is not in the server it was loaded into. */
+export const missingRole = (logs: string): string | null =>
+  NO_ROLE.exec(logs)?.[1] ?? null;
+
 const DAMAGED =
   'This backup is damaged or incomplete, so it cannot be restored. Choose another one';
 const UNREAD =
@@ -93,6 +101,10 @@ export function whyNotLoaded(logs: string, fetched = ''): string | null {
   const missing = /extension "([^"]+)" is not available/.exec(logs)?.[1];
   if (missing) {
     return `The database uses the extension ${missing}, which the image of the new one does not have`;
+  }
+  const role = missingRole(logs);
+  if (role) {
+    return `The backup needs the role "${role}", which the new database does not have`;
   }
   return null;
 }

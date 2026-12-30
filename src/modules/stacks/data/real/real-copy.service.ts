@@ -31,6 +31,7 @@ import {
   copyEnv,
   copyFiles,
   factsIn,
+  toldOfRoles,
   whyNotCopied,
 } from './copy-scripts.core';
 import { saidIn } from './engines/engine-copy';
@@ -246,7 +247,12 @@ export class RealCopyService {
     }
     const facts = factsIn(log);
     return facts
-      ? `Database "${tellable(facts.database, secrets)}": ${facts.tables} tables, ${sizeLabel(facts.bytes)}.`
+      ? [
+          `Database "${tellable(facts.database, secrets)}": ${facts.tables} tables, ${sizeLabel(facts.bytes)}.`,
+          tellable(toldOfRoles(log), secrets),
+        ]
+          .filter(Boolean)
+          .join(' ')
       : '';
   }
 

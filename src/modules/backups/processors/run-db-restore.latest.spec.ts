@@ -89,7 +89,11 @@ function run(s: Scenario) {
     }),
     ...(s.loadedTables === undefined
       ? {}
-      : { loadIntoRestored: jest.fn().mockResolvedValue(s.loadedTables) }),
+      : {
+          loadIntoRestored: jest
+            .fn()
+            .mockResolvedValue({ tables: s.loadedTables }),
+        }),
   };
   let looks = s.installLooks ?? 0;
   const install = {

@@ -18,41 +18,14 @@ import {
 } from '../utils/join-details.util';
 import { joinTokensOf } from '../utils/join-tokens.util';
 import {
-  BYOS_INSTALL_LOG,
-  BYOS_INSTALL_STOPPED,
-} from '../utils/byos-install.util';
+  installStateScript,
+  platformInstallState,
+} from '../utils/node-install.util';
+import { PLATFORM_INSTALL_LIMIT_MS } from '../utils/creation-time-limits.util';
 
 const HAND_OVER_ATTEMPTS = 30;
 const HAND_OVER_INTERVAL_MS = 10_000;
-const PLATFORM_INSTALL_TIMEOUT_MS = 20 * 60_000;
 const PLATFORM_INSTALL_POLL_MS = 15_000;
-
-const INSTALLED =
-  'if test -f /var/log/flui-bootstrap-complete; then echo platform-installed';
-const STILL_INSTALLING = 'else echo platform-installing; fi';
-
-// cloud-init done or in error with no marker: the boot script ended before the end.
-const PLATFORM_INSTALL_STATE = [
-  INSTALLED,
-  "elif cloud-init status 2>/dev/null | grep -q -E 'status: (done|error)'; then echo platform-stopped",
-  STILL_INSTALLING,
-].join('; ');
-
-// On a server of the person's own, cloud-init is the provider's and ended long
-// before Flui arrived: only the install log Flui writes says it stopped.
-const OWN_SERVER_INSTALL_STATE = [
-  INSTALLED,
-  `elif grep -qF '${BYOS_INSTALL_STOPPED}' ${BYOS_INSTALL_LOG} 2>/dev/null; then echo platform-stopped`,
-  STILL_INSTALLING,
-].join('; ');
-
-function platformInstallState(
-  out: string | undefined,
-): 'installed' | 'stopped' | 'installing' {
-  if (out?.includes('platform-installed')) return 'installed';
-  if (out?.includes('platform-stopped')) return 'stopped';
-  return 'installing';
-}
 
 export interface HaPurchase {
   zone: string;
@@ -202,7 +175,7 @@ export class HaServerJoinService {
     });
     const state = await this.waitForPlatformInstalled(
       cluster,
-      PLATFORM_INSTALL_TIMEOUT_MS,
+      PLATFORM_INSTALL_LIMIT_MS,
       stop,
       readLog,
     );
@@ -299,9 +272,16 @@ export class HaServerJoinService {
     for (const node of waiting) {
       await stop();
       try {
-        await this.handOverJoinDetails(cluster, node, details);
+        const sayWhereToJoin = () =>
+          this.handOverJoinDetails(cluster, node, details);
+        await sayWhereToJoin();
         joined.push(
-          await this.orchestration.awaitServerJoin(cluster, node, operationId),
+          await this.orchestration.awaitServerJoin(
+            cluster,
+            node,
+            operationId,
+            sayWhereToJoin,
+          ),
         );
       } catch (err) {
         failed.push({
@@ -322,7 +302,7 @@ export class HaServerJoinService {
    */
   async waitForPlatformInstalled(
     cluster: ClusterEntity,
-    timeoutMs = PLATFORM_INSTALL_TIMEOUT_MS,
+    timeoutMs = PLATFORM_INSTALL_LIMIT_MS,
     stop: StopCheck = keepGoing,
     readLog: () => Promise<void> = async () => undefined,
   ): Promise<'installed' | 'stopped' | 'timeout'> {
@@ -343,9 +323,7 @@ export class HaServerJoinService {
         const out = await this.orchestration.execOnNode(
           host,
           access,
-          cluster.provider === 'byos'
-            ? OWN_SERVER_INSTALL_STATE
-            : PLATFORM_INSTALL_STATE,
+          installStateScript(cluster.provider === 'byos'),
           15000,
         );
         const state = platformInstallState(out);

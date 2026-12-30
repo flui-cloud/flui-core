@@ -27,6 +27,7 @@ export function runPiped(
       .replaceAll('/ended', join(dir, 'ended'))
       .replaceAll('sleep 1\n', 'sleep 0.05\n')
       .replaceAll('sleep 1;', 'sleep 0.05;')
+      .replaceAll('sleep 2\n', 'sleep 0.1\n')
       .replaceAll('sleep 3\n', 'sleep 0.8\n')
       // The sed of a Mac does not read this expression the way the image's does.
       .replace(/sed '1\{[^']+'/, 'cat');

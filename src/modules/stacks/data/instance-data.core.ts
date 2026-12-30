@@ -84,6 +84,10 @@ export function closeRun(run: DataRun): void {
   run.closed = true;
 }
 
+/** Flui's own, and nothing a person has to read. */
+const isAside = ({ kind }: DataRun): boolean =>
+  kind === 'look' || kind === 'settings';
+
 const isStep = ({ kind }: DataRun): boolean =>
   kind === 'step' || kind === 'verify';
 
@@ -143,10 +147,7 @@ function failures(runs: DataRun[]): DataRun[] {
   }
   return [...last.values()].filter(
     (r) =>
-      r.state === 'failed' &&
-      !r.optional &&
-      r.kind !== 'save' &&
-      r.kind !== 'look',
+      r.state === 'failed' && !r.optional && r.kind !== 'save' && !isAside(r),
   );
 }
 
@@ -285,7 +286,7 @@ export function dataView(
 ): InstanceDataView {
   return {
     steps: (data?.runs ?? [])
-      .filter((r) => r.kind !== 'look')
+      .filter((r) => !isAside(r))
       .map((r) => ({
         component: r.label,
         name: r.step,

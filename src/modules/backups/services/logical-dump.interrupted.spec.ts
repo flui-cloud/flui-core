@@ -247,12 +247,12 @@ describe('a dump that was loaded just before Flui stopped', () => {
   };
 
   it('is known by the job that loaded it, with its tables', async () => {
-    expect(await left({})).toEqual({ tables: 3 });
+    expect(await left({})).toEqual({ tables: 3, left: null });
     expect(
       await left({}, async () => {
         throw new Error('gone');
       }),
-    ).toEqual({ tables: null });
+    ).toEqual({ tables: null, left: null });
   });
 
   it.each([

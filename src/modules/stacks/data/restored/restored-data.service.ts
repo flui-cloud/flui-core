@@ -21,7 +21,8 @@ import { InstanceJobsService, statusOf } from '../instance-jobs.service';
 import { AskingPersonService } from '../real/asking-person.service';
 import { assertSpaceOf, removeCopy } from '../real/copy-traces';
 import { saidIn } from '../real/engines/engine-copy';
-import { jobName } from '../step-job.core';
+import { toldOfRoles } from '../real/copy-scripts.core';
+import { jobName, tellable } from '../step-job.core';
 import { engineOf, familyOf } from '../step-scripts.core';
 import {
   type BringBackup,
@@ -139,11 +140,13 @@ export class RestoredDataService {
   }
 
   /**
-   * Call it until it answers `done`. The first call starts the job, the others
+   * Call it until it answers what there is to tell. The first call starts the job, the others
    * look at it; the way in and the keys of the backups go when it ends, however
    * it does. Throws, every time it is asked, why nothing was loaded.
    */
-  async bring(ask: BringBackup): Promise<'going' | 'done'> {
+  async bring(
+    ask: BringBackup,
+  ): Promise<'going' | { told: string; later: boolean }> {
     const { kubeconfig, run, to } = ask;
     const state = await this.jobs.stateOf(
       kubeconfig,
@@ -171,7 +174,12 @@ export class RestoredDataService {
     const fetched = await logOf('fetch');
     await this.shut(ask);
     if (state.is === 'done') {
-      if (saidIn(state.raw, 'DONE') === 'yes') return 'done';
+      if (saidIn(state.raw, 'DONE') === 'yes') {
+        return {
+          told: tellable(toldOfRoles(state.raw), [to.into.password]),
+          later: !!saidIn(state.raw, 'LATER'),
+        };
+      }
       throw new CannotGoOnError(
         'The backup was loaded, and what the load said of itself could not be read, so it is not known whether all of it is there and it was not kept. Ask again.',
         to.app.componentName ?? to.app.name,

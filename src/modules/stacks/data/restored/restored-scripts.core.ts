@@ -1,4 +1,3 @@
-import { MAKE_DATABASE } from '../../../backups/services/logical-dump-postgres.util';
 import {
   Fetch,
   LOAD_ENDS,
@@ -14,12 +13,17 @@ import { refusalFrom } from '../../../backups/services/mariadb-restore-refusal.u
 import type { DumpFamily } from '../../../backups/services/logical-dump.util';
 import {
   CopyJob,
+  FREE_OF_SETTINGS,
+  OF_ITS_OWN,
+  OPERATOR_USER,
   copyEnv,
   copyFiles,
+  rolesTaken,
+  settled,
   whyNotCopied,
   whyRefused,
-  withoutItsServers,
 } from '../real/copy-scripts.core';
+import { COPIED_ROLES } from '../real/copied-roles.core';
 import { FILES, StepFiles } from '../step-scripts.core';
 
 /** Goes with the job: the data of a backup is on no volume that outlives it. */
@@ -44,14 +48,16 @@ const ROOM =
  * nothing keeps from growing. A backup that does not say how much it holds is
  * measured as it comes in, and stopped before it takes what others there need.
  */
-const stopsWhenFull = (size: string): string[] => [
+const stopsWhenFull = (size: string, atLast = ':'): string[] => [
   'LOADER=$(mktemp)',
   `is_full() { SIZE=$(${size}) && [ "$SIZE" -gt "$FLUI_MOST_BYTES" ]; }`,
   'grown() {',
   '  while sleep 1; do',
   '    if is_full; then',
   '      echo "FLUI_COPY_REFUSED=room"',
-  '      kill -KILL "$(cat "$LOADER")"',
+  '      : > "$LOADER.full"',
+  // One of them by now, or one for each owner.
+  '      kill -KILL $(cat "$LOADER") 2> /dev/null || true',
   '      return',
   '    fi',
   '  done',
@@ -60,7 +66,7 @@ const stopsWhenFull = (size: string): string[] => [
   `  if ! ${size} > /dev/null; then refuse unmeasured; fi`,
   '  grown &',
   '  GROWN=$!',
-  `  trap 'kill "$GROWN" 2> /dev/null || true; ${LOAD_ENDS}' EXIT`,
+  `  trap 'kill "$GROWN" 2> /dev/null || true; ${LOAD_ENDS}; ${atLast}' EXIT`,
   'fi',
 ];
 /** One that came in faster than anybody looked. */
@@ -71,9 +77,6 @@ const asLoader = (command: string): string =>
 const VERSION =
   'if [ -n "$FLUI_FROM_MAJOR" ] && [ "$TO_MAJOR" -lt "$FLUI_FROM_MAJOR" ]; then refuse "version $FLUI_FROM_MAJOR $TO_MAJOR"; fi';
 
-/** What the roles are checked against stays in the backup. */
-const WITHOUT_PASSWORDS = `sed -E "/^DO /s/ PASSWORD '(SCRAM-SHA-256|md5)[^']*'//"`;
-
 /** The contents are read first: what must not go in, or cannot, is refused before anything does. */
 const postgresFetches = (hasDescription: boolean): Fetch[] => [
   { from: 'FLUI_REMOTE', start: true },
@@ -81,46 +84,62 @@ const postgresFetches = (hasDescription: boolean): Fetch[] => [
   { from: 'FLUI_REMOTE' },
 ];
 
-const ownDatabaseIn = ({ pipe, whole }: PipeRead): string[] => [
+/** What the database it goes into has to have before it does. */
+const describedIn = ({ pipe, whole }: PipeRead, { ha }: CopyJob): string[] => [
+  'if [ "$FLUI_FROM_DB" != "$FLUI_FROM_DECLARED" ]; then',
   '  if [ "$FLUI_FROM_DB" != "${FLUI_OWN_DATABASE:-}" ] || [ "$FLUI_FROM_USER" != "$FLUI_TO_USER" ]; then refuse "database $FLUI_FROM_DB"; fi',
-  `  DESCRIPTION=$(${WITHOUT_PASSWORDS} < ${pipe})`,
-  `  ${whole}`,
-  '  if printf "%s" "$DESCRIPTION" | grep -qE "SCRAM-SHA-256|md5[0-9a-f]{32}"; then refuse passwords; fi',
-  '  make_database tell "$FLUI_TO_DB"',
-  `  tell "$FLUI_TO_DB" -f ${FILES}/to.role > /dev/null`,
+  'fi',
+  `DESCRIPTION=$(cat ${pipe})`,
+  whole,
+  'if [ "$FLUI_FROM_DB" != "$FLUI_FROM_DECLARED" ]; then',
+  '  if ! without_passwords; then refuse passwords; fi',
   '  INTO="$FLUI_FROM_DB"',
-  '  KEEP=""',
+  ...OF_ITS_OWN,
+  'elif [ "$MAY_ALL" != on ]; then ROLES=lost',
+  'else',
+  ...rolesTaken(`take_roles "$FLUI_FROM_USER"${ha ? ` ${OPERATOR_USER}` : ''}`),
+  'fi',
 ];
 
 const postgresDumpIn = (job: CopyJob, hasDescription: boolean) => [
   `export PGPASSWORD="$(cat ${FILES}/to.password)" PGCONNECT_TIMEOUT=10 PGAPPNAME=flui-copy`,
-  `tell() { PGDATABASE="$1" psql -h "$FLUI_TO_HOST" -p "$FLUI_TO_PORT" -U "$FLUI_TO_USER" ${PSQL_FLAGS} "\${@:2}"; }`,
-  ...waitFor('tell "$FLUI_TO_DB" -c "SELECT 1"'),
+  `export PGOPTIONS="${FREE_OF_SETTINGS}"`,
+  'AS="$FLUI_TO_USER"',
+  `tell() { still_alone || return 1; PGAPPNAME="\${ALONE:-flui-copy}" PGDATABASE="$1" psql -h "$FLUI_TO_HOST" -p "$FLUI_TO_PORT" -U "$AS" ${PSQL_FLAGS} "\${@:2}"; }`,
+  ...waitFor('reach "$FLUI_FROM_USER"'),
+  `trap '${LOAD_ENDS}; named_at_last' EXIT`,
+  'named_again',
+  // What the server writes down of what failed is collected, and has a row in it.
+  `MAY_ALL=$(tell "$FLUI_TO_DB" -c "SELECT current_setting('is_superuser')")`,
+  'if [ "$MAY_ALL" = on ]; then PGOPTIONS="$PGOPTIONS -c log_min_messages=panic -c log_min_error_statement=panic"; fi',
   ROOM,
   `TO_MAJOR=$(tell "$FLUI_TO_DB" -c "SELECT current_setting('server_version_num')::int / 10000")`,
   VERSION,
   `LIST=$(pg_restore -l < ${pipeRead(1).pipe}) || { ${pipeRead(1).broke}; refuse damaged; }`,
-  String.raw`if printf '%s\n' "$LIST" | grep -q ' USER MAPPING '; then refuse logins; fi`,
+  pipeRead(2).comes,
+  String.raw`if printf '%s\n' "$LIST" | grep -qE '^[0-9]+; [0-9]+ [0-9]+ USER MAPPING '; then refuse logins; fi`,
   String.raw`NEEDS=$(printf '%s\n' "$LIST" | sed -nE 's/^[0-9]+; [0-9]+ [0-9]+ EXTENSION - ([^ ]+).*/\1/p' | sed "s/.*/'&'/" | paste -sd, -)`,
   `MISSING=$(tell "$FLUI_TO_DB" -c "SELECT string_agg(x, ', ') FROM unnest(ARRAY[$NEEDS]::text[]) x WHERE x NOT IN (SELECT name FROM pg_available_extensions)")`,
   'if [ -n "$MISSING" ]; then refuse "extension $MISSING"; fi',
   'INTO="$FLUI_TO_DB"',
-  'KEEP="--no-owner --no-acl"',
-  'if [ "$FLUI_FROM_DB" != "$FLUI_FROM_DECLARED" ]; then',
+  'KEEP="--no-owner --no-acl"; ROLES=""',
   ...(hasDescription
-    ? ownDatabaseIn(pipeRead(2))
-    : ['  refuse "database $FLUI_FROM_DB"']),
-  'fi',
+    ? describedIn(pipeRead(2), job)
+    : [
+        'if [ "$FLUI_FROM_DB" != "$FLUI_FROM_DECLARED" ]; then refuse "database $FLUI_FROM_DB"; fi',
+        'if [ "$MAY_ALL" = on ] && ! goes_by "$FLUI_FROM_USER"; then refuse "roles make"; fi',
+      ]),
   String.raw`NAME=$(printf '%s' "$INTO" | sed "s/[\\\\']/\\\\&/g")`,
-  'export PGOPTIONS="-c default_transaction_read_only=off"',
   ...stopsWhenFull(
     'tell "$INTO" -c "SELECT pg_database_size(current_database())" 2> /dev/null',
+    'named_at_last',
   ),
-  `{ (${asLoader(`pg_restore -h "$FLUI_TO_HOST" -p "$FLUI_TO_PORT" -U "$FLUI_TO_USER" -d "dbname='$NAME'" --clean --if-exists --single-transaction --exit-on-error --no-publications --no-subscriptions $KEEP`)}) || { ${pipeRead(hasDescription ? 3 : 2).broke}; exit 1; }; cat > /dev/null; } < ${pipeRead(hasDescription ? 3 : 2).pipe}`,
+  `if [ "$ROLES" = taken ]; then { load_there || { ${pipeRead(hasDescription ? 3 : 2).broke}; say_why_not; exit 1; }; cat > /dev/null; } < ${pipeRead(hasDescription ? 3 : 2).pipe}; else`,
+  `{ (${asLoader(`pg_restore -h "$FLUI_TO_HOST" -p "$FLUI_TO_PORT" -U "$AS" -d "dbname='$NAME'" --clean --if-exists --single-transaction --exit-on-error --no-publications --no-subscriptions $KEEP`)}) || { ${pipeRead(hasDescription ? 3 : 2).broke}; exit 1; }; cat > /dev/null; } < ${pipeRead(hasDescription ? 3 : 2).pipe}`,
+  'fi',
   AT_THE_END,
   pipeRead(hasDescription ? 3 : 2).whole,
-  withoutItsServers(job),
-  'tell "$INTO" -c "ANALYZE" > /dev/null',
+  ...settled(job),
 ];
 
 const MARIADB_DUMP_IN = [
@@ -157,17 +176,10 @@ export interface DumpFacts {
   hasDescription?: boolean;
 }
 
-/** Whether what is beside a dump is needed: it is in a database the application made by itself. */
-const readsDescription = (
-  family: DumpFamily,
-  { declared, database, hasDescription }: DumpFacts,
-): boolean =>
-  family.name === 'postgres' && hasDescription && database !== declared;
-
 /** What `dumpFiles` reads, in its order. */
 export const dumpFetches = (family: DumpFamily, from: DumpFacts): Fetch[] =>
   family.name === 'postgres'
-    ? postgresFetches(readsDescription(family, from))
+    ? postgresFetches(!!from.hasDescription)
     : MARIADB_FETCHES;
 
 export function dumpFiles(
@@ -178,7 +190,7 @@ export function dumpFiles(
   const files = copyFiles(family, job);
   const lines =
     family.name === 'postgres'
-      ? postgresDumpIn(job, readsDescription(family, from))
+      ? postgresDumpIn(job, !!from.hasDescription)
       : MARIADB_DUMP_IN;
   return {
     ...files,
@@ -186,7 +198,7 @@ export function dumpFiles(
       'set -euo pipefail',
       REFUSE,
       readingPipes('refuse unread'),
-      ...(family.name === 'postgres' ? [MAKE_DATABASE] : []),
+      ...(family.name === 'postgres' ? [COPIED_ROLES] : []),
       ...lines,
       'echo FLUI_COPY_DONE=yes',
     ].join('\n'),

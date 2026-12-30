@@ -67,12 +67,9 @@ import {
   LIVE_CONTROL_ORDER,
   liveControlWhere,
 } from '../utils/live-control-cluster.util';
+import { createClusterTimeoutMs } from '../utils/creation-time-limits.util';
 
 /** What a cluster across three locations changes in its creation; nothing for a standard one. */
-// Bull does not stop a job past its timeout, it runs a second one beside it;
-// every creation also waits up to twenty minutes for the install to end.
-const CREATE_JOB_TIMEOUT_MS = 3_600_000;
-
 function haCreationFacts(plan: HaCreationPlan | null) {
   if (!plan) {
     return {
@@ -80,7 +77,6 @@ function haCreationFacts(plan: HaCreationPlan | null) {
       clusterMetadata: {},
       operationMetadata: {},
       serverZones: [] as string[],
-      jobTimeoutMs: CREATE_JOB_TIMEOUT_MS,
     };
   }
   return {
@@ -88,7 +84,6 @@ function haCreationFacts(plan: HaCreationPlan | null) {
     clusterMetadata: { highAvailability: 'three-locations' },
     operationMetadata: { haPlan: plan },
     serverZones: plan.servers.map((s) => s.zone),
-    jobTimeoutMs: CREATE_JOB_TIMEOUT_MS,
   };
 }
 
@@ -368,7 +363,11 @@ export class ClusterCreationService {
         type: 'exponential',
         delay: 2000,
       },
-      timeout: ha.jobTimeoutMs,
+      timeout: createClusterTimeoutMs({
+        workers: workerCount ?? 0,
+        laterServers: ha.serverZones.length,
+        ownServer: dto.provider === CloudProvider.BYOS,
+      }),
     });
 
     this.logger.log(

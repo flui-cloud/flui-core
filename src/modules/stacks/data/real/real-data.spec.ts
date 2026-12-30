@@ -149,6 +149,30 @@ describe('data of the original in a new instance', () => {
     ]);
   });
 
+  it('has what the original sets for its roles only after the last step ran', async () => {
+    await world(ANONYMIZE + MIGRATE);
+    w.cluster.said.log = 'FLUI_COPY_LATER=yes';
+    expect(await w.drive()).toBe(S.READY);
+    const sets = did().filter((d) => d.startsWith('settings'));
+    expect(sets).toHaveLength(2);
+    const first = did().indexOf(sets[0]);
+    expect(first).toBeGreaterThan(did().indexOf('step npm run migrate'));
+    for (const release of codeReleased()) {
+      expect(did().indexOf(release)).toBeGreaterThan(first);
+    }
+    expect(data().real?.later).toEqual([]);
+  });
+
+  it('is not ready when what the original sets for its roles could not be set', async () => {
+    await world();
+    w.cluster.said.log = 'FLUI_COPY_LATER=yes';
+    w.cluster.fails.set('kept_later()', { exitCode: 1 });
+    expect(await w.drive()).toBe(S.FAILED);
+    expect(w.instance.lastError).toContain('could not be set on the copy');
+    expect(codeReleased()).toEqual([]);
+    nothingLeft();
+  });
+
   it('is given up within a minute when the server of the original is gone without a word', async () => {
     await world();
     await w.drive();
@@ -230,6 +254,16 @@ describe('data of the original in a new instance', () => {
   const LEAK = 'DETAIL: Key (email)=(ada@example.org) already exists.';
   const steps = async (user: never = USER as never) =>
     (await w.service.get(user, w.instance.projectId, INSTANCE)).data.steps;
+
+  it('says who has to be given a password again', async () => {
+    await world();
+    w.cluster.said.log = 'FLUI_COPY_NO_PASSWORD="app"';
+    expect(await w.drive()).toBe(S.READY);
+    const told = (await steps()).map((s) => s.log).join('\n');
+    expect(told).toMatch(
+      /^Database ".*MB\. Passwords are not copied: set one for "app" before/m,
+    );
+  });
 
   it.each([
     ['the step', 'UPDATE users', 'The step "anonymize" failed.'],

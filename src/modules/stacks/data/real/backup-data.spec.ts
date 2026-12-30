@@ -220,6 +220,15 @@ describe('an instance with the data of a backup', () => {
     );
   });
 
+  it('says who has to be given a password again', async () => {
+    await world();
+    w.cluster.said.log = 'FLUI_COPY_NO_PASSWORD="app"';
+    expect(await w.drive()).toBe(S.READY);
+    expect(data().runs.find((r) => r.kind === 'copy').log).toMatch(
+      /^From the backup taken on .* UTC\. Passwords are not copied: set one for "app"/,
+    );
+  });
+
   it('waits while another copy reads the same original', async () => {
     await world();
     w.busy.sources = true;

@@ -73,6 +73,14 @@ describe('what the client of MariaDB says of a statement that failed', () => {
   ])('still says what a person can act on: %s', (error) => {
     expect(whyNotLoaded(said(error).stderr)).toMatch(/no room/);
   });
+
+  it('names a role that is not there, and not one that a row speaks of', () => {
+    const stops = 'pg_restore: error: could not execute query: ERROR:  ';
+    const why = whyNotLoaded(`x\n${stops}role "reader" does not exist\ny`);
+    expect(why).toContain('needs the role "reader"');
+    const row = `CONTEXT:  COPY t, line 1: "${stops}role "ada" does not exist"`;
+    expect(whyNotLoaded(row)).toBeNull();
+  });
 });
 
 describe('the load of a dump', () => {

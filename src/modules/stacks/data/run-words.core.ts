@@ -11,6 +11,7 @@ export const said = (
   if (kind === 'save') return savingWords(data);
   if (kind === 'restore') return 'the saved data to be put back';
   if (kind === 'copy') return `the data of "${label}" to be copied`;
+  if (kind === 'settings') return `the settings of "${label}" to be set`;
   return `the step "${step}" of "${label}"`;
 };
 

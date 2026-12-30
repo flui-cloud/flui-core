@@ -89,6 +89,44 @@ it('never says in a script what a value is, nor speaks to the database where the
   expect(storeScript()).not.toMatch(/psql|pg_dump|mariadb|FLUI_DB_/);
 });
 
+it('stores what recreates the roles beside the dump, only when there is any', () => {
+  const stored = (made: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'store-'));
+    const put = (name: string, text: string) =>
+      writeFileSync(join(dir, name), text, { mode: 0o755 });
+    put('dump', 'PGDMP');
+    // That of a Mac puts spaces before it.
+    put('wc', '#!/bin/sh\necho 5\n');
+    put(
+      'rclone',
+      `#!/bin/sh\nif [ "$1" = size ]; then echo '{"bytes":5}'; else echo "$2 $3" >> ${dir}/kept; fi\n`,
+    );
+    const { status } = spawnSync(
+      'sh',
+      [
+        '-c',
+        `cd ${dir}; ${made}\n${storeScript().replaceAll('/scratch', dir)}`,
+      ],
+      {
+        env: {
+          PATH: `${dir}:/usr/bin:/bin`,
+          FLUI_MOST_BYTES: '9',
+          FLUI_REMOTE: 'dump-there',
+          FLUI_REMOTE_DATABASE: 'roles-there',
+        },
+      },
+    );
+    const kept = readFileSync(join(dir, 'kept'), 'utf8');
+    return { status, kept: kept.replaceAll(`${dir}/`, '') };
+  };
+  expect(stored('')).toEqual({ status: 0, kept: 'dump dump-there\n' });
+  expect(stored('echo x > roles')).toEqual({
+    status: 0,
+    kept: 'dump dump-there\nroles roles-there\n',
+  });
+  expect(stored('ln -s /etc/passwd roles').status).toBe(4);
+});
+
 it('says that the reading was stopped, not that something did not start', () => {
   const ended = 'It did not start in time (PodInitializing).';
   expect(whyNotStored('', '', ended).reason).toBe(
@@ -102,6 +140,7 @@ it.each<[string, string, RegExp, boolean]>([
   ['FLUI_COPY_REFUSED=damaged', '', /did not give all/, false],
   ['FLUI_COPY_REFUSED=anything else <b>', '', /could not be read/, false],
   ['', 'FLUI_COPY_REFUSED=stored', /did not keep all/, false],
+  ['FLUI_COPY_REFUSED=roles', '', /may not read who they are/, true],
   ['aborting because of server version mismatch', '', /newer than/, true],
   ['password authentication failed for user', '', /refused the password/, true],
   ['connection to server at "db" failed', '', /did not answer/, false],

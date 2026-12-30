@@ -19,6 +19,7 @@ import { DataRun, databaseCalled, withRun } from './instance-data.core';
 import { InstanceJobsService, type JobState } from './instance-jobs.service';
 import { saidIn } from './real/engines/engine-copy';
 import { copiesVolumes } from './real/engines/engines.core';
+import { settingsFiles } from './real/later-settings.core';
 import { RealCopyService } from './real/real-copy.service';
 import { isUnfinished } from './real/real-data.core';
 import { StepJob, aboutNetwork, secretForms } from './step-job.core';
@@ -120,6 +121,9 @@ export class StepRunnerService {
       return true;
     }
     if (state.is === 'failed') this.noteFailure(w, run, app, state);
+    if (isCopy && state.is === 'done' && saidIn(state.raw, 'LATER')) {
+      run.later = true;
+    }
     run.reason = run.reason?.replace('this temporary instance', w.held.called);
     const unwanted =
       state.is === 'done' && isCopy
@@ -253,6 +257,10 @@ export class StepRunnerService {
         ),
         target: await this.targets.asItself(w, component, step),
       };
+    }
+    if (run.kind === 'settings') {
+      const { family, target } = await this.targets.onDatabase(w, component);
+      return { files: settingsFiles(family), target };
     }
     const file = run.kind === 'step' ? (step.sql ?? step.load) : null;
     const service = file?.service ?? step.verify.service ?? serviceOf(step);

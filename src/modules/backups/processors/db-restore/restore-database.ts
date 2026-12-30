@@ -14,6 +14,7 @@ import { RestoreJobRepository } from '../../repositories/restore-job.repository'
 import {
   ContinuousBackupEngine,
   LoadNotSeenError,
+  LoadedDump,
   RestoreRefusal,
 } from '../../services/continuous-backup-engine.interface';
 import { DbRestorePlan } from '../../utils/db-restore-plan.util';
@@ -314,7 +315,7 @@ export class DbRestoreDatabase {
     engine: ContinuousBackupEngine,
     { id, applicationIds: [newAppId] }: CatalogInstallEntity,
     sameNames: boolean,
-  ): Promise<{ tables: number | null; twice: boolean } | null> {
+  ): Promise<(LoadedDump & { twice: boolean }) | null> {
     if (!engine.loadIntoRestored) return null;
     if (!ctx.artifact.engineRef) {
       throw new NoDataError('The backup does not name the dump it holds');
@@ -329,12 +330,12 @@ export class DbRestoreDatabase {
       (await engine
         .loadedAlready?.(newAppId, ctx.artifact.engineRef)
         .catch(() => null));
-    if (done) return { tables: done.tables, twice: false };
+    if (done) return { ...done, twice: false };
     await this.restoreRepo.update(restoreJobId, {
       previewResult: { ...previewResult, loading: id },
     });
     try {
-      const tables = await engine.loadIntoRestored(
+      const loaded = await engine.loadIntoRestored(
         newAppId,
         {
           sourceAppId: ctx.sourceAppId,
@@ -346,7 +347,7 @@ export class DbRestoreDatabase {
         },
         () => this.ledger.assertTurn(mine),
       );
-      return { tables, twice: again };
+      return { ...loaded, twice: again };
     } catch (err: any) {
       if (
         err instanceof OvertakenError ||

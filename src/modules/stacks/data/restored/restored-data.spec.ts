@@ -522,10 +522,15 @@ describe('bringing a backup into a temporary instance', () => {
 
   it('takes the keys and the way in away when it is over, and says so again if asked', async () => {
     const { service, ask, done } = build({
-      state: { is: 'done', log: '', raw: 'FLUI_COPY_DONE=yes' },
+      state: {
+        is: 'done',
+        log: '',
+        raw: 'FLUI_COPY_NO_PASSWORD="app"\nFLUI_COPY_DONE=yes',
+      },
     });
-    expect(await service.bring(ask)).toBe('done');
-    expect(await service.bring(ask)).toBe('done');
+    const told = expect.stringContaining('set one for "app"');
+    expect(await service.bring(ask)).toEqual({ told, later: false });
+    expect(await service.bring(ask)).toEqual({ told, later: false });
     expect(done.slice(0, 2)).toEqual([
       'delete Secret p-shop',
       'delete NetworkPolicy i-one',
@@ -787,8 +792,8 @@ describe('the scripts', () => {
       const { copy } = dumpFiles(family as never, job, held);
       const at = (words: string) => copy.indexOf(words);
       expect(at('refuse unmeasured')).toBeGreaterThan(0);
-      expect(at('grown &')).toBeLessThan(at('exec '));
-      expect(copy.lastIndexOf('is_full')).toBeGreaterThan(at('exec '));
+      expect(at('grown &')).toBeLessThan(at('LOADER"; exec '));
+      expect(copy.lastIndexOf('is_full')).toBeGreaterThan(at('LOADER"; exec '));
       expect(whyNotRestored('', 'FLUI_COPY_REFUSED=unmeasured', '')).toMatch(
         /does not say how much it holds/,
       );

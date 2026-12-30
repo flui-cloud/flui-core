@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { runLoad } from '../testing/load-run';
 import { whyNotLoaded } from './logical-dump-load.util';
+import { notLoaded } from './logical-dump-postgres.util';
 import { DumpFamily, dumpScript } from './logical-dump.util';
 import { fetchScript, loadFetches, loadScript } from './logical-load.util';
 
@@ -24,13 +25,30 @@ import { fetchScript, loadFetches, loadScript } from './logical-load.util';
  */
 const PSQL = String.raw`#!/usr/bin/env bash
 sql="$(cat)"
+db="$PGDATABASE"
 case " $* " in
-  *" -f /dev/fd/3 "*) grep -q gexec /dev/fd/3 || exit 3 ;;
+  *" -f /dev/fd/3 "*)
+    asks="$(cat /dev/fd/3)"
+    case "$asks" in *'\watch'*)
+      [ ! -e "$STAND/another" ] || { until [ -e "$STAND/asked" ]; do sleep 0.1; done; exit 2; }
+      [ ! -e "$STAND/another-later" ] || { until [ -e "$STAND/plain" ]; do sleep 0.1; done; exit 2; }
+      exec sleep 15 ;; esac
+    printf '%s\t%s\n' "$db" "$sql" >> "$STAND/ran"
+    printf '%s\t%s\n' "$db" "$asks" >> "$STAND/asks"
+    [ ! -e "$STAND/ended" ] || case "$asks" in *"application_name LIKE"*) sed -i.bak 1d "$STAND/ended"; [ -s "$STAND/ended" ] || rm "$STAND/ended"; exit 2 ;; esac
+    [ ! -e "$STAND/no-place" ] || case "$asks" in *"%3\$I RENAME TO"*) exit 3 ;; esac
+    [ ! -e "$STAND/no-roles" ] || case "$asks" in *"CREATE ROLE"*) exit 3 ;; esac
+    case "$asks" in *"'not a description'"*) exit 3 ;; esac
+    case "$asks" in *"SELECT count(*) FROM pg_class c"*) cat "$STAND/there" 2> /dev/null || echo 0 ;; *"TEMP TABLE entry"*) echo 0 ;; esac
+    case "$asks" in *"pg_locks"*|*"'held' ELSE"*) cat "$STAND/holds" 2> /dev/null || echo empty ;; esac
+    case "$asks" in *"->>'name';"*) printf '%s' "$sql" | sed -nE 's/.*"name": "([^"]*)".*/\1/p' ;; esac
+    exit ;;
+  *" SHOW is_superuser "*) [ ! -e "$STAND/another" ] || { : > "$STAND/asked"; sleep 0.5; exit 2; }; echo on; exit ;;
+  *"pg_postmaster_start_time"*) cat "$STAND/started" 2> /dev/null || echo now; exit ;;
   *) printf '%s\n' "$sql" | sed -n 's/^\\!//p' | sh ;;
 esac
-db="$PGDATABASE"
 case "$sql" in
-  *"FROM pg_database WHERE datallowconn"*) cut -f1 "$STAND/databases" ;;
+  *"FROM pg_database d WHERE datallowconn"*) cut -f1 "$STAND/databases" ;;
   *"FROM pg_roles r JOIN kept"*) cat "$STAND/roles" 2>/dev/null || echo 0 ;;
   *"count(*)"*)
     printf '%s\n' "$sql" > "$STAND/count.sql"
@@ -38,9 +56,7 @@ case "$sql" in
     awk -F'\t' -v d="$db" '$1 == d { print $2 }' "$STAND/databases" ;;
   *"pg_shdepend"*)
     printf '%s\n' "$sql" > "$STAND/describe.sql"
-    printf -- '-- flui database: %s\nCREATE-ROLES\n%s\n' "$db" "SELECT 'CREATE DATABASE zitadel' \gexec" ;;
-  "SELECT 'CREATE DATABASE"*) echo 'CREATE DATABASE zitadel' ;;
-  *) printf '%s\t%s\n' "$db" "$sql" >> "$STAND/ran" ;;
+    printf '{"flui": 1, "database": {"name": "%s"}}\n' "$db" ;;
 esac
 `;
 const PG_DUMP = String.raw`#!/usr/bin/env bash
@@ -49,8 +65,25 @@ echo "$PGDATABASE: $*" >> "$STAND/pg_dump"
 printf dump
 `;
 const PG_RESTORE = String.raw`#!/usr/bin/env bash
-cat >/dev/null
+for last; do :; done
+case " $* " in
+  *" -l "*)
+    if [ "$last" = -l ]; then cat > /dev/null; elif [ ! -s "$last" ]; then exit 1; fi
+    case "$*" in *=data*) ;; *=post-data*) ;; *) printf '%s\n' ';' '7; 0 9 TABLE public t shop' ;; esac
+    case "$*" in *=pre-data*|*=post-data*) ;; *) echo '9; 0 9 TABLE DATA public t shop' ;; esac
+    case "$*" in *=pre-data*|*=data*) ;; *) echo '8; 0 10 MATERIALIZED VIEW DATA public v shop' ;; esac
+    exit ;;
+  *" --file=- "*) echo "SET client_encoding = 'LATIN1';"; exit ;;
+esac
 echo "$*" >> "$STAND/pg_restore"
+case "$*" in
+  *--no-owner*) cat > /dev/null
+    [ ! -e "$STAND/another-later" ] || { : > "$STAND/plain"; sleep 4; echo yes > "$STAND/plain"; } ;;
+  *" -L "*) cat "$(printf '%s' "$*" | sed -E 's/.* -L ([^ ]+).*/\1/')" >> "$STAND/listed"
+    case " $* " in *"/head "*) ;; *) cat > /dev/null
+      [ ! -e "$STAND/no-owners" ] || { cat "$STAND/no-owners" >&2; exit 1; } ;; esac ;;
+  *) cat > /dev/null ;;
+esac
 [ ! -e "$STAND/breaks" ] || exit 1
 `;
 const RCLONE = String.raw`#!/usr/bin/env bash
@@ -214,8 +247,9 @@ describe('which database of a Postgres server a dump holds', () => {
     databases({ postgres: 0, zitadel: 144 });
     dump();
     expect(read('pg_dump')).not.toContain('--no-acl');
-    expect(read('database.sql')).toContain('-- flui database: zitadel');
-    expect(read('database.sql')).toContain('CREATE-ROLES');
+    expect(read('database.sql')).toBe(
+      '{"flui": 1, "database": {"name": "zitadel"}}\n',
+    );
   });
 
   it('keeps who owns what in the declared database when it has roles of its own', () => {
@@ -227,7 +261,7 @@ describe('which database of a Postgres server a dump holds', () => {
     });
     expect(status).toBe(0);
     expect(read('pg_dump')).not.toContain('--no-owner');
-    expect(read('database.sql')).toContain('CREATE-ROLES');
+    expect(read('database.sql')).toContain('"zitadel"');
   });
 
   it('dumps the declared database exactly as before when it holds the tables', () => {
@@ -258,12 +292,10 @@ describe('which database of a Postgres server a dump holds', () => {
     dump();
     const described = read('describe.sql');
     expect(described).toContain('SELECT datdba AS oid FROM d');
-    expect(described).toContain('quote_literal(r.rolpassword)');
-    expect(described).toContain('OWNER TO %I');
+    expect(described).toContain('r.rolpassword AS password');
     expect(described).toContain('JOIN members ON a.roleid = members.oid');
-    expect(described).toContain("'GRANT %I TO %I%s;'");
-    expect(described).toContain('REVOKE ALL ON DATABASE %I FROM PUBLIC;');
-    expect(described).toContain("'ALTER %s SET %I TO %s;'");
+    expect(described).toContain('aclexplode(datacl)');
+    expect(described).toContain('unnest(s.setconfig)');
     expect(read('count.sql')).toContain("d.deptype = 'e'");
   });
 
@@ -340,12 +372,170 @@ describe('which database of a Postgres server a dump holds', () => {
       FLUI_REMOTE_DATABASE: 'flui:b/database.sql',
     });
     expect(status).toBe(0);
-    expect(read('ran')).toContain('postgres\t-- flui database: zitadel');
-    expect(read('ran')).toContain('postgres\tCREATE DATABASE zitadel');
-    expect(read('pg_restore')).toContain("-d dbname='zitadel'");
+    const asked = read('asks');
+    for (const [on, what] of [
+      ['postgres', 'CREATE ROLE %I'],
+      ['postgres', 'CREATE DATABASE %I'],
+      ['template1', 'ALTER DATABASE %3$I RENAME TO %1$I'],
+      ['flui_load_[0-9a-f]{12}', 'REFRESH MATERIALIZED VIEW'],
+      ['flui_load_[0-9a-f]{12}', 'ALTER %s SET'],
+    ]) {
+      expect(asked).toMatch(
+        new RegExp(
+          String.raw`^${on}\t(?:(?!^\w+\t)[^])*${what.replaceAll('$', String.raw`\$`)}`,
+          'm',
+        ),
+      );
+    }
+    expect(read('ran')).toMatch(/^flui_load_[0-9a-f]{12}\tpublic v shop/m);
+    // What is made, and then the rows.
+    expect(read('listed')).toBe(
+      '7; 0 9 TABLE public t shop\n9; 0 9 TABLE DATA public t shop\n',
+    );
+    expect(read('pg_restore').trim().split('\n')).toHaveLength(2);
+    expect(read('pg_restore')).toContain("-d dbname='flui_load_");
+    expect(read('pg_restore')).not.toContain('zitadel');
     expect(read('pg_restore')).not.toContain('--no-owner');
     expect(read('pg_restore')).not.toContain('--no-acl');
     expect(stdout).toContain('FLUI_LOAD_TABLES=144');
+  });
+
+  const OF_ZITADEL = {
+    POSTGRES_DB: 'zitadel',
+    FLUI_REMOTE_DATABASE: 'flui:b/database.sql',
+  };
+  it.each([
+    ['no-roles', 'roles', 'the roles could not be made'],
+    ['no-owners', 'lost', 'the roles that own its tables could not put them'],
+  ])(
+    'loads the declared one as it always did when its owners cannot be brought back (%s)',
+    (trouble, why, said) => {
+      databases({ postgres: 0, zitadel: 144 });
+      dump();
+      writeFileSync(join(stand, trouble), '');
+      const { status, stdout } = load(DumpFamily.POSTGRES, OF_ZITADEL);
+      expect(status).toBe(0);
+      expect(stdout).toContain(`FLUI_LOAD_ROLES=${why}`);
+      expect(notLoaded(stdout)).toContain(`because ${said}`);
+      expect(read('pg_restore').trim().split('\n').at(-1)).toMatch(
+        /dbname='zitadel'.*--no-owner --no-acl$/,
+      );
+      expect(notLoaded(stdout)).toMatch(
+        /^Not everything .* were not brought back, because the roles .* went in\.$/,
+      );
+      // What was begun is not what it is for.
+      expect(read('asks')).not.toContain('%3$I RENAME TO %1$I');
+      // Whoever uses another one signs in with a role that would not be there.
+      const other = load(DumpFamily.POSTGRES, {
+        ...OF_ZITADEL,
+        POSTGRES_DB: 'postgres',
+      });
+      expect(other.status).toBe(1);
+      expect(other.stdout).not.toContain('FLUI_LOAD_DONE');
+    },
+  );
+
+  it.each([
+    'pg_restore: error: connection to server at "db" failed: Connection refused',
+    'pg_restore: error: COPY failed for table "t": ERROR:  could not extend file "base/1/2": No space left on device',
+    'pg_restore: error: error returned by PQputCopyData: server closed the connection unexpectedly',
+  ])('says nothing was wrong with what it loaded, and ends: %s', (said) => {
+    databases({ postgres: 0, zitadel: 144 });
+    dump();
+    writeFileSync(join(stand, 'no-owners'), `${said}\nFLUI_LOAD_DONE\n`);
+    const { status, stdout, stderr } = load(DumpFamily.POSTGRES, OF_ZITADEL);
+    expect(status).toBe(1);
+    expect(stdout).not.toMatch(/FLUI_LOAD_(ROLES|DONE)/);
+    expect(stderr).toMatch(/^ FLUI_LOAD_DONE$/m);
+    expect(read('pg_restore')).not.toContain('--no-owner');
+  });
+
+  it.each([
+    'pg_restore: error: connection to server at "db" failed: FATAL:  no pg_hba.conf entry for host "1", user "flui_rows_1"',
+    'pg_restore: error: COPY failed for table "t": ERROR:  permission denied for function f',
+    'CONTEXT:  COPY t, line 1: "No space left on device"',
+    'pg_restore: error: COPY failed for table "t": ERROR:  No space left on device',
+    'pg_restore: error: could not execute query: ERROR:  could not create unique index "t_pkey"',
+  ])('goes the other way when that is known not to change: %s', (said) => {
+    databases({ postgres: 0, zitadel: 144 });
+    dump();
+    writeFileSync(join(stand, 'no-owners'), `${said}\n`);
+    const { stdout } = load(DumpFamily.POSTGRES, OF_ZITADEL);
+    expect(stdout).toContain('FLUI_LOAD_ROLES=lost');
+    expect(stdout).toContain('FLUI_LOAD_DONE');
+  });
+
+  it('loads nothing without its owners when it is another load that kept it from bringing them', () => {
+    databases({ postgres: 0, zitadel: 144 });
+    dump();
+    writeFileSync(join(stand, 'another'), '');
+    const { status, stdout } = load(DumpFamily.POSTGRES, OF_ZITADEL);
+    expect(status).toBe(1);
+    expect(stdout).not.toMatch(/FLUI_LOAD_(ROLES|DONE)/);
+    expect(read('pg_restore')).not.toContain('--no-owner');
+  });
+
+  it('ends what goes in without its owners as soon as another load begins', () => {
+    databases({ postgres: 0, zitadel: 144 });
+    dump();
+    writeFileSync(join(stand, 'no-roles'), '');
+    writeFileSync(join(stand, 'another-later'), '');
+    const { status, stdout } = load(DumpFamily.POSTGRES, OF_ZITADEL);
+    expect(status).toBe(1);
+    expect(stdout).not.toMatch(/FLUI_LOAD_(ROLES|DONE)/);
+    expect(existsSync(join(stand, 'plain'))).toBe(true);
+    expect(read('plain')).toBe('');
+  });
+
+  it('goes in as it always did when the declared one holds something, whoever put it there', () => {
+    databases({ postgres: 0, zitadel: 144 });
+    dump();
+    writeFileSync(join(stand, 'holds'), 'held');
+    const { stdout } = load(DumpFamily.POSTGRES, OF_ZITADEL);
+    expect(stdout).toContain('FLUI_LOAD_DONE');
+    expect(notLoaded(stdout)).toMatch(
+      /because the database already held something: .* went in\.$/,
+    );
+    expect(read('pg_restore').trim().split('\n')).toEqual([
+      expect.stringMatching(/dbname='zitadel'.*--no-owner --no-acl$/),
+    ]);
+    expect(read('asks')).not.toMatch(/CREATE (ROLE|DATABASE)|%3\$I RENAME/);
+  });
+
+  it.each([
+    [1, 'as its owners'],
+    [2, 'as it always did, and says why'],
+  ])(
+    'goes in after another load ended its first session %d times, %s',
+    (times) => {
+      databases({ postgres: 0, zitadel: 144 });
+      dump();
+      writeFileSync(join(stand, 'ended'), 'x\n'.repeat(times));
+      const { stdout } = load(DumpFamily.POSTGRES, OF_ZITADEL);
+      expect(stdout).toContain('FLUI_LOAD_DONE');
+      expect(stdout.includes('FLUI_LOAD_ROLES=alone')).toBe(times === 2);
+    },
+  );
+
+  it('says so when what it loaded beside it could not take its place', () => {
+    databases({ postgres: 0, zitadel: 144 });
+    dump();
+    writeFileSync(join(stand, 'no-place'), '');
+    const { stdout } = load(DumpFamily.POSTGRES, OF_ZITADEL);
+    expect(stdout).toContain('FLUI_LOAD_ROLES=place');
+    expect(stdout).toContain('FLUI_LOAD_DONE');
+    expect(notLoaded(stdout)).toContain('could not take its place');
+  });
+
+  it('takes a description it cannot read for none, when it is of the declared one', () => {
+    databases({ postgres: 0, zitadel: 144 });
+    dump();
+    writeFileSync(join(stand, 'database.sql'), '-- flui database: zitadel\n!');
+    expect(load(DumpFamily.POSTGRES, OF_ZITADEL)).toMatchObject({
+      stdout: expect.stringContaining('FLUI_LOAD_ROLES=unread'),
+    });
+    writeFileSync(join(stand, 'database.sql'), 'nothing');
+    expect(load(DumpFamily.POSTGRES, OF_ZITADEL).status).toBe(1);
   });
 
   it('runs no program that is written beside a dump, or in it', () => {
@@ -467,8 +657,22 @@ describe('which database of a Postgres server a dump holds', () => {
     });
     expect(status).toBe(1);
     expect(stdout).toContain('FLUI_LOAD_UNREAD');
-    expect(read('ran')).toBe('');
+    // Only what one that was stopped may have left is taken away.
+    expect(read('asks')).not.toMatch(/CREATE (ROLE|DATABASE)/);
   });
+
+  it.each([1, 2, 3])(
+    'ends when the storage stops at any of the reads of a dump with its roles (%i)',
+    (at) => {
+      databases({ postgres: 0, zitadel: 144 });
+      dump();
+      writeFileSync(join(stand, 'silent-at'), `${at}`);
+      const { status, stdout } = load(DumpFamily.POSTGRES, OF_ZITADEL);
+      expect(status).toBe(1);
+      expect(stdout).toContain('FLUI_LOAD_UNREAD');
+      expect(stdout).not.toContain('FLUI_LOAD_DONE');
+    },
+  );
 
   it('loads into the declared database, owned by its own user, otherwise', () => {
     databases({ restored: 144 });

@@ -122,6 +122,14 @@ export interface StoredChanges {
 /** Nobody could see how the load ended: the data may be there. */
 export class LoadNotSeenError extends Error {}
 
+/** What a database holds once a dump was loaded into it. */
+export interface LoadedDump {
+  /** How many tables, null when the engine could not count them. */
+  tables: number | null;
+  /** What is not as it was in the backup, for whoever asked: names, no values. */
+  left?: string | null;
+}
+
 export interface ContinuousBackupEngine {
   /** Matches the catalog's declared `engine:`. */
   readonly engine: string;
@@ -427,8 +435,6 @@ export interface ContinuousBackupEngine {
    * down as a data directory before it boots: the new install needs no
    * restore mode, and the load is a step of its own.
    *
-   * Returns how many tables the database holds afterwards, null when the
-   * engine could not count them.
    */
   loadIntoRestored?(
     newAppId: string,
@@ -442,16 +448,16 @@ export interface ContinuousBackupEngine {
     },
     /** Throws when another worker took the restore over: nothing is loaded, or stopped, by two. */
     assertCurrent?: () => Promise<void>,
-  ): Promise<number | null>;
+  ): Promise<LoadedDump>;
 
   /**
    * What a load left behind when it ended and Flui stopped before writing it
-   * down: the tables it counted, or null when nothing says that it ended.
+   * down, or null when nothing says that it ended.
    */
   loadedAlready?(
     newAppId: string,
     engineRef: string,
-  ): Promise<{ tables: number | null } | null>;
+  ): Promise<LoadedDump | null>;
 
   /** Once it is written down that it was loaded. */
   forgetLoad?(newAppId: string): Promise<void>;

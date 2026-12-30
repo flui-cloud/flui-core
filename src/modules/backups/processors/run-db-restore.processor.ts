@@ -317,6 +317,7 @@ export class RunDbRestoreProcessor {
           ? 'This backup holds no tables, so the new database is empty.'
           : null,
         loaded?.twice ? LOADED_TWICE : null,
+        loaded?.left,
         warning,
       ),
     );

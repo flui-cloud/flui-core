@@ -1,14 +1,19 @@
 import {
+  DESCRIBE_DATABASE,
+  MORE_ROLES,
+  ONLY_ITS_OWN,
+} from '../../../backups/services/logical-dump-description.util';
+import {
   CHOOSE_DATABASE,
   DATABASES,
-  DESCRIBE_DATABASE,
-  MAKE_DATABASE,
   USER_TABLES,
 } from '../../../backups/services/logical-dump-postgres.util';
 import {
   MARIADB_ONLY_SQL,
   NO_SANDBOX_LINE,
+  saidByClients,
 } from '../../../backups/services/logical-load.util';
+import { missingRole } from '../../../backups/services/logical-dump-load.util';
 import {
   DumpFamily,
   MARIADB_CREDENTIALS,
@@ -18,6 +23,7 @@ import {
 import { CNPG_REPLICATION_USER } from '../../../postgres-ha/postgres-ha.constants';
 import { HA_REPLICATION_ROLE } from '../../../postgres-ha/utils/postgres-ha-migration.core';
 import { FILES, StepFiles } from '../step-scripts.core';
+import { COPIED_ROLES, STANDS_IN } from './copied-roles.core';
 
 /** The database of the instance, as the job that fills it reaches it. */
 export interface CopyInto {
@@ -54,13 +60,12 @@ export type ReadFrom = 'primary' | 'single';
 /** Where the servers of a highly available PostgreSQL listen for what runs beside them. */
 const HA_SOCKET = '/controller/run';
 /** Who the operator signs in as there. */
-const OPERATOR_USER = 'postgres';
+export const OPERATOR_USER = 'postgres';
 
 const REFUSE = 'refuse() { echo "FLUI_COPY_REFUSED=$1"; exit 4; }';
 
 /** Every session on the source is read-only and gives up on a lock instead of queueing for it. */
-const ON_THE_SOURCE =
-  'export PGOPTIONS="-c default_transaction_read_only=on -c lock_timeout=10s" PGCONNECT_TIMEOUT=10';
+const ON_THE_SOURCE = `export PGOPTIONS="-c default_transaction_read_only=on -c lock_timeout=10s ${ONLY_ITS_OWN}" PGCONNECT_TIMEOUT=10`;
 
 const PSQL_FLAGS = '-X -q -tA -v ON_ERROR_STOP=1 -v VERBOSITY=terse';
 const ASK_SOURCE = `ask() { PGDATABASE="$D" \${WITHIN-} psql -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" ${PSQL_FLAGS} -c "$1"; }`;
@@ -148,22 +153,24 @@ const WAIT_FOR_ACCESS = (ask: string) => [
   'if [ -z "$REACHED" ]; then refuse unreachable; fi',
 ];
 
+/** What the settings that came along would stop, or make another function answer. */
+export const FREE_OF_SETTINGS = `-c default_transaction_read_only=off -c statement_timeout=0 -c lock_timeout=0 -c idle_in_transaction_session_timeout=0 ${ONLY_ITS_OWN}`;
+
 /** `to <database> <command>`: the same command against the instance, with nothing of the source around it. */
 const TO_POSTGRES = [
-  'THERE=""',
-  `to() ( export PGDATABASE="$1" PGOPTIONS="$THERE" PGPASSWORD="$(cat ${FILES}/to.password)" PGAPPNAME=flui-copy; shift; "$@" )`,
-  `tell() { DB="$1"; shift; to "$DB" psql -h "$FLUI_TO_HOST" -p "$FLUI_TO_PORT" -U "$FLUI_TO_USER" ${PSQL_FLAGS} "$@"; }`,
+  `THERE="${FREE_OF_SETTINGS}"`,
+  'AS="$FLUI_TO_USER"',
+  `to() ( still_alone || exit 1; export PGDATABASE="$1" PGOPTIONS="$THERE" PGPASSWORD="$(cat ${FILES}/to.password)" PGAPPNAME="\${ALONE:-flui-copy}"; shift; "$@" )`,
+  `tell() { DB="$1"; shift; to "$DB" psql -h "$FLUI_TO_HOST" -p "$FLUI_TO_PORT" -U "$AS" ${PSQL_FLAGS} "$@"; }`,
 ];
 
-/** Passwords of the source never leave it, not even as what they are checked against. */
-const WITHOUT_PASSWORDS = `sed -E "/^DO /s/ PASSWORD '(SCRAM-SHA-256|md5)[^']*'//"`;
-
-/** The one a server was made with, which cannot go. */
+/** The one a server was made with, which cannot go, and which nothing says is needed. */
 const FIRST_ROLE = 10;
 
 /**
- * Takes out who the servers of a highly available original sign in as. A
- * restore stops at a grant to somebody who is not there, so only after it.
+ * Takes out who the servers of a highly available original sign in as, and who
+ * was there for the load alone. A restore stops at a grant to somebody who is
+ * not there, so only after it.
  */
 export const withoutItsServers = ({
   ha,
@@ -171,13 +178,15 @@ export const withoutItsServers = ({
 }: Pick<CopyJob, 'ha' | 'own'>): string =>
   [
     String.raw`tell "$INTO" -c "DO \$gone\$ DECLARE r text; BEGIN`,
-    `  FOR r IN SELECT rolname FROM pg_roles WHERE rolname IN (${[
+    `  FOR r IN SELECT rolname FROM pg_roles WHERE (rolname IN (${[
       CNPG_REPLICATION_USER,
       HA_REPLICATION_ROLE,
       ...(ha && own?.role !== OPERATOR_USER ? [OPERATOR_USER] : []),
     ]
       .map(literal)
-      .join(', ')}) AND oid <> ${FIRST_ROLE} AND rolname <> current_user LOOP`,
+      .join(
+        ', ',
+      )}) OR shobj_description(oid, 'pg_authid') = ${literal(STANDS_IN)}) AND oid <> ${FIRST_ROLE} AND rolname <> current_user LOOP`,
     ...[
       'REASSIGN OWNED BY %I TO CURRENT_USER',
       'DROP OWNED BY %I',
@@ -186,17 +195,52 @@ export const withoutItsServers = ({
     String.raw`  END LOOP; END \$gone\$" > /dev/null`,
   ].join('\n');
 
+/** What is left once the data is in. The settings last: none of them is for the load. */
+export const settled = (job: Pick<CopyJob, 'ha' | 'own'>): string[] => [
+  'if [ "$ROLES" = taken ]; then settle_roles; fi',
+  withoutItsServers(job),
+  // It runs what the indexes are made with, as their owners. Nothing is lost without it.
+  'tell "$INTO" -c "SET search_path = public" -c "ANALYZE" > /dev/null || true',
+  'if [ "$ROLES" = taken ]; then take_settings; fi',
+  'named_again',
+  'if [ "$ROLES" = taken ]; then say_roles; fi',
+  'if [ "$ROLES" = lost ]; then echo "FLUI_COPY_ROLES=lost"; fi',
+  'still_alone || exit 1',
+];
+
+/** A database the application makes by itself, before its data. */
+export const OF_ITS_OWN = [
+  '  make_roles tell "$FLUI_TO_DB" > /dev/null',
+  '  there "$INTO"',
+  '  make_database tell "$FLUI_TO_DB" > /dev/null',
+  `  tell "$FLUI_TO_DB" -f ${FILES}/to.role > /dev/null`,
+  '  forget_defaults tell "$INTO" > /dev/null',
+  '  KEEP=""',
+  '  ROLES=taken',
+];
+
+/** What else the database needs is brought, or the copy fails: owned by somebody else, code of theirs would run as its user. */
+export const rolesTaken = (take: string): string[] => [
+  `  if ! ${take}; then refuse "roles make"; fi`,
+  '  KEEP=""',
+  '  ROLES=taken',
+];
+
 const postgresCopy = ({ ha, own, from }: CopyJob) => [
   'set -euo pipefail',
   REFUSE,
   ...postgresLook(from),
   ...SAY,
   DESCRIBE_DATABASE,
-  MAKE_DATABASE,
+  MORE_ROLES,
+  COPIED_ROLES,
   ...TO_POSTGRES,
-  ...WAIT_FOR_ACCESS('tell "$FLUI_TO_DB" -c "SELECT 1"'),
+  ...WAIT_FOR_ACCESS('reach "$U"'),
+  'trap named_at_last EXIT',
+  'named_again',
   // A row that does not fit is in what the server writes down of it, and that is collected too.
-  `if [ "$(tell "$FLUI_TO_DB" -c "SELECT current_setting('is_superuser')")" = on ]; then THERE="-c log_min_messages=panic -c log_min_error_statement=panic"; fi`,
+  `MAY_ALL=$(tell "$FLUI_TO_DB" -c "SELECT current_setting('is_superuser')")`,
+  'if [ "$MAY_ALL" = on ]; then THERE="$THERE -c log_min_messages=panic -c log_min_error_statement=panic"; fi',
   'if [ "$BYTES" -gt "$FLUI_MOST_BYTES" ]; then refuse room; fi',
   `TO_MAJOR=$(tell "$FLUI_TO_DB" -c "SELECT current_setting('server_version_num')::int / 10000")`,
   'if [ "$TO_MAJOR" -lt "$MAJOR" ]; then refuse "version $MAJOR $TO_MAJOR"; fi',
@@ -204,14 +248,24 @@ const postgresCopy = ({ ha, own, from }: CopyJob) => [
   'if [ -n "$MISSING" ]; then refuse "extension $MISSING"; fi',
   'INTO="$FLUI_TO_DB"',
   'KEEP="--no-owner --no-acl"',
+  'ROLES=""',
+  'MORE=$(more_roles "$D")',
   'if [ "$D" != "$DECLARED" ]; then',
   '  if [ "$D" != "${FLUI_OWN_DATABASE:-}" ] || [ "$U" != "$FLUI_TO_USER" ]; then refuse "database $D"; fi',
-  `  DESCRIPTION=$(describe_database "$D" | ${WITHOUT_PASSWORDS})`,
-  '  if printf "%s" "$DESCRIPTION" | grep -qE "SCRAM-SHA-256|md5[0-9a-f]{32}"; then refuse passwords; fi',
-  '  make_database tell "$FLUI_TO_DB"',
-  `  tell "$FLUI_TO_DB" -f ${FILES}/to.role > /dev/null`,
+  '  DESCRIPTION=$(describe_database "$D")',
+  '  if ! without_passwords; then refuse passwords; fi',
   '  INTO="$D"',
-  '  KEEP=""',
+  ...OF_ITS_OWN,
+  'elif [ "$MAY_ALL" != on ]; then',
+  // Nothing there runs with more rights than the application itself has.
+  '  if [ "$MORE" -gt 0 ]; then ROLES=lost; fi',
+  'elif [ "$MORE" -gt 0 ]; then',
+  '  if ! DESCRIPTION=$(describe_database "$D"); then',
+  '    if ask "SELECT 1" > /dev/null; then refuse "roles read"; fi',
+  '    exit 1',
+  '  fi',
+  ...rolesTaken('take_roles "$U"'),
+  'elif ! goes_by "$U"; then refuse "roles make"',
   'fi',
   'export PGAPPNAME="flui-copy-$FLUI_COPY_ID"',
   `which_server() { ask "SELECT ${whichServer(from)}"; }`,
@@ -223,23 +277,33 @@ const postgresCopy = ({ ha, own, from }: CopyJob) => [
   'READER=$(mktemp)',
   'give_way &',
   'WATCH=$!',
-  `trap 'kill "$WATCH" 2> /dev/null || true' EXIT`,
+  `trap 'kill "$WATCH" 2> /dev/null || true; named_at_last' EXIT`,
   'FAILED=""; NOW=""',
   String.raw`NAME=$(printf '%s' "$INTO" | sed "s/[\\\\']/\\\\&/g")`,
   // What another server is followed with holds a login of its own.
-  '{ echo "$BASHPID" > "$READER"; export PGDATABASE="$D"; exec pg_dump -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -Fc -Z0 --lock-wait-timeout=10000 --no-publications --no-subscriptions $KEEP; } |',
-  `  to "$INTO" pg_restore -h "$FLUI_TO_HOST" -p "$FLUI_TO_PORT" -U "$FLUI_TO_USER" -d "dbname='$NAME'" --clean --if-exists --single-transaction --exit-on-error $KEEP || FAILED=yes`,
+  'dump() { echo "$BASHPID" > "$READER"; export PGDATABASE="$D"; exec pg_dump -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -Fc -Z0 --lock-wait-timeout=10000 --no-publications --no-subscriptions $KEEP; }',
+  'if [ "$ROLES" = taken ]; then',
+  '  THROUGH=$(mktemp -u); mkfifo "$THROUGH"',
+  '  dump > "$THROUGH" &',
+  '  DUMPER=$!',
+  '  load_there < "$THROUGH" || FAILED=yes',
+  '  wait "$DUMPER" || FAILED=yes',
+  'else',
+  `  ( dump ) | to "$INTO" pg_restore -h "$FLUI_TO_HOST" -p "$FLUI_TO_PORT" -U "$AS" -d "dbname='$NAME'" --clean --if-exists --single-transaction --exit-on-error $KEEP || FAILED=yes`,
+  'fi',
   // Of a single one all is there by now, whatever became of it since.
   ...(from === 'primary' ? [] : ['if [ -n "$FAILED" ]; then']),
   // Another may need a while to take over.
   'for _ in $(seq 1 30); do if NOW=$(which_server 2> /dev/null); then break; fi; NOW=""; sleep 2; done',
   'if [ -n "$NOW" ] && [ "$NOW" != "$SERVER" ]; then echo "FLUI_COPY_MOVED=yes"; exit 1; fi',
-  'if [ -n "$FAILED" ]; then exit 1; fi',
+  'if [ -n "$FAILED" ]; then',
+  '  if [ "$ROLES" = taken ]; then say_why_not; fi',
+  '  exit 1',
+  'fi',
   ...(from === 'primary'
     ? ['if [ -z "$NOW" ]; then refuse silent; fi']
     : ['fi']),
-  withoutItsServers({ ha, own }),
-  'tell "$INTO" -c "ANALYZE" > /dev/null',
+  ...settled({ ha, own }),
   'echo FLUI_COPY_DONE=yes',
 ];
 
@@ -326,6 +390,8 @@ const TROUBLE = {
   room: 'No space left on device|could not (extend|write)|disk full',
   locked: 'lock timeout|due to statement timeout',
   gone: "connection to server|server closed the connection|terminating connection|could not (receive|send) data|could not translate host name|Lost connection|Can't connect",
+  // The whole line: a row that does not fit is quoted in the ones after it.
+  role: '^pg_restore: error: could not execute query: ERROR:  role ".+" does not exist$',
   tools: 'MISSING:[^ ]+|the data is in several others',
 };
 const TROUBLES = Object.values(TROUBLE).join('|').replaceAll("'", '.');
@@ -336,7 +402,8 @@ const TROUBLES = Object.values(TROUBLE).join('|').replaceAll("'", '.');
  */
 const QUIET = [
   'set -o pipefail',
-  `bash ${FILES}/copy 2>&1 | while IFS= read -r LINE; do`,
+  saidByClients('FLUI_COPY_'),
+  `{ bash ${FILES}/copy 2>&1 >&3 | said_by_clients; } 3>&1 | while IFS= read -r LINE; do`,
   '  case "$LINE" in',
   String.raw`    FLUI_COPY_*) printf "%s\n" "$LINE" ;;`,
   String.raw`    *) printf "%s\n" "$LINE" | grep -oiE '${TROUBLES}' || true ;;`,
@@ -436,6 +503,14 @@ export function whyRefused(log: string): string | null {
       return 'The server that answered for the original does not take the writes: another is taking over. Nothing was copied. Ask again in a moment.';
     case 'silent':
       return 'The original stopped answering before Flui could tell that the same server was read to the end, so the copy was not kept. Ask again once it is well.';
+    case 'roles':
+      return rest === 'read'
+        ? 'Others than its user own something in the original, or may do something there, and its user may not read who they are. Make that user a superuser of the original, or give it all they own, then ask again.'
+        : 'Others than its user own something in the original, or may do something there, and they could not be made in the database of the copy. Take from the original the roles it does not need, then ask again.';
+    case 'rows':
+      return `The owner of these may not use the schema they are in, or cannot be told for certain, and their rows only go in with the rights of who owns them: ${rest}. Give each owner that right in the original (GRANT USAGE ON SCHEMA), then ask again.`;
+    case 'owners':
+      return `${rest} roles own tables in the original, more than can put their rows in at once. Give the tables of some of them to another, then ask again.`;
     case 'unreachable':
       return 'The database of the copy did not answer.';
     default:
@@ -464,5 +539,44 @@ export function whyNotCopied(log: string, ended: string): string {
   if (told(TROUBLE.gone)) {
     return 'The original, or the database of the copy, stopped answering while the data was copied.';
   }
+  const owner = said(log, 'ROWS_OF');
+  if (owner) {
+    return `What "${owner}" owns could not go in with the rights it has. A check, a generated column or a key of its tables uses something it may not use, such as a function or a schema, or a row does not pass one. Correct that in the original, then ask again.`;
+  }
+  const role = missingRole(log);
+  if (role) {
+    return `It needs the role "${role}", which the database of the copy does not have, and Flui could not make it there.`;
+  }
   return ended;
+}
+
+const MOST_NAMES = 8;
+
+/** Of a copy that has roles of its own, what is left to do about them. */
+export function toldOfRoles(log: string): string {
+  if (said(log, 'ROLES') === 'lost') {
+    return 'Its other roles and what they may do were not copied, because its user may not read them or make them.';
+  }
+  const some = (what: string): string | null => {
+    const names = said(log, what)?.split(', ') ?? [];
+    const more = names.length - MOST_NAMES;
+    const shown = names.slice(0, MOST_NAMES).join(', ');
+    return shown && `${shown}${more > 0 ? ` and ${more} more` : ''}`;
+  };
+  const settings = some('SETTINGS');
+  const views = some('VIEWS');
+  const renamed = said(log, 'RENAMED');
+  const unset = some('NO_PASSWORD');
+  return [
+    unset &&
+      `Passwords are not copied: set one for ${unset} before anything signs in with it.`,
+    views &&
+      `These materialized views are empty, because their owner cannot compute them: run REFRESH MATERIALIZED VIEW for ${views}.`,
+    settings &&
+      `These settings of its roles and its database were not copied, as they may hold keys or personal data: ${settings}.`,
+    renamed &&
+      `A role of the original has the name of the user of the copy: here it is called "${renamed}".`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }

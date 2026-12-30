@@ -17,6 +17,7 @@ import { DataPlace, targetOf } from '../data-holder';
 import { DataWork, named } from '../data-work';
 import { DataRun, StepPlan, closeRun, lastOf } from '../instance-data.core';
 import { StepRunnerService } from '../step-runner.service';
+import { said } from '../run-words.core';
 import { untilGone } from '../still-there.core';
 import type { ChosenBackup } from '../restored/restored-data.service';
 import { CopiedSettingsService } from './copied-settings.service';
@@ -189,6 +190,7 @@ export class RealDataService {
       await this.settings.giveAddresses(w);
       closeRun(run);
       real.copied.push(id);
+      if (run.later) real.later = [...(real.later ?? []), id];
       real.at = new Date().toISOString();
       if (real.copied.length === real.databases.length) {
         real.state = 'preparing';
@@ -313,12 +315,48 @@ export class RealDataService {
     if (bare.length && !w.instance.realData.withoutAnonymization) {
       throw new CannotGoOnError(notCovered(bare.map((c) => c.label)));
     }
+    const settings = await this.setLast(w);
+    if (settings) return settings;
     const isThere = !(await this.runner.clear(w));
     const left = await untilGone(w, 'its last jobs to go', isThere);
     if (left) return left;
     real.state = 'ready';
     data.linesFrom = new Date().toISOString();
     await w.save();
+    return null;
+  }
+
+  /** What the original sets for its roles and its databases, on each that was filled from it. */
+  private async setLast(w: DataWork): Promise<string | null> {
+    const { real } = w.data;
+    for (const id of real.later ?? []) {
+      const run = lastOf(w.data, { kind: 'settings', component: id });
+      if (!run) {
+        const wanted = { step: 'settings', on: null, digest: null };
+        await this.runner.begin(w, {
+          ...wanted,
+          kind: 'settings',
+          component: id,
+        });
+      } else if (run.state === 'starting') {
+        await this.runner.resume(w, run);
+      } else {
+        closeRun(run);
+        if (run.state === 'done') {
+          real.later = real.later.filter((other) => other !== id);
+        }
+        await w.save();
+        if (run.state === 'done') continue;
+        throw new CannotGoOnError(
+          `What the original sets for its roles and its database could not be set on the copy. ${run.reason ?? ''} Ask again.`,
+          run.label,
+        );
+      }
+      return said(
+        run ?? lastOf(w.data, { kind: 'settings', component: id }),
+        w.data,
+      );
+    }
     return null;
   }
 

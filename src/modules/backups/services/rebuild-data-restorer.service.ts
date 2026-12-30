@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { LoadedDump } from './continuous-backup-engine.interface';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
@@ -188,9 +189,9 @@ export class RebuildDataRestorer {
     }
 
     await engine.awaitWritable?.(applicationId);
-    let tables: number | null;
+    let loaded: LoadedDump;
     try {
-      tables = await engine.loadIntoRestored(applicationId, {
+      loaded = await engine.loadIntoRestored(applicationId, {
         sourceAppId: applicationId,
         engineRef: artifact.engineRef,
         engineVersion: artifact.engineVersion,
@@ -205,13 +206,15 @@ export class RebuildDataRestorer {
     this.logger.log(
       `[rebuild] ${applicationId}: loaded the dump ${artifact.engineRef}`,
     );
-    if (tables === 0) {
+    if (loaded.tables === 0) {
       return `database: the dump ${artifact.engineRef} holds no tables, so the database came back empty`;
     }
-    return (
-      `database: loaded the dump ${artifact.engineRef}; anything written ` +
-      'after it was taken is not in it'
-    );
+    return [
+      `database: loaded the dump ${artifact.engineRef}; anything written after it was taken is not in it`,
+      loaded.left,
+    ]
+      .filter(Boolean)
+      .join('. ');
   }
 
   /**

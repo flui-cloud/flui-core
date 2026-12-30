@@ -1,7 +1,9 @@
 import { RCLONE_IMAGE } from '../../backups/backups.constants';
+import { ONLY_ITS_OWN } from '../../backups/services/logical-dump-description.util';
 import {
   CHOOSE_DATABASE,
   DATABASES,
+  DESCRIBE_ROLES,
   USER_TABLES,
 } from '../../backups/services/logical-dump-postgres.util';
 import {
@@ -23,6 +25,8 @@ import { jobName } from '../data/step-job.core';
 import { FILES } from '../data/step-scripts.core';
 
 const DUMP = `${SCRATCH}/dump`;
+/** What recreates the roles of its database, when it has any. */
+const ROLES = `${SCRATCH}/roles`;
 const GIB = 1024 ** 3;
 const DUMP_SECONDS = 60 * 60;
 /** Counts from when the job is made, so it also ends one no server has room for. */
@@ -44,13 +48,18 @@ const bounded = (dump: string): string[] => [
 
 const POSTGRES = [
   'export PGPASSWORD="$PASSWORD" PGCONNECT_TIMEOUT=20 PGAPPNAME=flui-last-backup',
+  `export PGOPTIONS="${ONLY_ITS_OWN}"`,
   POSTGRES_ANSWERS,
   USER_TABLES,
   DATABASES,
   CHOOSE_DATABASE,
+  DESCRIBE_ROLES,
+  // Taken without them, it would be of no use to a copy.
+  'if [ -n "$KEEP" ] && [ "$(more_roles "$D")" -gt 0 ]; then refuse roles; fi',
   ...bounded(
-    'PGDATABASE="$D" pg_dump -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -Fc --no-owner --no-acl',
+    'PGDATABASE="$D" pg_dump -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -Fc $KEEP',
   ),
+  `if [ -n "\${DESCRIPTION:-}" ]; then printf '%s\\n' "$DESCRIPTION" > ${ROLES}; fi`,
   'echo "FLUI_DUMP_DATABASE=$D"',
   'echo "FLUI_DUMP_TABLES=$TABLES"',
   `if HELD=$(PGDATABASE="$D" ${ASKS} -tA -c "SELECT pg_database_size(current_database())"); then echo "FLUI_DUMP_HELD=$HELD"; fi`,
@@ -98,6 +107,8 @@ export const storeScript = (): string =>
     `rclone copyto ${DUMP} "$FLUI_REMOTE" --s3-no-check-bucket --buffer-size 8M`,
     String.raw`STORED=$(rclone size --json "$FLUI_REMOTE" | sed -E 's/.*"bytes":([0-9]+).*/\1/')`,
     'if [ "$STORED" != "$SIZE" ]; then refuse stored; fi',
+    `if [ -L ${ROLES} ]; then refuse damaged; fi`,
+    `if [ -f ${ROLES} ]; then rclone copyto ${ROLES} "$FLUI_REMOTE_DATABASE" --s3-no-check-bucket; fi`,
     'echo "FLUI_COPY_BYTES=$SIZE"',
     'echo FLUI_COPY_DONE=yes',
   ].join('\n');
@@ -272,6 +283,12 @@ export function whyNotStored(
       };
     case 'damaged':
       return { reason: 'The database did not give all of its data.' };
+    case 'roles':
+      return {
+        reason:
+          'Others than its user own something in the database, or may do something there, and its user may not read who they are.',
+        final: true,
+      };
     case 'stored':
       return { reason: 'The storage did not keep all of the backup.' };
   }

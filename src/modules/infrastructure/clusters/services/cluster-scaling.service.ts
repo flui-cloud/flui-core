@@ -35,6 +35,7 @@ import {
   ARM_SERVER_WARNING_CODE,
   providerServerTypeWarning,
 } from '../../../providers/core/catalogue/server-architecture';
+import { addWorkersTimeoutMs } from '../utils/creation-time-limits.util';
 
 export interface AddWorkerJobData {
   operationId: string;
@@ -260,7 +261,7 @@ export class ClusterScalingService {
 
     await this.infrastructureQueue.add('add-worker', jobData, {
       attempts: 1,
-      timeout: 900000,
+      timeout: addWorkersTimeoutMs(count),
     });
 
     if (by) {

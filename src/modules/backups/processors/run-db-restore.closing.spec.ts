@@ -596,7 +596,7 @@ describe('what a restore said when its data was back', () => {
     ],
     [
       'a dump without tables',
-      { engine: { loadIntoRestored: jest.fn(async () => 0) } },
+      { engine: { loadIntoRestored: jest.fn(async () => ({ tables: 0 })) } },
       /^This backup holds no tables[^.]*\.$/,
     ],
   ])('is still said by the one that ends it: %s', async (_w, world, said) => {
@@ -649,7 +649,7 @@ describe('a database whose data arrived', () => {
 
   it('is kept however long that cannot be written down, and is not restored twice', async () => {
     soon();
-    const loadIntoRestored = jest.fn(async () => 0);
+    const loadIntoRestored = jest.fn(async () => ({ tables: 0 }));
     const t = build({ engine: { loadIntoRestored } });
     t.down.marks = true;
     for (let n = 0; n < 8; n++) {
@@ -685,7 +685,7 @@ describe('a database whose data arrived', () => {
     ],
     [
       'a dump was being loaded',
-      { engine: { loadIntoRestored: jest.fn(async () => 1) } },
+      { engine: { loadIntoRestored: jest.fn(async () => ({ tables: 1 })) } },
       { loading: 'inst-0' },
     ],
   ])('is not removed by a guess: %s', async (_what, world, preview) => {
@@ -704,7 +704,7 @@ describe('a database whose data arrived', () => {
     ['its files are not there', { mayHaveData: async () => false }],
     [
       'no dump was ever loaded',
-      { engine: { loadIntoRestored: jest.fn(async () => 1) } },
+      { engine: { loadIntoRestored: jest.fn(async () => ({ tables: 1 })) } },
     ],
   ])('is another one than this, which is removed: %s', async (_w, world) => {
     const t = build({ ...world, standing: running, dropped: 5 });
@@ -726,11 +726,12 @@ describe('a database whose data arrived', () => {
 
   it.each([
     [{ tables: 4 }, null],
+    [{ tables: 4, left: 'Not all: v.' }, /^Not all: v\.$/],
     [{ tables: 0 }, /holds no tables/],
   ])(
     'is not loaded again when its job says that it was: %o',
     async (done, said) => {
-      const loadIntoRestored = jest.fn(async () => 1);
+      const loadIntoRestored = jest.fn(async () => ({ tables: 1 }));
       const loadedAlready = jest.fn(async () => done);
       const t = build({
         standing: running,
@@ -757,10 +758,17 @@ describe('a database whose data arrived', () => {
   ])('is loaded again when %s, and it is told', async (_w, loadedAlready) => {
     const t = build({
       standing: running,
-      engine: { loadIntoRestored: jest.fn(async () => 1), loadedAlready },
+      engine: {
+        loadIntoRestored: jest.fn(async () => ({
+          tables: 1,
+          left: 'Not all.',
+        })),
+        loadedAlready,
+      },
     });
     t.job.previewResult = { createdInstallId: 'inst-0', loading: 'inst-0' };
     expect(await t.run()).toBeUndefined();
+    expect(t.job.previewResult.warning).toContain('Not all.');
     expect(t.job.previewResult.warning).toMatch(
       /loaded a second time.*written in the new database in between/,
     );
@@ -826,7 +834,7 @@ describe('a database whose data arrived', () => {
     const seen: unknown[] = [];
     const t = build({
       engine: {
-        loadIntoRestored: jest.fn(async () => 1),
+        loadIntoRestored: jest.fn(async () => ({ tables: 1 })),
         forgetLoad: jest.fn(async () => {
           seen.push(t.made[0].restored.loaded);
           throw new Error('no answer');
@@ -875,7 +883,9 @@ describe('a database whose data arrived', () => {
   });
 
   it('is not lost to a step that could not be written down', async () => {
-    const t = build({ engine: { loadIntoRestored: jest.fn(async () => 1) } });
+    const t = build({
+      engine: { loadIntoRestored: jest.fn(async () => ({ tables: 1 })) },
+    });
     t.on.step = () => {
       throw new Error('connect ECONNREFUSED');
     };

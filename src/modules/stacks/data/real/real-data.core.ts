@@ -164,6 +164,8 @@ export interface RealDataState {
   /** The databases of the instance to fill. */
   databases: string[];
   copied: string[];
+  /** Those whose settings are set once the last step is over: a step would have to work within them. */
+  later?: string[];
   /** When the last one was filled. */
   at?: string;
   /** For each database, what checked it. One without is as it is in the original. */

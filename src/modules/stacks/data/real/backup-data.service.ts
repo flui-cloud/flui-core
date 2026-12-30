@@ -396,7 +396,9 @@ export class BackupDataService {
         return true;
       }
       run.state = 'done';
-      run.log = `From the backup taken on ${momentLabel(run.backup.takenAt)}${run.backup.at ? `, as it was on ${momentLabel(run.backup.at)}` : ''}.`;
+      if (state.later) run.later = true;
+      run.log =
+        `From the backup taken on ${momentLabel(run.backup.takenAt)}${run.backup.at ? `, as it was on ${momentLabel(run.backup.at)}` : ''}. ${state.told}`.trim();
     } catch (error) {
       if (!(error instanceof CannotGoOnError)) throw error;
       run.state = 'failed';

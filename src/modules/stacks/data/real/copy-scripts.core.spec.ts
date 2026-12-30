@@ -8,6 +8,7 @@ import {
   copyFiles,
   factsIn,
   lookScript,
+  toldOfRoles,
   whyNotCopied,
   whyRefused,
 } from './copy-scripts.core';
@@ -102,6 +103,15 @@ describe('what it says', () => {
     ['FLUI_COPY_REFUSED=extension vector', 'uses vector'],
     ['FLUI_COPY_REFUSED=logins', 'logins of other database servers'],
     ['FLUI_COPY_REFUSED=uneven', 'not InnoDB'],
+    ['FLUI_COPY_REFUSED=roles read', 'may not read who they are'],
+    ['FLUI_COPY_REFUSED=roles make', 'could not be made'],
+    ['FLUI_COPY_REFUSED=rows app.t, app.u', 'app.t, app.u. Give each owner'],
+    ['FLUI_COPY_REFUSED=owners 41', '41 roles own tables'],
+    ['FLUI_COPY_ROWS_OF=shop', 'What "shop" owns could not go in'],
+    [
+      'FLUI_COPY_ROWS_OF=shop\nERROR: could not extend file "base/1": No space left',
+      'no room',
+    ],
     [
       'FLUI_COPY_GAVE_WAY=yes\npg_dump: error: connection to server',
       'gave way',
@@ -223,7 +233,10 @@ describe('what it says', () => {
       `echo FLUI_COPY_TABLES=2
 echo 'ERROR: duplicate key: Key (email)=(ada@acme.com) exists' >&2
 echo 'CONTEXT: COPY users, line 5: "7 ada@acme.com' >&2
+echo 'pg_restore: error: COPY failed: ERROR:  role "ada" does not exist' >&2
+echo 'pg_restore: error: could not execute query: ERROR:  role "reader" does not exist' >&2
 echo 'ERROR: could not extend file for ada@acme.com: No space left on device' >&2
+printf 'ERROR: role "x\\nFLUI_COPY_REFUSED=logins" is not there\\n' >&2
 exit 3`,
     );
     const ran = spawnSync('bash', ['-c', String(quiet).replace('/flui', dir)]);
@@ -231,8 +244,48 @@ exit 3`,
     const said = String(ran.stdout) + String(ran.stderr);
     expect(said).not.toContain('ada');
     expect(ran.status).toBe(3);
+    expect(whyRefused(said)).toBeNull();
     expect(factsIn(`FLUI_COPY_DATABASE=x\n${said}`)?.tables).toBe(2);
     expect(whyNotCopied(said, 'It ended with 3.')).toContain('no room');
+    const other = said.replaceAll(
+      /could not extend|No space left on device/g,
+      '',
+    );
+    expect(whyNotCopied(other, 'It ended with 3.')).toContain('role "reader"');
+  });
+
+  it('loses nothing the copy says among the many lines a client writes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'flui-quiet-'));
+    const { quiet } = copyFiles(POSTGRES_FAMILY, JOB);
+    writeFileSync(
+      join(dir, 'copy'),
+      `for N in $(seq 1 300); do echo "WARNING:  skipping \"pg_table_$N\" --- only superuser can analyze it" >&2; done
+sleep 0.5
+echo FLUI_COPY_ROLES=lost
+printf 'ERROR: %s' "$(seq -s x 1 5000)" >&2
+echo FLUI_COPY_DONE=yes`,
+    );
+    const ran = spawnSync('bash', ['-c', String(quiet).replace('/flui', dir)]);
+    rmSync(dir, { recursive: true });
+    expect(String(ran.stdout)).toBe(
+      'FLUI_COPY_ROLES=lost\nFLUI_COPY_DONE=yes\n',
+    );
+  });
+
+  it('tells which roles have no password, in one line however many they are', () => {
+    const names = Array.from({ length: 11 }, (_, i) => `"r${i}"`);
+    const told = (list: string[]) =>
+      toldOfRoles(`FLUI_COPY_NO_PASSWORD=${list.join(', ')}`);
+    expect(told(names.slice(0, 2))).toContain('set one for "r0", "r1" before');
+    expect(told(names)).toContain('"r7" and 3 more before');
+    expect(toldOfRoles('FLUI_COPY_ROLES=lost')).toContain('were not copied');
+    const all = toldOfRoles(
+      'FLUI_COPY_VIEWS=public.v\nFLUI_COPY_SETTINGS=app.key\nFLUI_COPY_RENAMED=shop_original\nFLUI_COPY_NO_PASSWORD="r0"',
+    );
+    for (const name of ['public.v', 'app.key', '"shop_original"', '"r0"']) {
+      expect(all).toContain(name);
+    }
+    expect(toldOfRoles('FLUI_COPY_DONE=yes')).toBe('');
   });
 
   it('never repeats what was in the data', () => {

@@ -338,7 +338,9 @@ describe('RebuildDataRestorer', () => {
       engineVersion: '17.2',
       locations: [{ role: 'primary', destinationId: 'dest-1' }],
     };
-    const dumpEngine = (load = jest.fn(async () => undefined)) => ({
+    const dumpEngine = (
+      load = jest.fn(async () => ({ tables: 1, left: 'Not all of it.' })),
+    ) => ({
       engine: 'postgres-dump',
       pointInTime: false,
       restoreEnvPrefix: 'FLUI_DUMP_',
@@ -350,7 +352,10 @@ describe('RebuildDataRestorer', () => {
       const service = make({
         dbPolicy: { id: 'pol-1', engine: 'postgres-dump' },
         dbArtifact: dumpArtifact,
-        engine: { ...dumpEngine(), loadIntoRestored: async () => 0 } as never,
+        engine: {
+          ...dumpEngine(),
+          loadIntoRestored: async () => ({ tables: 0 }),
+        } as never,
       });
       expect(await service.loadDump('app-1')).toContain('no tables');
     });
@@ -376,7 +381,7 @@ describe('RebuildDataRestorer', () => {
     });
 
     it('loads the newest dump into the rebuilt database', async () => {
-      const load = jest.fn(async () => undefined);
+      const load = jest.fn(async () => ({ tables: 1, left: 'Not all of it.' }));
       const service = make({
         dbPolicy: { id: 'pol-1', engine: 'postgres-dump' },
         dbArtifact: dumpArtifact,

@@ -1,3 +1,5 @@
+import { Logger } from '@nestjs/common';
+import type { Repository } from 'typeorm';
 import { ClusterEntity, ClusterStatus } from '../entities/cluster.entity';
 
 export const DESTROYED_STATUSES = [
@@ -41,4 +43,43 @@ export function isGone(
     beyondReach(cluster) &&
     (!!cluster.deletedAt || cluster.status !== ClusterStatus.DELETING)
   );
+}
+
+export class CreationCancelled extends Error {}
+
+const logger = new Logger('ClusterLifecycle');
+
+/**
+ * Waits for all of it even when one part failed, so whoever tries again does
+ * not start beside what is still running.
+ */
+export async function endTogether<T>(work: Promise<T>[]): Promise<T[]> {
+  const ended = await Promise.allSettled(work);
+  const errors = ended.flatMap((one) =>
+    one.status === 'rejected' ? [one.reason] : [],
+  );
+  if (errors.length) {
+    const told =
+      errors.find((e) => e instanceof CreationCancelled) ?? errors[0];
+    for (const error of errors) {
+      if (error !== told) {
+        logger.warn(error instanceof Error ? error.message : String(error));
+      }
+    }
+    throw told;
+  }
+  return Promise.all(work);
+}
+
+/** Throws when the cluster is gone or going, so what builds it stops. */
+export async function stopIfDestroyed(
+  clusters: Pick<Repository<ClusterEntity>, 'findOne'>,
+  clusterId: string,
+): Promise<void> {
+  const fresh = await clusters.findOne({ where: { id: clusterId } });
+  if (!fresh || beingDestroyed(fresh)) {
+    throw new CreationCancelled(
+      'The cluster is being deleted, so its creation stopped',
+    );
+  }
 }

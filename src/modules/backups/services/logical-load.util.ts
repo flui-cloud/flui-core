@@ -35,14 +35,23 @@ export const BETWEEN = {
   ],
 };
 
-/** The variable with what is read; `start` when whoever reads it may stop before its end. */
+/**
+ * The variable with what is read; `start` when whoever reads it may stop before
+ * its end, `spare` when it may not be read at all.
+ */
 export interface Fetch {
   from: 'FLUI_REMOTE' | 'FLUI_REMOTE_DATABASE';
   start?: true;
+  spare?: true;
 }
 
 export interface PipeRead {
   pipe: string;
+  /**
+   * What to run before it is read, after one that was not read whole: nobody
+   * would ever fill it if whoever sends had stopped by then.
+   */
+  comes: string;
   /** What to run once it was read, before anything of it is believed. */
   whole: string;
   /**
@@ -56,6 +65,7 @@ export interface PipeRead {
 /** The pipe of the one `fetchScript` sends at this place, counted from one. */
 export const pipeRead = (n: number): PipeRead => ({
   pipe: `${PIPE}/${n}`,
+  comes: `comes ${n}`,
   whole: `whole ${n}`,
   broke: `broke ${n}`,
 });
@@ -65,13 +75,19 @@ export const pipeRead = (n: number): PipeRead => ({
  * order, and says beside it whether it came whole: the end of a pipe looks the
  * same when the storage stopped answering halfway.
  */
-export const fetchScript = (fetches: Fetch[]): string =>
-  [
+export const fetchScript = (fetches: Fetch[]): string => {
+  const numbers = fetches.map((_, i) => i + 1).join(' ');
+  return [
     'set -u',
     // However it ends, whoever waits for a pipe is told.
     'ends() {',
-    `  for n in ${fetches.map((_, i) => i + 1).join(' ')}; do [ -e "${PIPE}/$n.whole" ] || : > "${PIPE}/$n.cut"; done`,
+    `  for n in ${numbers}; do [ -e "${PIPE}/$n.whole" ] || : > "${PIPE}/$n.cut"; done`,
     `  : > ${PIPE}/there`,
+    // Whoever is opening one right now would wait for good.
+    '  for i in 1 2 3; do',
+    `    [ -e ${ENDED}/load ] || for n in ${numbers}; do [ -e "${PIPE}/$n.whole" ] || [ ! -p "${PIPE}/$n" ] || : <> "${PIPE}/$n"; done`,
+    `    [ -e ${ENDED}/load ] || sleep 1`,
+    '  done',
     '}',
     'trap ends EXIT',
     cryptSetupScript(),
@@ -91,13 +107,26 @@ export const fetchScript = (fetches: Fetch[]): string =>
     '  done',
     '  wait "$SENDS"',
     '}',
-    ...fetches.map(({ from, start }, i) =>
-      start
+    ...fetches.map(({ from, start, spare }, i) => {
+      if (spare) {
+        // Whoever did not need it ends it, and that is no trouble either.
+        return `if send ${i + 1} "$${from}" 2> /tmp/said; then : > ${PIPE}/${i + 1}.whole; elif [ ! -e ${ENDED}/load ]; then cat /tmp/said >&2; exit 1; fi`;
+      }
+      return start
         ? // Whoever stops before its end takes the pipe away, and that is no trouble of the storage.
           `send ${i + 1} "$${from}" 2> /tmp/said || [ $? -gt 128 ] || grep -qi "broken pipe" /tmp/said || { cat /tmp/said >&2; exit 1; }`
-        : `send ${i + 1} "$${from}" || exit 1; : > ${PIPE}/${i + 1}.whole`,
-    ),
+        : `send ${i + 1} "$${from}" || exit 1; : > ${PIPE}/${i + 1}.whole`;
+    }),
   ].join('\n');
+};
+
+/**
+ * What a client answers may quote a name with a line break in it, and what comes
+ * after that is not what the script says. A line at a time, and short enough to
+ * be written whole: half of one would take the script's own with it.
+ */
+export const saidByClients = (mark: string): string =>
+  `said_by_clients() { LC_ALL=C; while IFS= read -r LINE || [ -n "$LINE" ]; do LINE=\${LINE:0:1000}; printf "%s\\n" "\${LINE/#${mark}/ ${mark}}"; done; }`;
 
 /** To be run by whoever reads the pipes, at its end. */
 export const LOAD_ENDS = `: > ${ENDED}/load`;
@@ -111,6 +140,7 @@ export const readingPipes = (cut: string): string =>
     `  until [ -e "${PIPE}/$1.whole" ] || [ -e "${PIPE}/$1.cut" ]; do sleep 1; done`,
     `  if [ -e "${PIPE}/$1.cut" ]; then ${cut}; fi`,
     '}',
+    `comes() { if [ -e "${PIPE}/$1.cut" ]; then ${cut}; fi; }`,
     'broke() {',
     // As long as whoever sends takes to notice, and to say so.
     '  sleep 3',
@@ -149,10 +179,14 @@ export const loadFetches = (
   hasDescription: boolean,
 ): Fetch[] => {
   if (family.name !== 'postgres') return MARIADB_FETCHES;
-  return [
-    ...(hasDescription ? [{ from: 'FLUI_REMOTE_DATABASE' as const }] : []),
-    { from: 'FLUI_REMOTE' },
-  ];
+  return hasDescription
+    ? [
+        { from: 'FLUI_REMOTE_DATABASE' },
+        { from: 'FLUI_REMOTE', start: true },
+        { from: 'FLUI_REMOTE' },
+        { from: 'FLUI_REMOTE', spare: true },
+      ]
+    : [{ from: 'FLUI_REMOTE' }];
 };
 
 /**
@@ -170,17 +204,30 @@ export function loadScript(
   family: DumpFamilySpec,
   hasDescription = false,
 ): string {
-  const [first, second] = [pipeRead(1), pipeRead(2)];
+  const [first, second, third, fourth] = [1, 2, 3, 4].map(pipeRead);
   if (family.name === 'postgres') {
     return [
       'set -euo pipefail',
+      saidByClients('FLUI_'),
+      '{ {',
       readingPipes('echo FLUI_LOAD_UNREAD; exit 1'),
       POSTGRES_CREDENTIALS,
       POSTGRES_ANSWERS,
       postgresLoad(
-        hasDescription ? { description: first, dump: second } : { dump: first },
+        hasDescription
+          ? {
+              description: first,
+              contents: second,
+              dump: third,
+              spare: fourth,
+              ends: LOAD_ENDS,
+            }
+          : { dump: first },
       ),
       'echo FLUI_LOAD_DONE',
+      // Not every bash sees the end of a part of a pipe as one.
+      'exit 0',
+      '} 2>&1 >&3 3>&- | said_by_clients >&2; } 3>&1',
     ].join('\n');
   }
   return [

@@ -23,6 +23,7 @@ import {
   ContinuousBackupEngine,
   DumpSource,
   LoadNotSeenError,
+  LoadedDump,
 } from './continuous-backup-engine.interface';
 import {
   DUMP_OF,
@@ -43,7 +44,11 @@ import {
 } from '../../infrastructure/shared/utils/image-download.util';
 import { DUMP_REF, renderLoadJob } from './logical-load.util';
 import { DumpTarget, dumpTargetOf } from './dump-target.util';
-import { DumpContents, dumpContentsFrom } from './logical-dump-postgres.util';
+import {
+  DumpContents,
+  dumpContentsFrom,
+  notLoaded,
+} from './logical-dump-postgres.util';
 import {
   tellableLog,
   whyNotLoaded,
@@ -329,7 +334,7 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
       leaveSign?: boolean;
     },
     assertCurrent: () => Promise<void> = async () => undefined,
-  ): Promise<number | null> {
+  ): Promise<LoadedDump> {
     const target = await this.resolveTarget(newAppId);
     await assertCurrent();
     await this.clearJobs(target, 'load');
@@ -353,13 +358,13 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     this.logger.log(
       `[dump] loaded ${source.engineRef}${stored.crypt ? ' (encrypted)' : ''} into app=${newAppId}`,
     );
-    return tablesLoaded(out);
+    return { tables: tablesLoaded(out), left: notLoaded(out) };
   }
 
   async loadedAlready(
     newAppId: string,
     engineRef: string,
-  ): Promise<{ tables: number | null } | null> {
+  ): Promise<LoadedDump | null> {
     const target = await this.resolveTarget(newAppId);
     const jobs = await this.k8s.listResourcesByLabel(
       target.kubeconfig,
@@ -374,9 +379,8 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
         status?.succeeded > 0,
     );
     if (!done) return null;
-    return {
-      tables: tablesLoaded(await this.jobLogs(target, done.metadata.name)),
-    };
+    const out = await this.jobLogs(target, done.metadata.name);
+    return { tables: tablesLoaded(out), left: notLoaded(out) };
   }
 
   async forgetLoad(newAppId: string): Promise<void> {
@@ -398,6 +402,15 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
         dumpObjectKey(sourceAppId, engineRef, this.family),
         true,
       ),
+      ...(this.family.name === 'postgres'
+        ? {
+            databaseRemote: this.remoteFor(
+              destination,
+              dumpDatabaseKey(sourceAppId, engineRef),
+              true,
+            ),
+          }
+        : {}),
       crypt: deriveCryptPasswords(
         await this.destinations.passphraseFor(destination),
       ),

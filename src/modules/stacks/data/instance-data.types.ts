@@ -22,7 +22,7 @@ import type {
 export interface DataRun {
   /** Names the job, so the same run is never two jobs. */
   id: string;
-  /** `look` reads how much is on a volume, `restore` puts back what a `save` kept; `copy` brings in the data of the original; `definitions`, which is no job, how a broker is set up. */
+  /** `look` reads how much is on a volume, `restore` puts back what a `save` kept; `copy` brings in the data of the original; `definitions`, which is no job, how a broker is set up; `settings` what the original sets for its roles, once nothing else is done to a copy. */
   kind:
     | 'step'
     | 'verify'
@@ -30,13 +30,16 @@ export interface DataRun {
     | 'save'
     | 'restore'
     | 'copy'
-    | 'definitions';
+    | 'definitions'
+    | 'settings';
   /** The backup it loads, for a `copy` that is not of the original as it is now. */
   backup?: ChosenBackup;
   /** The space its job is in, when it is not the instance's own. */
   place?: string;
   /** A second job takes in what it sends, in the space of the instance. */
   receives?: true;
+  /** What it copied has settings that are still to be set. */
+  later?: true;
   /** It read everything once, and waits for the original to stop before it reads what changed. */
   waits?: true;
   /** The application of the instance the step belongs to, or the volume that is saved. */
