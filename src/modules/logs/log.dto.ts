@@ -184,7 +184,15 @@ export class LogBucketDto {
 export class LogSourceCountDto extends LogSourceDto {
   @ApiProperty() errors: number;
   @ApiProperty() warnings: number;
-  @ApiProperty() others: number;
+  @ApiProperty({
+    description: 'Plain lines. 0 when `everyLine` is false.',
+  })
+  others: number;
+  @ApiProperty({
+    description:
+      'It wrote something in the range. When `everyLine` is false, whatever was searched for.',
+  })
+  wrote: boolean;
 }
 
 export class LogOverviewDto {
@@ -199,6 +207,11 @@ export class LogOverviewDto {
   })
   buckets: LogBucketDto[];
   @ApiProperty({ description: 'Seconds in one bucket.' }) step: number;
+  @ApiProperty({
+    description:
+      'Plain lines are counted too. False for more than a day: only errors and warnings are.',
+  })
+  everyLine: boolean;
   @ApiProperty({ description: 'Servers and Flui itself are included.' })
   infrastructure: boolean;
   @ApiProperty() from: string;

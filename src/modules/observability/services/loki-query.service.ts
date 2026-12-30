@@ -39,6 +39,49 @@ import {
  */
 export const HOST_LOG_SOURCES = ['journald', 'init', 'application'];
 
+/**
+ * Loki stops answering, without an error, when one answer passes 4 MB. A line
+ * can be tens of kilobytes, so lines are asked for in pieces, sized on the
+ * largest line of the piece before.
+ */
+const FIRST_PIECE = 50;
+const LARGEST_PIECE = 150;
+const PIECE_BYTES = 3_000_000;
+
+/** What is new in an answer: the next piece starts on the instant the last one ended. */
+function pieceOf(answer: readonly LokiStream[], held: ReadonlySet<string>) {
+  const keyOf = (stream: LokiStream['stream'], ns: string, text: string) =>
+    `${ns}/${JSON.stringify(stream)}/${text}`;
+  const all = answer.flatMap(({ stream, values }) =>
+    values.map(([ns, text]) => ({ ns, text, stream })),
+  );
+  const oldest = all.reduce(
+    (least, { ns }) => (BigInt(ns) < BigInt(least) ? ns : least),
+    all[0]?.ns ?? '0',
+  );
+  const streams = answer
+    .map(({ stream, values }) => ({
+      stream,
+      values: values.filter(([ns, text]) => !held.has(keyOf(stream, ns, text))),
+    }))
+    .filter(({ values }) => values.length);
+  return {
+    streams,
+    fresh: streams.reduce((sum, { values }) => sum + values.length, 0),
+    lines: all.length,
+    largest: all.reduce(
+      (most, { text }) => Math.max(most, Buffer.byteLength(text)),
+      1,
+    ),
+    oldest,
+    atOldest: new Set(
+      all
+        .filter(({ ns }) => ns === oldest)
+        .map(({ ns, text, stream }) => keyOf(stream, ns, text)),
+    ),
+  };
+}
+
 function nodeSelector(
   clusterId: string,
   serverId?: string,
@@ -223,13 +266,31 @@ export class LokiQueryService {
     query: string,
     range: { startNs: string; endNs: string; limit: number },
   ): Promise<LokiStream[]> {
-    return this.range<LokiStream>({
-      query,
-      start: range.startNs,
-      end: range.endNs,
-      limit: range.limit,
-      direction: 'backward',
-    });
+    const pieces: LokiStream[] = [];
+    let end = range.endNs;
+    let left = range.limit;
+    let size = FIRST_PIECE;
+    let held = new Set<string>();
+    for (;;) {
+      const limit = Math.min(left, size) + held.size;
+      const answer = await this.range<LokiStream>({
+        query,
+        start: range.startNs,
+        end,
+        limit,
+        direction: 'backward',
+      });
+      const piece = pieceOf(answer, held);
+      if (piece.streams.length) pieces.push(...piece.streams);
+      left -= piece.fresh;
+      if (piece.fresh === 0 || piece.lines < limit || left <= 0) return pieces;
+      end = String(BigInt(piece.oldest) + 1n);
+      held = piece.atOldest;
+      size = Math.max(
+        1,
+        Math.min(LARGEST_PIECE, Math.floor(PIECE_BYTES / piece.largest)),
+      );
+    }
   }
 
   /** How a count changes over a range, one value per step. */

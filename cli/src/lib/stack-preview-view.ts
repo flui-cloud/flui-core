@@ -19,6 +19,9 @@ type Settings = Pick<
   | 'lastBackup'
 >;
 
+export type NameOfCluster = (id: string) => string;
+const asIs: NameOfCluster = (id) => id;
+
 const DOES: Record<(typeof SWITCHES)[number], string> = {
   create: 'Make an instance when a pull request is opened',
   update: 'Bring it to every new commit',
@@ -55,13 +58,13 @@ const fileLines = (yaml?: string | null): string[] =>
         .map((line) => chalk.dim(`  | ${line}`))
     : [];
 
-function settingLines(s: Settings): string[] {
+function settingLines(s: Settings, named: NameOfCluster): string[] {
   return [
     ...SWITCHES.map(
       (name) =>
         `   ${s[name] ? chalk.green('on ') : chalk.dim('off')}  ${name === 'remove' && s.removeAfterHours ? `Remove it ${s.removeAfterHours} hours after the pull request is closed` : DOES[name]}`,
     ),
-    `   Each lasts ${s.hours ? `${s.hours} hours` : 'as long as any temporary instance'} and runs on ${s.clusterId ? `cluster ${s.clusterId}` : 'the cluster of the stack'}.`,
+    `   Each lasts ${s.hours ? `${s.hours} hours` : 'as long as any temporary instance'} and runs on ${s.clusterId ? `cluster ${named(s.clusterId)}` : 'the cluster of the stack'}.`,
     ...(s.onForcePush === 'recreate'
       ? [
           '   When the history of a pull request is rewritten, the data in its instance is thrown away and made again.',
@@ -75,13 +78,17 @@ function settingLines(s: Settings): string[] {
   ];
 }
 
-export function previewLines(name: string, p: Previews): string[] {
+export function previewLines(
+  name: string,
+  p: Previews,
+  named: NameOfCluster = asIs,
+): string[] {
   return [
     '',
     `   Pull requests of ${chalk.bold(name)}`,
     '',
-    ...settingLines(p),
-    `   Pull requests from forks ${p.forks ? `run on cluster ${p.forks.clusterId}` : 'are refused'}.`,
+    ...settingLines(p, named),
+    `   Pull requests from forks ${p.forks ? `run on cluster ${named(p.forks.clusterId)}` : 'are refused'}.`,
     ...(p.problem ? ['', chalk.yellow(`   ${p.problem}`)] : []),
     ...section(
       'Components',
@@ -104,12 +111,13 @@ export function previewPlanLines(
   name: string,
   plan: PreviewsPlan,
   { files }: { files: boolean },
+  named: NameOfCluster = asIs,
 ): string[] {
   return [
     '',
     `   Pull requests of ${chalk.bold(name)} would be handled like this`,
     '',
-    ...settingLines(plan),
+    ...settingLines(plan, named),
     ...section(
       'Added to the repositories',
       plan.adds.flatMap((a) => [
@@ -150,9 +158,10 @@ export function previewPlanLines(
 export function savedPreviewLines(
   name: string,
   saved: SavedPreviews,
+  named: NameOfCluster = asIs,
 ): string[] {
   return [
-    ...savedForkLines(name, saved),
+    ...savedForkLines(name, saved, named),
     ...(saved.notes.length ? [''] : []),
     ...saved.notes.map((note) => `   ${note}`),
     ...removedNowLines('Being removed', saved),
@@ -176,9 +185,13 @@ function removedNowLines(
   );
 }
 
-export function savedForkLines(name: string, saved: SavedForks): string[] {
+export function savedForkLines(
+  name: string,
+  saved: SavedForks,
+  named: NameOfCluster = asIs,
+): string[] {
   return [
-    ...previewLines(name, saved),
+    ...previewLines(name, saved, named),
     ...section(
       'Done in the repositories',
       saved.changed.flatMap((c) => [
@@ -202,6 +215,7 @@ export function forkPlanLines(
       chalk.yellow('What it does not protect you from'),
       plan.doesNotProtect,
     ),
+    ...section(chalk.yellow('To do for it to work'), plan.needs ?? []),
     ...section(chalk.yellow('Found on that cluster'), plan.found),
     ...section(
       'Added to the repositories',

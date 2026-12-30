@@ -3,7 +3,7 @@ import { printContextBanner } from '../../../lib/context-banner';
 import { outputFlag } from '../../../lib/stack-copy-input';
 import { projectFlag } from '../../../lib/stack-flags';
 import { previewLines } from '../../../lib/stack-preview-view';
-import { openPreviews } from '../../../lib/stack-previews';
+import { clusterNames, openPreviews } from '../../../lib/stack-previews';
 
 export default class StackPreviewShow extends Command {
   static readonly description =
@@ -33,7 +33,8 @@ export default class StackPreviewShow extends Command {
       this.log(JSON.stringify(now, null, 2));
       return;
     }
-    for (const line of previewLines(stack.name, now)) this.log(line);
+    const named = await clusterNames(now);
+    for (const line of previewLines(stack.name, now, named)) this.log(line);
     this.log('');
   }
 }

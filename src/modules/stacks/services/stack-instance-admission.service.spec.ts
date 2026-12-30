@@ -265,13 +265,13 @@ describe('asking for a temporary instance', () => {
       pullRequest: { repository: 'acme/shop', number: 9, fork: true as const },
     };
 
-    it('lives a day at most, extensions included, and has half the room', async () => {
+    it('lives a day at most, extensions included, and has half the memory and storage', async () => {
       const { ask, refusal, service } = build();
       const { instance } = await ask({ origin });
       const hours = (instance.expiresAt.getTime() - Date.now()) / HOUR;
       expect(Math.round(hours)).toBe(24);
       expect(instance.ceiling).toMatchObject({
-        cpuMillicores: 2000,
+        cpuMillicores: 4000,
         memoryMi: 4096,
         storageMi: 10240,
       });

@@ -47,7 +47,7 @@ export const repositoryChanged = (fullName: string, why: string) =>
 export const forkRefused = (number: number) =>
   conflict(
     PREVIEW_FORK_REFUSED_CODE,
-    `Pull request #${number} comes from another repository. Flui builds none of its code here: an administrator of Flui can allow it for this stack, on a cluster apart.`,
+    `Pull request #${number} comes from another repository. Its code only runs in the instance of that pull request, on a cluster apart, once an administrator of Flui allows it for this stack.`,
   );
 
 /** It passes by itself, once GitHub or somebody there did their part. */

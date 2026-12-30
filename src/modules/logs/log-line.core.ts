@@ -106,6 +106,9 @@ export const workloadKey = (w: Workload) =>
 export const labelsOf = (label: string, values: Iterable<string>) =>
   oneOf(label, values);
 
+export const noneOf = (label: string, values: Iterable<string>) =>
+  oneOf(label, values).replace('=~', '!~');
+
 export function selector(
   labels: readonly string[],
   floor: LogFloor = 'all',

@@ -5,6 +5,7 @@ jest.mock('@octokit/rest', () => ({ Octokit: class {} }));
 jest.mock('@octokit/auth-app', () => ({ createAppAuth: jest.fn() }));
 jest.mock('libsodium-wrappers', () => ({ ready: Promise.resolve() }));
 
+import { ApplicationSourceType } from '../../applications/enums/application-source-type.enum';
 import { ClusterType } from '../../infrastructure/clusters/entities/cluster.entity';
 import { FakeGithub } from '../../preview-builds/testing/fake-github';
 import {
@@ -329,13 +330,20 @@ describe('allowing them', () => {
   function allowing() {
     const w = previewsWorld(null);
     const done: string[] = [];
-    const facts = { mayChange: true, github: true };
+    const facts = {
+      mayChange: true,
+      github: true,
+      components: ['api', 'web'],
+      signIn: true,
+    };
     const view = { id: 'shop' };
     const settings = {
       open: async () => ({ view, stack: w.stack }),
       person: async () => ANNA,
       componentsOf: async () =>
-        w.apps.rows.map((app) => ({ app, name: app.id })),
+        w.apps.rows
+          .filter((app) => facts.components.includes(app.id))
+          .map((app) => ({ app, name: app.id })),
       get: async () => ({ forks: w.stack.forkPreviews }),
     };
     const file = (id: string) =>
@@ -369,6 +377,7 @@ describe('allowing them', () => {
       workflows as never,
       w.pullRequests,
       { forkQuotaBytes: 5 * 1024 ** 3 } as never,
+      { hasSignIn: async () => facts.signIn } as never,
     );
     w.places.keysOn = async () => ['hetzner'];
     return { ...w, service, done, facts, others };
@@ -378,7 +387,7 @@ describe('allowing them', () => {
   it('shows first what it does not keep safe, and what is on that cluster', async () => {
     const w = allowing();
     const plan = await w.service.plan(user, 'p1', 'shop', { clusterId: APART });
-    expect(plan.adds.map((a) => a.component)).toEqual(['api', 'web', 'site']);
+    expect(plan.adds.map((a) => a.component)).toEqual(['api', 'web']);
     expect(plan.blocked).toEqual([]);
     expect(plan.doesNotProtect[0]).toMatch(
       /gets to the servers of Apart.*passwords and keys kept there/,
@@ -386,6 +395,9 @@ describe('allowing them', () => {
     expect(plan.found).toEqual([
       'Another application runs on Apart: billing.',
       expect.stringContaining('keeps the key Flui uses for domains at hetzner'),
+    ]);
+    expect(plan.needs).toEqual([
+      expect.stringContaining('"Run workflows from fork pull requests"'),
     ]);
     expect(JSON.stringify(plan)).not.toMatch(/namespace|kubernetes|pod\b/i);
     expect([w.done, w.stack.forkPreviews ?? null]).toEqual([[], null]);
@@ -407,6 +419,17 @@ describe('allowing them', () => {
     );
   });
 
+  it('says when nothing on that cluster can ask people to sign in', async () => {
+    const w = allowing();
+    const needs = async () =>
+      (
+        await w.service.plan(user, 'p1', 'shop', { clusterId: APART })
+      ).needs.join(' ');
+    expect(await needs()).not.toContain('Auth Proxy');
+    w.facts.signIn = false;
+    expect(await needs()).toContain('Install the Flui Auth Proxy on Apart');
+  });
+
   it('says why it cannot be, and then changes nothing', async () => {
     const w = allowing();
     w.places.refuses = stackConflict(STACK_INSTANCE_CLUSTER_CODE, 'No.');
@@ -420,12 +443,48 @@ describe('allowing them', () => {
     expect([w.done, w.stack.forkPreviews ?? null]).toEqual([[], null]);
   });
 
+  it.each([
+    [
+      'come from several repositories',
+      ['api', 'web', 'site'],
+      /These come from 2: acme\/shop, acme\/site/,
+    ],
+    [
+      'are not all set up',
+      ['api', 'web', 'worker'],
+      /That is acme\/shop here\. Set up previews for worker too/,
+    ],
+  ])(
+    'is refused before anything is written while its components %s',
+    async (_how, components, why) => {
+      const w = allowing();
+      w.apps.rows.push({
+        ...w.apps.rows[0],
+        id: 'worker',
+        sourceType: ApplicationSourceType.GIT_BUILD,
+      } as never);
+      w.facts.components = components;
+      const { blocked, adds } = await w.service.plan(user, 'p1', 'shop', {
+        clusterId: APART,
+      });
+      expect([blocked.map((b) => b.code), adds]).toEqual([
+        ['PREVIEW_FORKS_ONE_REPOSITORY'],
+        [],
+      ]);
+      expect(blocked[0].message).toMatch(why);
+      await expect(
+        w.service.set(user, 'p1', 'shop', { clusterId: APART }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect([w.done, w.stack.forkPreviews ?? null]).toEqual([[], null]);
+    },
+  );
+
   it('puts the file in the repositories, then records who and where', async () => {
     const w = allowing();
     const { forks } = await w.service.set(user, 'p1', 'shop', {
       clusterId: APART,
     });
-    expect(w.done).toEqual(['install api', 'install web', 'install site']);
+    expect(w.done).toEqual(['install api', 'install web']);
     expect(forks).toMatchObject({ clusterId: APART, by: ANNA });
   });
 

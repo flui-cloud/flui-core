@@ -4,7 +4,7 @@ import { outputFlag } from '../../../../lib/stack-copy-input';
 import { projectFlag } from '../../../../lib/stack-flags';
 import { stackArg, viaFlag } from '../../../../lib/stack-fork-input';
 import { savedForkLines } from '../../../../lib/stack-preview-view';
-import { openPreviews } from '../../../../lib/stack-previews';
+import { clusterNames, openPreviews } from '../../../../lib/stack-previews';
 
 export default class StackPreviewForksStop extends Command {
   static readonly description =
@@ -30,7 +30,8 @@ export default class StackPreviewForksStop extends Command {
       this.log(JSON.stringify(saved, null, 2));
       return;
     }
-    for (const line of savedForkLines(stack.name, saved)) this.log(line);
+    const named = await clusterNames(saved);
+    for (const line of savedForkLines(stack.name, saved, named)) this.log(line);
     this.log('');
   }
 }

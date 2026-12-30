@@ -184,7 +184,7 @@ const TOOLS: ToolDef[] = [
     name: 'stack_preview_forks_plan',
     routes: ['POST /projects/:projectId/stacks/:stackId/previews/forks/plan'],
     description:
-      'See what it would mean to run pull requests from forks of a stack on one cluster, without changing anything. Show the user every line of doesNotProtect and found, then what Flui sees to (protects), the file added to each repository (adds) and what blocks it. Do not call the cluster safe or suggest it: say what was found and let the user decide. Only an administrator of the installation can, signed in to Flui: a key with limits is refused, so then say so and stop.',
+      'See what it would mean to run pull requests from forks of a stack on one cluster, without changing anything. Show the user every line of needs, doesNotProtect and found, then what Flui sees to (protects), the file added to each repository (adds) and what blocks it. Do not call the cluster safe or suggest it: say what was found and let the user decide. Only an administrator of the installation can, signed in to Flui: a key with limits is refused, so then say so and stop.',
     scope: MCP_SCOPE.INFRA_WRITE,
     inputSchema: forks,
     run: ({ projectId, stackId, ...body }, ctx) =>
