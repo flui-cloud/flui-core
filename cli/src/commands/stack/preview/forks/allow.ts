@@ -13,7 +13,7 @@ import {
   forkPlanLines,
   savedForkLines,
 } from '../../../../lib/stack-preview-view';
-import { openPreviews } from '../../../../lib/stack-previews';
+import { clusterNames, openPreviews } from '../../../../lib/stack-previews';
 
 export default class StackPreviewForksAllow extends Command {
   static readonly description =
@@ -70,7 +70,8 @@ export default class StackPreviewForksAllow extends Command {
       this.log(JSON.stringify(saved, null, 2));
       return;
     }
-    for (const line of savedForkLines(stack.name, saved)) this.log(line);
+    const named = await clusterNames(saved);
+    for (const line of savedForkLines(stack.name, saved, named)) this.log(line);
     this.log('');
   }
 }

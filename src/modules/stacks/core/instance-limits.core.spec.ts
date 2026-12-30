@@ -50,6 +50,16 @@ describe('the limits of temporary instances', () => {
     });
   });
 
+  it('leave code of another repository room for the PostgreSQL of the catalog, in half the memory and storage', () => {
+    const postgresql = 2000 + 500;
+    const own = forkLimits(DEFAULT_INSTANCE_LIMITS);
+    expect(own.cpuMillicores).toBeGreaterThan(postgresql);
+    expect([own.memoryMi, own.storageMi]).toEqual([
+      DEFAULT_INSTANCE_LIMITS.memoryMi / 2,
+      DEFAULT_INSTANCE_LIMITS.storageMi / 2,
+    ]);
+  });
+
   it('say whose each one is', () => {
     const on = installationLimits({ openAddresses: true });
     expect(setBy('openAddresses', on, { openAddresses: false })).toBe(

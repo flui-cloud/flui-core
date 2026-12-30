@@ -72,6 +72,14 @@ export class ForkPreviewsPlanDto {
   @ApiProperty({
     type: [String],
     description:
+      'What somebody has to see to for an instance to be made: a setting of GitHub, or what asks people to sign in on that cluster.',
+  })
+  @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })
+  needs: string[];
+
+  @ApiProperty({
+    type: [String],
+    description:
       'What Flui found on that cluster and such code could get to: other applications, the key of a provider. Also what stays behind when this changes the cluster.',
   })
   @Sensitivity(Sensitivity.TENANT_IDENTITY, { screenOnly: true })

@@ -7,6 +7,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationCategory } from '../../applications/enums/application-category.enum';
+import { ApplicationSourceType } from '../../applications/enums/application-source-type.enum';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { orGithubSilent } from '../../preview-builds/preview-errors';
@@ -32,10 +33,15 @@ import {
   MOST_BUILDS_OF_ALL,
   MOST_BUILDS_OF_ONE,
 } from '../../preview-builds/services/fork-builds.service';
+import { InstanceAddressesService } from '../addresses/instance-addresses.service';
 import { StacksService } from '../services/stacks.service';
 import { stackNotFound } from '../stack-errors';
 import { PreviewPlaceService } from './preview-place.service';
-import { Component, notSetUp } from './preview-settings.core';
+import {
+  Component,
+  forksNeedOneRepository,
+  notSetUp,
+} from './preview-settings.core';
 import { StackPreviewSettingsService } from './stack-preview-settings.service';
 import type { ForkPreviewSettings } from './stack-previews.core';
 
@@ -44,15 +50,18 @@ const NAMES_SHOWN = 5;
 const PROTECTS = [
   'Flui gives the build of its code no secret, and asks GitHub for a token that only reads. Its image is published apart, without being run.',
   'Its instance is given no value, password, file, start command, health check or scheduled job of this stack, and shares nothing with it: what its own flui.yaml does not say, it goes without, and Flui names it. It has the size, the ports and the volumes the stack has, and what comes from the catalog runs as the catalog writes it. Its databases start empty, or with the sample data of its own flui.yaml.',
-  `It cannot reach the network outside, it is not let ask for privileges on the server, its addresses ask to sign in, and it lasts ${FORK_HOURS} hours at most, with half of what other temporary instances may use.`,
+  `It cannot reach the network outside, it is not let ask for privileges on the server, its addresses ask to sign in, and it lasts ${FORK_HOURS} hours at most, with half of the memory and storage other temporary instances may use.`,
 ];
+
+const TO_TURN_ON =
+  'In a private repository, turn on "Run workflows from fork pull requests" in its Actions settings. Without it GitHub does not build these pull requests.';
 
 const doesNot = (cluster: string, room: string) => [
   `Its containers share the system of the servers they run on. Whoever finds a way out of one gets to the servers of ${cluster}, to every application there, and to the passwords and keys kept there.`,
   'What keeps applications apart inside one cluster is not made to hold against that. Only another cluster is.',
-  `Anybody who can open a pull request can use the build minutes of the repository and room on ${cluster}, the disks of its servers included.`,
+  `Anybody who can open a pull request can use the build minutes of the repository and room on ${cluster}, the CPU and the disks of its servers included.`,
   `Their images are kept in the registry of Flui, beside yours. Together they take ${room} there at most. Flui publishes up to ${MOST_BUILDS_OF_ONE} builds of one pull request and ${MOST_BUILDS_OF_ALL} of one application in a day, and somebody who uses all of that keeps the other pull requests of forks waiting.`,
-  'Some settings of GitHub undo part of this, and Flui cannot see them. In a private repository, GitHub can be set to give the workflows of forks your secrets, or a token that writes: code of a pull request can then change the repository. Runners of your own would run that code. Leave all of them off for these repositories.',
+  'Some settings of GitHub undo part of this, and Flui cannot see them. In a private repository, GitHub can be set to give the workflows of forks your secrets, or a token that writes: code of a pull request can then change the repository. Runners of your own would run that code. Leave those off for these repositories.',
 ];
 
 /** Whether code of other repositories may run for a stack, and where. Only an administrator of the installation says so. */
@@ -71,6 +80,7 @@ export class ForkPreviewsService {
     private readonly workflows: PreviewWorkflowsService,
     private readonly pullRequests: PreviewPullRequestsService,
     private readonly registry: FluiRegistryPublisherService,
+    private readonly addresses: InstanceAddressesService,
   ) {}
 
   /** What allowing it would do, and what it would not keep safe. Changes nothing. */
@@ -119,6 +129,14 @@ export class ForkPreviewsService {
         cluster?.name ?? 'that cluster',
         `${Math.round(this.registry.forkQuotaBytes / 1024 ** 3)} GB`,
       ),
+      needs: [
+        ...(adds.length ? [TO_TURN_ON] : []),
+        ...(cluster && !(await this.addresses.hasSignIn(cluster))
+          ? [
+              `Install the Flui Auth Proxy on ${cluster.name}. Until then nothing there can ask people to sign in, and a stack with public addresses gets no instance.`,
+            ]
+          : []),
+      ],
       found: [
         ...(cluster ? await this.foundOn(cluster) : []),
         ...(stack.forkPreviews && stack.forkPreviews.clusterId !== clusterId
@@ -220,6 +238,18 @@ export class ForkPreviewsService {
     const known = new Set(repositories.flatMap((r) => r.applicationIds));
     const ready = components.filter(({ app }) => known.has(app.id));
     if (!ready.length) throw notSetUp();
+    // One pull request has to build all of them, or no instance is ever made.
+    const apart = components.filter(
+      ({ app }) =>
+        app.sourceType === ApplicationSourceType.GIT_BUILD &&
+        !known.has(app.id),
+    );
+    if (repositories.length > 1 || apart.length) {
+      throw forksNeedOneRepository(
+        repositories.map((r) => r.repositoryFullName),
+        apart.map(({ name }) => name),
+      );
+    }
     return ready;
   }
 

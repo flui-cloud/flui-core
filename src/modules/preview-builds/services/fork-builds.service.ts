@@ -94,7 +94,7 @@ export class ForkBuildsService {
     const commit = headSha.slice(0, 7);
     if (!run) {
       throw forkWaiting(
-        `GitHub has not built ${commit} of ${app.name} yet. It does not when the pull request has conflicts, or when its branch is older than the workflow for forks.`,
+        `GitHub has not built ${commit} of ${app.name} yet. It does not when the pull request has conflicts, when its branch is older than the workflow for forks, or when the repository is private and "Run workflows from fork pull requests" is off in its Actions settings.`,
       );
     }
     if (run.conclusion === 'action_required') {

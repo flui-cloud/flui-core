@@ -9,7 +9,7 @@ import {
   previewPlanLines,
   savedPreviewLines,
 } from '../../../lib/stack-preview-view';
-import { openPreviews } from '../../../lib/stack-previews';
+import { clusterNames, openPreviews } from '../../../lib/stack-previews';
 
 export default class StackPreviewSet extends Command {
   static readonly description =
@@ -60,7 +60,13 @@ export default class StackPreviewSet extends Command {
     let agreed: Pick<PreviewsInput, 'removes'> = {};
     if (!json) {
       const plan = await previews.plan(project.id, stack.id, input);
-      for (const line of previewPlanLines(stack.name, plan, { files: false })) {
+      const named = await clusterNames(plan);
+      for (const line of previewPlanLines(
+        stack.name,
+        plan,
+        { files: false },
+        named,
+      )) {
         this.log(line);
       }
       if (plan.adds.length) {
@@ -95,7 +101,10 @@ export default class StackPreviewSet extends Command {
       this.log(JSON.stringify(saved, null, 2));
       return;
     }
-    for (const line of savedPreviewLines(stack.name, saved)) this.log(line);
+    const named = await clusterNames(saved);
+    for (const line of savedPreviewLines(stack.name, saved, named)) {
+      this.log(line);
+    }
     this.log('');
   }
 }

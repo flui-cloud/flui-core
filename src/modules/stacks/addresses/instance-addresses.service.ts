@@ -385,7 +385,7 @@ export class InstanceAddressesService implements InstanceAddressesPort {
     );
   }
 
-  private async hasSignIn(cluster: ClusterEntity): Promise<boolean> {
+  async hasSignIn(cluster: ClusterEntity): Promise<boolean> {
     return !!(await this.reconciliation.resolveGatewayForwardAuthAddress(
       { id: 'any' },
       cluster,

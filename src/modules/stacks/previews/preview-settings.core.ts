@@ -18,6 +18,7 @@ import {
 } from './stack-previews.core';
 
 export const PREVIEWS_NOT_SET_UP_CODE = 'PREVIEWS_NOT_SET_UP';
+export const PREVIEW_FORKS_ONE_REPOSITORY_CODE = 'PREVIEW_FORKS_ONE_REPOSITORY';
 export const PREVIEWS_NEED_A_PERSON_CODE = 'PREVIEWS_NEED_A_PERSON';
 
 /** An instance there is now, and what its previews go by. */
@@ -78,6 +79,19 @@ export const notSetUp = () =>
   stackConflict(
     PREVIEWS_NOT_SET_UP_CODE,
     'No application of this stack has previews set up, so no pull request can be built. Name the ones to set up: Flui adds a workflow to their repositories.',
+  );
+
+export const forksNeedOneRepository = (
+  repositories: string[],
+  notSetUp: string[],
+) =>
+  stackConflict(
+    PREVIEW_FORKS_ONE_REPOSITORY_CODE,
+    `A pull request from a fork has to build every component of the stack that comes from a repository. ${
+      repositories.length > 1
+        ? `These come from ${repositories.length}: ${repositories.join(', ')}. Make a stack for each repository.`
+        : `That is ${repositories[0]} here. Set up previews for ${notSetUp.join(', ')} too, or, when it comes from another repository, take it out into a stack of its own.`
+    }`,
   );
 
 export function named(

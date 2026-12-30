@@ -31,7 +31,7 @@ export const SECRETS = {
   umamiApp: 'fedcba9876543210fedcba9876543210',
   umamiTwoFactor: 'a1b2c3d4'.repeat(8),
   umamiAdmin: 'correct horse battery',
-  stripe: 'sk_live_4eC39HqLyjWDarjtT1zdp7dc',
+  stripe: 'fake-stripe-key-for-tests',
   session: 'sEssionSecret0123456789abcdefghi',
   gateway: 'plain-gateway-key-77',
 };

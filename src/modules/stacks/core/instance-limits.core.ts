@@ -29,12 +29,15 @@ export const FORK_HOURS = 24;
 export const forkShare = ({ perStack }: InstanceLimits): number =>
   perStack && Math.max(1, Math.floor(perStack / 2));
 
-/** Half the room: whoever wrote that code is nobody of this installation. */
+/**
+ * Half the memory and storage: whoever wrote that code is nobody of this
+ * installation. Not the CPU: half of the default is less than the PostgreSQL of
+ * the catalog may use by itself, so no instance with a database would be made.
+ */
 export function forkLimits(limits: InstanceLimits): InstanceLimits {
   const half = (value: number) => Math.floor(value / 2);
   return {
     ...limits,
-    cpuMillicores: half(limits.cpuMillicores),
     memoryMi: half(limits.memoryMi),
     storageMi: half(limits.storageMi),
     maxHours: Math.min(FORK_HOURS, limits.maxHours),

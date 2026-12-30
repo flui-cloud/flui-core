@@ -4,7 +4,7 @@ import { outputFlag } from '../../../lib/stack-copy-input';
 import { projectFlag } from '../../../lib/stack-flags';
 import { nextPreviews, previewFlags } from '../../../lib/stack-preview-input';
 import { previewPlanLines } from '../../../lib/stack-preview-view';
-import { openPreviews } from '../../../lib/stack-previews';
+import { clusterNames, openPreviews } from '../../../lib/stack-previews';
 
 export default class StackPreviewPlan extends Command {
   static readonly description =
@@ -41,7 +41,13 @@ export default class StackPreviewPlan extends Command {
     );
     if (json) this.log(JSON.stringify(plan, null, 2));
     else {
-      for (const line of previewPlanLines(stack.name, plan, { files: true })) {
+      const named = await clusterNames(plan);
+      for (const line of previewPlanLines(
+        stack.name,
+        plan,
+        { files: true },
+        named,
+      )) {
         this.log(line);
       }
       this.log('');

@@ -128,6 +128,7 @@ const forkPlan = {
   ],
   blocked: [] as { code: string; message: string }[],
   protects: ['Their instances get no value of the stack.'],
+  needs: ['Turn it on in GitHub.'],
   doesNotProtect: ['Whoever gets out reaches the servers of eu-2.'],
   found: ['1 other application runs there: blog.'],
 };
@@ -452,7 +453,7 @@ describe('flui stack preview', () => {
       return path.endsWith('/stacks') ? [SHOP] : [{ id: 'p1', name: 'Web' }];
     });
     await Show.run(['shop']);
-    expect(said()).toContain('Pull requests from forks run on cluster c2');
+    expect(said()).toContain('Pull requests from forks run on cluster eu-2');
   });
 
   it('says what is not protected before it allows forks, and saves only after a yes', async () => {
