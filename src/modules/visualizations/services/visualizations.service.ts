@@ -6,6 +6,7 @@ import { ClusterNodeEntity } from '../../infrastructure/clusters/entities/cluste
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationStatus } from '../../applications/enums/application-status.enum';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { knownProviders } from '../../providers/core/known-providers';
 import { ProviderDefinitionsService } from '../../management/services/provider-definitions.service';
 import { SupportedRegionDto } from '../dto/supported-region.dto';
 import {
@@ -30,7 +31,7 @@ export class VisualizationsService {
   ) {}
 
   async getSupportedRegions(): Promise<SupportedRegionDto[]> {
-    const providers = Object.values(CloudProvider);
+    const providers = knownProviders();
 
     const all = await Promise.all(
       providers.map(async (provider) => {

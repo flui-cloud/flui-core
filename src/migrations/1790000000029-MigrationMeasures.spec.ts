@@ -110,6 +110,7 @@ describe('MigrationMeasures1790000000029', () => {
       'PreviewDataVouched1790000000110',
       'NotificationTopics1790000000190',
       'ProviderOperations1790000000200',
+      'ProviderNames1790000000210',
     ]);
   });
 });

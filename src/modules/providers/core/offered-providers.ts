@@ -1,4 +1,5 @@
 import { CloudProvider } from '../enums/cloud-provider.enum';
+import { isModuleProvider } from './known-providers';
 
 const OFFERED: readonly string[] = [
   CloudProvider.HETZNER,
@@ -10,7 +11,7 @@ export const PROVIDER_NOT_OFFERED = 'PROVIDER_NOT_OFFERED';
 
 /** The providers Flui buys machines from. */
 export function isProviderOffered(provider: string): boolean {
-  return OFFERED.includes(provider);
+  return OFFERED.includes(provider) || isModuleProvider(provider);
 }
 
 /** Neither bought from nor a server the person already owns. */

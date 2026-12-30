@@ -69,6 +69,12 @@ import {
   ProviderBootstrapSeederRegistration,
 } from './core/tokens';
 import { CloudProvider } from './enums/cloud-provider.enum';
+import { ICredentialProvider } from './interfaces/credential-provider.interface';
+import { ADDED_PROVIDERS, AddedProviders } from './module-host/added-providers';
+import {
+  PROVIDER_MODULES,
+  ProviderModules,
+} from './module-host/provider-modules';
 import { DnsProvider } from './enums/dns-provider.enum';
 
 @Global()
@@ -106,24 +112,38 @@ import { DnsProvider } from './enums/dns-provider.enum';
     },
     ByosCapabilitiesService,
     {
+      provide: ADDED_PROVIDERS,
+      useFactory: (
+        credentials: ICredentialProvider,
+        modules?: ProviderModules,
+      ) => AddedProviders.find(modules, { credentials }),
+      inject: [
+        'ICredentialProvider',
+        { token: PROVIDER_MODULES, optional: true },
+      ],
+    },
+    {
       provide: ProviderFactory,
       useFactory: (
         hetzner: HetznerProviderService,
         contabo: ContaboProviderService,
         scaleway: ScalewayProviderService,
         ovh: OvhProviderService,
+        added: AddedProviders,
       ) =>
         new ProviderFactory([
           { provider: CloudProvider.HETZNER, service: hetzner },
           { provider: CloudProvider.CONTABO, service: contabo },
           { provider: CloudProvider.SCALEWAY, service: scaleway },
           { provider: CloudProvider.OVH, service: ovh },
+          ...added.cloud,
         ]),
       inject: [
         HetznerProviderService,
         ContaboProviderService,
         ScalewayProviderService,
         OvhProviderService,
+        ADDED_PROVIDERS,
       ],
     },
     NativeSSHConnectionService,
@@ -136,6 +156,7 @@ import { DnsProvider } from './enums/dns-provider.enum';
         scaleway: ScalewayFirewallService,
         nftables: NftablesFirewallBackend,
         capabilities: CapabilitiesProviderFactory,
+        added: AddedProviders,
       ) => {
         const managedApi: Partial<Record<CloudProvider, IFirewallProvider>> = {
           [CloudProvider.HETZNER]: hetzner,
@@ -148,14 +169,16 @@ import { DnsProvider } from './enums/dns-provider.enum';
           CloudProvider.CONTABO,
           CloudProvider.OVH,
           CloudProvider.BYOS,
+          ...added.providers,
         ]) {
           const backend = capabilities
             .getCapabilitiesService(provider)
             .getStaticCapabilities().firewall.backend;
           if (backend === 'host-nftables') {
             registrations.push({ provider, service: nftables });
-          } else if (backend === 'managed-api' && managedApi[provider]) {
-            registrations.push({ provider, service: managedApi[provider]! });
+          } else if (backend === 'managed-api') {
+            const service = managedApi[provider] ?? added.firewallOf(provider);
+            if (service) registrations.push({ provider, service });
           }
         }
         return new FirewallProviderFactory(registrations);
@@ -165,6 +188,7 @@ import { DnsProvider } from './enums/dns-provider.enum';
         ScalewayFirewallService,
         NftablesFirewallBackend,
         CapabilitiesProviderFactory,
+        ADDED_PROVIDERS,
       ],
     },
     {
@@ -184,6 +208,7 @@ import { DnsProvider } from './enums/dns-provider.enum';
         scaleway: ScalewayCapabilitiesService,
         byos: ByosCapabilitiesService,
         ovh: OvhCapabilitiesService,
+        added: AddedProviders,
       ) =>
         new CapabilitiesProviderFactory([
           { provider: CloudProvider.HETZNER, service: hetzner },
@@ -191,6 +216,7 @@ import { DnsProvider } from './enums/dns-provider.enum';
           { provider: CloudProvider.SCALEWAY, service: scaleway },
           { provider: CloudProvider.BYOS, service: byos },
           { provider: CloudProvider.OVH, service: ovh },
+          ...added.capabilities,
         ]),
       inject: [
         HetznerCapabilitiesService,
@@ -198,6 +224,7 @@ import { DnsProvider } from './enums/dns-provider.enum';
         ScalewayCapabilitiesService,
         ByosCapabilitiesService,
         OvhCapabilitiesService,
+        ADDED_PROVIDERS,
       ],
     },
     VolumeExportService,
@@ -254,15 +281,19 @@ import { DnsProvider } from './enums/dns-provider.enum';
     },
     {
       provide: VolumeExportFactory,
-      useFactory: (universal: VolumeExportService) =>
+      useFactory: (universal: VolumeExportService, added: AddedProviders) =>
         new VolumeExportFactory([
           { provider: CloudProvider.HETZNER, service: universal },
           { provider: CloudProvider.SCALEWAY, service: universal },
           { provider: CloudProvider.CONTABO, service: universal },
           { provider: CloudProvider.BYOS, service: universal },
           { provider: CloudProvider.OVH, service: universal },
+          ...added.providers.map((provider) => ({
+            provider,
+            service: universal,
+          })),
         ]),
-      inject: [VolumeExportService],
+      inject: [VolumeExportService, ADDED_PROVIDERS],
     },
     {
       provide: PROVIDER_BOOTSTRAP_SEEDER_REGISTRY,

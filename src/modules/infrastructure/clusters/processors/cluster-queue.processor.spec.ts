@@ -863,6 +863,7 @@ describe('ClusterQueueProcessor.handleDeleteCluster', () => {
       },
       clusterDeletionService: {
         cleanupClusterFirewall: jest.fn().mockResolvedValue(undefined),
+        cleanupClusterNetwork: jest.fn().mockResolvedValue(null),
         cleanupClusterDnsRecords: jest.fn().mockResolvedValue(undefined),
         cleanupClusterScalingGroups: jest.fn().mockResolvedValue(undefined),
       },

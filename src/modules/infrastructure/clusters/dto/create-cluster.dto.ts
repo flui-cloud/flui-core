@@ -19,6 +19,7 @@ import {
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from 'src/modules/providers/core/known-providers';
 import { RELEASE } from 'src/config/release.config';
 import { AsyncOperationResponseDto } from 'src/modules/common/dto';
 import { FirewallRuleDto } from 'src/modules/providers/dto/firewall.dto';
@@ -88,7 +89,7 @@ export class CreateClusterDto {
     example: CloudProvider.HETZNER,
     description: 'Cloud provider',
   })
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider: CloudProvider;
 
   @ApiProperty({

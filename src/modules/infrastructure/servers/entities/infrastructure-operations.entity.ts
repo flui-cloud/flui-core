@@ -555,8 +555,8 @@ export class InfrastructureOperationEntity {
   resourceId?: string;
 
   @Column({
-    type: 'enum',
-    enum: CloudProvider,
+    type: 'varchar',
+    length: 32,
     nullable: true,
   })
   provider: CloudProvider;

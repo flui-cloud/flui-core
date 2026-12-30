@@ -1,6 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
-  IsEnum,
   IsObject,
   IsArray,
   IsString,
@@ -10,6 +9,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 import { ProviderCredentialsDto } from './credentials.dto';
 
 export class ConfigureProviderDto {
@@ -17,7 +17,7 @@ export class ConfigureProviderDto {
     enum: CloudProvider,
     description: 'Cloud provider to configure',
   })
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider: CloudProvider;
 
   @ApiProperty({

@@ -1,3 +1,4 @@
+import { addModuleProvider } from '../../../providers/core/known-providers';
 jest.mock('@kubernetes/client-node', () => ({}));
 
 import { execFileSync } from 'node:child_process';
@@ -111,6 +112,17 @@ describe('getting back into a node through its provider', () => {
         sourceIps: ['5.5.5.5/32'],
       },
     ]);
+  });
+
+  it('has the same way in wherever the provider keeps the firewall', async () => {
+    addModuleProvider('acme', { name: 'Acme', managedFirewall: true });
+    addModuleProvider('bare', { name: 'Bare', managedFirewall: false });
+    await expect(
+      make('acme').service.start('c1', 'n1', null, 'ada'),
+    ).rejects.toThrow('Name the address');
+    await expect(
+      make('bare').service.start('c1', 'n1', null, 'ada'),
+    ).rejects.toThrow('no emergency path');
   });
 
   it('asks for an address on Hetzner and Scaleway', async () => {

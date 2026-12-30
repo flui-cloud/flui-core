@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsOptional, IsEnum, IsBoolean } from 'class-validator';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 import { ProviderStatus } from '../entities/provider-status.enum';
 import { Transform } from 'class-transformer';
 
@@ -10,7 +11,7 @@ export class ProviderFiltersDto {
     description: 'Filter by provider',
   })
   @IsOptional()
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider?: CloudProvider;
 
   @ApiPropertyOptional({

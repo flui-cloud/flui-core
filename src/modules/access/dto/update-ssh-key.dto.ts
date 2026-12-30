@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsObject, IsOptional, IsArray, IsEnum } from 'class-validator';
+import { IsObject, IsOptional, IsArray } from 'class-validator';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 
 export class UpdateSSHKeyDto {
   @ApiProperty({
@@ -40,7 +41,7 @@ export class UpdateSSHKeyDto {
   })
   @IsOptional()
   @IsArray()
-  @IsEnum(CloudProvider, { each: true })
+  @IsKnownProvider({ each: true })
   syncProviders?: CloudProvider[];
 
   @ApiPropertyOptional({
@@ -54,6 +55,6 @@ export class UpdateSSHKeyDto {
   })
   @IsOptional()
   @IsArray()
-  @IsEnum(CloudProvider, { each: true })
+  @IsKnownProvider({ each: true })
   unsyncProviders?: CloudProvider[];
 }

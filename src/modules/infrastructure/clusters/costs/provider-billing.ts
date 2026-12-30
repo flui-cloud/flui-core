@@ -1,3 +1,4 @@
+import { moduleProvider } from '../../../providers/core/known-providers';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 
 /**
@@ -59,11 +60,13 @@ export function billingOf(provider: string): ProviderBilling | null {
 
 /** What stopping servers does to the bill, in one sentence for a person. */
 export function costWhileStopped(provider: string): string {
-  const billing = billingOf(provider);
-  if (!billing) {
+  const bills =
+    billingOf(provider)?.billsStoppedServers ??
+    moduleProvider(provider)?.billsStoppedServers;
+  if (bills === undefined) {
     return 'Whether a stopped server is charged depends on who hosts it.';
   }
-  return billing.billsStoppedServers
+  return bills
     ? 'This provider charges for stopped servers as if they were running: stopping them saves nothing.'
     : 'This provider does not charge for stopped servers. It still charges for their volumes and public addresses.';
 }

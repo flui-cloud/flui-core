@@ -1,7 +1,6 @@
 import {
   IsString,
   IsNotEmpty,
-  IsEnum,
   IsArray,
   IsOptional,
   ValidateNested,
@@ -11,6 +10,7 @@ import {
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from 'src/modules/providers/core/known-providers';
 
 export class CreateVNetSubnetDto {
   @ApiPropertyOptional({
@@ -84,7 +84,7 @@ export class CreateVNetDto {
     enum: CloudProvider,
     example: CloudProvider.HETZNER,
   })
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider: CloudProvider;
 
   @ApiProperty({

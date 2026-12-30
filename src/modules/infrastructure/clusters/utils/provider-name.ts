@@ -1,3 +1,5 @@
+import { moduleProvider } from '../../../providers/core/known-providers';
+
 const NAMES: Record<string, string> = {
   hetzner: 'Hetzner Cloud',
   scaleway: 'Scaleway',
@@ -7,5 +9,5 @@ const NAMES: Record<string, string> = {
 
 /** The provider as a person knows it. */
 export function providerName(provider: string): string {
-  return NAMES[provider] ?? provider;
+  return NAMES[provider] ?? moduleProvider(provider)?.name ?? provider;
 }

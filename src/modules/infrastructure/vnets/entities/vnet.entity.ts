@@ -49,7 +49,7 @@ export class VNetEntity {
   @Column({ type: 'varchar', length: 100 })
   name: string;
 
-  @Column({ type: 'enum', enum: CloudProvider })
+  @Column({ type: 'varchar', length: 32 })
   provider: CloudProvider;
 
   @Column({ type: 'varchar', length: 50 })

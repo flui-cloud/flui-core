@@ -11,6 +11,7 @@ import { Queue } from 'bull';
 import { Repository } from 'typeorm';
 import { ProviderFactory } from 'src/modules/providers';
 import { AccessService } from 'src/modules/access/services/access.service';
+import { moduleProvider } from '../../../providers/core/known-providers';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import { NativeSSHConnectionService } from '../../../terminal/services/native-ssh-connection.service';
 import { FirewallReconciliationService } from '../../firewalls/services/firewall-reconciliation.service';
@@ -182,7 +183,8 @@ export class NodeAccessRecoveryService {
     }
     if (
       provider === CloudProvider.HETZNER ||
-      provider === CloudProvider.SCALEWAY
+      provider === CloudProvider.SCALEWAY ||
+      moduleProvider(provider)?.managedFirewall
     ) {
       if (!sourceIp) {
         throw new BadRequestException(
@@ -238,7 +240,7 @@ export class NodeAccessRecoveryService {
     }
   }
 
-  /** Hetzner, Scaleway: port 22 opened on the provider firewall to one address. */
+  /** Where the provider keeps the firewall: port 22 opened on the provider firewall to one address. */
   private async viaProviderFirewall(
     cluster: ClusterEntity,
     sourceIp: string,

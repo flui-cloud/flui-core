@@ -3,7 +3,6 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
-  IsEnum,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -16,6 +15,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 
 export class KvScanDto {
   /** SCAN cursor; '0' to start. */
@@ -77,7 +77,7 @@ export class KvAssistDto {
   model?: string;
 
   @IsOptional()
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider?: CloudProvider;
 
   @IsOptional()

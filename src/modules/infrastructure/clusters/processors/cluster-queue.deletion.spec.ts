@@ -13,6 +13,7 @@ const OURS = [
 /** Servers by id, as the provider tells them: a status, or `error` when it cannot be read. */
 function world(options: {
   servers: Record<string, string>;
+  networkLeft?: string;
   force?: boolean;
   attempts?: { made: number; of: number };
   foreign?: string[];
@@ -106,6 +107,10 @@ function world(options: {
     clusterSshCleanupService: { cleanupClusterSSHKeys: async () => [] },
     clusterDeletionService: {
       cleanupClusterFirewall: async () => true,
+      cleanupClusterNetwork: async () => {
+        if (cluster.status !== ClusterStatus.DELETED) return 'too soon';
+        return options.networkLeft ?? null;
+      },
       cleanupClusterDnsRecords: async () => undefined,
       cleanupClusterScalingGroups: async () => undefined,
     },
@@ -230,6 +235,18 @@ describe('deleting a cluster', () => {
           { kind: 'server', name: 'shop-worker', id: '2', status: 'running' },
           { kind: 'volume' },
         ],
+      });
+    });
+
+    it('names the private network the provider would not remove', async () => {
+      const t = world({
+        servers: { 1: 'running', 2: 'running' },
+        networkLeft: 'shop-network',
+      });
+      await t.run();
+      expect(t.last()?.[1]).toMatchObject({
+        message: expect.stringContaining('private network shop-network'),
+        leftAtProvider: [{ kind: 'network', name: 'shop-network' }],
       });
     });
 

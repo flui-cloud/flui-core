@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, IsEnum } from 'class-validator';
+import { IsNotEmpty, IsString } from 'class-validator';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 
 export class ProviderRefreshTokenDto {
   @ApiProperty({
@@ -9,7 +10,7 @@ export class ProviderRefreshTokenDto {
     example: CloudProvider.CONTABO,
   })
   @IsNotEmpty()
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider: CloudProvider;
 
   @ApiProperty({ description: 'Refresh token' })

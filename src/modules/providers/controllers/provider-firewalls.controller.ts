@@ -21,6 +21,7 @@ import {
 import { FirewallProviderFactory } from '../services/firewall-provider.factory';
 import { ProviderFirewallResponseDto } from '../dto/provider-firewall-response.dto';
 import { CloudProvider } from '../enums/cloud-provider.enum';
+import { isKnownProvider, knownProviders } from '../core/known-providers';
 import { FirewallDetails } from '../interfaces/firewall-provider.interface';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
@@ -280,15 +281,13 @@ export class ProviderFirewallsController {
   private validateProvider(provider: string): CloudProvider {
     const lowerProvider = provider.toLowerCase();
 
-    if (
-      !Object.values(CloudProvider).includes(lowerProvider as CloudProvider)
-    ) {
+    if (!isKnownProvider(lowerProvider)) {
       throw new BadRequestException(
-        `Invalid provider: ${provider}. Must be one of: ${Object.values(CloudProvider).join(', ')}`,
+        `Invalid provider: ${provider}. Must be one of: ${knownProviders().join(', ')}`,
       );
     }
 
-    return lowerProvider as CloudProvider;
+    return lowerProvider;
   }
 
   /**

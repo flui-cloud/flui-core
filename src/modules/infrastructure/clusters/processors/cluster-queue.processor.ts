@@ -1014,7 +1014,6 @@ export class ClusterQueueProcessor {
         if (firewallGone === false && !ownServers) {
           left.push({ kind: 'firewall', name: `of ${clusterToDelete.name}` });
         }
-
         // Delete DNS records tagged with this cluster's ID
         await this.clusterDeletionService.cleanupClusterDnsRecords(clusterId);
 
@@ -1023,6 +1022,14 @@ export class ClusterQueueProcessor {
         );
 
         await this.markClusterDeleted(clusterId);
+
+        // Last: of two clusters on one network deleted together, the second
+        // to get here finds the other already gone.
+        const networkLeft =
+          await this.clusterDeletionService.cleanupClusterNetwork(
+            clusterToDelete,
+          );
+        if (networkLeft) left.push({ kind: 'network', name: networkLeft });
       }
 
       // Mark operation as completed

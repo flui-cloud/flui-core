@@ -1,14 +1,9 @@
 // File: src/modules/infrastructure/servers/dto/delete-server.dto.ts
 
-import {
-  IsBoolean,
-  IsEnum,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-} from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from 'src/modules/providers/core/known-providers';
 
 export class DeleteServerDto {
   @ApiProperty({ description: 'Server ID to delete' })
@@ -17,7 +12,7 @@ export class DeleteServerDto {
   server_id: string;
 
   @ApiProperty({ enum: CloudProvider, description: 'Cloud provider' })
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider: CloudProvider;
 
   @ApiPropertyOptional({

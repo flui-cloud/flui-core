@@ -21,6 +21,7 @@ import {
 } from '../../servers/entities/infrastructure-operations.entity';
 import { getOperationSteps } from '../../operations/helpers/operation-steps.helper';
 import { ApplicationEntity } from '../../../applications/entities/application.entity';
+import { ICloudProvider } from '../../../providers/interfaces/cloud-provider.interface';
 import { ProviderFactory } from '../../../providers/services/provider.factory';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import { KubernetesService } from '../../shared/services/kubernetes.service';
@@ -600,10 +601,12 @@ export class ClusterNodeScalingService {
         message: 'Growing filesystem on master',
       });
       try {
-        const device = this.resolveBlockDevice(
-          cluster.provider as CloudProvider,
-          cluster.sharedStorageVolumeId,
-        );
+        const device =
+          (await deviceAtProvider(provider, volumeRef)) ??
+          this.resolveBlockDevice(
+            cluster.provider as CloudProvider,
+            cluster.sharedStorageVolumeId,
+          );
         await this.runResizeFsJob(cluster, device);
       } catch (err) {
         this.logger.warn(
@@ -970,4 +973,12 @@ export class ClusterNodeScalingService {
     }
     throw new Error(`resize2fs Job ${namespace}/${jobName} timed out`);
   }
+}
+
+async function deviceAtProvider(
+  provider: ICloudProvider,
+  volumeId: string,
+): Promise<string | undefined> {
+  const volumes = await provider.listFluiManagedVolumes?.().catch(() => []);
+  return volumes?.find((volume) => volume.volumeId === volumeId)?.device;
 }

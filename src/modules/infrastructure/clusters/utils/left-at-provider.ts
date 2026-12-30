@@ -6,7 +6,7 @@ export interface CloudServer {
 }
 
 export interface LeftAtProvider {
-  kind: 'server' | 'volume' | 'ssh-key' | 'firewall';
+  kind: 'server' | 'volume' | 'ssh-key' | 'firewall' | 'network';
   name: string;
   id?: string;
   /** What the provider last said about it, when it was asked. */
@@ -18,6 +18,7 @@ const WORDS: Record<LeftAtProvider['kind'], string> = {
   volume: 'disk',
   'ssh-key': 'SSH key',
   firewall: 'firewall',
+  network: 'private network',
 };
 
 /** How a cluster deletion ended, naming whatever is left for the person to remove. */

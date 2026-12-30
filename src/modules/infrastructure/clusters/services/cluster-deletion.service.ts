@@ -5,6 +5,7 @@ import {
   BadRequestException,
   Inject,
   forwardRef,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -25,6 +26,7 @@ import {
   OperationType,
   DeleteClusterOperationMetadata,
 } from '../../servers/entities/infrastructure-operations.entity';
+import { ClusterOwnNetworkService } from './cluster-own-network.service';
 import { ClusterFirewallIntegrationService } from './cluster-firewall-integration.service';
 import { DeleteClusterJobData } from '../clusters.service';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
@@ -55,6 +57,7 @@ export class ClusterDeletionService {
     private readonly scalingGroupRepository: Repository<ScalingGroupEntity>,
     @InjectRepository(ScalingDecisionEntity)
     private readonly scalingDecisionRepository: Repository<ScalingDecisionEntity>,
+    @Optional() private readonly ownNetwork?: ClusterOwnNetworkService,
   ) {}
 
   /**
@@ -183,6 +186,11 @@ export class ClusterDeletionService {
       );
       return false;
     }
+  }
+
+  /** Names the network Flui had built for this cluster, when it is still there. */
+  async cleanupClusterNetwork(cluster: ClusterEntity): Promise<string | null> {
+    return (await this.ownNetwork?.remove(cluster)) ?? null;
   }
 
   /**

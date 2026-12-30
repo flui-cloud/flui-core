@@ -31,8 +31,10 @@ import { ModuleCallError } from './module-error';
 import { OperationFailedError } from './operation-runner';
 import { ModuleLeftovers } from './module-leftovers';
 import {
+  orNothing,
   record,
   refOf,
+  savedRef,
   toInstance,
   toNodeSize,
   toServerDto,
@@ -447,10 +449,8 @@ export class ModuleCloudProvider implements ICloudProvider {
     });
   }
 
-  /** Kept with its place only where it cannot be found again without. */
-  private saved({ id, location }: Ref): string {
-    const { locatedIds } = this.module.descriptor;
-    return locatedIds && location ? `${location}/${id}` : id;
+  private saved(ref: Ref): string {
+    return savedRef(this.module.descriptor, ref);
   }
 }
 
@@ -469,14 +469,3 @@ const isOurs = (key: SSHKey) => !key.labels || isMarked(key);
 const isMarked = ({ labels }: SSHKey) =>
   labels?.['managed-by'] === OWNED['managed-by'] ||
   labels?.['flui-cli'] === 'true';
-
-async function orNothing<T>(call: Promise<T>): Promise<T | null> {
-  try {
-    return await call;
-  } catch (error) {
-    if (error instanceof ModuleCallError && error.code === 'not_found') {
-      return null;
-    }
-    throw error;
-  }
-}

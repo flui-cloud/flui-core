@@ -4,6 +4,7 @@ import { InstanceType } from '../entities/instance-type.enum';
 import { InstanceStatus } from '../entities/instance-status.enum';
 import { InstanceOwnership } from '../entities/instance-ownership.enum';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 
 export class InstanceFiltersDto {
   @ApiPropertyOptional({
@@ -27,7 +28,7 @@ export class InstanceFiltersDto {
     description: 'Filter by cloud provider',
   })
   @IsOptional()
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider?: CloudProvider;
 
   @ApiPropertyOptional({ description: 'Filter by region' })

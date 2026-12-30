@@ -3,7 +3,6 @@ import { Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
   IsArray,
-  IsEnum,
   IsNumber,
   IsObject,
   IsOptional,
@@ -16,6 +15,7 @@ import {
 } from 'class-validator';
 import { SurfaceSnapshot } from '@flui-cloud/semantic-surface';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 import { ToolCall } from '../interfaces/chat-completion';
 
 /** A conversation message echoed by the client (user, assistant tool-calls, or tool results). */
@@ -105,7 +105,7 @@ export class AgentRequestDto {
 
   @ApiPropertyOptional({ enum: CloudProvider })
   @IsOptional()
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider?: CloudProvider;
 
   @ApiPropertyOptional({

@@ -3,7 +3,6 @@ import { Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
   IsArray,
-  IsEnum,
   IsNumber,
   IsOptional,
   IsString,
@@ -13,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 import { ChatMessageDto } from './chat-message.dto';
 
 export class ChatCompletionRequestDto {
@@ -50,7 +50,7 @@ export class ChatCompletionRequestDto {
       'Route to a native inference provider; omit to use the default endpoint',
   })
   @IsOptional()
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider?: CloudProvider;
 
   @ApiPropertyOptional({

@@ -1,6 +1,7 @@
-import { IsBoolean, IsNotEmpty, IsString, IsEnum } from 'class-validator';
+import { IsBoolean, IsNotEmpty, IsString } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 
 export class CreateBearerTokenDto {
   @ApiProperty({
@@ -9,7 +10,7 @@ export class CreateBearerTokenDto {
     example: CloudProvider.CONTABO,
   })
   @IsNotEmpty()
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider: CloudProvider;
 
   @ApiProperty({ description: 'Client ID for provider authentication' })

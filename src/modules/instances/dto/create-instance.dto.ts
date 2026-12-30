@@ -11,6 +11,7 @@ import {
 import { Type } from 'class-transformer';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 import { InstanceType } from '../entities/instance-type.enum';
 
 class IpConfigDto {
@@ -49,7 +50,7 @@ export class CreateInstanceDto {
   type: InstanceType;
 
   @ApiProperty({ enum: CloudProvider, description: 'Cloud provider' })
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider: CloudProvider;
 
   @ApiProperty({ description: 'Data center location' })

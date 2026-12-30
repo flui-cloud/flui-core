@@ -127,6 +127,7 @@ export class VNetsService {
       });
     }
 
+    const made: { provider?: string; row?: string } = {};
     try {
       // Create VNet on provider
       const result = await provider.createVNet({
@@ -150,6 +151,8 @@ export class VNetsService {
         `VNet created successfully with provider ID: ${result.vnetId}`,
       );
 
+      made.provider = result.vnetId;
+
       // Create VNet entity
       const vnet = this.vnetRepository.create({
         providerResourceId: result.vnetId,
@@ -162,6 +165,7 @@ export class VNetsService {
       });
 
       const savedVNet = await this.vnetRepository.save(vnet);
+      made.row = savedVNet.id;
 
       // Create subnets
       if (result.subnets && result.subnets.length > 0) {
@@ -201,7 +205,24 @@ export class VNetsService {
         `Failed to create VNet ${createVNetDto.name}: ${error.message}`,
         error.stack,
       );
+      await this.undoCreation(provider, made);
       throw new BadRequestException(`Failed to create VNet: ${error.message}`);
+    }
+  }
+
+  /** A network Flui could not write down would stay at the provider unseen. */
+  private async undoCreation(
+    provider: ReturnType<ProviderFactory['getProvider']>,
+    made: { provider?: string; row?: string },
+  ): Promise<void> {
+    if (!made.provider) return;
+    try {
+      await provider.deleteVNet?.(made.provider);
+      if (made.row) await this.vnetRepository.delete(made.row);
+    } catch (error) {
+      this.logger.error(
+        `Network ${made.provider} stays at the provider: ${(error as Error).message}`,
+      );
     }
   }
 

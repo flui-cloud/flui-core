@@ -2,7 +2,6 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
-  IsEnum,
   IsIn,
   IsNotEmpty,
   IsOptional,
@@ -12,6 +11,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 
 export class AssistTurnDto {
   @IsIn(['user', 'assistant'])
@@ -42,7 +42,7 @@ export class DbAssistDto {
   model?: string;
 
   @IsOptional()
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider?: CloudProvider;
 
   @IsOptional()

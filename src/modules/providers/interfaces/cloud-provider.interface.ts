@@ -134,6 +134,8 @@ export interface ProviderVolumeSummary {
   sizeGb: number;
   region?: string;
   attachedServerId?: string | null;
+  /** Where Linux shows it, for a provider that tells. */
+  device?: string;
   labels: Record<string, string>;
   createdAt?: string;
 }

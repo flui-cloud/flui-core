@@ -56,6 +56,7 @@ import { VNetSubnetEntity } from '../../vnets/entities/vnet-subnet.entity';
 import { regionsServedByNetworkZone } from '../../../providers/core/network-zones';
 import { VNetImplementation } from '../../vnets/entities/vnet.entity';
 import { ByosVNetService } from './byos-vnet.service';
+import { ClusterOwnNetworkService } from './cluster-own-network.service';
 import {
   generateNipHostnameToken,
   isValidNipHostnameToken,
@@ -110,6 +111,7 @@ export class ClusterCreationService {
     private readonly byosVNetService: ByosVNetService,
     @Optional() private readonly providers?: ProviderFactory,
     @Optional() private readonly haPlans?: HaCreationPlanService,
+    @Optional() private readonly ownNetwork?: ClusterOwnNetworkService,
   ) {}
 
   /**
@@ -149,6 +151,10 @@ export class ClusterCreationService {
     }
 
     const isCrossProvider = envSubnet.vnet?.provider !== dto.provider;
+    const buildsNetwork =
+      isCrossProvider &&
+      !dto.vnetConfig &&
+      !!this.ownNetwork?.canBuild(dto.provider);
     let hasUsableSubnet: boolean;
     if (isCrossProvider) {
       if (dto.vnetConfig) {
@@ -167,7 +173,9 @@ export class ClusterCreationService {
         );
       }
       hasUsableSubnet =
-        !!dto.vnetConfig || this.buildsItsOwnNetwork(dto.provider);
+        !!dto.vnetConfig ||
+        buildsNetwork ||
+        this.buildsItsOwnNetwork(dto.provider);
     } else {
       metadata.vnetConfig = {
         vnetId: envSubnet.vnetId,
@@ -266,6 +274,7 @@ export class ClusterCreationService {
         `Cluster ${dto.name} is on the Flui network at ${built.ipRange}`,
       );
     }
+    if (buildsNetwork) await this.buildNetworkAtProvider(savedCluster);
 
     const desiredRules = await this.buildDesiredFirewallRules(
       dto.firewallRules || [],
@@ -303,9 +312,12 @@ export class ClusterCreationService {
           error.stack,
         );
         // Firewall creation failure should fail cluster creation
+        const left = buildsNetwork
+          ? await this.ownNetwork?.remove(savedCluster)
+          : null;
         await this.clusterRepository.delete(savedCluster.id);
         throw new BadRequestException(
-          `Failed to create cluster firewall: ${error.message}`,
+          `Failed to create cluster firewall: ${error.message}${stillThere(left)}`,
         );
       }
     } else {
@@ -428,6 +440,23 @@ export class ClusterCreationService {
     query: Parameters<HaCreationPlanService['preview']>[0],
   ): Promise<HaPlanResponseDto> {
     return this.haPlans!.preview(query);
+  }
+
+  private async buildNetworkAtProvider(cluster: ClusterEntity): Promise<void> {
+    try {
+      const { vnetId, subnetId } = await this.ownNetwork!.build(cluster);
+      cluster.metadata = {
+        ...cluster.metadata,
+        vnetConfig: { vnetId, subnetId, autoAssignIp: true },
+      };
+      await this.clusterRepository.save(cluster);
+    } catch (error) {
+      const left = await this.ownNetwork!.remove(cluster);
+      await this.clusterRepository.delete(cluster.id);
+      throw new BadRequestException(
+        `The private network of the cluster was not created: ${(error as Error).message}${stillThere(left)}`,
+      );
+    }
   }
 
   /** Whether this provider leaves Flui to build the private network. */
@@ -693,3 +722,8 @@ export interface WorkloadProviderVerdict {
   reason: string | null;
   environmentNetwork: { name: string; ipRange: string } | null;
 }
+
+const stillThere = (network: string | null | undefined) =>
+  network
+    ? `. The network ${network} is still there: remove it from Networks.`
+    : '';

@@ -8,6 +8,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClusterEntity } from '../entities/cluster.entity';
 import { ProviderFactory } from 'src/modules/providers/services/provider.factory';
+import {
+  isModuleProvider,
+  knownProviders,
+} from '../../../providers/core/known-providers';
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
 import {
   ICloudProvider,
@@ -54,7 +58,11 @@ export class OrphanVolumesService {
   async scan(providers?: CloudProvider[]): Promise<OrphanVolume[]> {
     const targets = providers?.length
       ? providers
-      : [CloudProvider.HETZNER, CloudProvider.SCALEWAY];
+      : [
+          CloudProvider.HETZNER,
+          CloudProvider.SCALEWAY,
+          ...knownProviders().filter(isModuleProvider),
+        ];
     const clusterVolumeIds = await this.knownClusterVolumeIds();
 
     const out: OrphanVolume[] = [];

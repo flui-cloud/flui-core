@@ -904,6 +904,7 @@ export class HetznerProviderService implements ICloudProvider {
         sizeGb: v.size,
         region: v.location?.name,
         attachedServerId: v.server ? String(v.server) : null,
+        device: v.linux_device,
         labels: (v.labels as Record<string, string>) ?? {},
         createdAt: v.created,
       }));

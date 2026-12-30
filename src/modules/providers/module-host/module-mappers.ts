@@ -13,6 +13,7 @@ import {
   VNetSubnetInfo,
 } from '../interfaces/network-provider.interface';
 import {
+  Descriptor,
   Machine,
   Network,
   Offer,
@@ -23,6 +24,7 @@ import {
   SSHKey,
   Volume,
 } from './contract.generated';
+import { ModuleCallError } from './module-error';
 
 const INSTANCE_STATUS: Record<ServerStatus, InstanceStatus> = {
   creating: InstanceStatus.PROVISIONING,
@@ -42,6 +44,26 @@ export function unpack(saved: string): Ref {
   return at < 1
     ? { id: saved }
     : { location: saved.slice(0, at), id: saved.slice(at + 1) };
+}
+
+/** Kept with its place only where it cannot be found again without. */
+export function savedRef(
+  { locatedIds }: Pick<Descriptor, 'locatedIds'>,
+  { id, location }: Ref,
+): string {
+  return locatedIds && location ? `${location}/${id}` : id;
+}
+
+/** What a call answers, or null when the provider no longer has the thing. */
+export async function orNothing<T>(call: Promise<T>): Promise<T | null> {
+  try {
+    return await call;
+  } catch (error) {
+    if (error instanceof ModuleCallError && error.code === 'not_found') {
+      return null;
+    }
+    throw error;
+  }
 }
 
 export function refOf({ id, location, data }: Ref): Ref {
@@ -221,6 +243,7 @@ export function toVolumeSummary(
     sizeGb: volume.sizeGb,
     region: volume.location,
     attachedServerId: volume.server ?? null,
+    device: volume.device,
     labels: volume.labels,
     createdAt: volume.createdAt,
   };

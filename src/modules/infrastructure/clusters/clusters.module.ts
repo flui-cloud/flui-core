@@ -11,6 +11,7 @@ import { SharedInfrastructureModule } from '../shared/shared-infrastructure.modu
 import { ManagementModule } from 'src/modules/management/management.module';
 import { FirewallsModule } from '../firewalls/firewalls.module';
 import { VNetsModule } from '../vnets/vnets.module';
+import { VNetEntity } from '../vnets/entities/vnet.entity';
 import { GrafanaModule } from 'src/modules/grafana/grafana.module';
 import { ControlClusterModule } from '../control-cluster/control-cluster.module';
 import { ImagesModule } from 'src/modules/images/images.module';
@@ -79,6 +80,7 @@ import { ByosNodeJoinService } from './services/byos-node-join.service';
 import { ByosMasterInstallService } from './services/byos-master-install.service';
 import { ByosNodeRemovalService } from './services/byos-node-removal.service';
 import { ByosVNetService } from './services/byos-vnet.service';
+import { ClusterOwnNetworkService } from './services/cluster-own-network.service';
 import { EncryptionModule } from 'src/modules/shared/encryption/encryption.module';
 import { ClusterBillingService } from './services/cluster-billing.service';
 import { BillingIntervalsService } from './services/billing-intervals.service';
@@ -182,6 +184,7 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
       ClusterDnsZoneEntity,
       SSHKeyEntity, // For SSH key cleanup service
       VNetSubnetEntity,
+      VNetEntity,
       // Read-only access for node-lock check (no module dep on ApplicationsModule)
       ApplicationEntity,
       // Read by a rebuild to bring an attached building block back first.
@@ -279,6 +282,7 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
     ByosMasterInstallService,
     ByosNodeRemovalService,
     ByosVNetService,
+    ClusterOwnNetworkService,
 
     // Queue processor
     ClusterQueueProcessor,

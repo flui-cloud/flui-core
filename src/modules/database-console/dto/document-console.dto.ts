@@ -3,7 +3,6 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
-  IsEnum,
   IsInt,
   IsNotEmpty,
   IsObject,
@@ -16,6 +15,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 import { AssistTurnDto } from './db-assist.dto';
 
 export class DocCollectionsDto {
@@ -155,7 +155,7 @@ export class DocAssistDto {
   model?: string;
 
   @IsOptional()
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider?: CloudProvider;
 
   @IsOptional()

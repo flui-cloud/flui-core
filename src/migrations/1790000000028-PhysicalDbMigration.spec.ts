@@ -123,6 +123,7 @@ describe('PhysicalDbMigration1790000000028', () => {
       'PreviewDataVouched1790000000110',
       'NotificationTopics1790000000190',
       'ProviderOperations1790000000200',
+      'ProviderNames1790000000210',
     ]);
     expect(migrations[at - 1].name).toMatch(/179000000002[67]$/);
   });

@@ -4,7 +4,6 @@ import {
   ArrayMaxSize,
   ArrayUnique,
   IsArray,
-  IsEnum,
   IsIn,
   IsInt,
   IsOptional,
@@ -18,6 +17,7 @@ import {
 } from 'class-validator';
 import { ActionRequestDto } from '../../action-cycle/dto/action-request.dto';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 import { OPERATOR_ACTIONS } from '../operator-tools';
 import {
   LIMIT_BOUNDS,
@@ -170,7 +170,7 @@ export class CreateOperatorDto {
 
   @ApiPropertyOptional({ enum: CloudProvider, nullable: true })
   @IsOptional()
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider?: CloudProvider | null;
 
   @ApiPropertyOptional({ maxLength: 200, nullable: true })

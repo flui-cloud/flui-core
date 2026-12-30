@@ -14,7 +14,7 @@ import {
 } from './contract.generated';
 import { RecordCipher } from './file-operation-store';
 import { ModuleCallError } from './module-error';
-import { ModuleLibrary } from './module-library';
+import { InstalledModule, ModuleLibrary } from './module-library';
 import { ModuleProcess } from './module-process';
 import {
   MemoryOperationStore,
@@ -92,8 +92,31 @@ export class ProviderModules {
     if (!this.options.enabled.includes(provider)) return undefined;
     const module = await this.options.library.find(provider);
     if (!module) throw ModuleCallError.unusable(provider);
+    return this.start(module, access);
+  }
+
+  /**
+   * The modules of providers Flui has no code of its own for: being here is
+   * enough to use them. One whose account cannot be saved yet is left out.
+   */
+  async openAdded(
+    ownCode: readonly string[],
+    access: GatewayAccess,
+  ): Promise<ModuleGateway[]> {
+    const added = new Map<string, InstalledModule>();
+    for (const module of await this.options.library.list()) {
+      const { id } = module.descriptor;
+      if (ownCode.includes(id) || added.has(id)) continue;
+      if (canBeSaved(module.descriptor)) added.set(id, module);
+    }
+    return [...added.values()].map((module) => this.start(module, access));
+  }
+
+  private start(module: InstalledModule, access: GatewayAccess): ModuleGateway {
+    const provider = module.descriptor.id;
     const process = new ModuleProcess({
       provider,
+      name: module.descriptor.name,
       path: module.path,
       idleMs: IDLE_MS,
       ...this.options.runAs,
@@ -107,6 +130,9 @@ export class ProviderModules {
     await Promise.all(this.running.map((process) => process.close()));
   }
 }
+
+const canBeSaved = ({ connection }: Descriptor) =>
+  connection.fields.every((field) => !field.required || field.savedAs);
 
 /**
  * A key ends up in a label, and the strictest provider takes 63 letters,

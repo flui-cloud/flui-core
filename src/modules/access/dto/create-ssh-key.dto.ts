@@ -5,11 +5,11 @@ import {
   IsObject,
   IsNotEmpty,
   IsArray,
-  IsEnum,
   Matches,
   MaxLength,
 } from 'class-validator';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 
 export class CreateSSHKeyDto {
   @ApiProperty({
@@ -58,6 +58,6 @@ export class CreateSSHKeyDto {
   })
   @IsOptional()
   @IsArray()
-  @IsEnum(CloudProvider, { each: true })
+  @IsKnownProvider({ each: true })
   providers?: CloudProvider[];
 }

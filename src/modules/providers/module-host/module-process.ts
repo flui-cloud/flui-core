@@ -21,6 +21,8 @@ const HELLO_TIMEOUT_MS = 10_000;
 
 export interface ModuleProcessOptions {
   provider: string;
+  /** What a person calls it, for the messages they read. */
+  name?: string;
   path: string;
   /** Ends the process after this long without a call. */
   idleMs?: number;
@@ -117,7 +119,7 @@ export class ModuleProcess {
   }
 
   private async start(): Promise<Hello> {
-    const { provider, path, uid, gid } = this.options;
+    const { provider, name = provider, path, uid, gid } = this.options;
     let child: ChildProcessWithoutNullStreams;
     try {
       child = spawn(path, ['serve'], {
@@ -126,12 +128,12 @@ export class ModuleProcess {
       });
     } catch {
       this.ready = undefined;
-      throw ModuleCallError.unusable(provider);
+      throw ModuleCallError.unusable(name);
     }
     this.child = child;
     child.on('error', () => {
       if (child.pid === undefined) {
-        this.ended(child, ModuleCallError.unusable(provider));
+        this.ended(child, ModuleCallError.unusable(name));
       }
     });
     child.on('close', () => this.ended(child));
@@ -145,7 +147,7 @@ export class ModuleProcess {
     )) as Hello;
     if (hello.provider !== provider || hello.contract !== CONTRACT_VERSION) {
       child.kill('SIGKILL');
-      throw ModuleCallError.unusable(provider);
+      throw ModuleCallError.unusable(name);
     }
     return hello;
   }
@@ -192,7 +194,9 @@ export class ModuleProcess {
   ): Promise<unknown> {
     const child = this.child;
     if (!child) {
-      return Promise.reject(ModuleCallError.ended(this.options.provider));
+      return Promise.reject(
+        ModuleCallError.ended(this.options.name ?? this.options.provider),
+      );
     }
     clearTimeout(this.idle);
     const id = String(++this.counter);
@@ -241,7 +245,7 @@ export class ModuleProcess {
 
   private ended(
     child: ChildProcessWithoutNullStreams,
-    why = ModuleCallError.ended(this.options.provider),
+    why = ModuleCallError.ended(this.options.name ?? this.options.provider),
   ): void {
     if (this.child === child) {
       this.child = undefined;

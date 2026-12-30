@@ -8,11 +8,12 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { IsKnownProvider } from '../../providers/core/known-providers';
 import { CredentialType } from '../entities/credentials.entity';
 
 export class ProviderCredentialsDto {
   @ApiProperty({ enum: CloudProvider })
-  @IsEnum(CloudProvider)
+  @IsKnownProvider()
   provider: CloudProvider;
 
   @ApiProperty({

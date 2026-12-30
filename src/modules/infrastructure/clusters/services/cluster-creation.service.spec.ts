@@ -11,6 +11,7 @@ describe('ClusterCreationService.createCluster — provider policies', () => {
     controlEgressIps = [],
     sizes = [],
     chosenSubnets,
+    ownNetwork,
   }: {
     capabilities: {
       vnetRequired: boolean;
@@ -24,6 +25,7 @@ describe('ClusterCreationService.createCluster — provider policies', () => {
     controlEgressIps?: string[];
     sizes?: { id: string; name: string }[];
     chosenSubnets?: { id: string; vnetId: string; networkZone: string }[];
+    ownNetwork?: object;
   }) {
     const clusterRepo = {
       findOne: jest.fn().mockResolvedValue(observabilityCluster ?? null),
@@ -101,6 +103,8 @@ describe('ClusterCreationService.createCluster — provider policies', () => {
           getNodeSizes: jest.fn().mockResolvedValue(sizes),
         }),
       } as never,
+      undefined,
+      ownNetwork as never,
     );
     return { service, firewallIntegration, byosVNet, clusterRepo, encryption };
   }
@@ -227,6 +231,81 @@ describe('ClusterCreationService.createCluster — provider policies', () => {
     } as never);
 
     expect(firewallIntegration.createAndReconcileFirewall).toHaveBeenCalled();
+  });
+
+  describe('on another provider, with no network chosen', () => {
+    const away = (make: () => Promise<object>) => {
+      const ownNetwork = {
+        canBuild: () => true,
+        build: jest.fn(make),
+        remove: jest.fn().mockResolvedValue(null),
+      };
+      return {
+        ownNetwork,
+        ...build({
+          capabilities: { vnetRequired: true, crossClusterAllowed: true },
+          observabilityCluster: { provider: CloudProvider.SCALEWAY },
+          envVnetProvider: CloudProvider.SCALEWAY,
+          ownNetwork,
+        }),
+      };
+    };
+    const network = async () => ({ vnetId: 'n1', subnetId: 's1' });
+
+    it('has one built for it before anything else', async () => {
+      const { service, clusterRepo, firewallIntegration } = away(network);
+      await service.createCluster(baseDto as never);
+      expect(clusterRepo.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          metadata: expect.objectContaining({
+            vnetConfig: { vnetId: 'n1', subnetId: 's1', autoAssignIp: true },
+          }),
+        }),
+      );
+      expect(firewallIntegration.createAndReconcileFirewall).toHaveBeenCalled();
+    });
+
+    it('is not created when the network is not', async () => {
+      const { service, clusterRepo, firewallIntegration } = away(async () => {
+        throw new Error('quota reached');
+      });
+      await expect(service.createCluster(baseDto as never)).rejects.toThrow(
+        'The private network of the cluster was not created: quota reached',
+      );
+      expect(clusterRepo.delete).toHaveBeenCalledWith('cluster-1');
+      expect(
+        firewallIntegration.createAndReconcileFirewall,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('gives the network back when the firewall fails', async () => {
+      const { service, ownNetwork, firewallIntegration } = away(network);
+      firewallIntegration.createAndReconcileFirewall.mockRejectedValue(
+        new Error('no'),
+      );
+      await expect(service.createCluster(baseDto as never)).rejects.toThrow();
+      expect(ownNetwork.remove).toHaveBeenCalled();
+    });
+
+    it('names the network that could not be given back', async () => {
+      const { service, ownNetwork, firewallIntegration } = away(network);
+      ownNetwork.remove.mockResolvedValue('shop-network');
+      firewallIntegration.createAndReconcileFirewall.mockRejectedValue(
+        new Error('no'),
+      );
+      await expect(service.createCluster(baseDto as never)).rejects.toThrow(
+        /no\. The network shop-network is still there/,
+      );
+    });
+
+    it('keeps the network a person chose', async () => {
+      const { service, ownNetwork } = away(network);
+      await service.createCluster({
+        ...baseDto,
+        vnetConfig: { vnetId: 'vnet-h', subnetId: 'subnet-h' },
+      } as never);
+      expect(ownNetwork.build).not.toHaveBeenCalled();
+    });
   });
 
   describe('a workload cluster on a server the operator owns', () => {
