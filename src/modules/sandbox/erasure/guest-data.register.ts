@@ -103,6 +103,7 @@ export const GUEST_DATA: readonly GuestDataRule[] = [
       { table: 'infrastructure_operation_logs', column: 'operationId' },
     ],
   },
+  { table: 'email_mutes', column: 'userId', by: 'user' },
   { table: 'mcp_tool_call_logs', column: 'user_id', by: 'user' },
   { table: 'notification_choices', column: 'userId', by: 'user' },
   { table: 'object_store_shares', column: 'ownerUserId', by: 'user' },

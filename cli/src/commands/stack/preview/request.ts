@@ -1,16 +1,17 @@
 import { Args, Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { printContextBanner } from '../../../lib/context-banner';
-import { outputFlag } from '../../../lib/stack-copy-input';
+import { dataCheckedFlag, outputFlag } from '../../../lib/stack-copy-input';
 import { projectFlag } from '../../../lib/stack-flags';
 import { openPreviews } from '../../../lib/stack-previews';
 
 export default class StackPreviewRequest extends Command {
   static readonly description =
-    'Ask for the temporary instance of one pull request at its last commit, whatever the settings are: a new one, the one there is brought to that commit, one that was removed, or another try of one that stopped. Previews have to be set up for the component first, and a pull request from a fork is refused unless an administrator allowed forks for this stack.';
+    'Ask for the temporary instance of one pull request at its last commit, whatever the settings are: a new one, the one there is brought to that commit, one that was removed, or another try of one that stopped, with --data-checked when its data needs a check. Previews have to be set up for the component first, and a pull request from a fork is refused unless an administrator allowed forks for this stack.';
   static readonly examples = [
     '<%= config.bin %> <%= command.id %> shop 42',
     '<%= config.bin %> <%= command.id %> shop 42 --repository acme/shop',
+    '<%= config.bin %> <%= command.id %> shop 42 --data-checked',
   ];
   static readonly args = {
     stack: Args.string({
@@ -29,6 +30,7 @@ export default class StackPreviewRequest extends Command {
       description:
         'Its repository, such as acme/shop. Needed when previews are set up in more than one',
     }),
+    'data-checked': dataCheckedFlag,
     output: outputFlag,
   };
 
@@ -43,6 +45,7 @@ export default class StackPreviewRequest extends Command {
     const asked = await previews.request(project.id, stack.id, {
       number: args.number,
       ...(flags.repository ? { repository: flags.repository } : {}),
+      ...(flags['data-checked'] ? { dataChecked: true } : {}),
     });
     if (json) {
       this.log(JSON.stringify(asked, null, 2));

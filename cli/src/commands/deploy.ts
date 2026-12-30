@@ -8,7 +8,8 @@ import { judgeMissingConnection } from '../lib/repo-connection';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
-import { ApiClient } from '../lib/api-client';
+import { ApiClient, ApiError } from '../lib/api-client';
+import { errorCodeOf } from '../lib/visitor-session';
 import { ProjectClient } from '../lib/project-client';
 import { InstanceDeployFlags, deployToInstance } from '../lib/deploy-instance';
 
@@ -247,8 +248,8 @@ export default class Deploy extends Command {
     }),
     'allow-master': Flags.boolean({
       description:
-        'Allow dedicated (node-local) storage to be placed on the control-plane node ' +
-        'when the cluster has no worker. Escape hatch for single-node clusters (kind:CatalogApp).',
+        'Let databases and other services that keep their data on one server run on the ' +
+        'server that runs Flui. Needed when the cluster has no other. Remembered by the application.',
       default: false,
     }),
     'api-url': Flags.string({
@@ -449,6 +450,7 @@ export default class Deploy extends Command {
           ...(secretEnvKeys.length > 0 ? { secretEnvKeys } : {}),
           ...(overrides ? { overrides } : {}),
           ...(flags.projectId ? { projectId: flags.projectId as string } : {}),
+          ...(flags['allow-master'] ? { allowMasterPlacement: true } : {}),
         },
         { timeoutMs: 0 },
       );
@@ -496,12 +498,14 @@ export default class Deploy extends Command {
           } catch (error2: unknown) {
             again.fail('Failed to trigger deploy');
             console.log(chalk.red(`\n  Error: ${(error2 as Error).message}\n`));
+            this.hintAllowMaster(error2);
             this.exit(1);
           }
         } else {
           this.exit(1);
         }
       } else {
+        this.hintAllowMaster(error);
         this.exit(1);
       }
     }
@@ -532,6 +536,18 @@ export default class Deploy extends Command {
     }
 
     await this.pollSourceDeploy(apiClient, deploy);
+  }
+
+  private hintAllowMaster(error: unknown): void {
+    if (
+      errorCodeOf((error as ApiError).details) === 'NO_WORKER_FOR_DEDICATED_APP'
+    ) {
+      console.log(
+        chalk.yellow(
+          '  Hint: to run it on the server that runs Flui, deploy again with --allow-master.\n',
+        ),
+      );
+    }
   }
 
   /**

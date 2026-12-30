@@ -148,8 +148,11 @@ export class CommandCatalogService implements OnApplicationBootstrap {
     };
   }
 
-  actions(): string[] {
-    return [...this.operations.keys()];
+  /** What always waits for a person. A route that waits only for some bodies reads no operation key for the others. */
+  actionsThatAlwaysWait(): string[] {
+    return [...this.operations]
+      .filter(([, { decl }]) => !decl.everyTime?.only)
+      .map(([action]) => action);
   }
 
   /**

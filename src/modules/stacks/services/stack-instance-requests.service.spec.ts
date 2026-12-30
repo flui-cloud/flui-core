@@ -14,6 +14,7 @@ import {
 } from '../core/instance-limits.core';
 import { StackInstanceState as S } from '../core/stack-instance-state.core';
 import { StackPullRequestEntity } from '../entities/stack-pull-request.entity';
+import { StackEntity } from '../entities/stack.entity';
 import { StackInstanceEntity } from '../entities/stack-instance.entity';
 import { InstanceWorkRepository } from '../repositories/instance-work.repository';
 import { StackInstancesRepository } from '../repositories/stack-instances.repository';
@@ -29,6 +30,7 @@ import {
   grant,
   stackWorld,
 } from '../testing/stack-world';
+import { instanceNotIsolated } from '../stack-errors';
 import { wireInstanceRequests } from '../testing/wire-instance-requests';
 import { wireStackInstances } from '../testing/wire-instances';
 import { CopyImagesService } from './copy-images.service';
@@ -101,6 +103,7 @@ async function world(pullRequests: object = AS_ASKED) {
     { published: async () => published } as never,
     w.admission as never,
     {
+      assertCanOnInstance: async () => undefined,
       canOnInstance: async () => !w.access.refuses.has('read'),
       assertCanCopyData: async (_user: unknown, from: { id: string }[]) => {
         copied.push(...from.map((a) => a.id));
@@ -145,6 +148,12 @@ async function world(pullRequests: object = AS_ASKED) {
     w.chosen.settings,
     w.planned as never,
     w.leaving,
+    {
+      assertReady: async () => {
+        if (!w.space.isolated) throw instanceNotIsolated();
+        return {} as never;
+      },
+    },
   );
   codes(api, 'plan', 'planWithData', 'planDataAgain');
   return {
@@ -410,6 +419,24 @@ describe('what a temporary instance would be', () => {
       }),
     );
     expect(copied.map((d) => d.name)).toEqual(['postgres']);
+  });
+
+  it('says beforehand that a pull request does not run where servers are not kept apart', async () => {
+    const { api, projectId, space } = await world();
+    const versions = [
+      { component: 'api', from: 'pull_request' as const, ref: '7' },
+    ];
+    const blocks = async (dto: object) =>
+      (await api.plan(USER, projectId, STACK_ID, dto)).blocked.map(
+        (b) => b.code,
+      );
+    space.isolated = false;
+    expect(await blocks({ versions })).toContain('STACK_INSTANCE_NOT_ISOLATED');
+    expect(await blocks({})).not.toContain('STACK_INSTANCE_NOT_ISOLATED');
+    space.isolated = true;
+    expect(await blocks({ versions })).not.toContain(
+      'STACK_INSTANCE_NOT_ISOLATED',
+    );
   });
 
   it('is not possible for a key whose instance has the data of the original', async () => {
@@ -939,6 +966,83 @@ describe('asking for, changing and removing one', () => {
     await api.retry(USER, projectId, INSTANCE, true);
     expect(instance).toMatchObject({ state: S.PREPARING, generation: 2 });
     expect(instance.dataCheckedAt).toBeInstanceOf(Date);
+  });
+
+  it('does not run what failed once more while a newer commit waits for a look at the data', async () => {
+    const w = await world();
+    const { api, projectId, instance } = w;
+    Object.assign(instance, {
+      state: S.NEEDS_CHECK,
+      originKey: 'pull-request:42:7',
+      versions: [
+        {
+          component: 'api',
+          from: 'pull_request',
+          ref: '7',
+          commit: 'a'.repeat(40),
+        },
+      ],
+    });
+    const row = {
+      open: true,
+      number: 7,
+      headSha: 'b'.repeat(40),
+      settledSha: 'a'.repeat(40),
+      wantedAs: null as string | null,
+    };
+    const stack = { previews: { update: true } };
+    const asked: object[] = [];
+    Object.assign(w.repositories.get(StackInstanceEntity), {
+      manager: {
+        find: async () => [] as object[],
+        query: async () => [] as object[],
+        findOne: async (entity: unknown, { where }: { where: object }) => {
+          if (entity === StackEntity) return stack;
+          if (entity === StackInstanceEntity) return instance;
+          asked.push(where);
+          return row;
+        },
+      },
+    });
+    const tries = () => codeOf(api.retry(USER, projectId, INSTANCE, true));
+    const NEWER = 'STACK_INSTANCE_NEWER_COMMIT';
+    expect(await tries()).toBe(NEWER);
+    expect(asked).toEqual([
+      {
+        stackId: instance.stackId,
+        githubRepositoryId: '42',
+        number: 7,
+      },
+    ]);
+    // Also while a person has asked for it and it is being built, whatever the settings are.
+    stack.previews.update = false;
+    row.wantedAs = 'asked';
+    expect(await tries()).toBe(NEWER);
+    expect(instance.generation).toBe(1);
+    const again = async () => {
+      Object.assign(instance, { state: S.NEEDS_CHECK, generation: 1 });
+      await api.retry(USER, projectId, INSTANCE, true);
+      expect(instance).toMatchObject({ state: S.PREPARING, generation: 2 });
+    };
+    // Nothing brings it there by itself, so nothing waits.
+    row.wantedAs = null;
+    await again();
+    stack.previews.update = true;
+    instance.realData = { generation: 1 } as never;
+    await again();
+    instance.realData = null;
+    row.open = false;
+    await again();
+    row.open = true;
+    row.settledSha = row.headSha;
+    await again();
+    row.settledSha = null;
+    // Only trying again makes data whole that was on its way out.
+    instance.data = { begun: { generation: 1 } } as never;
+    await again();
+    instance.data = null;
+    row.headSha = 'a'.repeat(40);
+    await again();
   });
 
   it('says what goes with it without the names of the platform', async () => {

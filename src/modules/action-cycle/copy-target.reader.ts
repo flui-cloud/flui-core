@@ -158,6 +158,7 @@ export type LivePreview = Pick<
   | 'state'
   | 'asleep'
   | 'dataWanted'
+  | 'generation'
 >;
 
 /** The instances pull requests of a stack have now: all of them, or those of one number, in whichever repository. */
@@ -167,7 +168,7 @@ export const livePreviews = (
   number: number | '%' = '%',
 ): Promise<LivePreview[]> =>
   db.query(
-    `SELECT id, "clusterId", origin, "realData", settings, versions, "expiresAt", state, asleep, "dataWanted" FROM "stack_instances" WHERE "stackId" = $1 AND "originKey" LIKE $2 AND "cleaningSince" IS NULL`,
+    `SELECT id, "clusterId", origin, "realData", settings, versions, "expiresAt", state, asleep, "dataWanted", generation FROM "stack_instances" WHERE "stackId" = $1 AND "originKey" LIKE $2 AND "cleaningSince" IS NULL`,
     [stackId, previewKey('%', number)],
   );
 

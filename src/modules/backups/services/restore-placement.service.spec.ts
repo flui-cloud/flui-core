@@ -2,13 +2,17 @@ jest.mock('@kubernetes/client-node', () => ({}));
 
 import { RestorePlacementService } from './restore-placement.service';
 
-const asked = (metadata: Record<string, unknown>[], guest = false) =>
+const asked = (
+  metadata: Record<string, unknown>[],
+  guest = false,
+  userId: string | null = 'u1',
+) =>
   new RestorePlacementService(
     {
       find: jest.fn().mockResolvedValue(metadata.map((m) => ({ metadata: m }))),
     } as never,
     { exists: jest.fn().mockResolvedValue(guest) } as never,
-  ).mayUseMaster('c1', 'u1');
+  ).mayUseMaster('c1', userId);
 
 describe('where a restored database may run', () => {
   it.each<[string, Record<string, unknown>[], boolean]>([
@@ -35,5 +39,9 @@ describe('where a restored database may run', () => {
 
   it('never on the main server for someone who only borrows a space', async () => {
     expect(await asked([], true)).toBe(false);
+  });
+
+  it('does not take a request of no user for one of them', async () => {
+    expect(await asked([], true, null)).toBe(true);
   });
 });

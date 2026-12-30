@@ -1,3 +1,8 @@
+import {
+  ON_THE_CONTROL_SERVER,
+  allowsControlServer,
+} from '../applications/deploy-clause';
+
 /**
  * What an apply adds to its own sentence.
  *
@@ -21,7 +26,8 @@ export function mapApplyClause(body: unknown): string | undefined {
   const units = unitList(b.unitIds);
   const read = branch ? `reading branch ${branch}` : undefined;
   const which = units ? `only ${units}` : undefined;
-  const parts = [read, which].filter(Boolean);
+  const consent = allowsControlServer(body) ? ON_THE_CONTROL_SERVER : undefined;
+  const parts = [read, which, consent].filter(Boolean);
   return parts.length ? parts.join(', ') : undefined;
 }
 

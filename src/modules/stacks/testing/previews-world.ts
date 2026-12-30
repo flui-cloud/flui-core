@@ -138,7 +138,11 @@ export function previewsWorld(settings: Partial<StackPreviewSettings> | null) {
       _p: string,
       id: string,
       v: any,
-      { startsOver = false, throwsAway = false } = {},
+      {
+        startsOver = false,
+        throwsAway = false,
+        checkedAt = null as number | null,
+      } = {},
     ) => {
       calls.push(
         `update ${v.map((x: any) => x.component)} as ${user.userId}${throwsAway ? ' with new data' : ''}`,
@@ -149,7 +153,8 @@ export function previewsWorld(settings: Partial<StackPreviewSettings> | null) {
       if (
         instance.state === StackInstanceState.NEEDS_CHECK &&
         !startsOver &&
-        !throwsAway
+        !throwsAway &&
+        instance.generation !== checkedAt
       ) {
         throw stackConflict('STACK_INSTANCE_DATA_UNCERTAIN', 'half changed');
       }
@@ -220,7 +225,11 @@ export function previewsWorld(settings: Partial<StackPreviewSettings> | null) {
       if (places.refuses) throw places.refuses;
       return { id: clusterId, name: 'Apart' };
     },
-    assertReady: async (clusterId: string) => ({ id: clusterId }),
+    notReady: null as Error | null,
+    assertReady: async (clusterId: string) => {
+      if (places.notReady) throw places.notReady;
+      return { id: clusterId };
+    },
     keysOn: async () => [] as string[],
   };
   const access = {

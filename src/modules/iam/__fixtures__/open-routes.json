@@ -25,6 +25,7 @@
   ],
   "unguardedReads": [
     "GET /account",
+    "GET /account/emails",
     "GET /account/notifications",
     "GET /account/notifications/choices",
     "GET /account/notifications/choices/:about/:id",

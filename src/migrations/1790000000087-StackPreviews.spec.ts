@@ -27,7 +27,14 @@ describe('StackPreviews1790000000087', () => {
       columnsOf(StackEntity).find((c) => c.propertyName === 'previews').options,
     ).toMatchObject({ type: 'jsonb', nullable: true });
     // Those that came later have a migration of their own.
-    const later = ['askedAt', 'publicNote', 'comment', 'fork', 'closedAt'];
+    const later = [
+      'askedAt',
+      'publicNote',
+      'comment',
+      'fork',
+      'closedAt',
+      'vouchedGeneration',
+    ];
     for (const { propertyName } of columnsOf(StackPullRequestEntity)) {
       if (later.includes(propertyName)) continue;
       expect(table).toContain(`"${propertyName}" `);

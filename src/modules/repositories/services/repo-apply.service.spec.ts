@@ -421,6 +421,42 @@ describe('RepoApplyService — applications a failed apply leaves behind', () =>
     expect(github.commitFilesOnBranch).not.toHaveBeenCalled();
   });
 
+  it('passes on why a service was refused, and what was allowed to the next try', async () => {
+    const prepare = jest.fn().mockRejectedValue(
+      new BadRequestException({
+        code: 'NO_WORKER_FOR_DEDICATED_APP',
+        message: 'Service "db" keeps its data on one server.',
+      }),
+    );
+    const { service } = serviceUnder({
+      map: twoUnits,
+      prepare,
+      findByClusterId: jest.fn().mockResolvedValue([
+        {
+          id: 'app-api',
+          slug: 'shop-api-aa11',
+          name: 'shop-api',
+          clusterId: REQUEST.clusterId,
+          sourceConfig: {
+            type: 'git_build',
+            repositoryId: REQUEST.repositoryId,
+            branch: HEAD,
+          },
+        },
+      ]),
+    });
+    const error = await service
+      .apply('u', 'u@x.test', { ...REQUEST, allowMasterPlacement: true })
+      .catch((e) => e as HttpException);
+    expect((error as HttpException).getStatus()).toBe(400);
+    expect((error as HttpException).getResponse()).toMatchObject({
+      error: 'ApplyLeftApplicationsBehind',
+      code: 'NO_WORKER_FOR_DEDICATED_APP',
+      message: expect.stringContaining('Service "db" keeps its data'),
+    });
+    expect(prepare.mock.calls[0][1].allowMasterPlacement).toBe(true);
+  });
+
   it('marks them on the row, so the next apply can find them across branches', async () => {
     const update = jest.fn().mockResolvedValue(undefined);
     const { service } = halfPrepared({ updateApplication: update });

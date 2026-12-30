@@ -8,6 +8,7 @@ import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
 import { reachesActionCycle } from './action-cycle-reach';
 import { ALL_TOOLS } from '../../mcp/tools/tool-registry';
 import { OPERATOR_ACTIONS } from '../../operators/operator-tools';
+import { FROM_TEMPORARY_INSTANCE_ASKS } from '../../backups/utils/last-backup.util';
 import { SCOPE_TIER } from '../../mcp/constants/mcp-scopes';
 
 @Controller()
@@ -29,6 +30,19 @@ class PausedController {
 class PlainController {
   @Post()
   create(): void {}
+}
+
+@Controller()
+class SometimesController {
+  @ActionCycle({
+    action: 'POST /backups/:id/restore',
+    bind: ['id'],
+    sentence: 'restore backup {id}',
+    everyTime: { asks: () => false, only: true },
+    outcome: 'returned',
+  })
+  @Post(':id/restore')
+  restore(): void {}
 }
 
 function routesOf(...instances: object[]): ActionCycleRoutes {
@@ -54,6 +68,12 @@ describe('the shapes the action cycle pauses', () => {
     expect(routes.reaches(['POST /things/:id/deploy'])).toBe(true);
     expect(routes.reaches(['POST /things/:id/restart'])).toBe(false);
     expect(routes.reaches(undefined)).toBe(false);
+  });
+
+  it('leaves out a route that stops only for some bodies: the chat would run the others unasked', () => {
+    const routes = routesOf(new PausedController(), new SometimesController());
+    expect([...routes.known()]).toEqual(['POST /things/:id/deploy']);
+    expect(routes.reaches(['POST /backups/:id/restore'])).toBe(false);
   });
 
   it('finds nothing when nothing is decorated, and then pauses nothing', () => {
@@ -93,13 +113,30 @@ describe('the tools whose request the chat can show', () => {
     });
 
   const declared = new Set<string>();
+  const sometimes = new Set<string>();
   for (const file of controllers(join(__dirname, '..', '..'))) {
     const source = readFileSync(file, 'utf8');
     for (const block of source.split('@ActionCycle({').slice(1)) {
       const action = /^[^']*action:[^']*'([^']+)'/.exec(block);
-      if (action) declared.add(action[1]);
+      if (!action) continue;
+      const decl = block.slice(0, block.indexOf('\n  })'));
+      const only =
+        /only: true/.test(decl) ||
+        /everyTime: FROM_TEMPORARY_INSTANCE_ASKS/.test(decl);
+      (only ? sometimes : declared).add(action[1]);
     }
   }
+
+  it('knows the routes that stop only for some bodies', () => {
+    expect(FROM_TEMPORARY_INSTANCE_ASKS.only).toBe(true);
+    expect([...sometimes].sort((a, b) => a.localeCompare(b))).toEqual([
+      'DELETE /projects/:id',
+      'POST /backup-artifacts/:id/restore-database',
+      'POST /catalog/:slug/install',
+      'POST /catalog/install-from-yaml',
+      'POST /restore-jobs',
+    ]);
+  });
 
   it('found the decorations at all', () => {
     expect(declared.size).toBeGreaterThan(10);
@@ -366,7 +403,7 @@ describe('the tools whose request the chat can show', () => {
    * cycle, so the chat keeps its own card for it — and, because the predicate
    * says no, must not answer a request on the person's behalf either.
    */
-  it.each(['app_install', 'schedule_create'])(
+  it.each(['app_install', 'schedule_create', 'backup_restore_database'])(
     '%s stays with the chat’s own confirmation',
     (name) => {
       const tool = ALL_TOOLS.find((t) => t.name === name);

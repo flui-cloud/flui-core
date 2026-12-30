@@ -34,10 +34,10 @@ async function running(settings: Partial<StackPreviewSettings>) {
     return sha;
   };
   /** A person looked at the commit and wants it there. */
-  const asked = async () => {
+  const asked = async (vouched: number | null = null) => {
     const [repository] = await w.pullRequests.repositoriesOf(['api', 'web']);
     const facts = await w.pullRequests.find('api', 1);
-    await w.previews.ask(w.stack, repository, facts, BRUNO);
+    await w.previews.ask(w.stack, repository, facts, BRUNO, vouched);
     await built('');
   };
   return {
@@ -72,6 +72,17 @@ describe('a pull request whose history was rewritten', () => {
     await w.rounds.run();
     await w.rounds.run();
     expect(w.calls).toHaveLength(1);
+  });
+
+  it('keeps data somebody looked at and found good, whatever the stack says', async () => {
+    const w = await running({ ...ANEW, update: false });
+    const [live] = w.live();
+    live.state = S.NEEDS_CHECK;
+    const two = w.shop.forcePush(1, 'two');
+    await w.asked(live.generation);
+    expect(w.running()).toEqual({ api: two });
+    expect(w.withNewData()).toEqual([]);
+    expect(w.row().note).toBeNull();
   });
 
   it('is not one that only has a commit more', async () => {

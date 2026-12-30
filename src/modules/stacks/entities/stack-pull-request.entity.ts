@@ -106,6 +106,13 @@ export class StackPullRequestEntity {
   @Column({ type: 'timestamptz', nullable: true })
   askedAt: Date | null;
 
+  /**
+   * The generation of its instance whose data that person said is good. It is
+   * worth nothing for a later one: what ran since may have changed the data.
+   */
+  @Column({ type: 'integer', nullable: true })
+  vouchedGeneration: number | null;
+
   /** What is being built for `commit`, by application, and since when that waits for GitHub. */
   @Column({ type: 'jsonb', nullable: true })
   work: {

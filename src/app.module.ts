@@ -65,6 +65,7 @@ import { AuthzModule } from './modules/authz/authz.module';
 import { BackupsModule } from './modules/backups/backups.module';
 import { InstallationReleaseModule } from './modules/installation-release/installation-release.module';
 import { FleetModule } from './modules/fleet/fleet.module';
+import { ProblemsModule } from './modules/problems/problems.module';
 import { DbLifecycleModule } from './modules/db-lifecycle/db-lifecycle.module';
 import { PostgresHaModule } from './modules/postgres-ha/postgres-ha.module';
 import { ReplicatedVolumesModule } from './modules/replicated-volumes/replicated-volumes.module';
@@ -195,6 +196,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     BackupsModule,
     InstallationReleaseModule,
     FleetModule,
+    ProblemsModule,
     DbLifecycleModule,
     PostgresHaModule,
     ReplicatedVolumesModule,

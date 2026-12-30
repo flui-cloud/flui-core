@@ -256,6 +256,7 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     DbPitrService,
     RebuildDataRestorer,
     AppCoverageService,
+    RestorePlacementService,
   ],
 })
 export class BackupsModule {}

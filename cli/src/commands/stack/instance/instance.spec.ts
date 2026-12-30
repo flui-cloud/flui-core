@@ -573,6 +573,25 @@ describe('flui stack instance create', () => {
     expect(exit).toBe(1);
   });
 
+  it('also names the last commit for the one of a pull request', async () => {
+    seen = {
+      ...instance,
+      state: 'needs_check',
+      stackId: 's1',
+      origin: {
+        via: 'pull_request',
+        pullRequest: { repository: 'acme/shop', number: 7 },
+      },
+    };
+    const { out } = await run(Create, ['shop', '--yes']);
+    expect(out).toContain(
+      'flui stack preview request s1 7 --repository acme/shop --project web-team --data-checked',
+    );
+    expect(out).toContain(
+      'flui stack instance retry k3x9q2 --project web-team --data-checked',
+    );
+  });
+
   it('returns at once with --no-wait', async () => {
     seen = { ...instance, state: 'preparing' };
     const { out, exit } = await run(Create, ['shop', '--yes', '--no-wait']);

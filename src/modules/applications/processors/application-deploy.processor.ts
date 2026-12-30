@@ -46,6 +46,7 @@ import {
   isLeaving,
 } from '../services/release-gate.core';
 import { ApplicationEntity } from '../entities/application.entity';
+import { NO_WORKER_CODE, noWorkerMessage } from '../utils/no-worker.util';
 import { pinnedTo } from '../utils/image-digest.util';
 import { RevisionRecordService } from '../services/revision-record.service';
 import { WaitingForRoomError } from '../../infrastructure/shared/utils/waits-for-room.util';
@@ -243,11 +244,8 @@ export class ApplicationDeployProcessor {
     }
 
     throw new BadRequestException({
-      code: 'NO_WORKER_FOR_DEDICATED_APP',
-      message:
-        `App "${app.slug}" uses dedicated (node-local) storage, which must run on a ` +
-        `worker node, but this cluster has none. Add one with \`flui node add\`, or ` +
-        `redeploy with --allow-master to place it on the control-plane node.`,
+      code: NO_WORKER_CODE,
+      message: noWorkerMessage(app.slug),
     });
   }
 

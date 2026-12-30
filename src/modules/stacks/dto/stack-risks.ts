@@ -100,12 +100,15 @@ const networkIn = (body: unknown): unknown =>
 
 const open = (body: unknown): ActionRisk[] => (asksToOpen(body) ? [OPEN] : []);
 
-const vouched = (body: unknown): ActionRisk[] =>
+const vouched = (
+  body: unknown,
+  next = 'and starts on it again',
+): ActionRisk[] =>
   vouchesForData(body)
     ? [
         risk(
           'data_not_checked',
-          'You say its data is good. Flui cannot check it, and starts on it again.',
+          `You say its data is good. Flui cannot check it, ${next}.`,
         ),
       ]
     : [];
@@ -536,9 +539,10 @@ export const previewsRisks: RisksOf = (body, taken) => {
   ];
 };
 
-export const askPreviewRisks: RisksOf = (_body, taken) => {
+export const askPreviewRisks: RisksOf = (body, taken) => {
   const now = stateIn(taken);
   return [
+    ...vouched(body, 'and runs the last commit on it, migrations included'),
     ...(now.losesRewritten
       ? [
           risk(

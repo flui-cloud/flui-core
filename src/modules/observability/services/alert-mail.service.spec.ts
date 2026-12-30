@@ -24,10 +24,11 @@ const event = (over: Partial<AlertEventEntity> = {}): AlertEventEntity =>
 const build = (
   over: {
     from?: string;
-    admins?: { email: string }[];
+    admins?: { id?: string; email: string }[];
     owner?: { email: string } | null;
     dashboard?: string;
     cluster?: { name: string } | null;
+    muted?: Record<string, string[]>;
   } = {},
 ) => {
   const sent: Record<string, unknown>[] = [];
@@ -49,11 +50,15 @@ const build = (
   };
   const users = {
     findOne: async () => over.owner ?? null,
-    find: async () => over.admins ?? [{ email: 'admin@example.test' }],
+    find: async () =>
+      over.admins ?? [{ id: 'admin', email: 'admin@example.test' }],
   };
   const clusters = { findOne: async () => over.cluster ?? null };
   const audience = {
-    mailRecipients: async () => (await users.find()).map((a) => a.email),
+    mailRecipients: async (_: string, muted: Set<string>) =>
+      (await users.find())
+        .filter((a) => !muted.has(a.id ?? ''))
+        .map((a) => a.email),
   };
   return {
     sent,
@@ -63,6 +68,9 @@ const build = (
       users as never,
       clusters as never,
       audience as never,
+      {
+        mutedBy: async (topic: string) => new Set(over.muted?.[topic]),
+      } as never,
     ),
   };
 };
@@ -194,6 +202,49 @@ describe('AlertMailService', () => {
     expect(sent[0].text).toContain('flui app volume resize shop');
   });
 
+  it('leaves out who turned that kind off, and only for that kind', async () => {
+    const { service, sent } = build({
+      admins: [
+        { id: 'a', email: 'a@example.test' },
+        { id: 'b', email: 'b@example.test' },
+      ],
+      muted: { servers: ['a'] },
+    });
+
+    await service.deliver('fired', event());
+    await service.deliver('fired', event({ fluiKind: 'node' }));
+    expect(sent.map((m) => m.to)).toEqual([
+      [{ email: 'a@example.test' }, { email: 'b@example.test' }],
+      [{ email: 'b@example.test' }],
+    ]);
+  });
+
+  it('does not write to the administrators when an owner turned it off', async () => {
+    const { service, sent } = build({
+      owner: { email: 'owner@example.test' },
+      muted: { applications: ['owner-1'] },
+    });
+
+    const about = event({ applicationId: 'app-1', fluiKind: 'application' });
+    expect(
+      await service.deliver('resolved', about, { ownerUserId: 'owner-1' }),
+    ).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('links to where emails like it are turned off', async () => {
+    const { service, sent } = build({ dashboard: 'https://app.example.test' });
+    const link =
+      'https://app.example.test/account/emails?about=sign-in-attempts';
+
+    await service.deliver(
+      'resolved',
+      event({ alertname: 'FluiNodeLoginAttempts', severity: 'critical' }),
+    );
+    expect(sent[0].text).toContain(`Turn off emails like this: ${link}`);
+    expect(sent[0].html).toContain(`href="${link}"`);
+  });
+
   it('says nothing about fixing it when the rule offers no command', async () => {
     const { service, sent } = build();
 
@@ -219,6 +270,7 @@ describe('AlertMailService', () => {
       } as never,
       { findOne: async () => null } as never,
       { mailRecipients: async () => ['a@b.test'] } as never,
+      { mutedBy: async () => new Set() } as never,
     );
 
     await expect(failing.deliver('fired', event())).resolves.toBe(false);
@@ -283,7 +335,7 @@ describe('AlertMailService', () => {
 
     expect(sent[0].text).toContain('because you own shop');
     expect(sent[0].text).toContain(
-      'https://app.flui.example.test/apps/applications/a1/monitoring',
+      'https://app.flui.example.test/apps/applications/a1/problems',
     );
   });
 

@@ -11,7 +11,9 @@ import {
 import { type CopyRemap, remapStack } from '../stacks/core/copy-remap.core';
 import { usedTogether } from '../stacks/core/remap-notes.core';
 import { photograph } from '../stacks/core/stack-snapshot.core';
+import { StackInstanceState } from '../stacks/core/stack-instance-state.core';
 import { answersOf } from '../stacks/dto/stack-copy-request.dto';
+import { vouchesForData } from '../stacks/dto/stack-instance-request.dto';
 import type { StackInstanceDependencyChoice } from '../stacks/entities/stack-instance.entity';
 import { isLastBackupBegun } from '../stacks/last-backup/last-backup.core';
 import { settingsFrom } from '../stacks/previews/preview-settings.core';
@@ -25,7 +27,9 @@ import {
   ASKS_PREVIEW,
   CLONES,
   COPIES_DATA_AGAIN,
+  type LivePreview,
   MAKES_INSTANCE,
+  RETRIES_INSTANCE,
   SETS_DEFAULTS,
   SETS_PREVIEWS,
   STOPS_FORKS,
@@ -60,6 +64,7 @@ interface Copy {
 export const DEPENDS_ON_STATE: ReadonlySet<string> = new Set([
   MAKES_INSTANCE,
   UPDATES_INSTANCE,
+  RETRIES_INSTANCE,
   ASKS_PREVIEW,
   SETS_PREVIEWS,
   SETS_DEFAULTS,
@@ -125,8 +130,11 @@ export class StackStateReader {
     binding: ActionBinding,
     asked: Fields,
   ): Promise<StackState | null> {
-    if (action === UPDATES_INSTANCE) {
-      return asked.expiresAt ? this.endOf(binding) : null;
+    if (action === UPDATES_INSTANCE && asked.expiresAt) {
+      return this.endOf(binding);
+    }
+    if (action === UPDATES_INSTANCE || action === RETRIES_INSTANCE) {
+      return vouchesForData(asked) ? this.dataOf(binding) : null;
     }
     const stack = await this.stackOf(binding);
     if (!stack) return null;
@@ -162,6 +170,18 @@ export class StackStateReader {
       endsAt: new Date(row.expiresAt).toISOString(),
       lastBackup: isPreviewKey(row.originKey) && !!row.previews?.lastBackup,
     };
+  }
+
+  private async dataOf({
+    instanceId,
+    projectId,
+  }: ActionBinding): Promise<StackState | null> {
+    if (![instanceId, projectId].every((id) => UUID.test(id))) return null;
+    const [row]: { generation: number }[] = await this.db.query(
+      `SELECT generation FROM "stack_instances" WHERE id = $1 AND "projectId" = $2`,
+      [instanceId, projectId],
+    );
+    return row ? { dataAt: row.generation } : null;
   }
 
   private async stackOf({
@@ -222,6 +242,9 @@ export class StackStateReader {
   private async previewOf(stack: StackRow, asked: Fields): Promise<StackState> {
     const { live, isTheOne } = await previewsAsked(this.db, stack.id, asked);
     const apart = live.filter((i) => !i.realData);
+    // Data called good is kept, whatever the settings say of its history.
+    const isGood = (i: LivePreview) =>
+      vouchesForData(asked) && i.state === StackInstanceState.NEEDS_CHECK;
     const isApart = isTheOne && !apart.length;
     const { shares } = isApart
       ? { shares: [] }
@@ -232,7 +255,9 @@ export class StackStateReader {
         apart.some((i) => networkNow(i).mode === 'open') ||
         (!isTheOne && this.opensNetwork(stack)),
       losesRewritten:
-        stack.previews?.onForcePush === 'recreate' && apart.length > 0,
+        stack.previews?.onForcePush === 'recreate' &&
+        apart.some((i) => !isGood(i)),
+      ...(live.some(isGood) ? { dataAt: live.find(isGood).generation } : {}),
       forks: stack.forks,
       clusterId: await placeOfPreview(
         this.db,

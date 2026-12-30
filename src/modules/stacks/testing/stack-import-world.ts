@@ -28,6 +28,7 @@ interface Deploy {
   envOverrides: Record<string, string>;
   overrides: { name?: string; exposure?: 'public' | 'internal' };
   validateOnly?: boolean;
+  allowMasterPlacement?: boolean;
 }
 
 /** The stacks services with a GitHub, a catalog and the two ways to create an application, in memory. */

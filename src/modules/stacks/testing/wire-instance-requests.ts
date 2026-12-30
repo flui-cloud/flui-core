@@ -6,6 +6,7 @@ import { DefinitionsService } from '../data/definitions/definitions.service';
 import { RealDataCheckService } from '../data/real/real-data-check.service';
 import { LastBackupPlanService } from '../last-backup/last-backup-plan.service';
 import { PreviewLeavingService } from '../last-backup/preview-leaving.service';
+import { PreviewPlaceService } from '../previews/preview-place.service';
 import { PreviewVersionsService } from '../previews/preview-versions.service';
 import { InstanceRemovalPreviewService } from '../removal/instance-removal-preview.service';
 import { InstanceRemovalService } from '../removal/instance-removal.service';
@@ -39,6 +40,7 @@ type InstanceRequestsParts = [
   settings: InstanceSettingsService,
   lastBackups: LastBackupPlanService,
   leaving: PreviewLeavingService,
+  places?: Pick<PreviewPlaceService, 'assertReady'>,
 ];
 
 /** What is asked of temporary instances, put together over what a test hands in. */
@@ -63,6 +65,7 @@ export function wireInstanceRequests(
     settings,
     lastBackups,
     leaving,
+    places = { assertReady: async () => ({}) as never },
   ]: InstanceRequestsParts
 ): StackInstanceRequestsService {
   const show = new ShownInstancesService(
@@ -95,6 +98,7 @@ export function wireInstanceRequests(
       definitions,
       settings,
       show,
+      places as PreviewPlaceService,
     ),
     show,
   );

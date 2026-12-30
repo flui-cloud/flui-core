@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
 import { InfrastructureOperationEntity } from '../infrastructure/servers/entities/infrastructure-operations.entity';
 import { AlertEventEntity } from '../observability/entities/alert-event.entity';
+import { EmailMuteEntity } from '../observability/emails/email-mute.entity';
 import { PrometheusQueryService } from '../observability/services/prometheus-query.service';
 import { AccessRequestEntity } from '../iam/entities/access-request.entity';
 import { IamRoleBindingEntity } from '../iam/entities/iam-role-binding.entity';
@@ -29,6 +30,7 @@ import { AuditModule } from '../audit/audit.module';
       StatusReportDestinationEntity,
       BackupPolicyEntity,
       BackupJobEntity,
+      EmailMuteEntity,
     ]),
     PlatformUpdatesModule,
     EncryptionModule,

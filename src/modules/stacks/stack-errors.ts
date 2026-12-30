@@ -55,6 +55,7 @@ export const STACK_INSTANCE_OF_FORK_CODE = 'STACK_INSTANCE_OF_FORK';
 export const STACK_INSTANCE_NOTHING_SAVED_CODE = 'STACK_INSTANCE_NOTHING_SAVED';
 export const STACK_INSTANCE_CANNOT_SAVE_CODE = 'STACK_INSTANCE_CANNOT_SAVE';
 export const STACK_INSTANCE_NOT_BUILT_CODE = 'STACK_INSTANCE_NOT_BUILT';
+export const STACK_INSTANCE_NEWER_COMMIT_CODE = 'STACK_INSTANCE_NEWER_COMMIT';
 export const STACK_INSTANCE_DATA_UNCERTAIN_CODE =
   'STACK_INSTANCE_DATA_UNCERTAIN';
 export const STACK_INSTANCE_REAL_DATA_CODE = 'STACK_INSTANCE_REAL_DATA';
@@ -231,6 +232,13 @@ export const originalStopped = (until: string) =>
       'This application is stopped for a few minutes while the last of its data is copied, so nothing else can begin on it now. It starts again by itself: try again then. To have it back at once, start it: the copy is then thrown away.',
     until,
   });
+
+/** What failed is not run once more on the data while its correction waits. */
+export const instanceNewerCommit = (number: number, commit: string) =>
+  stackConflict(
+    STACK_INSTANCE_NEWER_COMMIT_CODE,
+    `Pull request #${number} has a newer commit, ${commit.slice(0, 7)}, which waits for somebody to look at this data. Trying again would run the one before it once more. Ask for the pull request again and say that the data is good: its last commit then runs on it. Or give this instance other versions yourself.`,
+  );
 
 export const instanceElsewhere = () =>
   stackConflict(

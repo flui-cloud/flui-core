@@ -336,6 +336,9 @@ export function serviceNames(services: RemovedService[] = []): string[] {
   return services.map((s) => `${s.serviceName} (${s.block})`);
 }
 
+export const ALLOW_CONTROL_SERVER =
+  'Lets the services of the application that keep their data on one server run on the server that runs Flui. Needed when the cluster has no other. Set it only when the person agrees, after a refusal that says so. The application remembers it.';
+
 /** What both removal tools take. */
 export const REMOVAL_INPUT = {
   id: z.string(),

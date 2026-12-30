@@ -25,7 +25,7 @@ import {
   CopyVersionRequestDto,
 } from './stack-copy-request.dto';
 
-const DATA_CHECKED =
+export const DATA_CHECKED =
   'For an instance that stopped: a person looked at its data after a release that may have left it half changed, and says it is good. One that needs a check does not go on without it. An agent asks every time before sending it.';
 
 export class PlanStackInstanceDto extends CopyChoicesDto {
@@ -151,3 +151,10 @@ export function vouchesForData(body: unknown): boolean {
     ?.dataChecked;
   return said != null && said !== false;
 }
+
+/** Asked of the person each time an agent says it. */
+export const DATA_VOUCHED = {
+  asks: vouchesForData,
+  consequence:
+    'Flui takes it that a person looked at the data of this instance and found it good, and starts on it what was stopped to protect it.',
+};

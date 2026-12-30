@@ -38,6 +38,7 @@
   "POST /workspaces/:id/stop",
   "POST /workspaces/:id/terminals/:terminal/close",
   "POST /workspaces/:id/unblock",
+  "PUT /account/emails/:topic",
   "PUT /account/notifications",
   "PUT /account/notifications/choices/:about/:id",
   "PUT /workspaces/:id/backups/destination"

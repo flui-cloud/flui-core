@@ -97,7 +97,10 @@ export class PreviewRoundsService {
         if (!listed.has(githubRepositoryId)) {
           listed.set(githubRepositoryId, this.pullRequests.open(reader));
         }
-        const open = await listed.get(githubRepositoryId);
+        // GitHub gives the newest first: the oldest would never get a place.
+        const open = [...(await listed.get(githubRepositoryId))].sort(
+          (a, b) => a.number - b.number,
+        );
         const { all, toAsk } = await this.previews.known(stack, repository);
         for (const facts of open) {
           toAsk.delete(facts.number);

@@ -109,6 +109,7 @@ export class StackPreviewsService {
     repository: PreviewedRepository,
     facts: PullRequestFacts,
     askedBy: string,
+    vouchedGeneration: number | null = null,
   ): Promise<string> {
     const { id } = await this.records.rowOf(stack, repository, facts, null);
     await this.rows.update({ id }, {
@@ -118,6 +119,7 @@ export class StackPreviewsService {
       wantedAs: 'asked',
       askedBy,
       askedAt: new Date(),
+      vouchedGeneration,
       settledSha: null,
       work: null,
       note: null,

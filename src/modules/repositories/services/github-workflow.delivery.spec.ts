@@ -12,7 +12,7 @@ import { GitHubWorkflowService } from './github-workflow.service';
  * Flui; they have not agreed to let it write to their default branch.
  */
 describe('GitHubWorkflowService delivery', () => {
-  const build = () => {
+  const build = (treeSha = 'new-tree') => {
     const calls: string[] = [];
     const written: string[] = [];
     const trees: object[][] = [];
@@ -22,7 +22,7 @@ describe('GitHubWorkflowService delivery', () => {
         getCommit: async () => ({ data: { tree: { sha: 'tree-sha' } } }),
         createTree: async ({ tree }: { tree: object[] }) => {
           trees.push(tree);
-          return { data: { sha: 'new-tree' } };
+          return { data: { sha: treeSha } };
         },
         createCommit: async ({ message }: { message: string }) => {
           written.push(message);
@@ -80,6 +80,27 @@ describe('GitHubWorkflowService delivery', () => {
     expect(calls).toEqual(['updateRef heads/main']);
     expect(result.pullRequestUrl).toBeUndefined();
   });
+
+  it.each(['push', 'pull-request'] as const)(
+    'writes nothing by %s when only a change is wanted and there is none',
+    async (delivery) => {
+      const { service, calls, written } = build('tree-sha');
+      const again = (onlyIfChanged?: boolean) =>
+        service.commitWorkflowOnly('u1', 'o', 'r', 'main', 'on: push', {
+          workflowFileName: 'preview.yml',
+          delivery,
+          onlyIfChanged,
+        });
+      expect(await again(true)).toEqual({
+        workflowUrl:
+          'https://github.com/o/r/blob/main/.github/workflows/preview.yml',
+        sha: 'base-sha',
+      });
+      expect([calls, written]).toEqual([[], []]);
+      await again();
+      expect(calls).not.toEqual([]);
+    },
+  );
 
   it('never touches the branch when asked to propose instead', async () => {
     const { service, calls } = build();

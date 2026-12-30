@@ -354,14 +354,18 @@ export class KubernetesService {
                   spec as Record<string, unknown>,
                 )
               : spec;
-          const patchResponse = await client.patch(
-            body as typeof spec,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            k8s.PatchStrategy.MergePatch,
-          );
+          const patchResponse = await client
+            .patch(
+              body as typeof spec,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              k8s.PatchStrategy.MergePatch,
+            )
+            .catch((refused) => {
+              throw this.asQuotaRefusalIfItIsOne(refused);
+            });
           this.logger.log(
             `Patched ${spec.kind}/${spec.metadata?.name} in namespace ${spec.metadata?.namespace || 'default'}`,
           );
@@ -393,7 +397,7 @@ export class KubernetesService {
   /**
    * A Service that pins its clusterIP is refused with 422 ("already
    * allocated") rather than 409 when it exists: the address is checked before
-   * the name.
+   * the name. So is a quota, with 403: what exists already is counted twice.
    */
   private async alreadyExists(
     client: k8s.KubernetesObjectApi,
@@ -402,12 +406,12 @@ export class KubernetesService {
   ): Promise<boolean> {
     const code = this.httpCode(error);
     if (code === 409) return true;
-    if (code !== 422 || spec.kind !== 'Service' || !spec.spec?.clusterIP) {
-      return false;
-    }
+    const isPinned =
+      code === 422 && spec.kind === 'Service' && !!spec.spec?.clusterIP;
+    if (!isPinned && !describeQuotaRefusal(error)) return false;
     try {
-      await client.read(spec as any);
-      return true;
+      const live: any = await client.read(spec as any);
+      return isPinned || !(live?.body ?? live)?.metadata?.deletionTimestamp;
     } catch {
       return false;
     }

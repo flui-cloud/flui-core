@@ -17,8 +17,14 @@ import { failedToWake } from '../sleep/instance-sleep.core';
 import { InstanceSleepService } from '../sleep/instance-sleep.service';
 import { ActingPersonService, isAdministrator } from './acting-person.service';
 import { PreviewPlaceService } from './preview-place.service';
-import { IN_FLUI, LOOK_AGAIN_MS } from './preview-stops.core';
-import { Look, Row, settledAt, wantedNow } from './pull-request-look.core';
+import { DATA_IN_DOUBT, IN_FLUI, LOOK_AGAIN_MS } from './preview-stops.core';
+import {
+  Look,
+  Row,
+  isVouched,
+  settledAt,
+  wantedNow,
+} from './pull-request-look.core';
 import { PullRequestInstancesService } from './pull-request-instances.service';
 import { PullRequestRowsService } from './pull-request-rows.service';
 import { clusterFor, commitOf } from './stack-previews.core';
@@ -55,14 +61,19 @@ export class OpenPullRequestsService {
     if (!(await this.isDue(look, wantedAs))) return;
     if (row.retryAt && row.retryAt > new Date()) return;
     if (await this.isHeld(look, wantedAs)) return;
-    const rewrite = await this.rewriteOf(row, stack, repository, live);
+    const vouched = isVouched(row, live);
+    // Data somebody looked at and found good is never thrown away for its history.
+    const rewrite = vouched
+      ? {}
+      : await this.rewriteOf(row, stack, repository, live);
     const startsOver =
       live?.state === StackInstanceState.NEEDS_CHECK &&
       isUnused(await this.states.dataOf(live.id), live.dataWanted);
     if (
       live?.state === StackInstanceState.NEEDS_CHECK &&
       !startsOver &&
-      !rewrite.throwsAway
+      !rewrite.throwsAway &&
+      !vouched
     ) {
       await this.leaveToSomebody(row, rewrite);
       return;
@@ -76,6 +87,8 @@ export class OpenPullRequestsService {
     }
     if (facts.fork) {
       await this.places.assertApart(stack, live?.clusterId ?? clusterId);
+    } else if (!live) {
+      await this.places.assertReady(clusterId);
     }
     await this.instances.give(look, {
       actor,
@@ -212,11 +225,10 @@ export class OpenPullRequestsService {
       ...(rewrite.unknown
         ? { retryAt: new Date(Date.now() + LOOK_AGAIN_MS) }
         : {}),
-      publicNote:
-        'The data of its instance may be half changed, so somebody has to look at it in Flui first.',
+      publicNote: DATA_IN_DOUBT,
       note: [
         rewrite.note,
-        'The data of its instance may be half changed, so a new commit does not run there by itself. Look at it, then try the instance again and confirm that the data is good.',
+        'The data of its instance may be half changed, so a new commit does not run there by itself. Look at the data, then ask for this pull request again and say that the data is good.',
       ]
         .filter(Boolean)
         .join(' '),

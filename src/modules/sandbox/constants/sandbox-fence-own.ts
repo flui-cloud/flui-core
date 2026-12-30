@@ -86,6 +86,16 @@ const SANDBOX_ALLOW_ACCOUNT: SandboxAllowRule[] = [
     why: 'Choose what your own devices tell you about one of them.',
   },
   {
+    verbs: ['GET'],
+    pattern: '/account/emails',
+    why: 'See what you are emailed about.',
+  },
+  {
+    verbs: ['PUT'],
+    pattern: '/account/emails/:topic',
+    why: 'Stop one kind of email to yourself, or get it again.',
+  },
+  {
     verbs: ['POST'],
     pattern: '/account/notifications/test',
     why: 'Send one notification to your own browser.',

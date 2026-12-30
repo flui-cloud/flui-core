@@ -88,6 +88,31 @@ describe('asking for the instance of a pull request', () => {
     );
   });
 
+  it('does not when somebody says the data is good, and is asked again once anything ran on it', async () => {
+    const world = requestStateWorld({ previews: RECREATE });
+    world.preview({ state: StackInstanceState.NEEDS_CHECK, generation: 4 });
+    const body = { number: 7, dataChecked: true };
+    expect(await said(world, ASKS, body)).toContainEqual({
+      code: 'data_not_checked',
+      message:
+        'You say its data is good. Flui cannot check it, and runs the last commit on it, migrations included.',
+      level: 'risk',
+    });
+    expect(await codes(world, ASKS, body)).not.toContain('data_deleted');
+    expect(await codes(world, ASKS, { number: 7 })).toContain('data_deleted');
+    for (const [action, asked] of [
+      [ASKS, body],
+      [`POST ${INSTANCE}/retry`, { dataChecked: true }],
+      [PATCHES, { versions: [], dataChecked: true }],
+    ] as const) {
+      world.tables.instances[0].generation = 4;
+      const before = await world.taken(action, asked);
+      expect(await world.taken(action, asked)).toEqual(before);
+      world.tables.instances[0].generation = 5;
+      expect(await world.taken(action, asked)).not.toEqual(before);
+    }
+  });
+
   it('is asked again once it would be somewhere else', async () => {
     const world = requestStateWorld({ previews: PREVIEWS_OFF });
     const before = await world.taken(ASKS, { number: 7 });

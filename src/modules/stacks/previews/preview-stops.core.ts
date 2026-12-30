@@ -13,6 +13,7 @@ import {
   STACK_INSTANCE_DISK_CODE,
   STACK_INSTANCE_LEAVING_CODE,
   STACK_INSTANCE_LIMIT_CODE,
+  STACK_INSTANCE_NOT_ISOLATED_CODE,
   STACK_INSTANCE_NO_ROOM_CODE,
   STACK_INSTANCE_TOO_LARGE_CODE,
 } from '../stack-errors';
@@ -24,6 +25,7 @@ export const PASSES = new Set([
   STACK_INSTANCE_LIMIT_CODE,
   STACK_INSTANCE_NO_ROOM_CODE,
   STACK_INSTANCE_CLUSTER_CODE,
+  STACK_INSTANCE_NOT_ISOLATED_CODE,
   STACK_INSTANCE_DISK_CODE,
   STACK_INSTANCE_TOO_LARGE_CODE,
   STACK_INSTANCE_BUSY_CODE,
@@ -55,6 +57,9 @@ const PUBLIC_REASONS: Record<string, string> = {
   [PREVIEW_WORKFLOW_MISSING_CODE]:
     'The workflow that builds previews is not on the default branch yet.',
 };
+/** Also how a commit that waits for nothing else is told from any other that waits. */
+export const DATA_IN_DOUBT =
+  'The data of its instance may be half changed, so somebody has to look at it in Flui first.';
 export const IN_FLUI = 'The reason is in Flui.';
 export const publicly = (code: string | undefined): string =>
   PUBLIC_REASONS[code] ?? IN_FLUI;

@@ -441,6 +441,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   scaling_overview: {},
   scaling_why: { groupId: 'g1' },
   scaling_group_set: { groupId: 'g1', bounds: { min: 1, desired: 2, max: 3 } },
+  problem_list: { id: 'a1' },
   platform_update_status: {},
   platform_update_plan: { targetVersion: '0.20.0' },
   platform_update_apply: { targetVersion: '0.20.0', planId: 'p1' },

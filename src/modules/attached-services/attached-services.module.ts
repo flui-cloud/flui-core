@@ -4,6 +4,7 @@ import { CatalogModule } from '../catalog/catalog.module';
 import { ApplicationsModule } from '../applications/applications.module';
 import { ATTACHED_SERVICES_PORT } from '../applications/interfaces/attached-services.port';
 import { UserEntity } from '../auth/entities/user.entity';
+import { ClusterNodeEntity } from '../infrastructure/clusters/entities/cluster-node.entity';
 import { ApplicationServiceEntity } from './entities/application-service.entity';
 import { ApplicationServicesRepository } from './repositories/application-services.repository';
 import { AttachedServicesResolverService } from './services/attached-services-resolver.service';
@@ -26,7 +27,11 @@ import { AttachedServicesResolverService } from './services/attached-services-re
     // `UserEntity` is bound at TypeORM level, not by importing AuthModule: the
     // only thing needed from it is the owner's email, which is what places an
     // attached block in the same namespace as the application that reads it.
-    TypeOrmModule.forFeature([ApplicationServiceEntity, UserEntity]),
+    TypeOrmModule.forFeature([
+      ApplicationServiceEntity,
+      UserEntity,
+      ClusterNodeEntity,
+    ]),
     CatalogModule,
     ApplicationsModule,
   ],

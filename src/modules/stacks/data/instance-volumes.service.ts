@@ -88,6 +88,8 @@ export class InstanceVolumesService {
     { storageClass, accessModes }: SavedVolume,
     made: { name: string; size: string; labels: Record<string, string> },
   ): Promise<void> {
+    // Looked for first: a quota counts it twice, and refuses before anybody says that it is there.
+    if ((await this.serverOf(of, made.name)).isThere) return;
     await of.assertCurrent();
     try {
       await this.k8s.createObject(of.kubeconfig, {

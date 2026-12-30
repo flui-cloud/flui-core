@@ -12,7 +12,6 @@ import {
   DiagnosticEngineService,
   Diagnosis,
 } from './diagnostic-engine.service';
-import { CrashRecoveryService } from './crash-recovery.service';
 import { CrashDiagnosesRepository } from '../repositories/crash-diagnoses.repository';
 import { CrashDiagnosisEntity } from '../entities/crash-diagnosis.entity';
 import { DiagnosisSeverity } from '../enums/diagnosis-severity.enum';
@@ -43,7 +42,6 @@ export class DeploymentGuardService {
     private readonly diagnosticEngine: DiagnosticEngineService,
     private readonly crashDiagnosesRepository: CrashDiagnosesRepository,
     private readonly eventsGateway: ApplicationEventsGateway,
-    private readonly crashRecoveryService: CrashRecoveryService,
     private readonly access: ApplicationAccessService,
   ) {}
 
@@ -142,13 +140,6 @@ export class DeploymentGuardService {
         app.id,
         toCrashDiagnosisDto(entity),
       );
-      void this.crashRecoveryService
-        .ensureWatching(app)
-        .catch((err) =>
-          this.logger.warn(
-            `Crash recovery watch failed for ${app.slug}: ${(err as Error).message}`,
-          ),
-        );
 
       if (diagnosis.severity === DiagnosisSeverity.CRITICAL) {
         this.close(app.id);

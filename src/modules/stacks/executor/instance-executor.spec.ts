@@ -318,7 +318,15 @@ describe('a release that may have changed the data', () => {
       from: 'artifact' as const,
       ref: w.digest('d'),
     };
-    const checked = { dataChecked: true };
+    const { generation } = w.instance;
+    await expect(
+      w.service.update(USER, projectId, INSTANCE, [fixed], {
+        checkedAt: generation - 1,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'STACK_INSTANCE_DATA_UNCERTAIN' },
+    });
+    const checked = { checkedAt: generation };
     w.admission.room = false;
     await expect(
       w.service.update(USER, projectId, INSTANCE, [fixed], checked),

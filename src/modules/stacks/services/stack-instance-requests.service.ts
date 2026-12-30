@@ -6,6 +6,7 @@ import { ApplicationEntity } from '../../applications/entities/application.entit
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { StackInstanceState } from '../core/stack-instance-state.core';
+import { isHalfGone } from '../data/instance-data.core';
 import { answersOf, dependencyChoicesOf } from '../dto/stack-copy-request.dto';
 import { RealDataAsk, isAllowed } from '../data/real/real-data-check.service';
 import {
@@ -48,7 +49,12 @@ import {
 } from '../executor/stack-instances.service';
 import { InstanceRemovalPreviewService } from '../removal/instance-removal-preview.service';
 import { InstanceRemovalService } from '../removal/instance-removal.service';
+import { isCommitDue } from '../previews/pull-request-look.core';
 import { PreviewVersionsService } from '../previews/preview-versions.service';
+import { commitOf, pullRequestOf } from '../previews/stack-previews.core';
+import { StackEntity } from '../entities/stack.entity';
+import { StackPullRequestEntity } from '../entities/stack-pull-request.entity';
+import { instanceNewerCommit } from '../stack-errors';
 import { InstanceSleepService } from '../sleep/instance-sleep.service';
 import { ShownInstancesService } from './shown-instances.service';
 import { InstancePlansService, withAnswers } from './instance-plans.service';
@@ -281,8 +287,35 @@ export class StackInstanceRequestsService {
     id: string,
     dataChecked?: boolean,
   ): Promise<StackInstanceDetailDto> {
+    if (dataChecked) await this.assertNothingNewer(user, projectId, id);
     await this.instances.retry(user, projectId, id, { dataChecked });
     return this.get(user, projectId, id);
+  }
+
+  private async assertNothingNewer(
+    user: AuthenticatedUser,
+    projectId: string,
+    id: string,
+  ): Promise<void> {
+    const { instance } = await this.instances.get(user, projectId, id);
+    const { stackId, originKey } = instance;
+    const pullRequest = pullRequestOf(originKey ?? '');
+    if (!pullRequest || !stackId) return;
+    const { manager } = this.rows;
+    const row = await manager.findOne(StackPullRequestEntity, {
+      where: { stackId, ...pullRequest },
+    });
+    if (!row || row.headSha === commitOf(instance, row.number)) return;
+    const stack = await manager.findOne(StackEntity, {
+      where: { id: stackId },
+    });
+    if (!isCommitDue(row, stack?.previews, instance)) return;
+    // Trying again is what makes such data whole, and no commit gets there before.
+    const { data } = await manager.findOne(StackInstanceEntity, {
+      where: { id },
+      select: { id: true, data: true },
+    });
+    if (!isHalfGone(data)) throw instanceNewerCommit(row.number, row.headSha);
   }
 
   async recreateData(

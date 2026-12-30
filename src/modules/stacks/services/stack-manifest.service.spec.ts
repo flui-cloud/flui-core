@@ -310,6 +310,22 @@ describe('importing a stack', () => {
     expect(w.snapshot()).toBe(before);
   });
 
+  it.each([true, false])(
+    'deploys from a repository with the answer about the server of Flui: %s',
+    async (allowMasterPlacement) => {
+      const w = await shop();
+      await w.files.import(
+        ADMIN,
+        PROJECT_B,
+        into(w.manifest, { allowMasterPlacement }),
+      );
+      expect(w.deployed.map((d) => d.allowMasterPlacement)).toEqual([
+        allowMasterPlacement,
+        allowMasterPlacement,
+      ]);
+    },
+  );
+
   it('keeps what it made when a component fails, and makes only the rest next time', async () => {
     const w = await shop();
     w.broken.set('api', 'after');

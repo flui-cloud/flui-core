@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MCP_SCOPE } from '../constants/mcp-scopes';
 import { defineTool, ToolDef } from './mcp-tool.util';
+import { dataChecked } from './stack-copy.inputs';
 import { notedOnce } from './noted-once';
 import { untrustedDeep } from './untrusted-text';
 
@@ -156,7 +157,7 @@ const TOOLS: ToolDef[] = [
       'POST /projects/:projectId/stacks/:stackId/previews/pull-requests',
     ],
     description:
-      'Ask for the temporary instance of one pull request at its last commit, whatever the settings are: a new one, the one there is brought to that commit, one that was removed, or another try of one that stopped. Previews have to be set up for the component first. It answers at once; follow it with stack_preview_get. Pull requests from forks are refused unless an administrator allowed them for this stack: forks in stack_preview_get says so.',
+      'Ask for the temporary instance of one pull request at its last commit, whatever the settings are: a new one, the one there is brought to that commit, one that was removed, or another try of one that stopped, which needs dataChecked when its data needs a check. Previews have to be set up for the component first. It answers at once; follow it with stack_preview_get. Pull requests from forks are refused unless an administrator allowed them for this stack: forks in stack_preview_get says so.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       ...at,
@@ -174,6 +175,7 @@ const TOOLS: ToolDef[] = [
         .describe(
           'Like acme/shop. Needed when previews are set up in more than one repository.',
         ),
+      dataChecked,
     },
     run: ({ projectId, stackId, ...body }, ctx) =>
       ctx.api.post(`${previewsAt(projectId, stackId)}/pull-requests`, body),

@@ -156,6 +156,7 @@ export class PreviewWorkflowsService {
             delivery,
             message: `chore: add Flui preview workflow${delivery === 'push' ? '\n\n[skip ci]' : ''}`,
             proposal: PROPOSAL,
+            onlyIfChanged: true,
             ...(forks
               ? { others: { [forkWorkflowFileName(app.slug)]: plan.forksYaml } }
               : {}),
@@ -226,6 +227,7 @@ export class PreviewWorkflowsService {
               delivery,
               message: `chore: add Flui preview workflow for forks${delivery === 'push' ? '\n\n[skip ci]' : ''}`,
               proposal: FORKS_PROPOSAL,
+              onlyIfChanged: true,
             },
           );
         await this.workflows.update({ applicationId }, { forks: true });

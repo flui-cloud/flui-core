@@ -76,6 +76,17 @@ export function untilPrepared(
 export const named = ({ project }: Opened, { code }: Pick<Instance, 'code'>) =>
   `${code} --project ${project.slug}`;
 
+/** The last commit of its pull request may be the correction. */
+const orItsLastCommit = (
+  { project }: Opened,
+  { stackId, origin }: InstanceDetail,
+): string => {
+  const pull = origin?.pullRequest;
+  return stackId && pull
+    ? `\n   If its pull request has a newer commit, run that one on it instead: flui stack preview request ${stackId} ${pull.number} --repository ${pull.repository} --project ${project.slug} --data-checked`
+    : '';
+};
+
 /** What to do about one that did not get ready. */
 export function nextStep(
   opened: Opened,
@@ -87,7 +98,7 @@ export function nextStep(
     return `   Ask for the data of the original again: flui stack instance recreate-data ${ref} --with-data\n   To start with none: flui stack instance recreate-data ${ref}`;
   }
   if (state === 'needs_check') {
-    return `   A release may have left its data half changed. Look at it, and if it is good: flui stack instance retry ${ref} --data-checked${instance.data?.savedAt ? `\n   To go back to what was saved: flui stack instance restore-data ${ref}` : ''}\n   To start its data again from nothing: flui stack instance recreate-data ${ref}`;
+    return `   A release may have left its data half changed. Look at it, and if it is good: flui stack instance retry ${ref} --data-checked${orItsLastCommit(opened, instance)}${instance.data?.savedAt ? `\n   To go back to what was saved: flui stack instance restore-data ${ref}` : ''}\n   To start its data again from nothing: flui stack instance recreate-data ${ref}`;
   }
   if (state === 'asleep') {
     return `   Wake it with: flui stack instance wake ${ref}`;

@@ -105,6 +105,9 @@ describe('MigrationMeasures1790000000029', () => {
       'Operators1790000000105',
       'Workspaces1790000000106',
       'NotificationChoices1790000000107',
+      'DiagnosisClosedByPerson1790000000108',
+      'EmailMutes1790000000109',
+      'PreviewDataVouched1790000000110',
     ]);
   });
 });

@@ -39,6 +39,7 @@ import {
   StackPreviewsDto,
 } from '../dto/stack-previews.dto';
 import type { StackDetailResponseDto } from '../dto/stack-response.dto';
+import { StackInstanceState } from '../core/stack-instance-state.core';
 import { StackInstanceEntity } from '../entities/stack-instance.entity';
 import { StackPullRequestEntity } from '../entities/stack-pull-request.entity';
 import { StackEntity } from '../entities/stack.entity';
@@ -191,7 +192,7 @@ export class StackPreviewSettingsService {
     user: AuthenticatedUser,
     projectId: string,
     stackId: string,
-    { number, repository }: AskPreviewDto,
+    { number, repository, dataChecked }: AskPreviewDto,
     { agent = false }: { agent?: boolean } = {},
   ): Promise<PreviewPullRequestDto> {
     const { view, stack } = await this.open(user, projectId, stackId);
@@ -228,7 +229,6 @@ export class StackPreviewSettingsService {
     const askedBy = await this.persons.person(user, stack, clusterId, [
       'create',
     ]);
-    if (facts.fork) await this.places.assertApart(stack, clusterId);
     const live = await this.instances.findOne({
       where: {
         stackId: stack.id,
@@ -237,6 +237,11 @@ export class StackPreviewSettingsService {
       },
     });
     if (live) await this.access.assertCanOnInstance(user, 'update', live);
+    if (facts.fork) {
+      await this.places.assertApart(stack, live?.clusterId ?? clusterId);
+    } else if (!live) {
+      await this.places.assertReady(clusterId);
+    }
     if (
       !live &&
       !facts.fork &&
@@ -251,7 +256,11 @@ export class StackPreviewSettingsService {
         'The temporary instances of this stack are open to anybody, without a sign-in, when nobody says otherwise, so a person has to ask for this one. Or change that for the stack first.',
       );
     }
-    const id = await this.previews.ask(stack, chosen, facts, askedBy);
+    const vouched =
+      dataChecked && live?.state === StackInstanceState.NEEDS_CHECK
+        ? live.generation
+        : null;
+    const id = await this.previews.ask(stack, chosen, facts, askedBy, vouched);
     void this.previews
       .follow(stack, chosen, facts)
       .catch((error) =>

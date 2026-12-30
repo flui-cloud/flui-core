@@ -153,6 +153,7 @@ export const INSTANCE_KEY_ROUTES: Readonly<Record<string, InstanceKeyReach>> =
 export const INSTANCE_KEY_CLOSED_READS: ReadonlySet<string> = new Set([
   'GET /mail/events',
   'GET /iam/access-requests',
+  'GET /account/emails',
   'GET /account/notifications',
   'GET /account/notifications/choices',
   'GET /account/notifications/choices/:about/:id',

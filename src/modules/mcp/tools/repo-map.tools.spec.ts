@@ -1,3 +1,4 @@
+import { APPLICATION_TOOLS } from './application.tools';
 import { MCP_SCOPE } from '../constants/mcp-scopes';
 import { InputRequiredResult } from '../protocol/mrtr';
 import {
@@ -548,6 +549,27 @@ describe('repo_map_apply — the write', () => {
     });
   });
 
+  it.each([
+    [APPLY, { repository: 'acme/shop' }],
+    [
+      APPLICATION_TOOLS.find((t) => t.name === 'app_deploy_from_yaml')!,
+      { yaml: 'kind: Application', repoFullName: 'acme/shop' },
+    ],
+  ])(
+    'sends what the person agreed to about the server of Flui',
+    async (tool, args) => {
+      const calls: Recorded[] = [];
+      await runTool(ctxFor({ calls, reply: applyReply }), tool, {
+        ...args,
+        clusterId: 'c1',
+        allowMasterPlacement: true,
+      });
+      expect(calls[calls.length - 1].body).toMatchObject({
+        allowMasterPlacement: true,
+      });
+    },
+  );
+
   it('reports the branch, the commit and each unit’s application', async () => {
     const data = body(
       await runTool(ctxFor({ reply: applyReply }), APPLY, {
@@ -578,6 +600,7 @@ describe('repo_map_apply — the write', () => {
 
   it('accepts no value for a variable, at the schema', () => {
     expect(Object.keys(APPLY.inputSchema).sort()).toEqual([
+      'allowMasterPlacement',
       'branch',
       'clusterId',
       'repository',

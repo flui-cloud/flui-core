@@ -213,6 +213,7 @@ describe('permission groups — the taxonomy', () => {
         'operation_status',
         'operator_list',
         'operator_runs',
+        'problem_list',
         'project_list',
         'repo_connect',
         'repo_list',

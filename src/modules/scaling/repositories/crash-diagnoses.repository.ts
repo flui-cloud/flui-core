@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, MoreThan, Not, Repository } from 'typeorm';
+import { In, IsNull, MoreThan, Not, Repository } from 'typeorm';
 import { CrashDiagnosisEntity } from '../entities/crash-diagnosis.entity';
 import { CrashCategory } from '../enums/crash-category.enum';
 import { CrashDiagnosisStatusFilter } from '../enums/crash-diagnosis-status-filter.enum';
@@ -64,8 +64,52 @@ export class CrashDiagnosesRepository {
     });
   }
 
+  findOpen(): Promise<CrashDiagnosisEntity[]> {
+    return this.repo.find({
+      where: { resolvedAt: IsNull() },
+      select: {
+        id: true,
+        applicationId: true,
+        containerName: true,
+        category: true,
+        patternMatchedKey: true,
+      },
+    });
+  }
+
+  async resolveAll(ids: string[]): Promise<void> {
+    await this.repo.update(
+      { id: In(ids), resolvedAt: IsNull() },
+      { resolvedAt: new Date() },
+    );
+  }
+
+  /** A person dismissed it, or took its advice. */
   async markResolved(id: string): Promise<void> {
-    await this.repo.update(id, { resolvedAt: new Date() });
+    await this.repo.update(id, {
+      resolvedAt: new Date(),
+      closedByPerson: true,
+    });
+  }
+
+  /** When a person last closed one about the same thing. */
+  async closedByPersonAt(
+    applicationId: string,
+    category: CrashCategory,
+    containerName: string | null,
+  ): Promise<Date | null> {
+    const last = await this.repo.findOne({
+      where: {
+        applicationId,
+        category,
+        containerName: containerName ?? IsNull(),
+        closedByPerson: true,
+        resolvedAt: Not(IsNull()),
+      },
+      select: { id: true, resolvedAt: true },
+      order: { resolvedAt: 'DESC' },
+    });
+    return last?.resolvedAt ?? null;
   }
 
   async markResolvedForContainer(

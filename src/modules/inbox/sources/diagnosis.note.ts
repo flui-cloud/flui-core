@@ -32,8 +32,8 @@ export function diagnosisNote(d: LastDiagnosis): InboxNote {
     at: d.createdAt,
     title: `${d.applicationName}: ${d.title}${over ? ' (over)' : ''}`,
     body: over ? null : d.explanation,
-    link: `/apps/applications/${d.applicationId}/diagnoses`,
-    linkLabel: 'Open diagnosis',
+    link: `/apps/applications/${d.applicationId}/problems`,
+    linkLabel: 'See the problem',
     applicationId: d.applicationId,
     quietIfSame: true,
   };

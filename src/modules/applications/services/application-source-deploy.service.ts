@@ -517,6 +517,9 @@ export class ApplicationSourceDeployService {
       effectiveOverrides,
     );
 
+    const onControlServer =
+      dto.allowMasterPlacement === true ? { allowMasterPlacement: true } : {};
+
     if (!app) {
       this.logger.log(
         `Creating new application from manifest: ${manifest.metadata.name}`,
@@ -550,6 +553,7 @@ export class ApplicationSourceDeployService {
           autoDeploy: false,
           metadata: manifestMetadata,
           projectId: dto.projectId,
+          ...onControlServer,
         },
         userId,
         ...(opts?.place ? ([opts.place] as const) : ([] as const)),
@@ -581,6 +585,7 @@ export class ApplicationSourceDeployService {
         healthProbe: healthProbe as any,
         startCommand: manifest.deploy.startCommand ?? null,
         metadata: updatedMetadata,
+        ...onControlServer,
       });
 
       app = await this.applicationsRepository.findById(app.id);

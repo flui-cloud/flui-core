@@ -310,6 +310,8 @@ export class GitHubWorkflowService {
       proposal?: WorkflowProposal;
       /** Other workflow files of the same commit, by name; null takes one away. */
       others?: Record<string, string | null>;
+      /** No commit when the files are there as they are. A release wants one: it starts the build. */
+      onlyIfChanged?: boolean;
     },
   ): Promise<CommitResult> {
     await this.tokenResolver.assertCapability(userId, ['repo', 'workflow']);
@@ -382,6 +384,13 @@ export class GitHubWorkflowService {
       base_tree: baseTreeSha,
       tree: tree as any,
     });
+
+    if (opts?.onlyIfChanged && treeData.sha === baseTreeSha) {
+      return {
+        workflowUrl: `https://github.com/${owner}/${repo}/blob/${branch}/${workflowPath}`,
+        sha: latestCommitSha,
+      };
+    }
 
     const { data: newCommit } = await octokit.git.createCommit({
       owner,

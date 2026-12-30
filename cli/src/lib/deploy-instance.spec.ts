@@ -84,6 +84,12 @@ describe('flui deploy --instance', () => {
     expect(api.get).not.toHaveBeenCalled();
   });
 
+  it('refuses --allow-master, which an instance takes from what it copies', async () => {
+    await expect(deploy({ 'allow-master': true })).rejects.toThrow(
+      '--allow-master cannot be used with --instance',
+    );
+  });
+
   it('asks which component this is when the name says nothing', async () => {
     await expect(deploy({}, 'backend')).rejects.toThrow(
       'Say which one this is with --component: api, web',

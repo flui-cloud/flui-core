@@ -18,6 +18,7 @@ import {
   urlForModel,
 } from './application-views.util';
 import {
+  ALLOW_CONTROL_SERVER,
   coerceBoolean,
   coerceNumber,
   defineTool,
@@ -484,6 +485,10 @@ export const APPLICATION_TOOLS: ToolDef[] = [
         ),
       branch: z.string().optional(),
       validateOnly: z.boolean().optional(),
+      allowMasterPlacement: z
+        .boolean()
+        .optional()
+        .describe(ALLOW_CONTROL_SERVER),
       envOverrides: z.record(z.string(), z.string()).optional(),
       overrides: z
         .object({
@@ -519,6 +524,7 @@ export const APPLICATION_TOOLS: ToolDef[] = [
         envOverrides: args.envOverrides,
         overrides: args.overrides,
         projectId: args.projectId,
+        allowMasterPlacement: args.allowMasterPlacement,
       };
       // The route asks `assertCanCreate` before anything is written — a scoped
       // grant only authorises the creations its selector reaches, and a sandbox

@@ -16,6 +16,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
+import { DATA_CHECKED } from './stack-instance-request.dto';
 import { ON_FORCE_PUSH } from '../previews/stack-previews.core';
 
 export const DELIVERIES = ['push', 'pull-request'] as const;
@@ -203,6 +204,12 @@ export class AskPreviewDto {
   @IsString()
   @MaxLength(255)
   repository?: string;
+
+  @ApiPropertyOptional({ description: DATA_CHECKED })
+  @Sensitivity(Sensitivity.PUBLIC)
+  @IsOptional()
+  @IsBoolean()
+  dataChecked?: boolean;
 }
 
 export class PreviewSwitchesDto {

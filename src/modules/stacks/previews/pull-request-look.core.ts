@@ -50,11 +50,34 @@ export const isBeingMade = (state: StackInstanceState): boolean =>
 export const isSameTime = (a?: Date | null, b?: Date | null): boolean =>
   (a?.getTime() ?? null) === (b?.getTime() ?? null);
 
+/** Whether whoever asked for it said that the data is good, as it is now. */
+export const isVouched = (
+  { wantedAs, vouchedGeneration }: Row,
+  live: StackInstanceEntity | null,
+): boolean =>
+  wantedAs === 'asked' &&
+  live?.state === StackInstanceState.NEEDS_CHECK &&
+  live.generation === vouchedGeneration;
+
+/**
+ * Whether its last commit still has to get to the instance it has. On data of
+ * the original none does by itself, so none waits until a person asks.
+ */
+export const isCommitDue = (
+  { open, headSha, settledSha, wantedAs }: Row,
+  settings: StackEntity['previews'] | undefined,
+  { realData }: StackInstanceEntity,
+): boolean =>
+  open &&
+  settledSha !== headSha &&
+  (wantedAs === 'asked' || (!!settings?.update && !realData));
+
 export const settledAt = (settledSha: string | null): Partial<Row> => ({
   settledSha,
   wantedAs: null,
   askedBy: null,
   askedAt: null,
+  vouchedGeneration: null,
   work: null,
 });
 

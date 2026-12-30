@@ -131,6 +131,7 @@ export interface RepoApplyRequest {
   branch: string;
   clusterId: string;
   unitIds?: string[];
+  allowMasterPlacement?: boolean;
   isSandboxGuest: boolean;
 }
 
@@ -439,6 +440,7 @@ export class RepoApplyService {
             // The branch Flui cut — this is what makes the applied application a
             // distinct one rather than an upsert onto production.
             branch: ctx.head,
+            allowMasterPlacement: ctx.request.allowMasterPlacement,
           },
           ctx.userEmail,
           reuse ? { adoptApplicationId: reuse.id } : undefined,
@@ -774,10 +776,16 @@ export class RepoApplyService {
         ? error.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
+    const code =
+      error instanceof HttpException
+        ? (error.getResponse() as { code?: string }).code
+        : undefined;
+
     return new HttpException(
       {
         statusCode: status,
         error: 'ApplyLeftApplicationsBehind',
+        ...(code ? { code } : {}),
         effect: EFFECT.PARTLY,
         message,
         branch: ctx.head,

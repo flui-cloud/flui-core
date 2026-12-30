@@ -120,6 +120,7 @@ export class StackInstancesService {
   /**
    * Other versions for the components named; the others keep the one they have.
    * `dataChecked` as in `retry`: a new version alone does not make the data good.
+   * `checkedAt` is the generation somebody said it of, and counts for no other.
    * `saveData` keeps a copy of all its data first, for `restoreSavedData`.
    * `startsOver` gives one that stopped before it was ever ready new data for
    * the new version, instead of going on with data in doubt.
@@ -133,11 +134,13 @@ export class StackInstancesService {
     versions: StackInstanceVersion[],
     {
       dataChecked = false,
+      checkedAt,
       saveData = false,
       startsOver = false,
       throwsAway = false,
     }: {
       dataChecked?: boolean;
+      checkedAt?: number;
       saveData?: boolean;
       startsOver?: boolean;
       throwsAway?: boolean;
@@ -171,7 +174,10 @@ export class StackInstancesService {
       );
       if (refused.length) throw stackCopyRefused(refused);
     }
-    const again = this.startingAgain(dataChecked, startsOver);
+    const again = this.startingAgain(
+      ({ generation }) => dataChecked || generation === checkedAt,
+      startsOver,
+    );
     const anew = this.startingEmpty();
     return this.askUntil(first, async (instance) => {
       await this.assertMayBringCode(user, instance);
@@ -212,7 +218,7 @@ export class StackInstancesService {
     { dataChecked = false }: { dataChecked?: boolean } = {},
   ): Promise<StackInstanceEntity> {
     const first = await this.visible(user, projectId, id, 'update');
-    const again = this.startingAgain(dataChecked);
+    const again = this.startingAgain(() => dataChecked);
     return this.askUntil(first, async (instance) => {
       const { state } = instance;
       if (!isStopped(state)) {
@@ -364,13 +370,17 @@ export class StackInstancesService {
   }
 
   /** What one that stopped needs before it goes on: its data vouched for, and room, looked for once. */
-  private startingAgain(dataChecked: boolean, startsOver = false) {
+  private startingAgain(
+    isChecked: (instance: StackInstanceEntity) => boolean,
+    startsOver = false,
+  ) {
     let hasRoom = false;
     return async (
       instance: StackInstanceEntity,
     ): Promise<Pick<WantedWork, 'dataChecked' | 'dataFrom'>> => {
       if (!isStopped(instance.state)) return {};
       let anew = false;
+      const dataChecked = isChecked(instance);
       const data = await this.instances.dataOf(instance.id);
       if (data?.real?.state === 'cleared') {
         throw stackConflict(

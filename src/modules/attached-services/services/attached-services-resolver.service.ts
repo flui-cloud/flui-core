@@ -2,10 +2,17 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { UserEntity } from '../../auth/entities/user.entity';
+import { ClusterNodeEntity } from '../../infrastructure/clusters/entities/cluster-node.entity';
+import { hasNoWorker } from '../../infrastructure/clusters/utils/no-worker.util';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationEnvVar } from '../../applications/interfaces/source-config.interface';
 import { ApplicationStatus } from '../../applications/enums/application-status.enum';
+import { isFirstRelease } from '../../applications/services/release-gate.core';
+import {
+  NO_WORKER_CODE,
+  saysNoWorker,
+} from '../../applications/utils/no-worker.util';
 import {
   AttachedServiceRecord,
   AttachedServiceRemoval,
@@ -14,6 +21,7 @@ import {
   AttachedServicesReconcileContext,
   AttachedServicesReconcileResult,
 } from '../../applications/interfaces/attached-services.port';
+import { EFFECT } from '../../action-cycle/commands/command.core';
 import { CatalogInstallerService } from '../../catalog/services/catalog-installer.service';
 import { CatalogInstallRepository } from '../../catalog/repositories/catalog-install.repository';
 import { CatalogAppDefinitionRepository } from '../../catalog/repositories/catalog-app-definition.repository';
@@ -38,6 +46,7 @@ import {
 } from '../attached-service-env.core';
 import { engineHasConnectionUrl } from '../connection-url.core';
 import { partOf, placeOf } from '../../stacks/core/stack-instance-names.core';
+import { whyNotReleased } from '../../stacks/executor/executor-errors';
 import {
   ApplicationServiceEntity,
   AttachedServiceStatus,
@@ -89,6 +98,8 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
     private readonly blockUsage: BlockUsageService,
+    @InjectRepository(ClusterNodeEntity)
+    private readonly nodes: Repository<ClusterNodeEntity>,
   ) {}
 
   // ─── Pre-flight ────────────────────────────────────────────────────────────
@@ -355,7 +366,10 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
         if (existing.status === CatalogInstallStatus.RUNNING) return existing;
         // Still coming up from an earlier attempt — wait for the one that
         // exists instead of starting a second.
-        return this.waitForRunning(existing.id, ctx);
+        return this.waitForRunning(existing.id, svc.name, ctx);
+      }
+      if (existing?.status === CatalogInstallStatus.FAILED && !place) {
+        await this.clearNeverStarted(existing, ctx.userId);
       }
       this.logger.warn(
         `application ${ctx.applicationId}: service "${row.name}" pointed at install ` +
@@ -377,6 +391,9 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
       ctx.userId,
       userEmail,
       place ? partOf(place, svc.name) : app?.projectId,
+      undefined,
+      app?.allowMasterPlacement &&
+        (await hasNoWorker(this.nodes, ctx.clusterId)),
     );
     this.logger.log(
       `application ${ctx.applicationId}: ${reused ? 'reusing' : 'installing'} ${svc.block} as service "${svc.name}" (install ${install.id})`,
@@ -394,7 +411,34 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
       if (!reused) await this.installer.uninstall(install.id, ctx.userId);
       throw new BadRequestException(BEING_DELETED);
     }
-    return this.waitForRunning(install.id, ctx);
+    return this.waitForRunning(install.id, svc.name, ctx);
+  }
+
+  /**
+   * The install a new one takes the place of. It goes only when nothing of it
+   * can have run: any other may have a disk with something on it.
+   */
+  private async clearNeverStarted(
+    install: CatalogInstallEntity,
+    userId?: string,
+  ): Promise<void> {
+    const made = [
+      ...(await this.applicationsRepo.findByCatalogInstall(install.id)),
+      ...(await this.applicationsRepo.findByIdsLite(
+        install.applicationIds ?? [],
+      )),
+    ];
+    const neverStarted =
+      !install.dependencyInstallIds?.length &&
+      (!made.length ||
+        (saysNoWorker(install.errorMessage) && made.every(neverPlaced)));
+    if (!neverStarted) {
+      this.logger.warn(
+        `Install ${install.id} failed and is left as it is: it may hold data. Remove it from the catalog when it is not needed.`,
+      );
+      return;
+    }
+    await this.installer.uninstall(install.id, userId, { services: [] });
   }
 
   private async assertStillThere(applicationId: string): Promise<void> {
@@ -405,33 +449,35 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
 
   private async waitForRunning(
     installId: string,
+    name: string,
     ctx: AttachedServicesReconcileContext,
   ): Promise<CatalogInstallEntity> {
     const timeoutMs = ctx.waitTimeoutMs ?? DEFAULT_WAIT_MS;
     const pollMs = ctx.pollIntervalMs ?? DEFAULT_POLL_MS;
     const deadline = Date.now() + timeoutMs;
-    let last: CatalogInstallEntity | null = null;
 
     for (;;) {
       const current = await this.installRepo.findById(installId);
       if (!current) {
-        throw new Error(
-          `Install ${installId} disappeared while waiting for it`,
+        throw notReady(
+          `Service "${name}" was removed while it was starting. Deploy again to install it.`,
         );
       }
-      last = current;
       if (current.status === CatalogInstallStatus.RUNNING) return current;
       if (current.status === CatalogInstallStatus.FAILED) {
-        throw new Error(
-          `Attached service install ${installId} failed: ${current.errorMessage ?? 'unknown'}`,
+        const app = await this.applicationsRepo.findById(ctx.applicationId);
+        throw notInstalled(
+          name,
+          current.errorMessage,
+          app?.allowMasterPlacement,
         );
       }
       if (Date.now() >= deadline) break;
       await new Promise((r) => setTimeout(r, pollMs));
     }
 
-    throw new Error(
-      `Attached service install ${installId} did not reach RUNNING within ${timeoutMs}ms (last status=${last?.status})`,
+    throw notReady(
+      `Service "${name}" is still starting. Deploy again in a few minutes: Flui goes on with this one and does not install another.`,
     );
   }
 
@@ -653,6 +699,47 @@ export class AttachedServicesResolverService implements AttachedServicesPort {
         app.status === ApplicationStatus.DEGRADED)
     );
   }
+}
+
+/** The application is recorded by now, so an agent is told that some of it was done. */
+function notReady(message: string, code?: string): BadRequestException {
+  return new BadRequestException({
+    ...(code ? { code } : {}),
+    message,
+    effect: EFFECT.PARTLY,
+  });
+}
+
+/** A release that gets past the refusal writes down where it goes, and may leave data there. */
+const neverPlaced = (app: ApplicationEntity): boolean =>
+  isFirstRelease(app) && !app.dedicatedNodeName && !app.allowMasterPlacement;
+
+/** The reason on the install may be what the cluster answered: only words for people go out. */
+function whyNotInstalled(reason?: string): string {
+  const [, said] = / did not start: (.+)$/s.exec(reason ?? '') ?? [];
+  return said ? whyNotReleased(said) : 'The log of Flui has the details.';
+}
+
+function notInstalled(
+  name: string,
+  reason?: string,
+  allowed?: boolean,
+): BadRequestException {
+  // Allowed, and refused all the same: another server counts, and is not up yet.
+  if (allowed && saysNoWorker(reason)) {
+    return notReady(
+      `Service "${name}" keeps its data on one server, and the other server of this cluster is not ready. Deploy again once it is.`,
+    );
+  }
+  return saysNoWorker(reason)
+    ? notReady(
+        `Service "${name}" keeps its data on one server, and the only server of this cluster is the one that runs Flui. ` +
+          `Allow it to run there, or add a server, then deploy again.`,
+        NO_WORKER_CODE,
+      )
+    : notReady(
+        `Service "${name}" could not be installed. ${whyNotInstalled(reason)}`,
+      );
 }
 
 /** Same test the linking service applies — a block env is secret when it is generated or sensitive. */

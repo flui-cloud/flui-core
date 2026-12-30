@@ -52,10 +52,21 @@ export interface NotificationChoice {
   level: NotifyLevel;
 }
 
+export interface EmailChoices {
+  available: boolean;
+  warnings: boolean;
+  topics: {
+    topic: string;
+    label: string;
+    on: boolean;
+    onlyWarnings: boolean;
+  }[];
+}
+
 /**
  * The caller's own account; no call names a user, the API reads it from the
  * key. A key reads it, changes the name, signs browsers out, stops their
- * notifications and chooses what they are about, nothing more.
+ * notifications, chooses what they and its emails are about, nothing more.
  */
 export class AccountClient {
   constructor(private readonly api: ApiClient) {}
@@ -103,6 +114,14 @@ export class AccountClient {
     return level === 'default'
       ? this.api.delete(path)
       : this.api.put(path, { level });
+  }
+
+  emails(): Promise<EmailChoices> {
+    return this.api.get('/account/emails');
+  }
+
+  chooseEmail(topic: string, on: boolean): Promise<void> {
+    return this.api.put(`/account/emails/${encodeURIComponent(topic)}`, { on });
   }
 
   /** One browser, or every one of them. */

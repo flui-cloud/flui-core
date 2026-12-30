@@ -49,6 +49,8 @@ export function dataWorld(life: { silent: boolean }) {
     placedMeanwhile: false,
     /** The cluster holds the instance to its limits: no volume more. */
     noMoreVolumes: false,
+    /** The claim whose creation is not answered, once. */
+    slipsOn: null as RegExp | null,
     /** Whose the space of a load turns out to be, when it is not its own. */
     spaceOf: '',
     /** The access its databases download their image with. */
@@ -220,10 +222,19 @@ export function dataWorld(life: { silent: boolean }) {
     },
     createObject: async (_k: string, o: Obj) => {
       if (life.silent) throw new Error('connect ETIMEDOUT');
-      if (objects.has(key(o.kind, o.metadata.name))) throw http(409);
-      if (o.kind === 'PersistentVolumeClaim' && said.noMoreVolumes) {
+      if (said.slipsOn?.test(o.metadata.name)) {
+        said.slipsOn = null;
+        throw new Error('connect ETIMEDOUT');
+      }
+      const isThere = objects.has(key(o.kind, o.metadata.name));
+      // A quota is looked at before the name, and may have no room for the same one twice.
+      if (
+        o.kind === 'PersistentVolumeClaim' &&
+        (isThere || said.noMoreVolumes)
+      ) {
         throw http(403);
       }
+      if (isThere) throw http(409);
       put(o);
       if (o.kind !== 'Job') return;
       Object.assign(o.metadata, { uid: `uid-${o.metadata.name}` });

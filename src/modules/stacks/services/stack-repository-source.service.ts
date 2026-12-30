@@ -244,6 +244,7 @@ export class StackRepositorySourceService {
         ...(name !== manifest.metadata.name ? { name } : {}),
         ...(component.exposure ? { exposure: component.exposure } : {}),
       },
+      allowMasterPlacement: target.allowMasterPlacement,
     };
     const gate = this.gateFor(target);
     try {

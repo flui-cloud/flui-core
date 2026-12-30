@@ -12,7 +12,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'live_clone',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Copied into a temporary instance on a test cluster of one server: 900,000 rows, vectors and their index, extensions, views and large objects equal, the source unchanged. It ended the same after Flui was killed during the copy, the anonymization and the re-encryption.',
   },
   {
@@ -21,7 +21,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'live_clone',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Zitadel from the catalog copied into a temporary instance on a test cluster of one server: the database it made by itself came with its owner and a new password, its administrator signed in to the copy with the key of the original, and the source stayed unchanged.',
   },
   {
@@ -30,7 +30,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'live_clone',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Copied into a temporary instance on a test cluster of one server: the rows and a view equal, then changed by a step declared as anonymizing and checked by its query, the source unchanged.',
   },
   {
@@ -39,7 +39,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'definitions',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Set up in a temporary instance on a test cluster of one server: 63 topics with their partitions and settings equal, no message or reading position, the source unchanged. It ended the same after Flui was killed while it was being set up.',
   },
   {
@@ -48,7 +48,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'definitions',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Set up in a temporary instance on a test cluster of one server: 64 streams and their 2 durable consumers equal, no message or reading position, a stream with a password written in it left behind, the source unchanged. It ended the same after Flui was killed while it was being set up.',
   },
   {
@@ -57,7 +57,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'definitions',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Set up in a temporary instance on a test cluster of one server: 63 queues, the exchanges, bindings, a policy and a limit equal, no message, a virtual host with a password written in it left behind, only the user of the copy with a password of its own, the source unchanged. It ended the same after Flui was killed while it was being set up.',
   },
   {
@@ -66,7 +66,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'definitions',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Eight PostgreSQL connectors made in a temporary instance on a test cluster of one server, and made again each of the two times its data was recreated: stopped, with new names, with the address and the password of the database of the copy, a salt and a login in their settings left behind. One was then started, and it read the rows of the copy and none of the source. No connection, slot or publication was made on the source, which stayed unchanged. After Flui was killed with three of them made, all eight were there, once each. When Debezium refused one, that one was named with the reason and the other seven were made.',
   },
   {
@@ -75,7 +75,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'seeded',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Opened in a temporary instance on a test cluster of one server: keys and token of its own, one example secret, none of the secrets of the original, the source unchanged.',
   },
   {
@@ -84,7 +84,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'live_clone',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Copied into a temporary instance on a test cluster of one server while it was being written: 66,000 keys with the minute each ends at, streams, functions and databases equal, as they were at one moment, the source unchanged. All of it was still there after the copy was killed and started again. It ended the same after Flui was killed during the copy, and gave way when the source was restarted.',
   },
   {
@@ -93,7 +93,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'live_clone',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Copied into a temporary instance on a test cluster of one server while it was being written: 66,000 keys and single fields with the minute each ends at, streams, functions and databases equal, as they were at one moment, the source unchanged. All of it was still there after the copy was killed and started again. It ended the same after Flui was killed during the copy, and gave way when the source was restarted.',
   },
   {
@@ -102,7 +102,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'live_clone',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Copied into a temporary instance on a test cluster of one server while it was being written: 20,000 small objects and one sent in parts equal, with their types, keys of its own in the application, the source unchanged, and a Redis beside it left empty. It ended the same after Flui was killed, and after the source was restarted, during the copy.',
   },
   {
@@ -111,7 +111,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'restore',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'A continuous backup brought back on a test cluster of one server as a new database of the same version: rows and owners equal, a new password, no access to the backups left in it, the source unchanged.',
   },
   {
@@ -120,7 +120,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'pitr',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Brought back on a test cluster of one server to a moment between two writes, with the first and without the second. It ended the same after Flui was killed during the restore.',
   },
   {
@@ -129,7 +129,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'restore',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'A scheduled dump loaded on a test cluster of one server into a new PostgreSQL with pgvector: rows, vectors, owners, permissions, roles and extensions equal. It ended the same after Flui was killed twice; a truncated, an altered and a missing dump were refused, and nothing of them stayed.',
   },
   {
@@ -138,7 +138,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'restore',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'A continuous backup brought back on a test cluster of one server as a new database of the same version: rows, a view, a trigger and a procedure equal, no access to the backups left in it, the source unchanged.',
   },
   {
@@ -147,7 +147,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'pitr',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Brought back on a test cluster of one server to a moment between two writes, with the first and without the second.',
   },
   {
@@ -156,7 +156,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'restore',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'The database of WordPress from the catalog, MariaDB 11, brought back on a test cluster of one server into MariaDB 11: rows, a view, a trigger and a procedure equal, the source unchanged.',
   },
   {
@@ -165,7 +165,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'pitr',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'The database of WordPress from the catalog, MariaDB 11, brought back on a test cluster of one server to a moment between two writes, with the first and without the second.',
   },
   {
@@ -174,7 +174,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'restore',
     reach: 'same_cluster',
     testedAt: '2026-12-28',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'MariaDB from the catalog set to version 10.11 (10.11.20), brought back on a test cluster of one server into MariaDB 10.11 with everything that had reached the backup storage: rows equal, the source unchanged.',
   },
   {
@@ -183,7 +183,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'pitr',
     reach: 'same_cluster',
     testedAt: '2026-12-28',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'MariaDB from the catalog set to version 10.11 (10.11.20), brought back on a test cluster of one server to a moment between two writes, with the first and without the second, and with its view, trigger and procedure.',
   },
   {
@@ -192,7 +192,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'restore',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'A continuous backup of PostgreSQL 15 brought back on a test cluster of one server as a new database of version 15: rows and owners equal, no access to the backups left in it, the source unchanged.',
   },
   {
@@ -201,7 +201,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'pitr',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'PostgreSQL 15 brought back on a test cluster of one server to a moment between two writes, with the first and without the second.',
   },
   {
@@ -210,7 +210,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'restore',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'A continuous backup of PostgreSQL 16 brought back on a test cluster of one server as a new database of version 16: rows and owners equal, no access to the backups left in it, the source unchanged.',
   },
   {
@@ -219,7 +219,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'pitr',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'PostgreSQL 16 brought back on a test cluster of one server to a moment between two writes, with the first and without the second.',
   },
   {
@@ -228,7 +228,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'live_clone',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Copied into a temporary instance and into a second stack that stays, on a test cluster of one server: 33,000 documents, settings, features and keys with what they allow equal, a master key and keys of its own in the application, the source unchanged. It ended the same after Flui was killed during the copy. When the source stopped halfway, the reason was given and nothing of the copy was left.',
   },
   {
@@ -237,7 +237,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'live_clone',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Copied into a temporary instance on a test cluster of one server: tables with 800,000 rows, aggregates and views equal, a password of its own, the source unchanged. It ended the same after Flui was killed during the copy. When the source stopped halfway, the reason was given and nothing of the copy was left.',
   },
   {
@@ -246,7 +246,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'live_clone',
     reach: 'same_cluster',
     testedAt: '2026-12-28',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Copied into a temporary instance on a test cluster of one server: 63,000 documents in three indexes with their settings, mappings, aliases, a pipeline and a template equal, a password of its own, all of it unchanged in the source. It ended the same after Flui was killed during the copy. When the source stopped halfway, the reason was given and nothing of the copy was left. Between two servers outside a cluster, 60 indexes of 100 shards in all, with 840,000 documents, were copied equal while the source was searched, and the source was unchanged.',
   },
   {
@@ -255,7 +255,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'live_clone',
     reach: 'same_cluster',
     testedAt: '2026-12-27',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'Copied into a temporary instance on a test cluster of one server, with FerretDB in front of it: seven collections with 40,004 documents and their indexes equal, a password of its own, the source unchanged. It ended the same after Flui was killed during the copy. Copied again, all of its addresses were changed by a step declared as anonymizing and checked by its query, and none in the source.',
   },
   {
@@ -264,7 +264,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'restore',
     reach: 'other_cluster',
     testedAt: '2026-12-29',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'A continuous backup of a database that was stopped, loaded into a permanent copy on a second cluster: 220,000 rows, indexes and owner equal, a new password, and nothing left of the space it was opened in. The copy kept its data when it was started again with the original stopped.',
   },
   {
@@ -273,7 +273,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     mode: 'restore',
     reach: 'other_cluster',
     testedAt: '2026-12-29',
-    release: '0.16.0',
+    release: '0.17.0',
     note: 'A backup taken for the copy, loaded into a permanent copy on a second cluster: 120,000 rows, a view, a trigger, a function, a procedure and an event equal, with who they belong to. The copy kept its data when it was started again with the original stopped.',
   },
 ];

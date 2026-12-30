@@ -133,6 +133,9 @@ describe('AlertAudienceService', () => {
       'admin-1@example.test',
       'maintainer-1@example.test',
     ]);
+    expect(
+      await service.mailRecipients(NEW_ADDRESS_ALERT, new Set(['admin-1'])),
+    ).toEqual(['maintainer-1@example.test']);
     expect(users.find).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ kind: 'person' }),

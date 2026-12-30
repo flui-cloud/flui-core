@@ -273,6 +273,7 @@ const FIELDS: Record<string, Fields> = {
   [`POST ${STACK}/previews/pull-requests`]: {
     number: [{ number: 8 }, { number: 7 }],
     repository: WHICH,
+    dataChecked: VOUCHED,
   },
   [`PUT ${STACK}/previews/forks`]: {
     clusterId: WHICH,

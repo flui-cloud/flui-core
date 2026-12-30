@@ -347,6 +347,11 @@ export class InstanceSavesService {
     const tooLong = whyTooLong(minutes);
     if (tooLong) return tooLong;
     const place = placeOf(w);
+    // One made by a pass that stopped here is asked for below, and counts once.
+    const own = new Set(saving.volumes.map((v) => v.kept));
+    const others = (await this.volumes.all(place)).filter(
+      ({ metadata }) => !own.has(metadata?.name),
+    );
     const used =
       facts.reduce((sum, f) => sum + f.blocks, 0) +
       (saved?.volumes ?? []).reduce((sum, v) => sum + (v.takes ?? 0), 0);
@@ -357,13 +362,7 @@ export class InstanceSavesService {
           needs: volume.takes,
           free: facts[i].free,
         })),
-      ) ??
-      whyNotWithin(
-        w.instance.ceiling,
-        await this.volumes.all(place),
-        used,
-        saving.volumes,
-      );
+      ) ?? whyNotWithin(w.instance.ceiling, others, used, saving.volumes);
     if (refused) return `There is no room for it. ${refused}`;
     try {
       for (const volume of saving.volumes) {

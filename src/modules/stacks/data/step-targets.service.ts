@@ -129,6 +129,9 @@ export class StepTargetsService {
     const claims = volumes.map((v) => claimNameForVolume(app, v));
     for (const { metadata, spec } of workload.spec.volumeClaimTemplates ?? []) {
       const at = volumes.findIndex((v) => v.name === metadata.name);
+      // Not asked for twice: a quota would count it twice, and refuse.
+      const there = await this.claimOf(w, claims[at]);
+      if (there && !there.metadata?.deletionTimestamp) continue;
       await w.work.assertCurrent();
       await this.jobs.once(() =>
         this.k8s.createObject(w.kubeconfig, {
@@ -147,12 +150,7 @@ export class StepTargetsService {
       );
     }
     const [claim] = claims;
-    const made = await this.k8s.getResource(
-      w.kubeconfig,
-      CLAIM,
-      claim,
-      w.namespace,
-    );
+    const made = await this.claimOf(w, claim);
     const { pod, container } = await this.besideIt(w, component);
     const [main] = pod.containers;
     const own = podOfWorkload(workload).containers.find(
@@ -224,6 +222,10 @@ export class StepTargetsService {
         },
       },
     };
+  }
+
+  private claimOf(w: DataWork, name: string) {
+    return this.k8s.getResource(w.kubeconfig, CLAIM, name, w.namespace);
   }
 
   private async rendered(

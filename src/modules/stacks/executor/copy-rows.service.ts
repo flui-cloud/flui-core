@@ -11,6 +11,7 @@ import {
   ApplicationServiceEntity,
   AttachedServiceStatus,
 } from '../../attached-services/entities/application-service.entity';
+import { RestorePlacementService } from '../../backups/services/restore-placement.service';
 import { CatalogAppDefinitionEntity } from '../../catalog/entities/catalog-app-definition.entity';
 import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.entity';
 import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
@@ -41,7 +42,10 @@ export interface CopyRows {
 /** Records everything a copy is made of in one go: it is all there, or none of it. */
 @Injectable()
 export class CopyRowsService {
-  constructor(@InjectDataSource() private readonly db: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    private readonly placement: RestorePlacementService,
+  ) {}
 
   async of(
     where: { stackInstanceId: string } | { stackId: string },
@@ -72,6 +76,9 @@ export class CopyRowsService {
     owner: CopyOwner,
     claim: (manager: EntityManager) => Promise<void>,
   ): Promise<void> {
+    const mayUseMaster =
+      copied.components.some((c) => c.application.allowMasterPlacement) &&
+      (await this.placement.mayUseMaster(destination.clusterId, owner.userId));
     await this.db.transaction(async (manager) => {
       await claim(manager);
       const place = {
@@ -90,6 +97,8 @@ export class CopyRowsService {
         copied.components.map(({ application, sourceApplicationId }) => ({
           ...application,
           ...place,
+          allowMasterPlacement:
+            application.allowMasterPlacement && mayUseMaster,
           userId: ownerOf(sources.applications.get(sourceApplicationId)),
           volumes: owner.diskMustHold
             ? withHeldStorage(application.volumes ?? [])

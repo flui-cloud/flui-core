@@ -30,6 +30,8 @@ export interface StackState {
   removeAfterHours?: number | null;
   /** When an instance goes away as things are. */
   endsAt?: string;
+  /** Which state of its data is called good: anything that ran since may have changed it. */
+  dataAt?: number;
   /** All the data that was asked for before starts empty. */
   startsEmpty?: boolean;
 }

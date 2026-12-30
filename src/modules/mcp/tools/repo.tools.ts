@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MCP_SCOPE } from '../constants/mcp-scopes';
 import {
+  ALLOW_CONTROL_SERVER,
   McpToolContext,
   defineTool,
   resolveClusterId,
@@ -395,6 +396,10 @@ export const REPO_TOOLS: ToolDef[] = [
       clusterId: z.string().optional(),
       branch: z.string().optional(),
       unitIds: z.array(z.string()).optional(),
+      allowMasterPlacement: z
+        .boolean()
+        .optional()
+        .describe(ALLOW_CONTROL_SERVER),
     },
     run: async (args, ctx) => {
       const repositoryId = await resolveRepositoryId(ctx, args.repository);
@@ -405,6 +410,7 @@ export const REPO_TOOLS: ToolDef[] = [
         clusterId,
         branch: args.branch,
         unitIds: args.unitIds,
+        allowMasterPlacement: args.allowMasterPlacement,
       });
     },
     forModel: projectRepositoryApply,

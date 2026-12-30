@@ -23,6 +23,7 @@ import {
   at,
   goesWithout,
   isBeingMade,
+  isVouched,
   placeOf,
   settledAt,
 } from './pull-request-look.core';
@@ -148,6 +149,7 @@ export class PullRequestInstancesService {
     if (live) {
       await this.instances.update(actor, live.projectId, live.id, versions, {
         startsOver,
+        ...(isVouched(row, live) ? { checkedAt: row.vouchedGeneration } : {}),
         ...(throwsAway ? { throwsAway: true } : {}),
       });
       const missing = await this.copies.missingIn(live.id, set.answers);

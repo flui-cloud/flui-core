@@ -5,6 +5,7 @@ jest.mock('@octokit/rest', () => ({ Octokit: class {} }));
 jest.mock('@octokit/auth-app', () => ({ createAppAuth: jest.fn() }));
 jest.mock('libsodium-wrappers', () => ({ ready: Promise.resolve() }));
 
+import { DATA_IN_DOUBT } from './preview-stops.core';
 import { ForbiddenException, HttpException } from '@nestjs/common';
 import { GithubUnansweredError } from '../../applications/utils/reported-runs';
 import { notBuiltHere } from '../../preview-builds/preview-errors';
@@ -1172,5 +1173,44 @@ describe('asking for one pull request', () => {
     w.github.shop.open(3, ['api/a'], { fork: true });
     w.github.shop.close(2);
     expect([await codeOf(ask(w, dto)), w.rows.rows]).toEqual([code, []]);
+  });
+
+  it('keeps that the data is good for the state it was seen in, and only when it was in doubt', async () => {
+    const w = world();
+    w.github.shop.open(1, ['api/main.ts']);
+    await ask(w, { number: 1, dataChecked: true });
+    expect(w.rows.rows[0].vouchedGeneration).toBeNull();
+    await w.rounds.run();
+    await w.builtNow();
+    const [live] = w.live();
+    Object.assign(live, { state: 'needs_check', generation: 4 });
+    const fixed = w.github.shop.push(1, 'fixed');
+    await ask(w, { number: 1 });
+    expect(w.rows.rows[0]).toMatchObject({
+      vouchedGeneration: null,
+      publicNote: DATA_IN_DOUBT,
+    });
+    await ask(w, { number: 1, dataChecked: true });
+    expect(w.rows.rows[0].vouchedGeneration).toBe(4);
+    await w.builtNow();
+    expect(w.running()).toEqual({ api: fixed });
+  });
+
+  it('is refused before anything is built where servers are not kept apart', async () => {
+    const w = world();
+    w.github.shop.open(1, ['api/main.ts']);
+    w.facts.isolated = false;
+    expect(await codeOf(ask(w, { number: 1 }))).toBe(
+      'STACK_INSTANCE_NOT_ISOLATED',
+    );
+    expect(w.rows.rows).toEqual([]);
+    w.facts.isolated = true;
+    expect(await codeOf(ask(w, { number: 1 }))).toBe('done');
+    await w.rounds.run();
+    await w.builtNow();
+    expect(w.live()).toHaveLength(1);
+    // One there is already is asked again: it waits by itself.
+    w.facts.isolated = false;
+    expect(await codeOf(ask(w, { number: 1 }))).toBe('done');
   });
 });

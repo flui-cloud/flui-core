@@ -15,6 +15,8 @@ import {
   SHOP,
   previewsWorld,
 } from '../testing/previews-world';
+import { instanceNotIsolated } from '../stack-errors';
+import { DATA_IN_DOUBT } from './preview-stops.core';
 import { StackPreviewSettings, previewKey } from './stack-previews.core';
 
 const ALL = { create: true, update: true, remove: true, recreate: true };
@@ -392,6 +394,39 @@ describe('limits and failures', () => {
     expect(w.row().note).toBeNull();
   });
 
+  it('serves the oldest pull request first, whatever the order GitHub gives', async () => {
+    const w = previewsWorld(ALL);
+    for (const number of [3, 1, 2]) w.github.shop.open(number, ['api/main.ts']);
+    await w.rounds.run();
+    expect(w.rows.rows.map((r) => r.number)).toEqual([1, 2, 3]);
+  });
+
+  it('spends no build while the servers of the cluster are not isolated, and comes back to it', async () => {
+    const w = previewsWorld(ALL);
+    w.places.notReady = instanceNotIsolated();
+    w.github.shop.open(1, ['api/main.ts']);
+    await w.rounds.run();
+    expect([w.github.shop.runs, w.calls]).toEqual([[], []]);
+    expect(w.row()).toMatchObject({
+      note: instanceNotIsolated().message,
+      settledSha: null,
+    });
+    expect(w.row().retryAt).toBeInstanceOf(Date);
+    w.places.notReady = null;
+    w.row().retryAt = new Date(0);
+    await w.rounds.run();
+    expect(w.github.shop.runs).toHaveLength(1);
+  });
+
+  it('brings a new commit to an instance that is there, isolated or not', async () => {
+    const w = await running();
+    w.places.notReady = instanceNotIsolated();
+    const two = w.github.shop.push(1, 'two');
+    await w.rounds.run();
+    await w.builtNow();
+    expect(w.running()).toEqual({ api: two });
+  });
+
   it('does not try a commit that could not be built again, only the next one', async () => {
     const w = previewsWorld(ALL);
     w.github.shop.open(1, ['api/main.ts']);
@@ -451,6 +486,76 @@ describe('limits and failures', () => {
     await w.rounds.run();
     await w.builtNow();
     expect(w.running()).toEqual({ api: three });
+  });
+});
+
+describe('one whose data a person looked at', () => {
+  /** Its last commit left the data in doubt, and the correction waits. */
+  async function inDoubt() {
+    const w = await running();
+    const live = w.live()[0];
+    live.state = S.NEEDS_CHECK;
+    const fixed = w.github.shop.push(1, 'fixed');
+    await w.rounds.run();
+    expect(w.row().publicNote).toBe(DATA_IN_DOUBT);
+    const ask = async (vouched: number | null) => {
+      const [repository] = await w.pullRequests.repositoriesOf(
+        w.apps.rows.map((app) => app.id),
+      );
+      const facts = await w.pullRequests.find(repository.applicationIds[0], 1);
+      await w.previews.ask(w.stack, repository, facts, ANNA, vouched);
+      await w.rounds.run();
+      await w.builtNow();
+    };
+    return { w, live, fixed, ask };
+  }
+
+  it('gets the correction, once that person says it is good', async () => {
+    const { w, live, fixed, ask } = await inDoubt();
+    await ask(live.generation);
+    expect(w.running()).toEqual({ api: fixed });
+    expect(w.row()).toMatchObject({ vouchedGeneration: null, note: null });
+  });
+
+  it('gets nothing when they only ask for it', async () => {
+    const { w, ask } = await inDoubt();
+    await ask(null);
+    expect(w.calls).toHaveLength(1);
+    expect(w.row().publicNote).toBe(DATA_IN_DOUBT);
+  });
+
+  it('gets nothing on their word of before something else ran on it', async () => {
+    const { w, live, ask } = await inDoubt();
+    const seen = live.generation;
+    live.generation += 1;
+    await ask(seen);
+    expect(w.calls).toHaveLength(1);
+    expect(w.row().publicNote).toBe(DATA_IN_DOUBT);
+  });
+
+  it('gets nothing on their word when something ran on it while it was built', async () => {
+    const { w, live } = await inDoubt();
+    const [repository] = await w.pullRequests.repositoriesOf(
+      w.apps.rows.map((app) => app.id),
+    );
+    const facts = await w.pullRequests.find(repository.applicationIds[0], 1);
+    await w.previews.ask(w.stack, repository, facts, ANNA, live.generation);
+    await w.rounds.run();
+    live.generation += 1;
+    await w.builtNow();
+    expect(w.calls).toHaveLength(1);
+    expect(w.row().publicNote).toBe(DATA_IN_DOUBT);
+  });
+
+  it('needs their word again when the correction leaves it in doubt too', async () => {
+    const { w, live, ask } = await inDoubt();
+    await ask(live.generation);
+    w.live()[0].state = S.NEEDS_CHECK;
+    w.github.shop.push(1, 'another');
+    await w.rounds.run();
+    await w.builtNow();
+    expect(w.calls).toHaveLength(2);
+    expect(w.row().publicNote).toBe(DATA_IN_DOUBT);
   });
 });
 

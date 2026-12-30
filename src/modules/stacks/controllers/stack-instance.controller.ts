@@ -30,7 +30,7 @@ import { RequirePermission } from '../../iam/decorators/require-permission.decor
 import {
   RetryStackInstanceDto,
   UpdateStackInstanceDto,
-  vouchesForData,
+  DATA_VOUCHED,
 } from '../dto/stack-instance-request.dto';
 import {
   lastBackupClause,
@@ -61,12 +61,6 @@ import {
   sleepRisks,
   wakeRisks,
 } from '../dto/stack-risks';
-
-const DATA_VOUCHED = {
-  asks: vouchesForData,
-  consequence:
-    'Flui takes it that a person looked at the data of this instance and found it good, and starts on it what was stopped to protect it.',
-};
 
 /** One temporary instance, which outlives the stack it came from until it is gone. */
 @ApiTags('Stacks')
@@ -148,7 +142,7 @@ export class StackInstanceController {
   @ApiResponse({
     status: 409,
     description:
-      'It did not stop, its data needs a check, or there is no room for it now',
+      'It did not stop, its data needs a check, there is no room for it now, or a newer commit of its pull request waits for that check: `STACK_INSTANCE_NEWER_COMMIT`',
   })
   retry(
     @Param('projectId', ParseUUIDPipe) projectId: string,

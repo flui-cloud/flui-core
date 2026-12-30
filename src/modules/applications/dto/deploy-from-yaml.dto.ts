@@ -188,6 +188,16 @@ export class DeployFromYamlDto {
   @IsOptional()
   @IsString()
   imageRef?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Let the services this application declares run on the server that runs Flui when they keep their data on one server. Needed when the cluster has no other server. ' +
+      'Remembered on the application, so a service added by a later push may run there too. Without it such a deploy is refused with NO_WORKER_FOR_DEDICATED_APP.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  allowMasterPlacement?: boolean;
 }
 
 export class ManifestCheckDto {

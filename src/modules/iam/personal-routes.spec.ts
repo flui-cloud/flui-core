@@ -11,6 +11,7 @@ import { ActionCycleController } from '../action-cycle/action-cycle.controller';
 import { AssistantConversationsController } from '../assistant/controllers/assistant-conversations.controller';
 import { CURRENT_API_KEY_ID } from '../auth/strategies/api-key.strategy';
 import { InboxController } from '../inbox/inbox.controller';
+import { EmailChoicesController } from '../observability/emails/email-choices.controller';
 import { OperatorsController } from '../operators/operators.controller';
 import { PushController } from '../push/push.controller';
 import { WorkspacesController } from '../workspaces/workspaces.controller';
@@ -24,6 +25,7 @@ const CONTROLLERS: Controller[] = [
   AccountSessionsController,
   ActionCycleController,
   AssistantConversationsController,
+  EmailChoicesController,
   InboxController,
   OperatorsController,
   PushController,

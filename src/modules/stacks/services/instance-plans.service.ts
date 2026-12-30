@@ -42,6 +42,7 @@ import {
   AskedVersions,
   PreviewVersionsService,
 } from '../previews/preview-versions.service';
+import { PreviewPlaceService } from '../previews/preview-place.service';
 import { ShownInstancesService } from './shown-instances.service';
 import {
   InstanceSettingsService,
@@ -70,6 +71,7 @@ export class InstancePlansService {
     private readonly definitions: DefinitionsService,
     private readonly settings: InstanceSettingsService,
     private readonly show: ShownInstancesService,
+    private readonly places: PreviewPlaceService,
   ) {}
 
   async plan(
@@ -181,6 +183,13 @@ export class InstancePlansService {
     const existing = await this.existingFor(user, stackId, asked.originKey);
     const other = existing && whyNot(existing, withData, dto);
     const pulled = dto.versions?.some((v) => v.from === 'pull_request');
+    if (pulled && !existing) {
+      await this.places.assertReady(clusterId).catch((error) => {
+        if (!(error instanceof ConflictException)) throw error;
+        const { code } = error.getResponse() as { code: string };
+        blocked.push({ code, message: error.message });
+      });
+    }
     const whole: StackInstancePlanDto = {
       ...plan,
       ...forecast,

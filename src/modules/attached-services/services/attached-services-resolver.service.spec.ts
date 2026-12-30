@@ -1,9 +1,11 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
+import { BadRequestException } from '@nestjs/common';
 import { AttachedServicesResolverService } from './attached-services-resolver.service';
 import { AttachedServiceStatus } from '../entities/application-service.entity';
 import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
 import { CatalogAppType } from '../../catalog/enums/catalog-app-type.enum';
+import { noWorkerMessage } from '../../applications/utils/no-worker.util';
 import { CONNECTION_URL_KEY } from '../connection-url.core';
 
 /**
@@ -44,6 +46,13 @@ describe('AttachedServicesResolverService', () => {
     app?: object;
     /** What the installer finds already in the place of the service. */
     standing?: Record<string, any>;
+    errorMessage?: string;
+    /** What the first install of an existing row looks like. */
+    before?: Record<string, any>;
+    /** The applications that install made. */
+    made?: Record<string, any>[];
+    /** The servers of the cluster besides the one of Flui. */
+    workers?: object[];
   }) {
     const statuses = [
       ...(opts?.installStatuses ?? [CatalogInstallStatus.RUNNING]),
@@ -72,6 +81,7 @@ describe('AttachedServicesResolverService', () => {
         status: CatalogInstallStatus.RUNNING,
         applicationIds: ['bb-app-1'],
         catalogAppDefinitionId: 'def-postgres',
+        ...opts?.before,
       });
     }
 
@@ -86,7 +96,7 @@ describe('AttachedServicesResolverService', () => {
         status: statuses[0],
         applicationIds: ['bb-app-1'],
         catalogAppDefinitionId: 'def-postgres',
-        errorMessage: null as string | null,
+        errorMessage: opts?.errorMessage ?? null,
       };
       installs.set(install.id, install);
       return { install, operation: { id: 'op-1' }, reused: false };
@@ -159,6 +169,7 @@ describe('AttachedServicesResolverService', () => {
       update: jest.fn(async () => undefined),
       isBeingDeleted: jest.fn(async () => false),
       findByIdsLite: jest.fn(async () => []),
+      findByCatalogInstall: jest.fn(async () => opts?.made ?? []),
     };
     const uninstall = jest.fn();
     const blockUsage = {
@@ -191,6 +202,7 @@ describe('AttachedServicesResolverService', () => {
       blockConnectionUrl as any,
       users as any,
       blockUsage as any,
+      { find: jest.fn(async () => opts?.workers ?? []) } as any,
     );
 
     return {
@@ -237,6 +249,8 @@ describe('AttachedServicesResolverService', () => {
       'u1',
       'a@b.c',
       { stackInstanceId: 'i1', componentName: 'api-db' },
+      undefined,
+      undefined,
     );
   });
 
@@ -284,6 +298,8 @@ describe('AttachedServicesResolverService', () => {
       'u1',
       'a@b.c',
       'team-project',
+      undefined,
+      undefined,
     );
     expect(result.env).toEqual([
       {
@@ -356,11 +372,15 @@ describe('AttachedServicesResolverService', () => {
 
     await expect(
       h.service.reconcile({ ...ctx, services: [dbService] }),
-    ).rejects.toThrow(/did not reach RUNNING/);
+    ).rejects.toThrow(
+      new BadRequestException(
+        'Service "db" is still starting. Deploy again in a few minutes: Flui goes on with this one and does not install another.',
+      ),
+    );
 
     expect(h.rows.markFailed).toHaveBeenCalledWith(
       'row-1',
-      expect.stringContaining('did not reach RUNNING'),
+      expect.stringContaining('is still starting'),
     );
     expect(h.rows.releaseLock).toHaveBeenCalledWith('row-1', 'token-1');
   });
@@ -372,7 +392,192 @@ describe('AttachedServicesResolverService', () => {
 
     await expect(
       h.service.reconcile({ ...ctx, services: [dbService] }),
-    ).rejects.toThrow(/failed/);
+    ).rejects.toThrow(
+      new BadRequestException(
+        'Service "db" could not be installed. The log of Flui has the details.',
+      ),
+    );
+  });
+
+  describe('on a cluster whose only server runs Flui', () => {
+    const refusal = `PostgreSQL did not start: ${noWorkerMessage('postgresql-ab12')}`;
+    const failedRow = (more: object = {}) => ({
+      id: 'row-1',
+      applicationId: APP,
+      name: 'db',
+      block: 'postgresql',
+      status: AttachedServiceStatus.FAILED,
+      catalogInstallId: 'install-failed',
+      bbApplicationId: null,
+      envSpec: dbService.env,
+      resources: null,
+      ...more,
+    });
+    const failed = (more: object = {}) => ({
+      status: CatalogInstallStatus.FAILED,
+      errorMessage: refusal,
+      ...more,
+    });
+    const neverReleased = { id: 'bb-old', status: 'failed' };
+
+    it('says so by the name in the manifest, with the code of the refusal', async () => {
+      const h = makeHarness({
+        installStatuses: [CatalogInstallStatus.FAILED],
+        errorMessage: refusal,
+      });
+      const error = await h.service
+        .reconcile({ ...ctx, services: [dbService] })
+        .catch((e) => e);
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect(error.getResponse()).toMatchObject({
+        code: 'NO_WORKER_FOR_DEDICATED_APP',
+        effect: 'partly',
+      });
+      expect(error.message).toMatch(
+        /^Service "db" keeps its data on one server/,
+      );
+      expect(error.message).not.toMatch(/install-new|node|ab12|control-plane/);
+      expect(h.rows.markFailed).toHaveBeenCalledWith('row-1', error.message);
+    });
+
+    it('does not ask again for what is allowed already, when the other server is not up', async () => {
+      const h = makeHarness({
+        app: { allowMasterPlacement: true },
+        workers: [{ metadata: {} }],
+        installStatuses: [CatalogInstallStatus.FAILED],
+        errorMessage: refusal,
+      });
+      const error = await h.service
+        .reconcile({ ...ctx, services: [dbService] })
+        .catch((e) => e);
+      expect(error.message).toBe(
+        'Service "db" keeps its data on one server, and the other server of this cluster is not ready. Deploy again once it is.',
+      );
+      expect(error.getResponse()).not.toHaveProperty('code');
+    });
+
+    it.each([
+      [
+        'PostgreSQL did not start: Timeout waiting for StatefulSet/pg to be ready after 600000ms',
+        'It was not ready in time. Its log may say why.',
+      ],
+      [
+        'PostgreSQL did not start: Timeout waiting for StatefulSet/pg to be ready after 10 minutes: postgres:18 was still downloading. Try again later.',
+        'postgres:18 was still downloading. Try again later.',
+      ],
+      [
+        'PostgreSQL did not start: connect ECONNREFUSED 10.0.0.7:6443',
+        'It did not start. Its releases have the details.',
+      ],
+      [
+        'connect ECONNREFUSED 10.0.0.7:6443',
+        'The log of Flui has the details.',
+      ],
+    ])('says "%s" in words for people', async (errorMessage, said) => {
+      const h = makeHarness({
+        installStatuses: [CatalogInstallStatus.FAILED],
+        errorMessage,
+      });
+      const error = await h.service
+        .reconcile({ ...ctx, services: [dbService] })
+        .catch((e) => e);
+      expect(error.message).toBe(
+        `Service "db" could not be installed. ${said}`,
+      );
+      expect(h.rows.markFailed).toHaveBeenCalledWith('row-1', error.message);
+      expect(error.getResponse()).not.toHaveProperty('code');
+    });
+
+    it.each([
+      ['its only server', [], true],
+      ['its only server that stays', [{ metadata: { temporary: true } }], true],
+      ['another server', [{ metadata: {} }], false],
+    ])('allowed there, a cluster with %s', async (_what, workers, there) => {
+      const h = makeHarness({ app: { allowMasterPlacement: true }, workers });
+      await h.service.reconcile({ ...ctx, services: [dbService] });
+      expect(h.installBuildingBlock).toHaveBeenCalledWith(
+        'postgresql',
+        CLUSTER,
+        'u1',
+        'a@b.c',
+        'team-project',
+        undefined,
+        there,
+      );
+    });
+
+    it.each([
+      ['refused before it was placed', failed(), [neverReleased]],
+      ['that made nothing', failed({ errorMessage: 'no template' }), []],
+    ])('a retry removes the install %s', async (_what, before, made) => {
+      const h = makeHarness({ existingRow: failedRow(), before, made });
+      await h.service.reconcile({ ...ctx, services: [dbService] });
+      expect(h.uninstall).toHaveBeenCalledTimes(1);
+      expect(h.uninstall).toHaveBeenCalledWith('install-failed', 'u1', {
+        services: [],
+      });
+      expect(h.installBuildingBlock).toHaveBeenCalledTimes(1);
+      expect(h.row).toMatchObject({
+        status: AttachedServiceStatus.READY,
+        catalogInstallId: 'install-new',
+      });
+    });
+
+    it.each([
+      [
+        'failed later than that',
+        failed({ errorMessage: 'PostgreSQL did not start: timed out' }),
+        [neverReleased],
+      ],
+      ['came up later', failed(), [{ id: 'bb-old', status: 'running' }]],
+      [
+        'was released once',
+        failed(),
+        [{ ...neverReleased, lastDeployedAt: new Date() }],
+      ],
+      [
+        'was placed since, and may have run after its release timed out',
+        failed(),
+        [{ ...neverReleased, dedicatedNodeName: 'worker-1' }],
+      ],
+      [
+        'is being released on a server added since',
+        failed(),
+        [
+          {
+            id: 'bb-old',
+            status: 'provisioning',
+            dedicatedNodeName: 'worker-1',
+          },
+        ],
+      ],
+      [
+        'was let onto the server of Flui since',
+        failed(),
+        [{ ...neverReleased, allowMasterPlacement: true }],
+      ],
+      [
+        'has dependencies of its own',
+        failed({ dependencyInstallIds: ['kafka'] }),
+        [],
+      ],
+    ])('a retry leaves the install that %s', async (_what, before, made) => {
+      const h = makeHarness({ existingRow: failedRow(), before, made });
+      await h.service.reconcile({ ...ctx, services: [dbService] });
+      expect(h.uninstall).not.toHaveBeenCalled();
+      expect(h.installBuildingBlock).toHaveBeenCalledTimes(1);
+    });
+
+    it('leaves the one of a temporary instance to the installer', async () => {
+      const h = makeHarness({
+        app: { stackInstanceId: 'i1', componentName: 'api' },
+        existingRow: failedRow(),
+        before: failed(),
+        made: [neverReleased],
+      });
+      await h.service.reconcile({ ...ctx, services: [dbService] });
+      expect(h.uninstall).not.toHaveBeenCalled();
+    });
   });
 
   it('refuses to start when another deploy holds the row', async () => {

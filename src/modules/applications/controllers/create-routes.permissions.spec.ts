@@ -8,6 +8,11 @@ jest.mock('libsodium-wrappers', () => ({ ready: Promise.resolve() }));
 import { Reflector } from '@nestjs/core';
 import { PermissionsGuard } from '../../iam/guards/permissions.guard';
 import { StandaloneBuildsController } from '../../app-builds/controllers/standalone-builds.controller';
+import {
+  ACTION_CYCLE_KEY,
+  ActionCycleDecl,
+} from '../../action-cycle/action-cycle.decorator';
+import { CatalogController } from '../../catalog/controllers/catalog.controller';
 import { ApplicationsController } from './applications.controller';
 
 const guard = new PermissionsGuard(new Reflector(), {
@@ -52,6 +57,28 @@ describe('the two routes that create an application', () => {
       await expect(guard.canActivate(contextFor(method))).resolves.toBe(true);
     },
   );
+});
+
+describe('an agent that lets something onto the server of Flui', () => {
+  it.each([
+    ['create', ApplicationsController.prototype.create, undefined],
+    [
+      'install from a manifest',
+      CatalogController.prototype.installFromYaml,
+      true,
+    ],
+  ])('asks a person each time, and says so: %s', (_what, handler, only) => {
+    const { clause, everyTime }: ActionCycleDecl = Reflect.getMetadata(
+      ACTION_CYCLE_KEY,
+      handler,
+    );
+    const asks = { allowMasterPlacement: true };
+    expect(everyTime!.asks(asks)).toBe(true);
+    expect(clause!(asks)).toContain('run on that of the control panel');
+    expect(everyTime!.asks({})).toBe(false);
+    expect(clause!({})).toBeUndefined();
+    expect(everyTime!.only).toBe(only);
+  });
 });
 
 describe('building an image without an application', () => {
@@ -120,6 +147,20 @@ describe('deploying a manifest asks about the application it finds', () => {
       projectId: 'p-shop',
     });
   });
+
+  it.each([
+    [true, undefined],
+    [false, true],
+  ])(
+    'with a guest (%s) lets services onto the server of Flui: %s',
+    async (guest, allowed) => {
+      const { source, send } = build(null, guest);
+      await send({ clusterId: 'c1', allowMasterPlacement: true });
+      expect(source.deployFromYaml.mock.calls[0][1].allowMasterPlacement).toBe(
+        allowed,
+      );
+    },
+  );
 
   it('pins a guest to their area before looking for anything', async () => {
     const { access, source, send } = build(null, true);

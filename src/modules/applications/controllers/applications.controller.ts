@@ -21,6 +21,7 @@ import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.inte
 import {
   stripSandboxPlacementFields,
   stripSandboxUpdateFields,
+  stripSandboxInstallPlacement,
 } from '../utils/sandbox-placement.util';
 import { dropPlatformKeys } from '../utils/platform-keys.util';
 import {
@@ -75,7 +76,12 @@ import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { rollbackClause } from '../utils/action-clauses';
 import { AppAccessGuard, AppAction } from '../guards/app-access.guard';
 import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
-import { deployFromYamlClause, deployValidatesOnly } from '../deploy-clause';
+import {
+  allowsControlServer,
+  controlServerClause,
+  deployFromYamlClause,
+  deployValidatesOnly,
+} from '../deploy-clause';
 import {
   ApplicationAccessService,
   withholdDataFrom,
@@ -128,6 +134,8 @@ export class ApplicationsController {
     action: 'POST /clusters/:clusterId/applications',
     bind: ['clusterId'],
     sentence: 'create applications in cluster {clusterId}',
+    clause: controlServerClause,
+    everyTime: { asks: allowsControlServer },
     consequence:
       'The applications are scheduled onto the cluster and start consuming its capacity.',
     outcome: { watch: 'release' },
@@ -665,7 +673,7 @@ export class ApplicationsController {
       await this.applicationAccess.assertCanCreate(user, {
         clusterId: dto.clusterId,
       });
-      delete dto.projectId;
+      stripSandboxInstallPlacement(dto);
     }
     return this.applicationSourceDeployService.deployFromYaml(
       user.userId,

@@ -35,6 +35,7 @@ import {
   PreviewPullRequestDto,
   StackPreviewsDto,
 } from '../dto/stack-previews.dto';
+import { DATA_VOUCHED } from '../dto/stack-instance-request.dto';
 import { StackPreviewSettingsService } from '../previews/stack-preview-settings.service';
 import {
   previewsClause,
@@ -144,12 +145,17 @@ export class StackPreviewsController {
       'make temporary instances of the pull requests of stack {stackId}',
     consequence:
       'Its last commit is built on GitHub, then a copy of the stack starts with it, without data and with new passwords, and uses room on the cluster until it ends. If there is one already, it is brought to that commit, on the data it has or on that of the new backup if one is named; where the settings of the previews say so, its data is deleted when its history was rewritten.',
+    everyTime: {
+      ...DATA_VOUCHED,
+      consequence:
+        'Its last commit is built on GitHub and runs, migrations included, on the data the instance of this pull request has now. Flui takes it that a person looked at that data and found it good: it cannot check it.',
+    },
   })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Ask for a temporary instance of one pull request',
     description:
-      'Whatever the settings are. Answers at once: Flui builds the last commit, then makes the instance, or updates the one there is. Also how to get back one that was removed, or to try again one that stopped.',
+      'Whatever the settings are. Answers at once: Flui builds the last commit, then makes the instance, or updates the one there is. Also how to get back one that was removed, or to try again one that stopped: when its data needs a check, only with `dataChecked`.',
   })
   @ApiResponse({ status: 202, type: PreviewPullRequestDto })
   @ApiResponse({

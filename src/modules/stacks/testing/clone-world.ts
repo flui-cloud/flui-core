@@ -212,7 +212,7 @@ export function cloneWorld(
   clones.find = async (stackId) => structuredClone(await found(stackId));
   clones.writeData = (held, data) => write(held, structuredClone(data));
   const membership = new StackMembershipService(db as never);
-  const rows = new CopyRowsService(db as never);
+  const rows = new CopyRowsService(db as never, {} as never);
   const copier = {
     copy: async (copy: { from: string; to: string }) => {
       images.push(copy);

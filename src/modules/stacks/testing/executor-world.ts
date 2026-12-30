@@ -258,7 +258,7 @@ export async function executorWorld(
     mortal('instances', instances),
     attempts,
     w.service,
-    new CopyRowsService(mortal('db', db) as never),
+    new CopyRowsService(mortal('db', db) as never, {} as never),
     components,
     data,
     mortal('space', space) as never,

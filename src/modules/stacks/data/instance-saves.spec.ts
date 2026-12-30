@@ -314,6 +314,20 @@ describe('what cannot be saved', () => {
     );
   });
 
+  it('counts once what a pass that stopped had made already', async () => {
+    await world();
+    // Three made already fit in it once, and not twice.
+    w.instance.ceiling = {
+      ...w.instance.ceiling,
+      storageMi: 16 * 1024 + 60,
+    };
+    w.cluster.said.slipsOn = /^flui-saved-.*-v3$/;
+    await update('d');
+    expect(await w.drive()).toBe(S.READY);
+    expect(w.cluster.said.slipsOn).toBeNull();
+    expect(kept()).toHaveLength(3);
+  });
+
   it('starts all of it again when a database had not closed its data', async () => {
     const happened = await untouched(/stopped before it had closed/, () => {
       w.cluster.said.notClosed = true;

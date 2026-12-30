@@ -15,6 +15,7 @@ import { EncryptionService } from '../../shared/encryption/services/encryption.s
 import { AlertDestinationEntity } from '../entities/alert-destination.entity';
 import { AlertEventEntity } from '../entities/alert-event.entity';
 import { InboxBellService } from '../../inbox/inbox-bell.service';
+import { emailAddressPath } from '../emails/email-topics';
 import {
   AlertAudienceService,
   permissionsToHear,
@@ -199,9 +200,13 @@ export class AlertRoutingService {
     kind: AlertDeliveryKind,
     event: AlertEventEntity,
   ): Promise<AlertDeliveryOutcome> {
-    const result = await this.mail.sendTo(kind, event, [
-      destination.target ?? '',
-    ]);
+    const result = await this.mail.sendTo(
+      kind,
+      event,
+      [destination.target ?? ''],
+      'destination',
+      emailAddressPath(destination.id),
+    );
     return result.sent
       ? { ok: true, status: 'sent', error: null }
       : { ok: false, status: 'failed', error: result.error ?? 'not sent' };

@@ -20,6 +20,22 @@ describe('the dashboard page an alert links to', () => {
   it('still prefers the application an alert is about', () => {
     expect(
       alertDashboardPath(event({ fluiKind: 'registry', applicationId: 'a1' })),
+    ).toBe('/apps/applications/a1/problems');
+  });
+
+  it('sends what is wrong with a server to its problems, or to those of its cluster', () => {
+    const about = { fluiKind: 'node', clusterId: 'c1' };
+    expect(alertDashboardPath(event({ ...about, nodeInstance: 'web 1' }))).toBe(
+      '/monitor/servers/c1/web%201/problems',
+    );
+    expect(alertDashboardPath(event(about))).toBe('/cluster/c1/problems');
+  });
+
+  it('sends the news of a busy application to its measures', () => {
+    expect(
+      alertDashboardPath(
+        event({ applicationId: 'a1', alertname: 'FluiAppTrafficPeak' }),
+      ),
     ).toBe('/apps/applications/a1/monitoring');
   });
 });

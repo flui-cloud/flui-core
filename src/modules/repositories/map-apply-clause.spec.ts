@@ -1,3 +1,15 @@
+jest.mock('@octokit/rest', () => ({ Octokit: class {} }));
+jest.mock('@octokit/auth-app', () => ({ createAppAuth: jest.fn() }));
+jest.mock('@kubernetes/client-node', () => ({}));
+jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
+jest.mock('jose', () => ({}));
+jest.mock('libsodium-wrappers', () => ({ ready: Promise.resolve() }));
+
+import {
+  ACTION_CYCLE_KEY,
+  ActionCycleDecl,
+} from '../action-cycle/action-cycle.decorator';
+import { RepositoriesController } from './controllers/repositories.controller';
 import { mapApplyClause } from './map-apply-clause';
 
 /**
@@ -20,6 +32,22 @@ describe('mapApplyClause', () => {
     expect(mapApplyClause({ unitIds: ['a', 'b', 'c', 'd', 'e'] })).toBe(
       'only a, b, c and 2 more',
     );
+  });
+
+  it('says when services may run on the server of the control panel', () => {
+    expect(mapApplyClause({ branch: 'main', allowMasterPlacement: true })).toBe(
+      'reading branch main, and services that keep their data on one server may run on that of the control panel',
+    );
+  });
+
+  it('is asked again for that, whatever was allowed for good before', () => {
+    const { everyTime }: ActionCycleDecl = Reflect.getMetadata(
+      ACTION_CYCLE_KEY,
+      RepositoriesController.prototype.applyRepositoryMap,
+    );
+    expect(everyTime!.asks({ allowMasterPlacement: true })).toBe(true);
+    expect(everyTime!.asks({ branch: 'main' })).toBe(false);
+    expect(everyTime!.asks(undefined)).toBe(false);
   });
 
   it('adds nothing when the body decided nothing', () => {

@@ -53,9 +53,12 @@ describe('a copy of a stack with a database restored from a backup', () => {
         if (entity === CatalogInstallEntity) made.push(...rows);
       },
     };
-    const rows = new CopyRowsService({
-      transaction: (work: (m: unknown) => unknown) => work(manager),
-    } as never);
+    const rows = new CopyRowsService(
+      {
+        transaction: (work: (m: unknown) => unknown) => work(manager),
+      } as never,
+      {} as never,
+    );
     const copyOf = (id: string) => ({
       id: `copy-${id}`,
       sourceInstallId: id,

@@ -42,6 +42,10 @@ import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { stripSandboxInstallPlacement } from '../../applications/utils/sandbox-placement.util';
+import {
+  allowsControlServer,
+  controlServerClause,
+} from '../../applications/deploy-clause';
 import { assertInstallableInTrial } from '../../sandbox/constants/sandbox-catalog';
 import { IdentityPoolResolver } from '../../app-identity/services/identity-pool.resolver';
 import { CatalogService } from '../services/catalog.service';
@@ -325,6 +329,16 @@ export class CatalogController {
   @ApiBearerAuth()
   @Post('install-from-yaml')
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
+  // An ordinary install does not wait. Letting it onto the server of Flui does.
+  @ActionCycle({
+    action: 'POST /catalog/install-from-yaml',
+    sentence: 'install an app from a manifest of its own',
+    clause: controlServerClause,
+    everyTime: { asks: allowsControlServer, only: true },
+    consequence:
+      'It may run beside Flui, and takes capacity from the server the control panel needs.',
+    outcome: 'operation',
+  })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
     summary: 'Install an app from a raw .flui.yaml of your own',
@@ -393,6 +407,16 @@ export class CatalogController {
   // What it adds is the credential ceiling, which reads the decorator and
   // nothing else — until now a key scoped to reads installed applications.
   @RequirePermission(IAM_PERMISSION.APP_CREATE)
+  @ActionCycle({
+    action: 'POST /catalog/:slug/install',
+    bind: ['slug'],
+    sentence: 'install {slug} from the catalog',
+    clause: controlServerClause,
+    everyTime: { asks: allowsControlServer, only: true },
+    consequence:
+      'It may run beside Flui, and takes capacity from the server the control panel needs.',
+    outcome: 'operation',
+  })
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Install a catalog app on a cluster' })
   @ApiParam({ name: 'slug' })

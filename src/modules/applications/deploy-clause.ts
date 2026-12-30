@@ -12,12 +12,25 @@ export function deployFromYamlClause(body: unknown): string | undefined {
   const b = body as { repoFullName?: unknown; branch?: unknown } & {
     overrides?: { name?: unknown } | null;
   };
+  const consent = controlServerClause(body);
   const repo = text(b.repoFullName);
-  if (!repo) return undefined;
+  if (!repo) return consent;
   const branch = text(b.branch);
   const name = text(b.overrides?.name);
   const from = branch ? `from ${repo} on branch ${branch}` : `from ${repo}`;
-  return name ? `${name}, ${from}` : from;
+  return [name, from, consent].filter(Boolean).join(', ');
+}
+
+export const ON_THE_CONTROL_SERVER =
+  'and services that keep their data on one server may run on that of the control panel';
+
+export function allowsControlServer(body: unknown): boolean {
+  return !!(body as { allowMasterPlacement?: unknown } | null)
+    ?.allowMasterPlacement;
+}
+
+export function controlServerClause(body: unknown): string | undefined {
+  return allowsControlServer(body) ? ON_THE_CONTROL_SERVER : undefined;
 }
 
 /**
