@@ -289,14 +289,86 @@ describe('the entry of the catalog a backup goes back into', () => {
     ).rejects.toThrow(/version 16.*Nothing was created\./s);
   });
 
-  it('refuses the PostgreSQL behind FerretDB, whose tables a dump does not bring back', async () => {
-    await expect(
-      restore({
-        engine: 'postgres-dump',
-        image: 'ghcr.io/flui-cloud/postgres-documentdb:17',
-        labels: from('ferretdb', 'db'),
-      }),
-    ).rejects.toThrow(/FerretDB.*Nothing was created\./s);
+  describe('of the PostgreSQL behind FerretDB', () => {
+    const given: Given = {
+      engine: 'postgres-dump',
+      image: 'ghcr.io/flui-cloud/postgres-documentdb:17',
+      labels: from('ferretdb', 'db'),
+    };
+
+    it('refuses a dump without the names of its collections, and says what to do', async () => {
+      for (const summary of [
+        undefined,
+        { contents: { database: 'postgres', tables: 31 } },
+      ]) {
+        await expect(restore({ ...given, summary })).rejects.toThrow(
+          /FerretDB does not hold the names of its collections.*A new backup can be.*This one is kept.*Nothing was created\./s,
+        );
+      }
+    });
+
+    it.each<[string, Record<string, unknown>]>([
+      ['written so', { format: 'documents' }],
+      ['nobody knows of', { source: { image: given.image } }],
+      ['of a later way of writing', { format: 'documents-2' }],
+    ])('takes one %s when the log of its job was lost', async (_w, summary) => {
+      expect((await restore({ ...given, summary })).slug).toBe('ferretdb');
+    });
+
+    it.each<[string, Record<string, string> | undefined]>([
+      ['nothing of the catalog', undefined],
+      ['another entry', from('postgresql')],
+      ['one that is gone', from('own-ferretdb', 'db')],
+    ])('goes into the FerretDB of the catalog from %s', async (_w, labels) => {
+      const summary = { format: 'documents' };
+      const { slug, takes } = await restore({ ...given, labels, summary });
+      expect([slug, takes.component]).toEqual(['ferretdb', 'db']);
+    });
+
+    it('goes into no plain PostgreSQL when the catalog has no FerretDB', async () => {
+      const seeds = new Map(load());
+      seeds.delete('ferretdb');
+      await expect(
+        restore({ ...given, summary: { format: 'documents' } }, seeds),
+      ).rejects.toThrow(
+        /no FerretDB to restore this backup into\. Nothing was/,
+      );
+    });
+
+    it('takes one that has them, and says that no FerretDB comes with it', async () => {
+      const { slug, takes, warning } = await restore({
+        ...given,
+        summary: {
+          contents: { database: 'postgres', tables: 0, documents: 0 },
+        },
+      });
+      expect([slug, takes.component]).toEqual(['ferretdb', 'db']);
+      expect(warning).toMatch(/without a FerretDB in front of it/);
+    });
+
+    it('comes back in the image it was in, whatever the entry went on to', async () => {
+      const summary = {
+        contents: { database: 'postgres', tables: 0, documents: 0 },
+      };
+      const before = '17-0.106.0-ferretdb-2.5.0@sha256:abc';
+      const image = `ghcr.io/flui-cloud/postgres-documentdb:${before}`;
+      expect((await restore({ ...given, summary, image })).takes.imageTag).toBe(
+        before,
+      );
+      const { repository, tag } = databaseIn(
+        load().get('ferretdb'),
+        'db',
+      ).image;
+      expect(
+        (
+          await restore({
+            ...given,
+            summary,
+            image: `ghcr.io/${repository}:${tag}`,
+          })
+        ).takes.imageTag,
+      ).toBeUndefined();
+    });
   });
 
   it('gives it the room the source had, or more when the data needs it', async () => {

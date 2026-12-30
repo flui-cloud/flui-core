@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { DumpFamily } from '../services/logical-dump.util';
+import type { DumpFamilySpec } from '../services/logical-dump.util';
 import {
   Fetch,
   fetchScript,
@@ -58,7 +58,7 @@ exit $L`,
   return { status, stdout, stderr, fetched };
 }
 
-export const runLoad = (family: DumpFamily, env: Record<string, string>) =>
+export const runLoad = (family: DumpFamilySpec, env: Record<string, string>) =>
   runPiped(
     loadScript(family, !!env.FLUI_REMOTE_DATABASE),
     loadFetches(family, !!env.FLUI_REMOTE_DATABASE),

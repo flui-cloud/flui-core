@@ -3,6 +3,8 @@ import { AppProtectionService } from './app-protection.service';
 function build(opts: {
   coverage: unknown;
   artifacts?: Array<{ jobId: string; at: string; sizeBytes: string | null }>;
+  imageRef?: string;
+  newest?: object | null;
 }) {
   const qb: Record<string, jest.Mock> = {};
   for (const m of [
@@ -28,6 +30,8 @@ function build(opts: {
     { findById: jest.fn() } as never,
     { forApplicationId: jest.fn(async () => opts.coverage) } as never,
     { createQueryBuilder: jest.fn(() => qb) } as never,
+    { findOne: jest.fn(async () => ({ imageRef: opts.imageRef })) } as never,
+    { findLatestDbArtifactForApp: async () => opts.newest ?? null } as never,
   );
   return { service, qb };
 }
@@ -60,5 +64,42 @@ describe('AppProtectionService.lastBackupSizeBytes', () => {
     expect(
       (await service.forApplication('app-1')).lastBackupSizeBytes,
     ).toBeNull();
+  });
+});
+
+describe('AppProtectionService.warning', () => {
+  const warningOf = async (imageRef: string, newest?: object) =>
+    (
+      await build({ coverage: null, imageRef, newest }).service.forApplication(
+        'app-1',
+      )
+    ).warning;
+  const FERRETDB = 'ghcr.io/flui-cloud/postgres-documentdb:17@sha256:abc';
+  const holding = (contents?: object) => ({ manifestSummary: { contents } });
+
+  it.each([
+    ['its contents', holding({ database: 'postgres', tables: 31 })],
+    ['none', holding()],
+  ])(
+    'says that the newest dump of FerretDB does not come back, and what does (%s)',
+    async (_what, newest) => {
+      const warning = await warningOf(FERRETDB, newest);
+      expect(warning?.message).toMatch(/cannot be restored\. Take a new one/);
+      expect(warning?.detail).toMatch(/names of its collections/);
+      expect(warning?.detail).toMatch(/copy of its volume/);
+    },
+  );
+
+  it('says nothing once a new one is taken, before the first, or of any other', async () => {
+    const taken = holding({ database: 'postgres', tables: 3, documents: 0 });
+    expect(await warningOf(FERRETDB, taken)).toBeNull();
+    for (const manifestSummary of [
+      { format: 'documents' },
+      { source: { image: FERRETDB } },
+    ]) {
+      expect(await warningOf(FERRETDB, { manifestSummary })).toBeNull();
+    }
+    expect(await warningOf(FERRETDB)).toBeNull();
+    expect(await warningOf('postgres:17', holding())).toBeNull();
   });
 });

@@ -25,6 +25,7 @@ import {
   LoadNotSeenError,
   LoadedDump,
 } from './continuous-backup-engine.interface';
+import { MOST } from '../../stacks/data/real/engines/ferretdb-documents.core';
 import {
   DUMP_OF,
   DumpFamily,
@@ -36,6 +37,8 @@ import {
   renderDumpJob,
   answersScript,
   dumpScript,
+  FERRETDB,
+  familyOf,
   toolingProbe,
 } from './logical-dump.util';
 import {
@@ -52,6 +55,7 @@ import {
 import {
   tellableLog,
   whyNotLoaded,
+  notLoadedError,
   whyHalfStopped,
 } from './logical-dump-load.util';
 import {
@@ -119,7 +123,7 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
   private readonly sizes = new Map<string, number>();
   private readonly lastBackup = new Map<
     string,
-    { encrypted: boolean; contents?: DumpContents }
+    { encrypted: boolean; format?: string; contents?: DumpContents }
   >();
 
   constructor(
@@ -168,7 +172,8 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
 
   async requireTooling(appId: string): Promise<void> {
     const target = await this.resolveTarget(appId);
-    const out = await this.exec(target, toolingProbe(this.family));
+    const family = familyOf(this.family, target.image);
+    const out = await this.exec(target, toolingProbe(family));
     const missing = /MISSING:(\S+)/.exec(out);
     if (missing) {
       throw new BadRequestException(
@@ -213,11 +218,10 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
 
   /** Both spellings: a label is either encrypted or not, and a missing key deletes as a no-op. */
   artifactObjectKeys(appId: string, engineRef: string): string[] {
-    const keys = [dumpObjectKey(appId, engineRef, this.family)];
-    if (this.family.name === 'postgres') {
-      keys.push(dumpDatabaseKey(appId, engineRef));
-    }
-    return keys.flatMap((key) => [`${key}${CRYPT_SUFFIX}`, key]);
+    return [
+      dumpObjectKey(appId, engineRef, this.family),
+      dumpDatabaseKey(appId, engineRef),
+    ].flatMap((key) => [`${key}${CRYPT_SUFFIX}`, key]);
   }
 
   /** A new database that signs in with the names of the source, so that what it holds belongs to them. */
@@ -280,23 +284,20 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     const crypt = deriveCryptPasswords(
       await this.destinations.passphraseFor(dest),
     );
+    const family = familyOf(this.family, target.image);
     const out = await this.runJob(target, dest, {
       kind: 'dump',
-      script: dumpScript(this.family),
+      script: dumpScript(family),
       remote: this.remoteFor(dest, key, true),
-      ...(this.family.name === 'postgres'
-        ? {
-            databaseRemote: this.remoteFor(
-              dest,
-              dumpDatabaseKey(appId, label),
-              true,
-            ),
-          }
-        : {}),
+      databaseRemote: this.remoteFor(dest, dumpDatabaseKey(appId, label), true),
       crypt,
     });
     const contents = dumpContentsFrom(out);
-    this.lastBackup.set(appId, { encrypted: true, contents });
+    this.lastBackup.set(appId, {
+      encrypted: true,
+      format: family.format,
+      contents,
+    });
     if (contents?.tables === 0) {
       this.logger.warn(
         `[dump] ${this.engine} app=${appId}: the database ${contents.database} holds no tables`,
@@ -305,6 +306,16 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     if (contents?.leftOut) {
       this.logger.warn(
         `[dump] ${this.engine} app=${appId}: only ${contents.database} was dumped, not ${contents.leftOut.join(', ')}`,
+      );
+    }
+    if (contents?.isWithoutUsers) {
+      this.logger.warn(
+        `[dump] ${this.engine} app=${appId}: its users could not be read, and are not in it`,
+      );
+    }
+    if (contents?.isLarge) {
+      this.logger.warn(
+        `[dump] ${this.engine} app=${appId}: over the ${MOST} that Flui has seen come back`,
       );
     }
     const bytes = Number(/FLUI_DUMP_BYTES=(\d+)/.exec(out)?.[1]);
@@ -351,9 +362,12 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     const sameDatabase = source.sameNames || newAppId === source.sourceAppId;
     const out = await this.runJob(target, source.destination, {
       kind: 'load',
+      dumpRef: source.engineRef,
       engineRef: source.leaveSign ? source.engineRef : undefined,
       ...stored,
-      ...(sameDatabase && databaseRemote ? { databaseRemote } : {}),
+      ...(databaseRemote && (sameDatabase || this.family.name !== 'postgres')
+        ? { databaseRemote }
+        : {}),
     });
     this.logger.log(
       `[dump] loaded ${source.engineRef}${stored.crypt ? ' (encrypted)' : ''} into app=${newAppId}`,
@@ -402,15 +416,11 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
         dumpObjectKey(sourceAppId, engineRef, this.family),
         true,
       ),
-      ...(this.family.name === 'postgres'
-        ? {
-            databaseRemote: this.remoteFor(
-              destination,
-              dumpDatabaseKey(sourceAppId, engineRef),
-              true,
-            ),
-          }
-        : {}),
+      databaseRemote: this.remoteFor(
+        destination,
+        dumpDatabaseKey(sourceAppId, engineRef),
+        true,
+      ),
       crypt: deriveCryptPasswords(
         await this.destinations.passphraseFor(destination),
       ),
@@ -509,7 +519,7 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     dest: BackupDestinationEntity,
     run: StoredDump & {
       engineRef?: string;
-    } & ({ kind: 'dump'; script: string } | { kind: 'load' }),
+    } & ({ kind: 'dump'; script: string } | { kind: 'load'; dumpRef: string }),
   ): Promise<string> {
     assertArchiveMayEnter(target.namespace);
     const suffix = Date.now().toString(36);
@@ -576,7 +586,8 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
             : renderLoadJob({
                 ...common,
                 engineRef: run.engineRef,
-                family: this.family,
+                dumpRef: run.dumpRef,
+                family: familyOf(this.family, target.image),
                 hasDescription: !!run.databaseRemote,
                 host: target.host,
                 port: target.port,
@@ -605,7 +616,7 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
           run.kind === 'load'
             ? whyNotLoaded(logs, await this.jobLogs(target, jobName, 'fetch'))
             : null;
-        if (known) throw new Error(known);
+        if (known) throw notLoadedError(known, logs);
         const tail = tellableLog(logs);
         const detail = tail ? ': ' + tail : '';
         throw new Error(
@@ -692,7 +703,9 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     jobName: string,
   ): Promise<string | null> {
     const pod = await this.podOfJob(target, jobName);
-    const stopped = whyHalfStopped(pod);
+    const stopped = whyHalfStopped(pod, {
+      isFerretDb: familyOf(this.family, target.image) === FERRETDB,
+    });
     if (stopped) return stopped;
     const missing = pod && imageNotArriving(pod);
     if (!missing) return null;
@@ -783,7 +796,7 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     const read = (script: string) => this.readFrom(target, script);
     const identity = await read(this.family.identityScript);
     const [user = '', database = ''] = (identity ?? '').split('\t');
-    const contents = this.lastBackup.get(appId)?.contents;
+    const { contents, format } = this.lastBackup.get(appId) ?? {};
     return {
       engine: this.engine,
       engineVersion: await read(this.family.versionScript),
@@ -792,6 +805,7 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
       catalogSlug: this.catalogSlug,
       imageTag: target.image,
       identities: { user, database: contents?.database ?? database },
+      ...(format ? { format } : {}),
       ...(contents ? { contents } : {}),
       ...(this.lastBackup.has(appId)
         ? {

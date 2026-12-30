@@ -1,4 +1,6 @@
 import { cryptSetupScript } from '../utils/rclone-crypt.util';
+import { NAMED } from './logical-dump-mariadb.util';
+import { ferretdbLoad } from './logical-dump-ferretdb.util';
 import { postgresLoad } from './logical-dump-postgres.util';
 import {
   DUMP_OF,
@@ -37,12 +39,14 @@ export const BETWEEN = {
 
 /**
  * The variable with what is read; `start` when whoever reads it may stop before
- * its end, `spare` when it may not be read at all.
+ * its end, `spare` when it may not be read at all, `extra` when it goes as well
+ * without it.
  */
 export interface Fetch {
   from: 'FLUI_REMOTE' | 'FLUI_REMOTE_DATABASE';
   start?: true;
   spare?: true;
+  extra?: true;
 }
 
 export interface PipeRead {
@@ -107,7 +111,10 @@ export const fetchScript = (fetches: Fetch[]): string => {
     '  done',
     '  wait "$SENDS"',
     '}',
-    ...fetches.map(({ from, start, spare }, i) => {
+    ...fetches.map(({ from, start, spare, extra }, i) => {
+      if (extra) {
+        return `if send ${i + 1} "$${from}" 2> /dev/null; then : > ${PIPE}/${i + 1}.whole; fi`;
+      }
       if (spare) {
         // Whoever did not need it ends it, and that is no trouble either.
         return `if send ${i + 1} "$${from}" 2> /tmp/said; then : > ${PIPE}/${i + 1}.whole; elif [ ! -e ${ENDED}/load ]; then cat /tmp/said >&2; exit 1; fi`;
@@ -178,7 +185,11 @@ export const loadFetches = (
   family: DumpFamilySpec,
   hasDescription: boolean,
 ): Fetch[] => {
-  if (family.name !== 'postgres') return MARIADB_FETCHES;
+  if (family.name !== 'postgres') {
+    return hasDescription
+      ? [...MARIADB_FETCHES, { from: 'FLUI_REMOTE_DATABASE', extra: true }]
+      : MARIADB_FETCHES;
+  }
   return hasDescription
     ? [
         { from: 'FLUI_REMOTE_DATABASE' },
@@ -205,6 +216,21 @@ export function loadScript(
   hasDescription = false,
 ): string {
   const [first, second, third, fourth] = [1, 2, 3, 4].map(pipeRead);
+  if (family.name === 'ferretdb') {
+    return [
+      'set -euo pipefail',
+      readingPipes('echo FLUI_LOAD_UNREAD; exit 1'),
+      POSTGRES_CREDENTIALS,
+      POSTGRES_ANSWERS,
+      ferretdbLoad(
+        first,
+        second,
+        LOAD_ENDS,
+        hasDescription ? third : undefined,
+      ),
+      'echo FLUI_LOAD_DONE',
+    ].join('\n');
+  }
   if (family.name === 'postgres') {
     return [
       'set -euo pipefail',
@@ -241,9 +267,34 @@ export function loadScript(
     'case "$ENDS" in *"-- Dump completed"*) ;; *) echo FLUI_LOAD_INCOMPLETE; exit 1 ;; esac',
     `{ gunzip | ${NO_SANDBOX_LINE} | { "$CLIENT" ${MARIADB_ONLY_SQL} -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" "$DB" ${ONLY_ERRORS}; } || { ${second.broke}; exit 1; }; cat > /dev/null; } < ${second.pipe}`,
     second.whole,
+    ...(hasDescription ? saysWhoIsMissing(third) : []),
     'echo FLUI_LOAD_DONE',
   ].join('\n');
 }
+
+/**
+ * A dump names the accounts its views and routines run as, and does not bring
+ * them. The load is over by then, and nothing here can make it fail or wait.
+ */
+const saysWhoIsMissing = ({ pipe }: PipeRead): string[] => [
+  NAMED,
+  'asks() { "$CLIENT" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" -N -B -e "$1"; }',
+  'who_is_missing() {',
+  '  if [ "$U" != root ]; then return 0; fi',
+  '  NEEDED=""',
+  // Opening a pipe waits too, for whoever writes and may be gone.
+  '  WITHIN=$(timeout 1 true && echo "timeout 120" || true)',
+  `  while IFS='|' read -r KIND A B; do`,
+  '    case "$KIND $A$B" in "is "*[!0-9A-F]*) ;; "is "*) NEEDED="$NEEDED$A|$B"$\'\\n\' ;; esac',
+  `  done < <($WITHIN cat ${pipe})`,
+  `  for _ in 1 2 3 4 5; do if [ -e ${pipe}.whole ]; then break; fi; sleep 1; done`,
+  `  if [ ! -e ${pipe}.whole ]; then return 0; fi`,
+  `  THERE=$(asks "SELECT CONCAT(HEX(User), '|', HEX(Host)) FROM mysql.user") || return 0`,
+  '  MISSING=$(grep -vxF "$THERE" <<< "$NEEDED" | grep . | named asks) || return 0',
+  '  if [ -n "$MISSING" ]; then echo "FLUI_LOAD_ACCOUNTS=$MISSING"; fi',
+  '}',
+  'who_is_missing 2> /dev/null || true',
+];
 
 /** On a load that leaves its sign: which dump it loaded. */
 export const DUMP_REF = 'flui.cloud/dump-ref';
@@ -261,6 +312,8 @@ export function renderLoadJob(args: {
   namespace: string;
   appId: string;
   engineRef?: string;
+  /** The dump it loads: a load of FerretDB leaves it on the database. */
+  dumpRef?: string;
   image: string;
   rcloneImage: string;
   secretName: string;
@@ -304,6 +357,9 @@ export function renderLoadJob(args: {
                 ...args.env,
                 { name: 'FLUI_DB_HOST', value: args.host },
                 { name: 'FLUI_DB_PORT', value: String(args.port) },
+                ...(family.name === 'ferretdb' && args.dumpRef
+                  ? [{ name: 'FLUI_DUMP_REF', value: args.dumpRef }]
+                  : []),
               ],
               envFrom: args.envFrom,
               resources: {

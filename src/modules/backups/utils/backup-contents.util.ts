@@ -1,6 +1,11 @@
+import { MOST } from '../../stacks/data/real/engines/ferretdb-documents.core';
 import type { DumpContents } from '../services/logical-dump-postgres.util';
 
 type Summary = Record<string, unknown> | null | undefined;
+
+const LARGE =
+  'This backup holds more than Flui has seen come back from one of FerretDB, which is ' +
+  `${MOST}: taking and restoring it can take hours.`;
 
 export function contentsOf(summary: Summary): DumpContents | undefined {
   return summary?.contents as DumpContents | undefined;
@@ -25,9 +30,17 @@ export function contentsNote(
     if (contents.tables === 0) {
       return `The database ${contents.database} held no tables, so this backup is empty.${missing}`;
     }
-    return missing
-      ? `Only the database ${contents.database} is in this backup.${missing}`
-      : null;
+    return (
+      [
+        missing &&
+          `Only the database ${contents.database} is in this backup.${missing}`,
+        contents.isWithoutUsers &&
+          'The users somebody made in it could not be read, so they are not in this backup.',
+        contents.isLarge && LARGE,
+      ]
+        .filter(Boolean)
+        .join(' ') || null
+    );
   }
   const declared = (summary?.identities as { database?: string } | undefined)
     ?.database;

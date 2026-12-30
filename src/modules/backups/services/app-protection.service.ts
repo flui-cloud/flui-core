@@ -1,11 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { BackupPolicyEntity } from '../entities/backup-policy.entity';
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
 import { BackupJobEntity } from '../entities/backup-job.entity';
 import { BackupJobStatus } from '../enums/backup-job.enum';
+import {
+  BackupWarning,
+  NEWEST_HAS_NO_NAMES,
+  holdsNoNames,
+  isBehindFerretDb,
+} from '../utils/restore-entry.util';
 import { latestCaptureSize } from '../utils/app-coverage.rules';
+import { BackupArtifactRepository } from '../repositories/backup-artifact.repository';
 import { BackupJobRepository } from '../repositories/backup-job.repository';
 import { BackupDestinationRepository } from '../repositories/backup-destination.repository';
 import { DestinationRole } from '../enums/destination-role.enum';
@@ -42,6 +50,8 @@ export interface AppProtection {
    * backup) or recorded no size.
    */
   lastBackupSizeBytes: number | null;
+  /** Why the dumps of this database would not bring it back. Null when they do. */
+  warning: BackupWarning | null;
 }
 
 /**
@@ -61,6 +71,9 @@ export class AppProtectionService {
     private readonly coverage: AppCoverageService,
     @InjectRepository(BackupArtifactEntity)
     private readonly artifacts: Repository<BackupArtifactEntity>,
+    @InjectRepository(ApplicationEntity)
+    private readonly apps: Repository<ApplicationEntity>,
+    private readonly saved: BackupArtifactRepository,
   ) {}
 
   async forApplication(applicationId: string): Promise<AppProtection> {
@@ -108,7 +121,10 @@ export class AppProtectionService {
         nextRunAt: p.enabled ? (p.nextRunAt?.toISOString() ?? null) : null,
       });
     }
-    const coverage = await this.coverage.forApplicationId(applicationId);
+    const [coverage, app] = await Promise.all([
+      this.coverage.forApplicationId(applicationId),
+      this.apps.findOne({ where: { id: applicationId } }),
+    ]);
     return {
       applicationId,
       // A policy whose last run failed has put nothing off the cluster, however
@@ -124,7 +140,20 @@ export class AppProtectionService {
       lastBackupSizeBytes: coverage?.policy
         ? await this.lastBackupSize(applicationId, coverage.policy.id)
         : null,
+      warning: await this.warningOf(applicationId, app?.imageRef),
     };
+  }
+
+  /** Nothing of one without a backup: the first it gets can be restored. */
+  private async warningOf(
+    applicationId: string,
+    image?: string,
+  ): Promise<BackupWarning | null> {
+    if (!isBehindFerretDb(image)) return null;
+    const newest = await this.saved.findLatestDbArtifactForApp(applicationId);
+    return newest && holdsNoNames(image, newest.manifestSummary)
+      ? NEWEST_HAS_NO_NAMES
+      : null;
   }
 
   private async lastBackupSize(

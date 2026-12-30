@@ -40,6 +40,7 @@ describe('BackupRetentionSweeper', () => {
       dumpRows?: any[];
       lastBackups?: any[];
       eraseFails?: boolean;
+      metadata?: object;
     } = {},
   ) {
     const erased: string[] = [];
@@ -134,6 +135,7 @@ describe('BackupRetentionSweeper', () => {
           if (opts.eraseFails) throw new Error('the storage is away');
         },
       } as any,
+      { findOne: async () => ({ id: 'app1', metadata: opts.metadata }) } as any,
     );
     return {
       sweeper,
@@ -155,6 +157,50 @@ describe('BackupRetentionSweeper', () => {
     metadata: {},
     ...over,
   });
+
+  it.each<[string, string | undefined, string[], boolean]>([
+    ['is running empty', 'deployed', [], false],
+    ['has lost where it was', undefined, [], false],
+    ['loaded it', 'loaded', ['a1'], true],
+    ['is over', 'reconciled', ['a1'], true],
+    ['ended without anything to load', 'reconciled', [], false],
+    ['is followed by another', 'repointed', ['a1'], true],
+  ])(
+    'keeps the dump a rebuild chose until it is loaded: one that %s',
+    async (_what, phase, deleted, loaded) => {
+      const { sweeper, deletedArtifacts } = make({
+        expired: [artifact({ engineClass: BackupEngineClass.DATABASE })],
+        metadata: {
+          'flui.rebuild.data': { from: 'dump', artifactId: 'a1', loaded },
+          ...(phase ? { rebuild: { phase } } : {}),
+        },
+      });
+      await sweeper.sweep();
+      expect(deletedArtifacts).toEqual(deleted);
+    },
+  );
+
+  it.each([
+    [undefined, []],
+    [true, ['a1']],
+  ])(
+    'keeps the one an unfinished rebuild took before the present choice (loaded: %s)',
+    async (loaded, deleted) => {
+      const { sweeper, deletedArtifacts } = make({
+        expired: [artifact({ engineClass: BackupEngineClass.DATABASE })],
+        metadata: {
+          'flui.rebuild.data': {
+            from: 'dump',
+            artifactId: 'a2',
+            kept: 'a1',
+            loaded,
+          },
+        },
+      });
+      await sweeper.sweep();
+      expect(deletedArtifacts).toEqual(deleted);
+    },
+  );
 
   it('deletes the objects before the row', async () => {
     const order: string[] = [];

@@ -23,6 +23,7 @@ import {
   whyNotCopied,
   whyRefused,
 } from '../real/copy-scripts.core';
+import { COPIED_DEFINERS } from '../real/copied-definers.core';
 import { COPIED_ROLES } from '../real/copied-roles.core';
 import { FILES, StepFiles } from '../step-scripts.core';
 
@@ -142,7 +143,15 @@ const postgresDumpIn = (job: CopyJob, hasDescription: boolean) => [
   ...settled(job),
 ];
 
-const MARIADB_DUMP_IN = [
+/** Read to its end before a line of it is run, and who its things run as before it goes in. */
+const mariadbFetches = (hasDescription: boolean): Fetch[] => {
+  const [checked, run] = MARIADB_FETCHES;
+  return hasDescription
+    ? [checked, { from: 'FLUI_REMOTE_DATABASE' }, run]
+    : MARIADB_FETCHES;
+};
+
+const mariadbDumpIn = (hasDescription: boolean) => [
   'CLIENT=$(command -v mariadb || command -v mysql)',
   `export MYSQL_PWD="$(cat ${FILES}/to.password)"`,
   'tell() { "$CLIENT" -h "$FLUI_TO_HOST" -P "$FLUI_TO_PORT" -u "$FLUI_TO_USER" -N -B "$@" "$FLUI_TO_DB"; }',
@@ -154,13 +163,19 @@ const MARIADB_DUMP_IN = [
   String.raw`ENDS=$(gunzip < ${pipeRead(1).pipe} | tail -c 400 | tr -d "\000") || { ${pipeRead(1).whole}; refuse damaged; }`,
   pipeRead(1).whole,
   'case "$ENDS" in *"-- Dump completed"*) ;; *) refuse damaged ;; esac',
+  'RIGHTS=""',
+  ...(hasDescription
+    ? [`RIGHTS=$(cat ${pipeRead(2).pipe})`, pipeRead(2).whole]
+    : []),
+  'take_definers "$FLUI_FROM_USER"',
   ...stopsWhenFull(
     // What the tables say of themselves stands still for as long as they are being filled.
     `tell -e "SELECT CAST(COALESCE(SUM(file_size), 0) AS UNSIGNED) FROM information_schema.innodb_sys_tablespaces WHERE name NOT LIKE 'mysql/%' AND name NOT LIKE 'sys/%' AND name NOT LIKE 'innodb%'" 2> /dev/null`,
   ),
-  `{ gunzip | ${NO_SANDBOX_LINE} | ${asLoader(`"$CLIENT" ${MARIADB_ONLY_SQL} -h "$FLUI_TO_HOST" -P "$FLUI_TO_PORT" -u "$FLUI_TO_USER" -N -B "$FLUI_TO_DB"`)} || { ${pipeRead(2).broke}; exit 1; }; cat > /dev/null; } < ${pipeRead(2).pipe}`,
+  `{ gunzip | ${NO_SANDBOX_LINE} | renamed | ${asLoader(`"$CLIENT" ${MARIADB_ONLY_SQL} -h "$FLUI_TO_HOST" -P "$FLUI_TO_PORT" -u "$FLUI_TO_USER" -N -B "$FLUI_TO_DB"`)} || { ${pipeRead(hasDescription ? 3 : 2).broke}; exit 1; }; cat > /dev/null; } < ${pipeRead(hasDescription ? 3 : 2).pipe}`,
   AT_THE_END,
-  pipeRead(2).whole,
+  pipeRead(hasDescription ? 3 : 2).whole,
+  'settle_definers',
 ];
 
 /** What a dump says of itself, for the checks made before it is read. */
@@ -172,7 +187,7 @@ export interface DumpFacts {
   /** Null when it was not written down: 0 would pass for a size. */
   bytes: number | null;
   major: string | null;
-  /** What recreates its roles is beside it. */
+  /** What recreates its roles, or who its things run as, is beside it. */
   hasDescription?: boolean;
 }
 
@@ -180,7 +195,7 @@ export interface DumpFacts {
 export const dumpFetches = (family: DumpFamily, from: DumpFacts): Fetch[] =>
   family.name === 'postgres'
     ? postgresFetches(!!from.hasDescription)
-    : MARIADB_FETCHES;
+    : mariadbFetches(!!from.hasDescription);
 
 export function dumpFiles(
   family: DumpFamily,
@@ -191,14 +206,14 @@ export function dumpFiles(
   const lines =
     family.name === 'postgres'
       ? postgresDumpIn(job, !!from.hasDescription)
-      : MARIADB_DUMP_IN;
+      : mariadbDumpIn(!!from.hasDescription);
   return {
     ...files,
     copy: [
       'set -euo pipefail',
       REFUSE,
       readingPipes('refuse unread'),
-      ...(family.name === 'postgres' ? [COPIED_ROLES] : []),
+      family.name === 'postgres' ? COPIED_ROLES : COPIED_DEFINERS,
       ...lines,
       'echo FLUI_COPY_DONE=yes',
     ].join('\n'),
@@ -318,6 +333,7 @@ export const baseEnv = (
       }
     : {
         ...copyEnv(job, { host: '127.0.0.1', port: LOCAL_PORT }),
+        MARIADB_USER: from.user,
         MARIADB_DATABASE: from.declared,
         MARIADB_ROOT_PASSWORD: password,
         FLUI_MARIADB_DATADIR: DATA.mariadb,

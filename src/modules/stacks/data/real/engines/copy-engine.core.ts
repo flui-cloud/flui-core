@@ -53,7 +53,8 @@ export const notOlder = (original: string, copy: string): string =>
  */
 const quiet = (shell: CopyEngine['shell']): string =>
   [
-    `{ ${shell} ${FILES}/copy 2>&1; echo "FLUI_COPY_CODE=$?"; } | {`,
+    // On a line of its own, whatever a program left without an end before it.
+    `{ ${shell} ${FILES}/copy 2>&1; printf '\\nFLUI_COPY_CODE=%s\\n' "$?"; } | {`,
     '  CODE=1',
     '  while IFS= read -r LINE; do',
     '    case "$LINE" in',

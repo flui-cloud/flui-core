@@ -9,6 +9,12 @@ jest.mock('@kubernetes/client-node', () => ({
   PatchStrategy: { MergePatch: 'application/merge-patch+json' },
 }));
 
+import { keepPlatformMetadata } from '../../applications/utils/platform-keys.util';
+import {
+  LoadedBeforeError,
+  UnusableBackupError,
+} from './continuous-backup-engine.interface';
+import { isAwaited } from '../utils/ferretdb-source.util';
 import { RebuildDataRestorer } from './rebuild-data-restorer.service';
 
 /**
@@ -34,6 +40,7 @@ describe('RebuildDataRestorer', () => {
     dbPolicy?: unknown;
     dbArtifact?: unknown;
     volumeArtifacts?: Record<string, unknown>;
+    installed?: unknown;
     destination?: unknown;
     engine?: Record<string, unknown>;
   }) {
@@ -42,7 +49,12 @@ describe('RebuildDataRestorer', () => {
     ) as RebuildDataRestorer;
     const r = service as unknown as Record<string, unknown>;
     r.logger = { log: jest.fn(), warn: jest.fn() };
-    r.appRepo = { save: jest.fn(async (a: unknown) => a) };
+    r.appRepo = {
+      save: jest.fn(async (a: unknown) => a),
+      findOne: async () => opts.installed ?? null,
+      update: async (_where: unknown, change: object) =>
+        Object.assign(opts.installed, change),
+    };
     r.policyRepo = { findDbPolicyForApp: async () => opts.dbPolicy ?? null };
     r.artifactRepo = {
       findLatestDbArtifactForApp: async () => opts.dbArtifact ?? null,
@@ -50,8 +62,10 @@ describe('RebuildDataRestorer', () => {
         (opts.volumeArtifacts ?? {})[claim] ?? null,
     };
     r.destRepo = {
-      findById: async () =>
-        opts.destination === undefined ? destination : opts.destination,
+      findById: async (id: string) =>
+        opts.destination === undefined
+          ? { ...(destination as object), id }
+          : opts.destination,
     };
     r.encryption = { decrypt: (v: string) => `plain-${v}` };
     r.destinations = { decryptPassphrase: () => 'dest-passphrase' };
@@ -397,6 +411,792 @@ describe('RebuildDataRestorer', () => {
         destination,
       });
       expect(note).toMatch(/loaded the dump 20260930T030000Z/);
+    });
+
+    describe('of the database behind FerretDB', () => {
+      const EARLIER = '2026-12-01T03:00:00Z';
+      const LATER = '2026-12-02T03:00:00Z';
+      /** What Flui writes of a copy made with `--pause`, and of a stopped database. */
+      const PAUSED = { quiesce: 'writers-stopped', writersAtStart: 1 };
+      const STOPPED = { quiesce: 'none', writersAtStart: 0 };
+      const NAMED = {
+        format: 'documents',
+        contents: { database: 'postgres', tables: 2, documents: 9 },
+      };
+      const NAMELESS = { contents: { database: 'postgres', tables: 31 } };
+      const CLAIM = 'linkding-7a6d82-h7ppt8-data';
+      const load = jest.fn(async () => ({ tables: 2 }));
+      beforeEach(() => load.mockClear());
+
+      const installed = (over = {}) =>
+        app({
+          imageRef: 'ghcr.io/flui-cloud/postgres-documentdb:17',
+          ...over,
+        }) as unknown as {
+          env: { name: string }[];
+          metadata?: Record<string, unknown>;
+        };
+      const dumpOf = (at: string, summary?: object, over = {}) => ({
+        ...dumpArtifact,
+        createdAt: new Date(at),
+        manifestSummary: summary,
+        ...over,
+      });
+      const copyOf = (at: string, facts: object, over = {}) =>
+        copy({
+          createdAt: new Date(at),
+          manifestSummary: { sink: 's3-archive', ...facts },
+          ...over,
+        });
+      const rebuild = (given: {
+        dump?: unknown;
+        volume?: unknown;
+        others?: Record<string, unknown>;
+        row?: ReturnType<typeof installed>;
+        engine?: object;
+        dbPolicy?: unknown;
+        destination?: unknown;
+      }) => {
+        const row = given.row ?? installed();
+        const service = make({
+          dbPolicy: { id: 'pol-1', engine: 'postgres-dump' },
+          dbArtifact: given.dump,
+          volumeArtifacts: { [CLAIM]: given.volume, ...given.others },
+          installed: row,
+          ...(given.destination === undefined
+            ? {}
+            : { destination: given.destination }),
+          ...('dbPolicy' in given ? { dbPolicy: given.dbPolicy } : {}),
+          engine: { ...dumpEngine(load as never), ...given.engine },
+        });
+        const repo = (service as unknown as { artifactRepo: object })
+          .artifactRepo;
+        Object.assign(repo, {
+          listDbArtifactsForApp: async () => (given.dump ? [given.dump] : []),
+        });
+        return { service, row, repo };
+      };
+      const isVolumeFilled = (row: ReturnType<typeof installed>) =>
+        row.env.some(({ name }) => name.startsWith('RCLONE_CONFIG_FLUI_'));
+
+      describe.each([
+        ['with --pause', PAUSED],
+        ['of a stopped database', STOPPED],
+      ])('and a copy of its volume made %s', (_how, facts) => {
+        it('takes the dump when it is the newer, and leaves the volume empty', async () => {
+          const { service, row } = rebuild({
+            dump: dumpOf(LATER, NAMED),
+            volume: copyOf(EARLIER, facts),
+          });
+          const said = await service.preview(row as never);
+          expect(said).toEqual([
+            expect.objectContaining({ kind: 'database' }),
+            expect.objectContaining({
+              kind: 'empty',
+              what: 'data',
+              why: expect.stringMatching(
+                /dump.*copy of its volume.*2026-12-01/s,
+              ),
+            }),
+          ]);
+          expect(await service.restoreInto(row as never, {} as never)).toEqual(
+            said,
+          );
+          expect(isVolumeFilled(row)).toBe(false);
+          expect(await service.loadDump('app-1')).toMatch(/loaded the dump/);
+          expect(load).toHaveBeenCalledTimes(1);
+        });
+
+        it('takes the volume when it is the newer, and loads no dump', async () => {
+          const { service, row } = rebuild({
+            dump: dumpOf(EARLIER, NAMED),
+            volume: copyOf(LATER, facts),
+          });
+          const said = await service.preview(row as never);
+          expect(said).toEqual([
+            expect.objectContaining({
+              kind: 'volume',
+              what: 'data',
+              from: expect.stringMatching(/the dump .*2026-12-01.*is not used/),
+            }),
+          ]);
+          expect(await service.restoreInto(row as never, {} as never)).toEqual(
+            said,
+          );
+          expect(isVolumeFilled(row)).toBe(true);
+          expect(await service.loadDump('app-1')).toMatch(
+            /came back from the copy of its volume; the dump .*2026-12-01/,
+          );
+          expect(load).not.toHaveBeenCalled();
+        });
+
+        it('takes the volume when the dump has no names', async () => {
+          const { service, row } = rebuild({
+            dump: dumpOf(LATER, NAMELESS),
+            volume: copyOf(EARLIER, facts),
+          });
+          expect(await service.restoreInto(row as never, {} as never)).toEqual([
+            expect.objectContaining({ kind: 'volume', what: 'data' }),
+          ]);
+          expect(await service.loadDump('app-1')).toMatch(
+            /not used, because it does not hold the names of its collections/,
+          );
+          expect(load).not.toHaveBeenCalled();
+        });
+      });
+
+      it.each<[string, object]>([
+        ['has no credentials', { locations: [] }],
+        [
+          'is no longer in its bucket',
+          {
+            locations: [
+              { role: 'primary', destinationId: 'dest-1', state: 'expired' },
+            ],
+          },
+        ],
+        ['does not say what it wrote', { engineRef: null }],
+      ])('takes the older volume when the dump %s', async (_what, over) => {
+        const { service, row } = rebuild({
+          dump: dumpOf(LATER, NAMED, over),
+          volume: copyOf(EARLIER, PAUSED),
+        });
+        expect(await service.restoreInto(row as never, {} as never)).toEqual([
+          expect.objectContaining({ kind: 'volume' }),
+        ]);
+        expect(isVolumeFilled(row)).toBe(true);
+        expect(await service.loadDump('app-1')).toMatch(
+          /came back from the copy of its volume; the dump.* is not used, because it cannot be read/,
+        );
+      });
+
+      it.each<[string, unknown]>([
+        ['there is none', null],
+        ['its credentials are gone', copyOf(LATER, PAUSED, { locations: [] })],
+        [
+          'it was taken while the database wrote',
+          copyOf(LATER, {
+            dataDirectoryDetected: 'postgres',
+            quiesce: 'none',
+            writersAtStart: 1,
+          }),
+        ],
+      ])('takes the older dump when, of the volume, %s', async (_w, volume) => {
+        const { service, row } = rebuild({
+          dump: dumpOf(EARLIER, NAMED),
+          volume,
+        });
+        const [database, data] = await service.restoreInto(
+          row as never,
+          {} as never,
+        );
+        expect([database.kind, data.kind]).toEqual(['database', 'empty']);
+        expect(isVolumeFilled(row)).toBe(false);
+        expect(await service.loadDump('app-1')).toMatch(/loaded the dump/);
+      });
+
+      it('takes the volume rather than a newer dump nothing is known of', async () => {
+        const unknown = { source: { image: 'x' } };
+        const both = rebuild({
+          dump: dumpOf(LATER, unknown),
+          volume: copyOf(EARLIER, PAUSED),
+        });
+        const [volume] = await both.service.preview(both.row as never);
+        expect(volume.kind).toBe('volume');
+        const alone = rebuild({ dump: dumpOf(LATER, unknown) });
+        await alone.service.restoreInto(alone.row as never, {} as never);
+        expect(await alone.service.loadDump('app-1')).toMatch(
+          /loaded the dump/,
+        );
+      });
+
+      it('loads what it said, also when a newer backup was made since', async () => {
+        const chosen = dumpOf(LATER, NAMED);
+        const { service, row, repo } = rebuild({
+          dump: chosen,
+          volume: copyOf(EARLIER, PAUSED),
+        });
+        await service.restoreInto(row as never, {} as never);
+        const since = dumpOf('2099-12-03T03:00:00Z', NAMED, {
+          id: 'art-empty',
+          engineRef: 'of-the-empty-one',
+        });
+        Object.assign(repo, {
+          findLatestDbArtifactForApp: async () => since,
+          listDbArtifactsForApp: async () => [since, chosen],
+        });
+        expect(await service.loadDump('app-1')).toMatch(
+          new RegExp(`loaded the dump ${dumpArtifact.engineRef}`),
+        );
+        const gone = {
+          ...chosen,
+          locations: [{ ...dumpArtifact.locations[0], state: 'missing' }],
+        };
+        const older = dumpOf('2026-11-30T03:00:00Z', NAMED, {
+          id: 'art-older',
+          engineRef: 'the-one-before',
+        });
+        for (const left of [
+          [since, older],
+          [since, gone, older],
+        ]) {
+          row.metadata = {
+            'flui.rebuild.data': {
+              from: 'dump',
+              at: '2026-12-02T04:00:00Z',
+              artifactId: 'art-dump',
+            },
+          };
+          Object.assign(repo, { listDbArtifactsForApp: async () => left });
+          expect(await service.loadDump('app-1')).toMatch(
+            /loaded the dump of-the-empty-one.*chosen first could not be used/,
+          );
+          expect(row.metadata['flui.rebuild.data']).toMatchObject({
+            artifactId: 'art-empty',
+            loaded: true,
+          });
+        }
+      });
+
+      describe('and chosen again after a rebuild nobody knows to have ended', () => {
+        const holding = (documents: number) => ({
+          format: 'documents',
+          contents: { database: 'postgres', tables: 1, documents },
+        });
+        const dumpAt = (at: string, documents: number, over = {}) =>
+          dumpOf(at, holding(documents), {
+            id: `of-${at.slice(0, 10)}`,
+            engineRef: `ref-${at.slice(0, 10)}`,
+            ...over,
+          });
+        const [NEWER, NEWEST] = [
+          '2099-01-01T03:00:00Z',
+          '2099-01-02T03:00:00Z',
+        ];
+        const old = dumpAt(EARLIER, 900_000);
+        const choice = (row: ReturnType<typeof installed>) =>
+          row.metadata['flui.rebuild.data'] as Record<string, unknown>;
+        /** One rebuild chooses and is not heard of again; `later` is what there is when the next one begins. */
+        const interrupted = async (
+          first: { dump?: unknown; volume?: unknown },
+          later: { dumps?: unknown[]; volume?: unknown },
+        ) => {
+          const made = rebuild(first);
+          const again = (now: typeof later) => {
+            Object.assign(made.repo, {
+              listDbArtifactsForApp: async () => now.dumps ?? [],
+              findLatestVolumeCopyForApp: async () => now.volume ?? null,
+            });
+            // Written before the next one chooses.
+            made.row.metadata = {
+              ...made.row.metadata,
+              rebuild: { phase: 'repointed' },
+            };
+            return made.service.restoreInto(made.row as never, {} as never);
+          };
+          await made.service.restoreInto(made.row as never, {} as never);
+          const at = choice(made.row).at;
+          const said = JSON.stringify(await again(later));
+          expect(said).not.toMatch(/did not bring/);
+          return { ...made, at, said, again };
+        };
+
+        it('takes the newest dump of an application that went on well', async () => {
+          const { service, row, said } = await interrupted(
+            { dump: old },
+            { dumps: [dumpAt(NEWEST, 950_000), old] },
+          );
+          expect(choice(row)).toMatchObject({
+            artifactId: 'of-2099-01-02',
+            kept: 'of-2026-12-01',
+          });
+          expect(said).not.toMatch(/cannot tell/);
+          expect(await service.loadDump('app-1')).toContain('ref-2099-01-02');
+        });
+
+        it('says so when the newest holds fewer documents, and takes it all the same', async () => {
+          const { row, said } = await interrupted(
+            { dump: old },
+            { dumps: [dumpAt(NEWEST, 5), dumpAt(NEWER, 6), old] },
+          );
+          expect(choice(row)).toMatchObject({ artifactId: 'of-2099-01-02' });
+          expect(said).toMatch(
+            /taken 2099-01-02 03:00 UTC, holds 5 documents while .*taken 2026-12-01 03:00 UTC, holds 900,000 documents: Flui cannot tell whether the earlier rebuild ended/,
+          );
+        });
+
+        it('passes over one that holds no documents, and keeps the time of the first', async () => {
+          const empty = dumpAt(NEWEST, 0);
+          const { service, row, at, said, again } = await interrupted(
+            { dump: old },
+            { dumps: [empty, old] },
+          );
+          for (const text of [
+            said,
+            JSON.stringify(await again({ dumps: [empty, old] })),
+          ]) {
+            expect(text).toMatch(
+              /ref-2099-01-02.* is not used, because it holds no documents/,
+            );
+            expect(choice(row)).toMatchObject({
+              artifactId: 'of-2026-12-01',
+              at,
+            });
+            expect(choice(row).kept).toBeUndefined();
+          }
+          expect(await service.loadDump('app-1')).toContain('ref-2026-12-01');
+        });
+
+        it('does not take a count that is not there for none', async () => {
+          const { row } = await interrupted(
+            { dump: old },
+            {
+              dumps: [
+                dumpOf(NEWEST, { format: 'documents' }, { id: 'uncounted' }),
+                old,
+              ],
+            },
+          );
+          expect(choice(row)).toMatchObject({ artifactId: 'uncounted' });
+        });
+
+        it('takes what there is when all of before has expired', async () => {
+          const { service, row, said } = await interrupted(
+            { dump: old },
+            { dumps: [dumpAt(NEWEST, 0)] },
+          );
+          expect(choice(row)).toMatchObject({ artifactId: 'of-2099-01-02' });
+          expect(said).toMatch(/holds no documents/);
+          expect(await service.loadDump('app-1')).toContain('ref-2099-01-02');
+          expect(choice(row)).toMatchObject({ loaded: true });
+        });
+
+        it('takes a volume rather than a dump without documents', async () => {
+          const { row, said } = await interrupted(
+            { dump: old },
+            {
+              dumps: [dumpAt(NEWEST, 0)],
+              volume: copyOf(NEWER, PAUSED),
+            },
+          );
+          expect(choice(row)).toMatchObject({ from: 'volume' });
+          expect(said).toMatch(/what is in the copy that is used is not known/);
+        });
+
+        it('takes a dump with documents rather than a later volume nobody knows', async () => {
+          const { row, said } = await interrupted(
+            { volume: copyOf(EARLIER, PAUSED) },
+            { dumps: [dumpAt(NEWER, 9)], volume: copyOf(NEWEST, PAUSED) },
+          );
+          expect(choice(row)).toMatchObject({ artifactId: 'of-2099-01-01' });
+          expect(said).toMatch(
+            /copy of its volume.* is not used, because what is in it is not known/,
+          );
+        });
+
+        it('begins without anything to read, and takes what comes back meanwhile', async () => {
+          const { service, row, repo, at } = await interrupted(
+            { dump: old },
+            {},
+          );
+          expect(choice(row)).toMatchObject({
+            artifactId: 'of-2026-12-01',
+            at,
+          });
+          Object.assign(repo, {
+            listDbArtifactsForApp: async () => [dumpAt(NEWER, 3)],
+          });
+          expect(await service.loadDump('app-1')).toMatch(
+            /loaded the dump ref-2099-01-01.*chosen first could not be used/,
+          );
+        });
+
+        it('fails once when nothing is left to load, and then goes on', async () => {
+          const { service, row } = await interrupted({ dump: old }, {});
+          await expect(service.loadDump('app-1')).rejects.toThrow(
+            /no other dump can be read, .*running empty: a dump that was chosen before is not used, because it is no longer among the backups that can be used\. Run the rebuild again to go on without it/,
+          );
+          expect(await service.loadDump('app-1')).toMatch(/running empty/);
+          expect(choice(row).loaded).toBeUndefined();
+        });
+
+        it('keeps one dump of before, and none once it is loaded', async () => {
+          const { service, row, again } = await interrupted(
+            { dump: old },
+            { dumps: [dumpAt(NEWER, 9), old] },
+          );
+          await again({ dumps: [dumpAt(NEWEST, 9), dumpAt(NEWER, 9), old] });
+          expect(choice(row)).toMatchObject({
+            artifactId: 'of-2099-01-02',
+            kept: 'of-2099-01-01',
+          });
+          await again({ volume: copyOf(NEWEST, PAUSED) });
+          expect(choice(row)).toMatchObject({
+            from: 'volume',
+            kept: 'of-2099-01-02',
+          });
+          await service.loadDump('app-1');
+          expect(choice(row).kept).toBeUndefined();
+        });
+
+        it('takes the newest, whatever is in it, each time the one before ended', async () => {
+          const { service, row, again } = await interrupted(
+            { dump: old },
+            { dumps: [old] },
+          );
+          for (const [at, documents] of [
+            [NEWER, 4],
+            [NEWEST, 0],
+          ] as const) {
+            await service.loadDump('app-1');
+            const before = choice(row).at;
+            const said = await again({ dumps: [dumpAt(at, documents), old] });
+            expect(JSON.stringify(said)).not.toMatch(/cannot tell|not used/);
+            expect(choice(row)).toEqual({
+              from: 'dump',
+              artifactId: `of-${at.slice(0, 10)}`,
+              at: expect.any(String),
+              ...(documents
+                ? {}
+                : { note: expect.stringMatching(/ holds no documents$/) }),
+            });
+            expect(choice(row).at >= before).toBe(true);
+          }
+        });
+
+        it('knows it is loaded when only the database says so', async () => {
+          const { service, row } = await interrupted(
+            { dump: old },
+            { dumps: [old] },
+          );
+          load.mockRejectedValueOnce(
+            new LoadedBeforeError('held', 'ref-of-before'),
+          );
+          expect(await service.loadDump('app-1')).toMatch(
+            /ref-of-before was already loaded/,
+          );
+          expect(choice(row)).toMatchObject({ loaded: true });
+        });
+
+        it('goes on with another when the one it chose cannot be loaded at all', async () => {
+          const newest = dumpAt(NEWEST, 7);
+          const { service } = await interrupted(
+            { dump: old },
+            { dumps: [newest, old] },
+          );
+          load.mockRejectedValueOnce(new Error('no answer'));
+          await expect(service.loadDump('app-1')).rejects.toThrow(
+            /ref-2099-01-02 could not .*What else can be read: the dump ref-2026-12-01[^.]*$/,
+          );
+          load.mockRejectedValueOnce(new UnusableBackupError('damaged'));
+          await expect(service.loadDump('app-1')).rejects.toThrow(
+            /ref-2099-01-02 could not .*Run the rebuild again to go on without this dump/,
+          );
+          expect(await service.loadDump('app-1')).toMatch(
+            /loaded the dump ref-2026-12-01/,
+          );
+        });
+      });
+
+      describe('and given up', () => {
+        const dumpAt = (day: string, documents?: number, over = {}) =>
+          dumpOf(
+            `${day}T03:00:00Z`,
+            {
+              format: 'documents',
+              ...(documents === undefined
+                ? {}
+                : { contents: { database: 'postgres', tables: 1, documents } }),
+            },
+            { id: `of-${day}`, engineRef: `ref-${day}`, ...over },
+          );
+        const gone = (dump: ReturnType<typeof dumpAt>) => ({
+          ...dump,
+          locations: [{ ...dumpArtifact.locations[0], state: 'missing' }],
+        });
+        const old = dumpAt('2026-11-30', 800);
+        const full = dumpAt('2026-12-01', 900);
+        const empty = dumpAt('2099-01-01', 0);
+        const damaged = () =>
+          load.mockRejectedValueOnce(new UnusableBackupError('damaged'));
+
+        const begin = async (dumps: unknown[], volume: unknown = null) => {
+          const { service, row, repo } = rebuild({ dump: dumps[0] });
+          const there = (now: unknown[], copied: unknown = null) =>
+            Object.assign(repo, {
+              listDbArtifactsForApp: async () => now,
+              findLatestVolumeCopyForApp: async () => copied,
+            });
+          /** The next rebuild, as the plan says it first. */
+          const next = async () => {
+            const planned = await service.preview(row as never);
+            row.metadata = {
+              ...row.metadata,
+              rebuild: { phase: 'repointed' },
+            };
+            const done = await service.restoreInto(row as never, {} as never);
+            expect(done).toEqual(planned);
+            return JSON.stringify(planned);
+          };
+          const run = async () => {
+            const said = await service.loadDump('app-1');
+            row.metadata = {
+              ...row.metadata,
+              rebuild: { phase: 'reconciled' },
+            };
+            return said;
+          };
+          const choice = () =>
+            row.metadata['flui.rebuild.data'] as Record<string, unknown>;
+          there(dumps, volume);
+          await next();
+          return { there, next, run, choice };
+        };
+
+        it('is still to be loaded after a rebuild that ended without it', async () => {
+          const { there, next, run, choice } = await begin([full]);
+          there([gone(full)]);
+          await expect(run()).rejects.toThrow(/ref-2026-12-01, taken/);
+          expect(await run()).toMatch(/running empty.*ref-2026-12-01/);
+          expect(choice()).toMatchObject({ kept: 'of-2026-12-01' });
+          expect(isAwaited({ 'flui.rebuild.data': choice() }, full.id)).toBe(
+            true,
+          );
+          there([empty, full]);
+          expect(await next()).toMatch(/because it holds no documents/);
+          expect(choice()).toMatchObject({ artifactId: 'of-2026-12-01' });
+        });
+
+        it('gives way to a volume once it could not be loaded, also in later rebuilds', async () => {
+          const volume = copyOf(EARLIER, PAUSED);
+          const newest = dumpAt('2026-12-03', 9);
+          const { next, run, choice } = await begin([newest], volume);
+          damaged();
+          await expect(run()).rejects.toThrow(/tried once more/);
+          damaged();
+          expect(await run()).toMatch(/can be loaded, .*running empty/);
+          for (let times = 0; times < 2; times++) {
+            expect(await next()).toMatch(
+              /ref-2026-12-03, taken .* is not used, because it could not be loaded when it was tried/,
+            );
+            expect(choice()).toMatchObject({ from: 'volume' });
+            await run();
+          }
+        });
+
+        it('is tried again when there is nothing else', async () => {
+          const { next, run, choice } = await begin([full]);
+          damaged();
+          await expect(run()).rejects.toThrow(/tried once more/);
+          expect(await run()).toMatch(/loaded the dump ref-2026-12-01/);
+          expect(choice()).toMatchObject({ loaded: true });
+
+          const other = await begin([full]);
+          damaged();
+          await expect(other.run()).rejects.toThrow();
+          damaged();
+          await other.run();
+          expect(await other.next()).toMatch(
+            /ref-2026-12-01, .*is tried again because nothing better can be read/,
+          );
+          expect(await other.run()).toMatch(/loaded the dump ref-2026-12-01/);
+          expect(await next()).toMatch(/is tried again/);
+        });
+
+        it('is tried again rather than one without documents, which is not the end', async () => {
+          const { there, next, run, choice } = await begin([full]);
+          damaged();
+          await expect(run()).rejects.toThrow(/tried once more/);
+          there([empty, full]);
+          damaged();
+          expect(await run()).toMatch(
+            /loaded the dump ref-2099-01-01.*It holds no documents.*ref-2026-12-01/,
+          );
+          expect(choice()).toMatchObject({ kept: 'of-2026-12-01' });
+          expect(choice().loaded).toBeUndefined();
+          expect(await next()).toMatch(/ref-2026-12-01.*is tried again/);
+        });
+
+        it.each<[string, unknown[], string]>([
+          ['an older one', [old], '2026-11-30'],
+          ['nothing else but an empty one', [], '2099-01-01'],
+        ])(
+          'is named by the next rebuild, with %s',
+          async (_what, more, used) => {
+            const { there, next, run, choice } = await begin([full, ...more]);
+            load.mockRejectedValueOnce(new Error('no answer'));
+            await expect(run()).rejects.toThrow(/no answer/);
+            there([empty, gone(full), ...more]);
+            const said = await next();
+            expect(choice()).toMatchObject({ artifactId: `of-${used}` });
+            expect(said).toMatch(
+              /ref-2026-12-01, taken 2026-12-01 03:00 UTC, is not used, because it cannot be read: it is no longer in its storage/,
+            );
+          },
+        );
+
+        it('fails once rather than end with one that holds no documents', async () => {
+          const { there, run, choice } = await begin([full]);
+          load.mockRejectedValueOnce(new Error('no answer'));
+          await expect(run()).rejects.toThrow(/no answer/);
+          there([empty, gone(full)]);
+          await expect(run()).rejects.toThrow(
+            /no other dump with documents.*ref-2026-12-01, taken .*no longer in its storage.*ref-2099-01-01.* which holds no documents\. Run the rebuild again/,
+          );
+          expect(await run()).toMatch(/loaded the dump ref-2099-01-01/);
+          expect(choice()).toMatchObject({ kept: 'of-2026-12-01' });
+          expect(choice().loaded).toBeUndefined();
+        });
+
+        it('is named first, and three at most', async () => {
+          const { there, next, run } = await begin([full, old]);
+          const lost = [5, 4, 3, 2].map((d) =>
+            gone(dumpAt(`2099-01-0${d}`, 9)),
+          );
+          there([...lost, gone(full), old]);
+          expect(await run()).toMatch(
+            /chosen first could not be used: the dump ref-2026-12-01,.*ref-2099-01-05.*ref-2099-01-04.*2 other dumps are not used/,
+          );
+          there([...lost, gone(full), old]);
+          expect(await next()).not.toMatch(/ref-2099-01-02/);
+        });
+
+        it('says that the one it uses holds no documents, whatever came before', async () => {
+          const { service, row } = rebuild({ dump: empty });
+          expect(JSON.stringify(await service.preview(row as never))).toMatch(
+            /ref-2099-01-01.* holds no documents/,
+          );
+        });
+
+        it('says what Flui cannot tell when it goes back to an old dump', async () => {
+          const { there, next } = await begin([], copyOf(EARLIER, PAUSED));
+          there([old], copyOf('2099-01-01T03:00:00Z', PAUSED));
+          expect(await next()).toMatch(
+            /copy of its volume.* what is in it is not known: Flui cannot tell whether the earlier rebuild ended/,
+          );
+        });
+      });
+
+      it('names the other one when the dump it chose does not load', async () => {
+        const { service, row } = rebuild({
+          dump: dumpOf(LATER, NAMED),
+          volume: copyOf(EARLIER, PAUSED),
+        });
+        await service.restoreInto(row as never, {} as never);
+        load.mockRejectedValueOnce(new Error('It is no longer in its storage'));
+        await expect(service.loadDump('app-1')).rejects.toThrow(
+          /no longer in its storage\. What else can be read: the copy of its volume.*2026-12-01/,
+        );
+      });
+
+      it('keeps what it chose where nobody else can write', async () => {
+        const { service, row } = rebuild({ dump: dumpOf(LATER, NAMED) });
+        await service.restoreInto(row as never, {} as never);
+        expect(keepPlatformMetadata(row.metadata, { mine: 1 })).toEqual({
+          mine: 1,
+          'flui.rebuild.data': {
+            from: 'dump',
+            artifactId: 'art-dump',
+            at: expect.any(String),
+          },
+        });
+      });
+
+      it('fills its data first, whatever other volume has a copy elsewhere', async () => {
+        const row = installed({
+          volumes: [
+            { name: 'files', mountPath: '/files' },
+            { name: 'data', mountPath: '/var/lib/postgresql/data' },
+          ],
+        });
+        const { service, repo } = rebuild({
+          dump: dumpOf(EARLIER, NAMED),
+          row,
+          volume: copyOf(LATER, PAUSED),
+          others: {
+            'linkding-7a6d82-h7ppt8-files': copyOf(LATER, STOPPED, {
+              locations: [
+                {
+                  role: 'primary',
+                  destinationId: 'dest-2',
+                  objectKeyPrefix: 'elsewhere',
+                },
+              ],
+            }),
+          },
+        });
+        expect(repo).toBeDefined();
+        const said = await service.restoreInto(row as never, {} as never);
+        expect(said.find(({ what }) => what === 'data')?.kind).toBe('volume');
+        expect(await service.loadDump('app-1')).toMatch(/came back from/);
+      });
+
+      it('needs no policy to come back', async () => {
+        const { service, row } = rebuild({
+          dbPolicy: null,
+          dump: dumpOf(LATER, NAMED),
+        });
+        const [database] = await service.restoreInto(row as never, {} as never);
+        expect(database.kind).toBe('database');
+        expect(await service.loadDump('app-1')).toMatch(/loaded the dump/);
+      });
+
+      it.each<[string, unknown]>([
+        ['none', null],
+        [
+          'one taken while it wrote',
+          copyOf(LATER, {
+            dataDirectoryDetected: 'postgres',
+            quiesce: 'none',
+            writersAtStart: 1,
+          }),
+        ],
+      ])(
+        'is refused with the reason, and its dump not tried, with no names and no copy that serves (%s)',
+        async (_what, volume) => {
+          const { service, row } = rebuild({
+            dump: dumpOf(EARLIER, NAMELESS),
+            volume,
+          });
+          const [database, data] = await service.restoreInto(
+            row as never,
+            {} as never,
+          );
+          expect(database).toMatchObject({
+            kind: 'empty',
+            what: 'database',
+            why: expect.stringContaining('names of its collections'),
+          });
+          expect(data.kind).toBe('empty');
+          await expect(service.loadDump('app-1')).rejects.toThrow(
+            /FerretDB does not hold the names of its collections, .* running empty/,
+          );
+          expect(load).not.toHaveBeenCalled();
+        },
+      );
+
+      it('leaves a sign of the load, and does not load again after a crash', async () => {
+        const first = rebuild({ dump: dumpOf(LATER, NAMED) });
+        await first.service.loadDump('app-1');
+        expect(load).toHaveBeenCalledWith(
+          'app-1',
+          expect.objectContaining({ leaveSign: true }),
+        );
+        load.mockClear();
+        const loadedAlready = jest.fn(async () => ({ tables: 2 }));
+        const second = rebuild({
+          dump: dumpOf(LATER, NAMED),
+          engine: { loadedAlready },
+        });
+        expect(await second.service.loadDump('app-1')).toMatch(
+          /loaded the dump/,
+        );
+        expect(loadedAlready).toHaveBeenCalledWith(
+          'app-1',
+          dumpArtifact.engineRef,
+        );
+        expect(load).not.toHaveBeenCalled();
+      });
     });
 
     it('says the database is running without it when the load fails', async () => {

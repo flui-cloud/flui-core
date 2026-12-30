@@ -8,7 +8,12 @@ import {
   loadFetches,
   loadScript,
 } from '../../backups/services/logical-load.util';
-import { CopyJob, copyEnv, copyFiles } from '../data/real/copy-scripts.core';
+import {
+  CopyJob,
+  copyEnv,
+  copyFiles,
+  lookScript,
+} from '../data/real/copy-scripts.core';
 import {
   dumpEnv,
   dumpFetches,
@@ -20,6 +25,7 @@ import { DESCRIBED_BEFORE } from './described-before';
 import { Server, inside } from './postgres-servers';
 
 const POSTGRES = familyOf('postgres');
+const MARIADB = familyOf('mariadb');
 const HERE = '127.0.0.1';
 
 /** Keeps what it is given in a folder of the container. */
@@ -59,7 +65,15 @@ export interface Copying {
   job: CopyJob;
   /** How its script is started, when it is not simply run to its end. */
   started?: string;
+  /** Of a MariaDB, whose original may keep the password of root to itself. */
+  mariadb?: { root: boolean };
 }
+
+const familyIn = ({ mariadb }: Pick<Copying, 'mariadb'>) =>
+  mariadb ? MARIADB : POSTGRES;
+const runsAs = ({ mariadb }: Pick<Copying, 'mariadb'>) => ({
+  as: mariadb ? 'mysql' : 'postgres',
+});
 
 const RUN = 'sh /flui/main';
 /** Waits, for a minute at most, until somebody asks that of it. */
@@ -90,18 +104,32 @@ const sooner = (files: StepFiles): StepFiles =>
     ]),
   );
 
-const signsIn = ({ from, declared }: Copying) => ({
+const signsIn = ({
+  from,
+  declared,
+  mariadb,
+}: Copying): Record<string, string> => ({
   FLUI_DB_HOST: HERE,
   FLUI_DB_PORT: `${from.port}`,
-  POSTGRES_USER: from.user,
-  POSTGRES_DB: declared,
-  POSTGRES_PASSWORD: 'pw',
+  ...(mariadb
+    ? {
+        MARIADB_USER: from.user,
+        MARIADB_PASSWORD: 'pw',
+        MARIADB_DATABASE: declared,
+        ...(mariadb.root ? { MARIADB_ROOT_PASSWORD: 'pw' } : {}),
+      }
+    : {
+        POSTGRES_USER: from.user,
+        POSTGRES_DB: declared,
+        POSTGRES_PASSWORD: 'pw',
+      }),
 });
 
 function live(asked: Copying) {
   const { from, job } = asked;
-  put(from.container, '/flui', copyFiles(POSTGRES, job));
+  put(from.container, '/flui', copyFiles(familyIn(asked), job));
   return inside(from.container, ['sh', '-c', asked.started ?? RUN], {
+    ...runsAs(asked),
     env: {
       ...copyEnv(job, { host: HERE, port: from.port }),
       ...signsIn(asked),
@@ -114,28 +142,31 @@ function ordinaryDump(asked: Copying): string {
   put(container, '/flui', { rclone: RCLONE });
   put(container, '/store', {});
   return must(
-    inside(container, ['bash', '-c', dumpScript(POSTGRES)], {
+    inside(container, ['bash', '-c', dumpScript(familyIn(asked))], {
+      ...runsAs(asked),
       env: { ...signsIn(asked), ...REMOTES },
     }),
   );
 }
 
-function lastDump({ from, declared }: Copying): string {
+function lastDump(asked: Copying): string {
+  const { from, declared, mariadb } = asked;
   const { container } = from;
   put(container, '/store', {});
   put(container, '/scratch', {});
   put(container, '/flui', {
     rclone: RCLONE,
     password: 'pw',
-    dump: lastBackup.dumpScript(POSTGRES),
+    dump: lastBackup.dumpScript(familyIn(asked)),
     store: lastBackup.storeScript(),
   });
   const said = must(
     inside(container, ['bash', '/flui/dump'], {
+      ...runsAs(asked),
       env: {
         FLUI_DB_HOST: HERE,
         FLUI_DB_PORT: `${from.port}`,
-        FLUI_DB_USER: from.user,
+        FLUI_DB_USER: mariadb?.root ? 'root' : from.user,
         FLUI_DB_NAME: declared,
         FLUI_MOST_BYTES: '1000000000',
       },
@@ -143,6 +174,7 @@ function lastDump({ from, declared }: Copying): string {
   );
   must(
     inside(container, ['sh', '-c', 'PATH="/flui:$PATH" exec sh /flui/store'], {
+      ...runsAs(asked),
       env: { ...REMOTES, FLUI_MOST_BYTES: '1000000000' },
     }),
   );
@@ -150,13 +182,18 @@ function lastDump({ from, declared }: Copying): string {
 }
 
 /** What is stored goes to the other container as it is; the names of what there is. */
-function carried({ from, to }: Pick<Copying, 'from' | 'to'>): string[] {
+function carried(asked: Pick<Copying, 'from' | 'to' | 'mariadb'>): string[] {
+  const { from, to } = asked;
   const stored = must(
-    inside(from.container, [
-      'sh',
-      '-ec',
-      'cd /store; for f in *; do echo "$f $(base64 < "$f" | tr -d "\\n")"; done',
-    ]),
+    inside(
+      from.container,
+      [
+        'sh',
+        '-ec',
+        'cd /store; for f in *; do echo "$f $(base64 < "$f" | tr -d "\\n")"; done',
+      ],
+      runsAs(asked),
+    ),
   )
     .split('\n')
     .map((line) => line.split(' '));
@@ -164,6 +201,7 @@ function carried({ from, to }: Pick<Copying, 'from' | 'to'>): string[] {
   for (const [name, bytes] of stored) {
     must(
       inside(to.container, ['sh', '-c', `base64 -d > /store/${name}`], {
+        ...runsAs(asked),
         input: bytes,
       }),
     );
@@ -174,9 +212,12 @@ function carried({ from, to }: Pick<Copying, 'from' | 'to'>): string[] {
 const bothSides = ({ started = RUN }: Pick<Copying, 'started'>) =>
   `PATH="/flui:$PATH" sh /flui/fetch > /dev/null 2>&1 & F=$!; ${started}; L=$?; [ $L = 0 ] || kill $F 2> /dev/null; wait $F && exit $L`;
 
-function loaded(asked: Copying, held: DumpContents) {
+function loaded(
+  asked: Copying,
+  held: DumpContents,
+  stored: string[] = carried(asked),
+) {
   const { from, to, declared, job } = asked;
-  const stored = carried(asked);
   const facts = {
     user: from.user,
     declared,
@@ -189,14 +230,15 @@ function loaded(asked: Copying, held: DumpContents) {
     to.container,
     '/flui',
     sooner({
-      ...dumpFiles(POSTGRES, job, facts),
+      ...dumpFiles(familyIn(asked), job, facts),
       rclone: RCLONE,
-      fetch: fetchScript(dumpFetches(POSTGRES, facts)),
+      fetch: fetchScript(dumpFetches(familyIn(asked), facts)),
     }),
   );
   put(to.container, '/pipe', {});
   put(to.container, '/ended', {});
   return inside(to.container, ['bash', '-c', bothSides(asked)], {
+    ...runsAs(asked),
     env: { ...dumpEnv(job, facts), ...REMOTES },
   });
 }
@@ -235,19 +277,21 @@ export function restored(
   const dumped = (before ? describedBefore : ordinaryDump)(all);
   const hasDescription = carried(all).includes('roles');
   const { container, port, user } = asked.to;
+  const family = familyIn(asked);
   put(
     container,
     '/flui',
     sooner({
       rclone: RCLONE,
-      fetch: fetchScript(loadFetches(POSTGRES, hasDescription)),
+      fetch: fetchScript(loadFetches(family, hasDescription)),
       main: `exec bash /flui/load`,
-      load: loadScript(POSTGRES, hasDescription),
+      load: loadScript(family, hasDescription),
     }),
   );
   put(container, '/pipe', {});
   put(container, '/ended', {});
   const ran = inside(container, ['bash', '-c', bothSides(asked)], {
+    ...runsAs(asked),
     env: {
       ...signsIn({ ...all, from: asked.to }),
       FLUI_DB_PORT: `${port}`,
@@ -261,6 +305,28 @@ export function restored(
 /** `from a backup`, of one of those. */
 export const fromBefore = (asked: Copying) =>
   loaded(asked, dumpContentsFrom(describedBefore(asked)));
+
+/** `from a backup`, of one that does not say who its things run as. */
+export const fromUntold = (asked: Copying) => {
+  const said = dumpContentsFrom(ordinaryDump(asked));
+  return loaded(
+    asked,
+    said,
+    carried(asked).filter((name) => name !== 'roles'),
+  );
+};
+
+/** What the original answers before anything of it is copied. */
+export const lookedAt = (asked: Copying) =>
+  inside(
+    asked.from.container,
+    [
+      'bash',
+      '-c',
+      lookScript(familyIn(asked)).replaceAll('3306', `${asked.from.port}`),
+    ],
+    { ...runsAs(asked), env: signsIn(asked) },
+  );
 
 /** One of the steps a stack asks for on the copy, as its job runs it. */
 export function step(at: Server, files: StepFiles) {

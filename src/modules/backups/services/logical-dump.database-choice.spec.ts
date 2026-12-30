@@ -44,6 +44,7 @@ case " $* " in
     case "$asks" in *"->>'name';"*) printf '%s' "$sql" | sed -nE 's/.*"name": "([^"]*)".*/\1/p' ;; esac
     exit ;;
   *" SHOW is_superuser "*) [ ! -e "$STAND/another" ] || { : > "$STAND/asked"; sleep 0.5; exit 2; }; echo on; exit ;;
+  *"extname = 'documentdb'"*) [ ! -e "$STAND/unheard" ] || exit 2; [ ! -e "$STAND/documents" ] || echo 1; exit ;;
   *"pg_postmaster_start_time"*) cat "$STAND/started" 2> /dev/null || echo now; exit ;;
   *) printf '%s\n' "$sql" | sed -n 's/^\\!//p' | sh ;;
 esac
@@ -101,6 +102,8 @@ esac
 const MARIADB = String.raw`#!/usr/bin/env bash
 [ ! -e "$STAND/refuses" ] || exit 1
 case "$*" in
+  *"FROM mysql.user"*) cat "$STAND/accounts"; exit ;;
+  *GROUP_CONCAT*) echo "\"$(grep -o "x'[0-9A-F]*' AS u" <<< "$*" | tr -d "x'" | sed 's/ AS u//' | xxd -r -p)\""; exit ;;
   *" -e "*) ;;
   *--binary-mode*) cat >> "$STAND/loaded"
     [ ! -e "$STAND/breaks" ] || { printf "INSERT 'anna@acme.com'\nERROR 1146 (42S02) at line 1: no table\n" >&2; exit 1; }
@@ -186,6 +189,21 @@ describe('which database of a Postgres server a dump holds', () => {
     run(dumpScript(DumpFamily.POSTGRES), {
       FLUI_REMOTE_DATABASE: 'flui:b/database.sql',
     });
+
+  it('is refused with the DocumentDB extension, whatever its image is called', () => {
+    databases({ postgres: 31 });
+    writeFileSync(join(stand, 'documents'), '');
+    const { status, stderr } = dump();
+    expect(status).not.toBe(0);
+    expect(stderr).toMatch(
+      /has the DocumentDB extension.*names of its coll.*Back up its volume instead/,
+    );
+    expect(read('pg_dump')).toBe('');
+    rmSync(join(stand, 'documents'));
+    writeFileSync(join(stand, 'unheard'), '');
+    expect(dump().status).toBe(0);
+    expect(read('dump.pgdump')).toBe('dump');
+  });
 
   describe('of a server that refuses a new pod at first', () => {
     const MARIADB_ENV = {
@@ -706,11 +724,82 @@ describe('which database of a Postgres server a dump holds', () => {
     expect(uncounted.stdout).not.toContain('FLUI_DUMP_TABLES');
   });
 
+  describe('of a MariaDB whose things run as somebody', () => {
+    const who = (name: string) =>
+      `${Buffer.from(name).toString('hex').toUpperCase()}|25`;
+    const loaded = (env: Record<string, string> = {}) => {
+      const { status, stdout } = load(DumpFamily.MARIADB, {
+        MARIADB_ROOT_PASSWORD: 'pw',
+        MARIADB_DATABASE: 'shop',
+        FLUI_REMOTE: 'flui:b/dump.sql.gz',
+        FLUI_REMOTE_DATABASE: 'flui:b/database.sql',
+        ...env,
+      });
+      expect(status).toBe(0);
+      expect(stdout).toContain('FLUI_LOAD_DONE');
+      return notLoaded(stdout);
+    };
+    beforeEach(() => {
+      writeFileSync(
+        join(stand, 'dump.sql.gz'),
+        gzipSync('SELECT 1\n-- Dump completed\n'),
+      );
+      writeFileSync(
+        join(stand, 'database.sql'),
+        `is|${who('jobs')}\nis|${who('shop')}\ngone|${who('old')}\ndb|${who('jobs')}|SELECT\n`,
+      );
+      writeFileSync(
+        join(stand, 'accounts'),
+        `${who('root')}\n${who('shop')}\n`,
+      );
+    });
+
+    it('says who of them is not on the server it went into', () => {
+      expect(loaded()).toBe(
+        'The views, triggers, procedures and events that run as these accounts do not work until the accounts are on the server: "jobs".',
+      );
+      expect(read('loaded')).not.toMatch(/CREATE|GRANT/);
+    });
+
+    it('says nothing when they all are', () => {
+      writeFileSync(
+        join(stand, 'accounts'),
+        `${who('jobs')}\n${who('shop')}\n`,
+      );
+      expect(loaded()).toBeNull();
+    });
+
+    it.each([
+      [
+        'the storage stops there',
+        () => writeFileSync(join(stand, 'silent-at'), '3'),
+      ],
+      ['the file is gone', () => rmSync(join(stand, 'database.sql'))],
+      [
+        'the server does not say who it has',
+        () => rmSync(join(stand, 'accounts')),
+      ],
+    ])('is as well loaded when %s', (_, breaks) => {
+      breaks();
+      expect(loaded()).toBeNull();
+    });
+
+    it('says nothing when only root could tell', () => {
+      expect(
+        loaded({
+          MARIADB_ROOT_PASSWORD: '',
+          MARIADB_USER: 'shop',
+          MARIADB_PASSWORD: 'pw',
+        }),
+      ).toBeNull();
+    });
+  });
+
   it('never writes a double dollar, which the cluster would fold into one', () => {
     for (const script of [
       dumpScript(DumpFamily.POSTGRES),
       loadScript(DumpFamily.POSTGRES, true),
-      loadScript(DumpFamily.MARIADB),
+      loadScript(DumpFamily.MARIADB, true),
       fetchScript(loadFetches(DumpFamily.POSTGRES, true)),
     ]) {
       expect(script).not.toContain('$$');

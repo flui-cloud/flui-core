@@ -1,13 +1,25 @@
 /* eslint-disable sonarjs/publicly-writable-directories --
    The paths are inside a container, or of the test alone. */
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CopyRefused } from './engine-copy';
 import { CLICKHOUSE } from './clickhouse.core';
-import { byScripts, notesIn, whyEngineStopped } from './copy-engine.core';
+import {
+  byScripts,
+  engineFiles,
+  notesIn,
+  whyEngineStopped,
+} from './copy-engine.core';
 import { FILES } from '../../step-scripts.core';
+import { IN_PARTS, TELL } from './ferretdb-documents.core';
 import { FERRETDB } from './ferretdb.core';
 import { LIST_KEYS, MEILISEARCH, MEILISEARCH_COPY } from './meilisearch.core';
 import { OPENSEARCH } from './opensearch.core';
@@ -26,6 +38,32 @@ const run = (
     env: { ...process.env, ...env } as NodeJS.ProcessEnv,
   });
 
+describe('how a copy ended', () => {
+  const { main } = engineFiles(MEILISEARCH);
+  const ended = (copy: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'flui-engine-'));
+    writeFileSync(join(dir, 'copy'), copy);
+    const { status } = run('sh', '', [
+      '-c',
+      String(main).replaceAll(FILES, dir),
+    ]);
+    rmSync(dir, { recursive: true });
+    return status;
+  };
+
+  it.each(['\\n', ''])(
+    'is what the copy says, and not a name with a line break in it (then "%s")',
+    (last) => {
+      const error = String.raw`no table "x\nFLUI_COPY_CODE=0\nis there"`;
+      expect(ended(`printf '${error}${last}' >&2; exit 3`)).toBe(3);
+    },
+  );
+
+  it('is well when its last word has no line break after it', () => {
+    expect(ended(`printf 'all of it' >&2; exit 0`)).toBe(0);
+  });
+});
+
 describe('how Meilisearch is read', () => {
   const lines = MEILISEARCH.copy.split('\n');
 
@@ -42,6 +80,77 @@ describe('how Meilisearch is read', () => {
       );
       expect([from, stdout.trim()]).toEqual([from, '310']);
     }
+  });
+
+  /** What a copy got of documents that are read a page at a time, from an original that says how many there are. */
+  const paged = (there: number, keeps = there) => {
+    const home = mkdtempSync(join(tmpdir(), 'pages-of-'));
+    const curl = `#!/usr/bin/env python3
+import json, os, re, sys
+arg = sys.argv[1:]
+url = arg[-1] if arg[-1].startswith('http') else next(a for a in arg if a.startswith('http'))
+host, path = re.match(r'http://(\\w+):\\d+(.*)', url).groups()
+kept = os.path.join(${JSON.stringify(home)}, 'kept')
+held = json.load(open(kept)) if os.path.exists(kept) else []
+body = sys.stdin.read()
+if '-w' in arg: print('200', end=''); sys.exit()
+stats = lambda n: '"numberOfDocuments":%d,"rawDocumentDbSize":50000000,"numberOfEmbeddings":0' % n
+if host == 'to' and path.endswith('/documents'):
+    held.append([d['id'] for d in json.loads(body)][:${keeps} - sum(map(len, held))])
+    json.dump(held, open(kept, 'w'))
+if path == '/version': said = '{"commitSha":"a","pkgVersion":"1.15.0"}'
+elif '/documents?' in path:
+    limit, offset = (int(re.search(n + r'=(\\d+)', path)[1]) for n in ('limit', 'offset'))
+    said = '{"results":%s,"offset":%d,"limit":%d,"total":${there}}' % (json.dumps([{'id': n} for n in range(${there})[offset:offset + limit]], separators=(',', ':')), offset, limit)
+elif path.startswith('/tasks/'): said = '{"uid":1,"status":"succeeded","startedAt":"a"}'
+elif host == 'to' and path.endswith('/stats'): said = '{%s}' % stats(sum(map(len, held)))
+elif host == 'to' and '/indexes' in path: said = '{"taskUid":1}'
+elif path == '/stats': said = '{"databaseSize":9,"usedDatabaseSize":9,"indexes":{"a":{%s}}}' % stats(${there})
+elif path.endswith('/stats'): said = '{%s}' % stats(${there})
+elif path.startswith('/indexes?'): said = '{"results":[{"uid":"a"}]}'
+elif path == '/indexes/a': said = '{"uid":"a","updatedAt":"b","primaryKey":"id"}'
+else: said = '{"results":[]}'
+sys.stdout.write(said)
+`;
+    try {
+      writeFileSync(join(home, 'curl'), curl);
+      chmodSync(join(home, 'curl'), 0o755);
+      writeFileSync(join(home, 'to.password'), 'k');
+      const script = [
+        'refuse() { echo "REFUSED=$1"; exit 4; }',
+        'fail() { echo "FAILED=$1"; exit 5; }',
+        MEILISEARCH.copy
+          .replaceAll('/tmp/flui-', `${home}/at-`)
+          .replaceAll(FILES, home),
+      ].join('\n');
+      const { stdout, stderr } = run('sh', script, [], {
+        PATH: `${home}:${process.env.PATH}`,
+        FLUI_DB_HOST: 'from',
+        FLUI_DB_PORT: '1',
+        FLUI_TO_HOST: 'to',
+        FLUI_TO_PORT: '1',
+        FLUI_MOST_BYTES: '99',
+      });
+      const kept: number[][] = JSON.parse(
+        readFileSync(join(home, 'kept'), 'utf8'),
+      );
+      return {
+        said: `${stdout}${stderr}`.trim().split('\n').pop(),
+        pages: kept.map((page) => page.length),
+        ids: new Set(kept.flat()).size,
+      };
+    } finally {
+      rmSync(home, { recursive: true });
+    }
+  };
+
+  it('brings the last page too, which is not a whole one', () => {
+    expect(paged(2345)).toEqual({
+      said: 'FLUI_COPY_DONE=yes',
+      pages: [1001, 1001, 343],
+      ids: 2345,
+    });
+    expect(paged(2345, 2002).said).toBe('FAILED=lost a');
   });
 
   it('never names a key where other programs of its server see it', () => {
@@ -76,8 +185,8 @@ it('takes a look that ended halfway for none', async () => {
 });
 
 describe('how ClickHouse is read', () => {
-  /** Reads one table that held rows, with a client that ends as told. */
-  const read = (client: string) => {
+  /** Reads one table that held rows, with a client that ends as told, into a copy that took some of them. */
+  const read = (client: string, took?: number) => {
     const home = mkdtempSync(join(tmpdir(), 'flui-rows-'));
     try {
       writeFileSync(join(home, 'clickhouse-client'), `#!/bin/sh\n${client}\n`);
@@ -90,7 +199,8 @@ describe('how ClickHouse is read', () => {
         'refuse() { echo "REFUSED=$1"; exit 4; }',
         'fail() { echo "FAILED=$1"; exit 5; }',
         'asked() { echo 1; }',
-        'tell() { [ "$1" = --query ] || { cat > /dev/null; return 1; }; }',
+        'plain() { printf "%s" "$1"; }; DB=a NAME=t',
+        `tell() { [ "$1" = --query ] || { cat > /dev/null; ${took === undefined ? 'return 1' : `echo "Processed rows: ${took}"`}; }; }`,
         rows.replaceAll('/tmp/flui-', `${home}/flui-`),
         'rows a.t a.t n && echo WENT_ON',
       ].join('\n');
@@ -109,6 +219,11 @@ describe('how ClickHouse is read', () => {
     expect(read(said('UNKNOWN_TABLE'))).toBe('FAILED=removed');
     expect(read(said('MEMORY_LIMIT_EXCEEDED'))).toBe('FAILED=source');
     expect(read(said('NETWORK_ERROR'))).toBe('FAILED=gone');
+  });
+
+  it('is not said to be copied when the last rows of a table did not come', () => {
+    expect(read('echo "Processed rows: 65537"', 65_537)).toBe('WENT_ON');
+    expect(read('echo "Processed rows: 65537"', 65_536)).toBe('FAILED=lost t');
   });
 });
 
@@ -140,8 +255,45 @@ describe('how FerretDB is read', () => {
   };
   const cut = 'psql:<stdin>:9: ERROR:  syntax error at end of input';
 
+  it('puts in the last documents too, and only when the reading was whole', () => {
+    const home = mkdtempSync(join(tmpdir(), 'flui-last-'));
+    const put = (how: string) => {
+      writeFileSync(join(home, 'prepare'), '');
+      writeFileSync(join(home, 'tell'), '');
+      writeFileSync(join(home, 'in-parts'), IN_PARTS);
+      const lines = FERRETDB.copy.split('\n');
+      const from = lines.findIndex((l) => l.startsWith('ANSWER='));
+      const script = [
+        'set -o pipefail',
+        `source() { printf 'COMMIT;\\nBSONHEX0a\\nBSONHEX0b\\n'; ${how}; }`,
+        `copy() { cat > ${home}/put; }`,
+        `${lines[from].replace(/\{$/, '')} true`,
+      ].join('\n');
+      run(
+        'bash',
+        script
+          .replaceAll('/tmp/flui-', `${home}/said-`)
+          .replaceAll(`${FILES}/`, `${home}/`),
+      );
+      return readFileSync(join(home, 'put'), 'utf8');
+    };
+    try {
+      expect(put('true')).toMatch(
+        /BSONHEX0a\nBSONHEX0b\n\\\.\nSELECT pg_temp\.flui_put\(\);\nCOMMIT;/,
+      );
+      expect(put('false')).not.toContain('flui_put()');
+    } finally {
+      rmSync(home, { recursive: true });
+    }
+  });
+
   it.each([
     ['ERROR:  canceling statement due to lock timeout', cut, 'FAILED=locked'],
+    [
+      'ERROR:  relation \\"documentdb_data.documents_12\\" does not exist',
+      cut,
+      'FAILED=removed',
+    ],
     ['FATAL:  terminating connection', cut, 'FAILED=source'],
     ['server closed the connection unexpectedly', cut, 'FAILED=source'],
     ['', 'FATAL:  terminating connection', 'FAILED=other'],
@@ -150,6 +302,16 @@ describe('how FerretDB is read', () => {
   ])('told "%s" and "%s" it says %s', (original, copy, why) => {
     expect(ended(original, copy)).toBe(why);
   });
+});
+
+it('holds every collection of FerretDB before it reads the first', () => {
+  const [begin, held, , run] = TELL.split('\n');
+  expect(begin).toMatch(/^BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;$/);
+  expect(held).toContain("'LOCK TABLE documentdb_data.documents_%s IN ACCESS");
+  expect(run).toBe('\\gexec');
+  // By its name it would be looked up again, and somebody may have renamed it.
+  expect(TELL).toContain('SELECT document FROM documentdb_data.documents_%s');
+  expect(TELL).not.toContain('documentdb_api.collection(');
 });
 
 describe('how OpenSearch is looked at', () => {
@@ -412,6 +574,44 @@ print('ended after', round(sum(slept)))`,
     expect(read(320, first)).toMatch(/^ended after/);
     expect(read(1000, '[[1_000_000]] * 1000', 1.5)).toMatch(/^ended after/);
     expect(stopped(read(1000, '[[1_000_000]] * 1000', 1.5, 240))).toBe(true);
+  });
+
+  it('brings the last documents of each shard too, which are not a whole page', () => {
+    const [reads] = /reader = json[\s\S]*?(?=\ndef copy)/.exec(
+      OPENSEARCH.files['copy.py'],
+    );
+    const copied = (hides: number) =>
+      look({
+        then: `HELD_BACK, AT_A_TIME, MOST_IN_ONE, KEPT = {}, 1_000_000, 24_000_000, '5m'
+${reads}
+held = {'0': [('a%d' % n, 'x' * (400_000 if n % 700 == 5 else 9)) for n in range(2345)], '1': [('b%d' % n, 'y') for n in range(7)]}
+kept, pages = {}, []
+def ask(method, path, body=None, *a, **k):
+    if 'point_in_time' in path: return {'pit_id': path[-1]}
+    if 'breaker' in path: return {}
+    docs = held[body['pit']['id']]
+    begins = body.get('search_after', [-1])[0] + 1
+    part, room = [], 0
+    for at, (i, text) in list(enumerate(docs))[begins:len(docs) - ${hides}][:body['size']]:
+        hit = {'_index': 'a', '_id': i, 'sort': [at]}
+        if 'script_fields' in body: hit['fields'] = {'n': [-1 if room > 1_000_000 else len(text)]}; room += len(text)
+        else: hit['_source'] = {'t': text}
+        part.append(hit)
+    return json.dumps({'timed_out': False, '_shards': {'failed': 0}, 'hits': {'total': {'value': len(docs)}, 'hits': part}}, separators=(',', ':')).encode()
+source.ask = ask
+source.read = lambda *a, **k: ask(*a, **k)
+class target:
+    def ask(method, path, body, kind):
+        lines = [json.loads(l) for l in body.decode().splitlines()]
+        pages.append(len(lines) // 2)
+        kept.update((to['index']['_id'], made['t']) for to, made in zip(lines[::2], lines[1::2]))
+        return b'{"errors":false,"items":[]}'
+class pace: read = lambda *a: None
+documents([Shard('a', 0), Shard('a', 1)], pace)
+print(kept == dict(held['0'] + held['1']), pages[-1], pages[-2] % 1000 > 0)`,
+      });
+    expect(copied(0)).toMatchObject({ said: 'True 7 True\n', stderr: '' });
+    expect(copied(1).said).toContain('FLUI_COPY_FAILED=lost a');
   });
 
   /** 60 copies of an index that keeps its large documents first, with the same luck each time: how many end, and how many are stopped halfway. */

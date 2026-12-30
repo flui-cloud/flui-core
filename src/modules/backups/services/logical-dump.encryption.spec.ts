@@ -1,7 +1,10 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
 
-import { PostgresDumpService } from './logical-dump.service';
+import {
+  MariadbDumpService,
+  PostgresDumpService,
+} from './logical-dump.service';
 import { DumpFamily, dumpScript } from './logical-dump.util';
 import { fetchScript, loadFetches } from './logical-load.util';
 import {
@@ -11,7 +14,7 @@ import {
 
 const PASSPHRASE = 'destination-passphrase-for-tests';
 
-function make(opts: { stored?: string[]; logs?: string } = {}) {
+function make(opts: { stored?: string[]; logs?: string; image?: string } = {}) {
   const service = Object.create(
     PostgresDumpService.prototype,
   ) as PostgresDumpService;
@@ -40,7 +43,11 @@ function make(opts: { stored?: string[]; logs?: string } = {}) {
             {
               status: { phase: 'Running', podIP: '10.0.0.1' },
               metadata: { name: 'pod-1' },
-              spec: { containers: [{ name: 'pg', image: 'postgres:16' }] },
+              spec: {
+                containers: [
+                  { name: 'pg', image: opts.image ?? 'postgres:16' },
+                ],
+              },
             },
           ]
         : [],
@@ -129,6 +136,53 @@ describe('logical dumps through rclone crypt', () => {
     });
   });
 
+  it('records how a backup of FerretDB is written, whatever becomes of its log', async () => {
+    const image = 'ghcr.io/flui-cloud/postgres-documentdb:17@sha256:abc';
+    const lost = make({ image, logs: '' });
+    await lost.service.baseBackup('app-1');
+    const facts = await lost.service.describeForArtifact('app-1');
+    expect(facts.format).toBe('documents');
+    expect(facts.contents).toBeUndefined();
+    const other = make({ logs: '' });
+    await other.service.baseBackup('app-1');
+    expect(await other.service.describeForArtifact('app-1')).not.toHaveProperty(
+      'format',
+    );
+  });
+
+  it('tells the load of FerretDB which backup it is, and no other', async () => {
+    const jobFor = async (image?: string) => {
+      const stored = ['pre/dumps/app-1/L1/dump.pgdump.bin'];
+      const { service, applied, dest } = make({ image, stored });
+      await service.loadIntoRestored('app-1', {
+        sourceAppId: 'app-1',
+        engineRef: 'L1',
+        destination: dest as never,
+      });
+      return JSON.stringify(jobOf(applied));
+    };
+    expect(
+      await jobFor('ghcr.io/flui-cloud/postgres-documentdb:17@sha256:abc'),
+    ).toContain('{"name":"FLUI_DUMP_REF","value":"L1"}');
+    expect(await jobFor()).not.toContain('FLUI_DUMP_REF');
+  });
+
+  it('writes down the documents of FerretDB, and nothing else of any other', async () => {
+    const written = async (image?: string) => {
+      const { service, applied } = make({ image });
+      await service.baseBackup('app-1');
+      return JSON.stringify(jobOf(applied));
+    };
+    const documents = await written(
+      'ghcr.io/flui-cloud/postgres-documentdb:17@sha256:abc',
+    );
+    expect(documents).toContain('flui: documents');
+    expect(documents).not.toContain('pg_dump');
+    const other = await written();
+    expect(other).toContain('pg_dump');
+    expect(other).not.toContain('flui: documents');
+  });
+
   it('loads an encrypted dump through flui_crypt', async () => {
     const { service, applied, dest } = make({
       stored: ['pre/dumps/app-src/L1/dump.pgdump.bin'],
@@ -206,6 +260,19 @@ describe('logical dumps through rclone crypt', () => {
     expect(service.artifactObjectKeys('app-1', 'L1')).toEqual([
       'dumps/app-1/L1/dump.pgdump.bin',
       'dumps/app-1/L1/dump.pgdump',
+      'dumps/app-1/L1/database.sql.bin',
+      'dumps/app-1/L1/database.sql',
+    ]);
+  });
+
+  it('names what is kept beside a dump of MariaDB too, so that it goes with it', () => {
+    const mariadb: MariadbDumpService = Object.assign(
+      Object.create(MariadbDumpService.prototype),
+      { family: DumpFamily.MARIADB },
+    );
+    expect(mariadb.artifactObjectKeys('app-1', 'L1')).toEqual([
+      'dumps/app-1/L1/dump.sql.gz.bin',
+      'dumps/app-1/L1/dump.sql.gz',
       'dumps/app-1/L1/database.sql.bin',
       'dumps/app-1/L1/database.sql',
     ]);

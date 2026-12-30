@@ -134,7 +134,12 @@ describe('a load one half of which died', () => {
   const ended = (exitCode: number, reason = 'Error') => ({
     terminated: { exitCode, reason },
   });
-  const load = async (fetch: object, dump: object, events: object[] = []) => {
+  const load = async (
+    fetch: object,
+    dump: object,
+    events: object[] = [],
+    image = 'postgres:16',
+  ) => {
     let now = 0;
     let looks = 0;
     jest.spyOn(Date, 'now').mockImplementation(() => (now += 60_000));
@@ -142,12 +147,16 @@ describe('a load one half of which died', () => {
       .spyOn(global, 'setTimeout')
       .mockImplementation(((f: () => void) => setImmediate(f)) as never);
     const made = make();
+    const database = {
+      ...POD,
+      spec: { containers: [{ name: 'pg', image }] },
+    };
     const pod = {
       ...POD,
       status: {
         ...POD.status,
         containerStatuses: [
-          { name: 'dump', image: 'postgres:16', state: dump },
+          { name: 'dump', image, state: dump },
           { name: 'fetch', state: fetch },
         ],
       },
@@ -162,7 +171,8 @@ describe('a load one half of which died', () => {
         kind: string,
         _ns: string,
         label: string,
-      ) => (kind !== 'Pod' ? [] : [label.startsWith('job-name=') ? pod : POD]),
+      ) =>
+        kind !== 'Pod' ? [] : [label.startsWith('job-name=') ? pod : database],
       getPodLogs: async () => '',
       listEventsFor: async () => events,
     });
@@ -194,6 +204,15 @@ describe('a load one half of which died', () => {
     expect(said).toMatch(why);
     expect(looks).toBeLessThan(4);
     expect(done).toContain('delete Job own');
+  });
+
+  it('says what becomes of what is written meanwhile, only of FerretDB', async () => {
+    const said = async (image: string) =>
+      (await load({ running: {} }, ended(143), [], image)).said;
+    const removed =
+      /restore it again\. What is written in this database before the next restore may be removed$/;
+    expect(await said('ghcr.io/x/postgres-documentdb:17')).toMatch(removed);
+    expect(await said('postgres:16')).not.toMatch(removed);
   });
 
   it.each([

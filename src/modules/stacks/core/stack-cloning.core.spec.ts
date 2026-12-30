@@ -20,4 +20,29 @@ describe('what a finished copy says of its original', () => {
       reachesOriginal: reaches,
     });
   });
+
+  it('and keeps what the copy said, once for each database, without what is history or said nothing', () => {
+    const run = (id: string, more: object) => ({
+      id,
+      component: 'db',
+      state: 'done',
+      closed: true,
+      ...more,
+    });
+    const made = cloning('c1');
+    made.data.runs = [
+      run('first', { kind: 'copy', log: 'Half of it.' }),
+      run('broken', { kind: 'copy', log: 'Nothing.', state: 'failed' }),
+      run('copy', { kind: 'copy', log: 'Set a password for "app".' }),
+      run('before', { kind: 'copy', component: 'cache', log: 'Old.' }),
+      run('quiet', { kind: 'copy', component: 'cache' }),
+      run('step', { kind: 'step', log: 'UPDATE 3' }),
+      run('refused', { kind: 'definitions', component: 'queue' }),
+      run('broker', { kind: 'definitions', component: 'queue', closed: false }),
+    ] as unknown as StackCloning['data']['runs'];
+    expect(copiedDataOf(made, 'c1').setUp.map((r) => r.id)).toEqual([
+      'copy',
+      'broker',
+    ]);
+  });
 });

@@ -456,6 +456,17 @@ describe('what a database dump holds', () => {
     expect(a.health.detail).toContain('its volume');
   });
 
+  it('says that the users of FerretDB could not be read', () => {
+    const a = activity(
+      dump({
+        contents: { database: 'postgres', tables: 2, isWithoutUsers: true },
+      }),
+    );
+    expect(a.runs[0].note).toMatch(
+      /users .* could not be read, so they are not/,
+    );
+  });
+
   it('names what is missing from an empty backup too', () => {
     const a = activity(
       dump({ contents: { database: 'app', tables: 0, leftOut: ['a'] } }),

@@ -71,7 +71,7 @@ export class CloneViewsService {
     };
   }
 
-  /** Of a finished copy, how its brokers were set up: what stayed behind is left to a person. */
+  /** Of a finished copy, how its brokers were set up and what came along with its data: what stayed behind is left to a person. */
   async setUpOf(
     user: AuthenticatedUser,
     stackId: string,

@@ -252,6 +252,24 @@ def ended():
       ).toEqual([{ open: ['v0'], good: ['v0', 'v1'] }, { OPEN: 'open:3' }]);
     });
 
+    it('brings the last messages too, wherever an answer of the original is cut', () => {
+      expect(
+        python(
+          KAFKA_SCRIPT + KEEP + SIDES,
+          `source = Source({'a': [2345, *[plain(n, *range(min(100, 2345 - n))) for n in range(0, 2345, 100)]]})
+target = Target(lambda topic, sent, rules: 0)
+def fetched(source, readings, wait):
+    source.reads += 1
+    if source.reads > 200:
+        raise SystemExit('for ever')
+    return {r.key: (b''.join(b for b in source.held['a'][1:] if struct.unpack_from('>q', b)[0] + 99 >= r.at)[:5000], []) for r in readings}
+tell = lambda said: None
+copy()
+print(json.dumps([target.made['a'] == ['v%d' % n for n in range(2345)], source.reads > 5]))`,
+        ),
+      ).toEqual([true, true]);
+    });
+
     it('goes on without a topic that gave some of them the time they arrived', () => {
       expect(
         copied(
@@ -601,6 +619,31 @@ print(json.dumps([[depth(streams, n) for n in streams], places(Target(), 'all', 
       [41, 44, 7],
     ]);
   });
+});
+
+it('sends on the last part of a NATS stream too, which is not a whole one', () => {
+  expect(
+    python(
+      NATS_SCRIPT,
+      `
+parts = [os.urandom(CHUNK) for _ in range(20)] + [os.urandom(345)]
+state = {'messages': 2345, 'last_seq': 2345, 'first_seq': 1}
+class Source:
+    box, sent, more = 'in', list(parts), []
+    def ask(self, api, body=None): return {'state': state}
+    def next(self): return 'in', 'on', b'', self.sent.pop(0) if self.sent else b''
+    def send(self, *a): self.more.append(a)
+class Target:
+    box, got, said = 'out', [], []
+    def ask(self, api, body=None): return {'deliver_subject': 'd', 'state': state}
+    def send(self, to, chunk, reply): self.got.append(chunk); self.said.append(b'' if chunk else b'{}')
+    def next(self): return 'out.r', '', b'', self.said.pop(0)
+time.sleep = lambda s: None
+target = Target()
+said = move(Source(), target, 'a', {}, 0, 10 ** 9)
+print(json.dumps([b''.join(target.got) == b''.join(parts), target.got[-1] == b'', said['BYTES'] == 20 * CHUNK + 345]))`,
+    ),
+  ).toEqual([true, true, true]);
 });
 
 describe('what of a NATS stream has to be there once it is put back', () => {

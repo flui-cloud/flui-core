@@ -37,6 +37,8 @@ export interface ArtifactEngineFacts {
    * and database, which exist in the recovered data, whatever the engine.
    */
   identities: { user: string; database: string };
+  /** How a dump is written, when it is not as its tool writes any other. */
+  format?: string;
   /** What a logical dump holds, as counted on the server when it was taken. */
   contents?: DumpContents;
   /** Engine position the base backup ends at, when the engine has one. */
@@ -121,6 +123,19 @@ export interface StoredChanges {
  */
 /** Nobody could see how the load ended: the data may be there. */
 export class LoadNotSeenError extends Error {}
+
+/** It is the backup that does not load, however often it is tried. */
+export class UnusableBackupError extends Error {}
+
+/** The database says that a backup was already loaded whole into it. */
+export class LoadedBeforeError extends Error {
+  constructor(
+    message: string,
+    readonly engineRef: string,
+  ) {
+    super(message);
+  }
+}
 
 /** What a database holds once a dump was loaded into it. */
 export interface LoadedDump {

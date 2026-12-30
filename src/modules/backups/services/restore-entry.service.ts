@@ -15,9 +15,14 @@ import {
 import {
   BackupSource,
   EntryPart,
+  FERRETDB_ENTRY,
+  NO_NAMES,
+  WHAT_DOES,
   databaseIn,
   entryOfImage,
   imageOf,
+  WITHOUT_FERRETDB,
+  holdsNoNames,
   isBehindFerretDb,
   namedByInstall,
   sameImageTag,
@@ -75,10 +80,8 @@ export class RestoreEntryService {
   ): Promise<RestoreEntry> {
     const summary = artifact.manifestSummary;
     const source = sourceOf(summary, sourceApp);
-    if (isBehindFerretDb(source.image)) {
-      throw new Error(
-        `Flui cannot restore the PostgreSQL behind FerretDB from a dump yet. Restore its volume instead. ${NOTHING_CREATED}`,
-      );
+    if (holdsNoNames(source.image, summary)) {
+      throw new Error(`${NO_NAMES}. ${WHAT_DOES}. ${NOTHING_CREATED}`);
     }
     const found = await this.find(source, engine, userId);
     const { part } = found;
@@ -90,7 +93,12 @@ export class RestoreEntryService {
       loadedAsDump,
     });
     const ownTag = part ? sameImageTag(part, source.image) : undefined;
-    const moved = part && this.hasMoved(artifact, imageOf(part), source.image);
+    // What is behind FerretDB comes back only into the version it was in.
+    const moved =
+      part &&
+      (isBehindFerretDb(source.image)
+        ? ownTag !== part.image.tag
+        : this.hasMoved(artifact, imageOf(part), source.image));
     const imageTag = moved && ownTag ? ownTag : undefined;
     const image = part && imageOf(imageTag ? withTag(part, imageTag) : part);
     const versions = versionsOn(image ?? undefined);
@@ -110,7 +118,10 @@ export class RestoreEntryService {
       sameNames:
         knowsNames || (!!found.component && (!given.length || !!sourceApp)),
       namedByInstall: given,
-      warning: olderServerNote(versions) ?? laterServerNote(versions),
+      warning:
+        olderServerNote(versions) ??
+        laterServerNote(versions) ??
+        (isBehindFerretDb(source.image) ? WITHOUT_FERRETDB : null),
       unchecked: uncheckedVersionNote(versions),
     };
   }
@@ -134,6 +145,8 @@ export class RestoreEntryService {
     >,
     userId?: string,
   ): Promise<Found> {
+    if (isBehindFerretDb(source.image))
+      return this.findFerretDb(source, userId);
     const slug = source.catalogApp ?? entryOfImage(source.image);
     if (slug) {
       const component = source.catalogApp ? source.component : undefined;
@@ -142,6 +155,22 @@ export class RestoreEntryService {
     }
     const usual = await this.partOf(engine.catalogSlug, undefined, userId);
     return usual ?? { slug: engine.catalogSlug, definition: null, part: null };
+  }
+
+  /** Of its own application, or the one of the catalog: never a PostgreSQL without the extension. */
+  private async findFerretDb(
+    { catalogApp, component }: BackupSource,
+    userId?: string,
+  ): Promise<Found> {
+    const own =
+      catalogApp && (await this.partOf(catalogApp, component, userId));
+    if (own && isBehindFerretDb(imageOf(own.part))) return own;
+    const { slug, component: db } = FERRETDB_ENTRY;
+    const entry = await this.partOf(slug, db, userId);
+    if (entry) return entry;
+    throw new Error(
+      `The catalog has no FerretDB to restore this backup into. ${NOTHING_CREATED}`,
+    );
   }
 
   private async partOf(

@@ -18,6 +18,7 @@ import {
   ONLY_ITS_OWN,
   PSQL,
 } from './logical-dump-description.util';
+import { whatWasDropped } from './logical-dump-load.util';
 import {
   COUNT_TABLES,
   LOAD_AS_OWNERS,
@@ -88,6 +89,12 @@ export const DESCRIBE_ROLES = [
   'fi',
 ].join('\n');
 
+/** Its collections are listed in tables of the extension, which `pg_dump` leaves out without a word. */
+export const NOT_DOCUMENTS = [
+  `HAS=$(PGDATABASE="$D" ${PSQL} -tA -c "SELECT 1 FROM pg_extension WHERE extname = 'documentdb'") || HAS=""`,
+  'if [ "$HAS" = 1 ]; then echo "This database has the DocumentDB extension, and a dump of it would not hold the names of its collections. Flui backs up its documents only when it runs the image postgres-documentdb. Back up its volume instead, with the database stopped." >&2; exit 1; fi',
+].join('\n');
+
 /**
  * Expects `$U`, `$D` and `$PGPASSWORD`; leaves the database to dump in `$D`.
  *
@@ -101,6 +108,7 @@ export const POSTGRES_DUMP = [
   USER_TABLES,
   DATABASES,
   CHOOSE_DATABASE,
+  NOT_DOCUMENTS,
   DESCRIBE_ROLES,
   `PGDATABASE="$D" pg_dump -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -Fc $KEEP | /flui/rclone rcat "$FLUI_REMOTE" --s3-no-check-bucket`,
   // After the dump, so that one that fails leaves no passwords behind.
@@ -314,6 +322,18 @@ export function notLoaded(logs: string): string | null {
         ]
       : []),
   ];
+  if (said('USERS')) {
+    all.push(
+      'The MongoDB users somebody made in it were not brought back. The one it was installed with signs in to all of it, and can make them again.',
+    );
+  }
+  if (said('ACCOUNTS')) {
+    all.push(
+      `The views, triggers, procedures and events that run as these accounts do not work until the accounts are on the server: ${some('ACCOUNTS')}.`,
+    );
+  }
+  const dropped = whatWasDropped(logs);
+  if (dropped) all.push(dropped);
   return all.length ? all.join(' ') : null;
 }
 
@@ -324,6 +344,12 @@ export interface DumpContents {
   tables: number;
   /** What it took on the disk of the source. */
   bytes?: number;
+  /** Behind FerretDB, how many documents it holds; without it, a dump there has no name for any of them. */
+  documents?: number;
+  /** Over the most that was ever seen to come back. */
+  isLarge?: true;
+  /** Who signs in to it could not be read. */
+  isWithoutUsers?: true;
   /** Databases of the same server that hold tables and are not in the dump. */
   leftOut?: string[];
 }
@@ -337,9 +363,13 @@ export function dumpContentsFrom(logs: string): DumpContents | undefined {
   if (!database || !Number.isFinite(tables)) return undefined;
   const leftOut = read('LEFT_OUT')?.split(', ');
   const bytes = Number(read('HELD') ?? Number.NaN);
+  const documents = Number(read('DOCUMENTS') ?? Number.NaN);
   return {
     database,
     tables,
+    ...(Number.isFinite(documents) ? { documents } : {}),
+    ...(read('LARGE') ? { isLarge: true } : {}),
+    ...(read('USERS') ? { isWithoutUsers: true } : {}),
     ...(Number.isFinite(bytes) ? { bytes } : {}),
     ...(leftOut ? { leftOut } : {}),
   };

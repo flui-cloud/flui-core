@@ -124,6 +124,20 @@ describe('RunDbBackupProcessor — what a database artifact says about its encry
     });
   });
 
+  it('records how it was written, when the engine says so', async () => {
+    const t = make('none');
+    const facts = await t.engine.describeForArtifact();
+    t.engine.describeForArtifact.mockResolvedValue({
+      ...facts,
+      format: 'documents',
+    } as never);
+    await t.handle();
+    expect(t.saved[0].manifestSummary.format).toBe('documents');
+    const other = make('none');
+    await other.handle();
+    expect(other.saved[0].manifestSummary).not.toHaveProperty('format');
+  });
+
   it('never claims encryption the repository did not report', async () => {
     const t = make('none');
     await t.handle();

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThanOrEqual, Not, Repository } from 'typeorm';
+import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
 import { BackupArtifactLocationEntity } from '../entities/backup-artifact-location.entity';
 import { BackupJobEntity } from '../entities/backup-job.entity';
@@ -16,6 +17,7 @@ import { BackupPolicyRepository } from '../repositories/backup-policy.repository
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
 import { LastBackupsService } from '../services/last-backups.service';
 import { trimSlashes } from '../utils/destination-layout.util';
+import { isAwaited } from '../utils/ferretdb-source.util';
 import { NO_LAST_BACKUP, isLastBackup } from '../utils/last-backup.util';
 import {
   dumpsBeyondRetention,
@@ -77,6 +79,8 @@ export class BackupRetentionSweeper {
     private readonly engines: ContinuousBackupEngineRegistry,
     private readonly policyRepo: BackupPolicyRepository,
     private readonly lastBackups: LastBackupsService,
+    @InjectRepository(ApplicationEntity)
+    private readonly appRepo: Repository<ApplicationEntity>,
   ) {}
 
   @Cron(CronExpression.EVERY_HOUR)
@@ -325,6 +329,12 @@ export class BackupRetentionSweeper {
       const appId =
         artifact.applicationId ??
         (artifact.manifestSummary?.applicationId as string | undefined);
+      if (appId && (await this.isAwaitedBy(appId, artifact))) {
+        this.logger.log(
+          `[retention] keeping ${artifact.id}: a rebuild is to load it and has not yet`,
+        );
+        return true;
+      }
       if (appId && (await this.isNewestBaseFor(appId, artifact))) {
         this.logger.log(
           `[retention] keeping ${artifact.id}: it is the newest base backup of ` +
@@ -343,6 +353,18 @@ export class BackupRetentionSweeper {
       return true;
     }
     return false;
+  }
+
+  /** Dumps of the empty database are taken meanwhile, and would push it out. */
+  private async isAwaitedBy(
+    appId: string,
+    artifact: BackupArtifactEntity,
+  ): Promise<boolean> {
+    const app = await this.appRepo.findOne({
+      where: { id: appId },
+      select: { id: true, metadata: true } as never,
+    });
+    return isAwaited(app?.metadata, artifact.id);
   }
 
   /**

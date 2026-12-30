@@ -109,3 +109,34 @@ describe('how far a copy is', () => {
     expect(at(0, [])).toBe('Making Shop copy');
   });
 });
+
+describe('what was done to the data of a finished copy', () => {
+  const lines = (steps: object[]): string =>
+    cloneLines({
+      stackId: 's2',
+      name: 'Shop two',
+      state: null,
+      components: [],
+      steps: steps.map((s) => ({ what: 'copy', state: 'done', ...s })),
+    } as unknown as Parameters<typeof cloneLines>[0]).join('\n');
+
+  it('names what is left to a person for each database, however many there are', () => {
+    const many = [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+      component: `db${n}`,
+      log: `set a password in db${n}`,
+    }));
+    const out = lines(many);
+    for (const { log } of many) expect(out).toContain(log);
+  });
+
+  it('leaves out what an older copy of the same database said, once enough came after it', () => {
+    const step = { component: 'api', what: 'step', name: 'migrate' };
+    const out = lines([
+      { component: 'db', log: 'the first time' },
+      { component: 'db', log: 'the second time' },
+      ...Array(6).fill(step),
+    ]);
+    expect(out).toContain('the second time');
+    expect(out).not.toContain('the first time');
+  });
+});

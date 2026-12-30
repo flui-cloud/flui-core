@@ -86,6 +86,7 @@ interface FleetCoverage {
  */
 interface AppProtection {
   protectedOffCluster: boolean;
+  warning?: { message: string; detail: string } | null;
   coverage?: (DecidedApp & { coverage: string }) | null;
   beforeDeploy?: {
     enabled: boolean;
@@ -94,6 +95,8 @@ interface AppProtection {
     warning?: string;
   } | null;
   policies: Array<{
+    policyId: string;
+    engineClass: string;
     name: string;
     enabled: boolean;
     destination: { name: string } | null;
@@ -232,6 +235,7 @@ export default class BackupStatus extends Command {
       const on = pitr?.continuousBackupEnabled;
       this.printContinuous(on, pitr);
       this.printPolicies(protection);
+      this.printWarning(protection);
       this.printCopies(copies);
       this.printVerdict(
         on,
@@ -305,6 +309,18 @@ export default class BackupStatus extends Command {
     for (const p of protection.policies) {
       this.log(this.policyLine(p));
       if (p.lastRun?.error) this.log(chalk.red(`      ${p.lastRun.error}`));
+    }
+    this.log('');
+  }
+
+  private printWarning(protection: AppProtection | null) {
+    if (!protection?.warning) return;
+    this.log(`  ${chalk.yellow(protection.warning.message)}`);
+    const policy = protection.policies.find(
+      (p) => p.engineClass === 'database' && p.enabled,
+    );
+    if (policy) {
+      this.log(chalk.dim(`  flui backup job run --policy ${policy.policyId}`));
     }
     this.log('');
   }

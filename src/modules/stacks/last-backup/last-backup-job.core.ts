@@ -1,6 +1,11 @@
 import { RCLONE_IMAGE } from '../../backups/backups.constants';
 import { ONLY_ITS_OWN } from '../../backups/services/logical-dump-description.util';
 import {
+  DEFINERS_OF_DATABASE,
+  DUMPS_ITS_OWN,
+  KEEP_RIGHTS,
+} from '../../backups/services/logical-dump-mariadb.util';
+import {
   CHOOSE_DATABASE,
   DATABASES,
   DESCRIBE_ROLES,
@@ -25,7 +30,7 @@ import { jobName } from '../data/step-job.core';
 import { FILES } from '../data/step-scripts.core';
 
 const DUMP = `${SCRATCH}/dump`;
-/** What recreates the roles of its database, when it has any. */
+/** What recreates the roles of its database, or who its things run as, when it has any. */
 const ROLES = `${SCRATCH}/roles`;
 const GIB = 1024 ** 3;
 const DUMP_SECONDS = 60 * 60;
@@ -72,6 +77,12 @@ const MARIADB = [
   MARIADB_ANSWERS,
   'EXTRA="--triggers"',
   'if [ "$U" = root ]; then EXTRA="--routines --triggers --events"; fi',
+  'CLIENT=$(command -v mariadb || command -v mysql)',
+  `ask_rights() { "$CLIENT" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" -N -B -e "$1" "$D"; }`,
+  DEFINERS_OF_DATABASE,
+  DUMPS_ITS_OWN,
+  KEEP_RIGHTS,
+  'may_dump ask_rights',
   ...bounded(
     '"$DUMPS" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" --single-transaction --skip-lock-tables $EXTRA "$D" | gzip',
   ),
@@ -79,6 +90,7 @@ const MARIADB = [
   String.raw`case "$(gunzip < ${DUMP} | tail -c 400 | tr -d "\000")" in *"-- Dump completed"*) ;; *) refuse damaged ;; esac`,
   'DB="$D"',
   MARIADB_CONTENTS,
+  `keep_rights tee ${ROLES} > /dev/null`,
 ];
 
 /** Holds the password of that one database and nothing of the storage: what answers it runs code nobody reviewed. */

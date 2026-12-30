@@ -75,7 +75,8 @@ const HELD: DumpFacts = {
   hasDescription: true,
 };
 const OWN = { ...HELD, database: 'own' };
-const OF_MARIADB = { ...HELD, major: '11' };
+const WITH_RIGHTS = { ...HELD, major: '11' };
+const OF_MARIADB = { ...WITH_RIGHTS, hasDescription: false };
 
 /** `silent`: which of the reads the storage does not finish. */
 function load(
@@ -183,6 +184,8 @@ it.each<['postgres' | 'mariadb', DumpFacts, number, boolean]>([
   ['postgres', HELD, 3, true],
   ['mariadb', OF_MARIADB, 1, false],
   ['mariadb', OF_MARIADB, 2, true],
+  ['mariadb', WITH_RIGHTS, 2, false],
+  ['mariadb', WITH_RIGHTS, 3, true],
 ])(
   'says that the storage of a %s went silent, whichever read it was (%#)',
   (engine, from, silent, begun) => {

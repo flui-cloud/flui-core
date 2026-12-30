@@ -356,6 +356,7 @@ function databaseArtifactFields(
       // it: a restore configures its cipher from this and nothing else.
       ...(input.facts.repository ? { repository: input.facts.repository } : {}),
       ...(input.changesNotSaved ? { changesNotSaved: true } : {}),
+      ...(input.facts.format ? { format: input.facts.format } : {}),
       ...(input.facts.contents ? { contents: input.facts.contents } : {}),
       ...(input.facts.compression
         ? { compression: input.facts.compression }

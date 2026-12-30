@@ -1,5 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { LoadedDump } from './continuous-backup-engine.interface';
+import {
+  type ContinuousBackupEngine,
+  LoadedBeforeError,
+  type LoadedDump,
+  UnusableBackupError,
+} from './continuous-backup-engine.interface';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
@@ -9,6 +14,8 @@ import { EncryptionService } from '../../shared/encryption/services/encryption.s
 import { BackupPolicyRepository } from '../repositories/backup-policy.repository';
 import { BackupArtifactRepository } from '../repositories/backup-artifact.repository';
 import { BackupDestinationRepository } from '../repositories/backup-destination.repository';
+import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
+import { ArtifactLocationState } from '../enums/artifact-location-state.enum';
 import { BackupDestinationEntity } from '../entities/backup-destination.entity';
 import { ContinuousBackupEngineRegistry } from './continuous-backup-engine.registry';
 import { DestinationRole } from '../enums/destination-role.enum';
@@ -23,6 +30,25 @@ import {
   isCryptSummary,
   restorePasswords,
 } from '../utils/rclone-crypt.util';
+import { contentsOf } from '../utils/backup-contents.util';
+import { isLastBackup } from '../utils/last-backup.util';
+import {
+  FERRETDB_CHOICE,
+  FerretDbChoice,
+  FerretDbDump,
+  FerretDbSource,
+  UnreadDump,
+  chooseSource,
+  choiceOf,
+  dataVolumeOf,
+  pendingChoice,
+  wasAtRest,
+} from '../utils/ferretdb-source.util';
+import {
+  NO_NAMES,
+  isBehindFerretDb,
+  namesIn,
+} from '../utils/restore-entry.util';
 import {
   KopiaS3Location,
   KopiaSnapshotRecord,
@@ -47,6 +73,70 @@ import {
   withRcloneRestoreEnv,
   withRestoreInits,
 } from '../utils/rebuild-restore.util';
+
+const labelOf = ({ engineRef, createdAt }: BackupArtifactEntity): string =>
+  `the dump${engineRef ? ` ${engineRef}` : ''}${takenOn(createdAt)},`;
+
+/** What came of a load, and whether the choice is over with it. */
+interface Ended {
+  said: string;
+  isLoaded: boolean;
+}
+
+class DumpNotLoaded extends Error {
+  constructor(
+    message: string,
+    readonly cause: unknown,
+  ) {
+    super(message);
+  }
+}
+
+const holdsNone = ({ documents }: FerretDbDump): boolean => documents === 0;
+
+const loadedBefore = (
+  { engineRef }: LoadedBeforeError,
+  dumps: FerretDbDump[],
+): Ended => ({
+  said: `database: the dump ${engineRef} was already loaded into it`,
+  isLoaded:
+    dumps.find(({ artifact }) => artifact.engineRef === engineRef)
+      ?.documents !== 0,
+});
+
+/** What is written of a rebuild that begins, with what is still to be remembered of the one before. */
+function choiceAfter(
+  metadata: ApplicationEntity['metadata'],
+  from: FerretDbChoice['from'] | null,
+  artifactId: string | undefined,
+  note: string,
+): FerretDbChoice | undefined {
+  const unfinished = pendingChoice(metadata);
+  if (!from) return unfinished;
+  const kept = [unfinished?.artifactId, unfinished?.kept].find(
+    (id) => id && id !== artifactId,
+  );
+  const unusable = choiceOf(metadata)?.unusable?.filter(
+    (id) => id !== artifactId,
+  );
+  return {
+    from,
+    at: unfinished?.at ?? new Date().toISOString(),
+    ...(artifactId ? { artifactId } : {}),
+    ...(kept ? { kept } : {}),
+    ...(unusable?.length ? { unusable } : {}),
+    ...(note ? { note } : {}),
+  };
+}
+
+/** Whether it is known not to be in its bucket any more. */
+const isGone = ({ locations }: BackupArtifactEntity): boolean => {
+  const primary = locations?.find((l) => l.role === DestinationRole.PRIMARY);
+  return (
+    primary?.state === ArtifactLocationState.EXPIRED ||
+    primary?.state === ArtifactLocationState.MISSING
+  );
+};
 
 export type { RestoredWith } from '../utils/rebuild-restore.util';
 
@@ -98,13 +188,207 @@ export class RebuildDataRestorer {
     app: ApplicationEntity,
     dryRun: boolean,
   ): Promise<RestoredWith[]> {
-    const outcomes: RestoredWith[] = [];
+    if (isBehindFerretDb(app.imageRef)) {
+      return this.decideFerretDb(app, dryRun);
+    }
     const database = await this.prepareDatabase(app, dryRun);
-    if (database) outcomes.push(database);
-    outcomes.push(
-      ...(await this.prepareVolumes(app, database !== null, dryRun)),
+    const volumes = await this.prepareVolumes(app, database !== null, dryRun);
+    return database ? [database, ...volumes] : volumes;
+  }
+
+  /** By its dump or by its volume, and never by both. */
+  private async decideFerretDb(
+    app: ApplicationEntity,
+    dryRun: boolean,
+  ): Promise<RestoredWith[]> {
+    const { from, dump, why, notes, volume } = await this.ferretDbSources(app);
+    const note = notes.join(', and ');
+    if (!dryRun) {
+      const choice = choiceAfter(
+        app.metadata,
+        from,
+        from === 'dump' ? dump.artifact.id : undefined,
+        note,
+      );
+      app.metadata = {
+        ...app.metadata,
+        [FERRETDB_CHOICE]: choice,
+      } as unknown as ApplicationEntity['metadata'];
+    }
+    if (from === 'dump') {
+      const database = databaseDumpOutcome(dump.artifact.engineRef);
+      const volumes = await this.prepareVolumes(app, true, dryRun, {
+        name: volume?.name,
+        why: `the database comes back from its dump${note ? `, and ${note}` : ''}`,
+      });
+      return [
+        !volume && note && database.kind === 'database'
+          ? { ...database, from: `${database.from}; ${note}` }
+          : database,
+        ...volumes,
+      ];
+    }
+    const volumes = await this.prepareVolumes(
+      app,
+      false,
+      dryRun,
+      undefined,
+      from === 'volume' ? volume.name : undefined,
     );
-    return outcomes;
+    if (from === 'volume') {
+      return volumes.map((v) =>
+        note && v.kind === 'volume' && v.what === volume.name
+          ? { ...v, from: `${v.from}; ${note}` }
+          : v,
+      );
+    }
+    const reason = [why, note].filter(Boolean).join('; ');
+    return reason ? [emptyDatabase(reason), ...volumes] : volumes;
+  }
+
+  private async ferretDbSources(app: ApplicationEntity): Promise<
+    ReturnType<typeof chooseSource> & {
+      /** Why its newest dump is of no use, when it is not. */
+      why?: string;
+      volume?: ReturnType<typeof dataVolumeOf>;
+    }
+  > {
+    const { dumps, unread, why } = await this.readableDumps(app);
+    const volume = dataVolumeOf(app);
+    const copy = volume && (await this.ferretDbCopy(app, volume));
+    const unfinished = pendingChoice(app.metadata);
+    const source = chooseSource({
+      dumps,
+      unread,
+      unusable: choiceOf(app.metadata)?.unusable,
+      pending: [unfinished?.artifactId, unfinished?.kept],
+      copy,
+      since: unfinished && new Date(unfinished.at),
+    });
+    return { ...source, why, volume };
+  }
+
+  private async whatElse(
+    app: ApplicationEntity,
+    dumps: FerretDbDump[],
+  ): Promise<string> {
+    const { dump } = chooseSource({ dumps, since: new Date() });
+    const volume = dataVolumeOf(app);
+    const copy = volume && (await this.ferretDbCopy(app, volume));
+    const labels = [
+      dump &&
+        `${dump.label}${holdsNone(dump) ? ' which holds no documents,' : ''}`,
+      copy?.label,
+    ].filter(Boolean);
+    return labels.length
+      ? `. What else can be read: ${labels.join(' ').replace(/,$/, '')}`
+      : '';
+  }
+
+  /** Newest first. */
+  private async readableDumps(app: ApplicationEntity): Promise<{
+    dumps: FerretDbDump[];
+    unread: UnreadDump[];
+    /** Why the newest is of no use, when it is not. */
+    why?: string;
+  }> {
+    const all = (await this.artifactRepo.listDbArtifactsForApp(app.id)).filter(
+      (a) => !a.metadata?.plaintextRetiredAt && !isLastBackup(a),
+    );
+    if (!all.length) {
+      const policy = await this.policyRepo.findDbPolicyForApp(app.id);
+      return policy
+        ? {
+            dumps: [],
+            unread: [],
+            why: 'continuous backup is on but no base backup exists yet',
+          }
+        : { dumps: [], unread: [] };
+    }
+    const dumps: FerretDbDump[] = [];
+    const unread: UnreadDump[] = [];
+    let whyNewest: string;
+    for (const artifact of all) {
+      const { dump, why, reason } = await this.readableDump(artifact);
+      if (artifact === all[0]) whyNewest = why;
+      if (dump) dumps.push(dump);
+      else {
+        unread.push({
+          id: artifact.id,
+          at: artifact.createdAt,
+          label: labelOf(artifact),
+          reason,
+        });
+      }
+    }
+    return { dumps, unread, why: whyNewest };
+  }
+
+  private async readableDump(
+    artifact: BackupArtifactEntity,
+  ): Promise<{ dump?: FerretDbDump; why?: string; reason?: string }> {
+    if (isGone(artifact)) {
+      return {
+        why: 'its newest dump is no longer in the bucket',
+        reason: 'it cannot be read: it is no longer in its storage',
+      };
+    }
+    const names = namesIn(artifact.manifestSummary);
+    if (names === 'none') {
+      return {
+        why: NO_NAMES,
+        reason: 'it does not hold the names of its collections',
+      };
+    }
+    const destination = await this.destinationOf(artifact.locations);
+    if (!destination) {
+      return {
+        why: 'the backup has no destination Flui holds credentials for',
+        reason: 'it cannot be read: Flui has no credentials for its storage',
+      };
+    }
+    if (!artifact.engineRef) {
+      return {
+        why: 'the newest dump does not name the object it was written to',
+        reason: 'it cannot be read: it does not say where it was written',
+      };
+    }
+    return {
+      dump: {
+        artifact,
+        destination,
+        at: artifact.createdAt,
+        isSure: names === 'held',
+        label: labelOf(artifact),
+        documents: contentsOf(artifact.manifestSummary)?.documents,
+      },
+    };
+  }
+
+  private async ferretDbCopy(
+    app: ApplicationEntity,
+    volume: NonNullable<ApplicationEntity['volumes']>[number],
+  ): Promise<FerretDbSource | undefined> {
+    const claim = claimNameForVolume(app, volume);
+    const artifact = await this.artifactRepo.findLatestVolumeCopyForApp(
+      app.id,
+      claim,
+    );
+    if (!artifact) return undefined;
+    const outcome = await this.prepareVolume(
+      app,
+      volume.name,
+      claim,
+      false,
+      emptyPodRestore(),
+    );
+    return outcome.kind === 'volume'
+      ? {
+          at: artifact.createdAt,
+          isSure: wasAtRest(artifact.manifestSummary),
+          label: `the copy of its volume${takenOn(artifact.createdAt)},`,
+        }
+      : undefined;
   }
 
   /**
@@ -172,6 +456,10 @@ export class RebuildDataRestorer {
    * when there is nothing to load — `restoreInto` has already said why.
    */
   async loadDump(applicationId: string): Promise<string | null> {
+    const app = await this.appRepo.findOne({ where: { id: applicationId } });
+    if (isBehindFerretDb(app?.imageRef)) {
+      return this.loadFerretDb(app);
+    }
     const policy = await this.policyRepo.findDbPolicyForApp(applicationId);
     if (!policy) return null;
     const artifact =
@@ -188,19 +476,36 @@ export class RebuildDataRestorer {
       );
     }
 
+    return this.loadArtifact(applicationId, engine, artifact, destination);
+  }
+
+  private async loadArtifact(
+    applicationId: string,
+    engine: ContinuousBackupEngine,
+    artifact: BackupArtifactEntity,
+    destination: BackupDestinationEntity,
+    /** It goes only into an empty server, so one loaded before a crash is not loaded again. */
+    once = false,
+  ): Promise<string> {
     await engine.awaitWritable?.(applicationId);
     let loaded: LoadedDump;
     try {
-      loaded = await engine.loadIntoRestored(applicationId, {
-        sourceAppId: applicationId,
-        engineRef: artifact.engineRef,
-        engineVersion: artifact.engineVersion,
-        destination,
-      });
+      loaded =
+        (once
+          ? await engine.loadedAlready?.(applicationId, artifact.engineRef)
+          : null) ??
+        (await engine.loadIntoRestored(applicationId, {
+          sourceAppId: applicationId,
+          engineRef: artifact.engineRef,
+          engineVersion: artifact.engineVersion,
+          destination,
+          ...(once ? { leaveSign: true } : {}),
+        }));
     } catch (err) {
-      throw new Error(
+      throw new DumpNotLoaded(
         `the dump ${artifact.engineRef} could not be loaded, so the database ` +
           `is running without it: ${err instanceof Error ? err.message : String(err)}`,
+        err,
       );
     }
     this.logger.log(
@@ -215,6 +520,171 @@ export class RebuildDataRestorer {
     ]
       .filter(Boolean)
       .join('. ');
+  }
+
+  /** One column by id, read again: a load takes long, and others write to the row meanwhile. */
+  private async saveChoice(
+    id: string,
+    change: Partial<FerretDbChoice>,
+  ): Promise<void> {
+    const app = await this.appRepo.findOne({
+      where: { id },
+      select: { id: true, metadata: true } as never,
+    });
+    const choice = { ...choiceOf(app?.metadata), ...change };
+    const metadata = { ...app?.metadata, [FERRETDB_CHOICE]: choice };
+    await this.appRepo.update({ id }, { metadata: metadata as never });
+  }
+
+  /** What `restoreInto` took, also when a newer backup was made since. */
+  private async loadFerretDb(app: ApplicationEntity): Promise<string | null> {
+    const chosen = choiceOf(app.metadata);
+    if (!chosen) return this.loadNewestFerretDb(app);
+    const { said, isLoaded } =
+      chosen.from === 'dump'
+        ? await this.loadChosen(app, chosen)
+        : {
+            said: chosen.note
+              ? `database: came back from the copy of its volume; ${chosen.note}`
+              : null,
+            isLoaded: true,
+          };
+    if (isLoaded) {
+      await this.saveChoice(app.id, { loaded: true, kept: undefined });
+    }
+    return said;
+  }
+
+  private async loadNewestFerretDb(
+    app: ApplicationEntity,
+  ): Promise<string | null> {
+    const { from, dump, why } = await this.ferretDbSources(app);
+    if (from === 'volume') return null;
+    if (dump) return this.loadDumpOf(app, dump);
+    if (why !== NO_NAMES) return null;
+    throw new Error(
+      `${NO_NAMES}, and there is no copy of its volume to fill it from, so the database is running empty. The dump is kept`,
+    );
+  }
+
+  /** The one that was chosen, or the best that is left when that one is of no use any more. */
+  private async loadChosen(
+    app: ApplicationEntity,
+    chosen: FerretDbChoice,
+  ): Promise<Ended> {
+    const { artifactId, kept, unusable = [] } = chosen;
+    const { dumps, unread } = await this.readableDumps(app);
+    const next = chooseSource({
+      dumps,
+      unread,
+      unusable,
+      pending: [artifactId, kept],
+      since: new Date(chosen.at),
+    });
+    const isWorthIt = (d: FerretDbDump | undefined) =>
+      d && !holdsNone(d) && !unusable.includes(d.artifact.id);
+    const first = dumps.find(({ artifact }) => artifact.id === artifactId);
+    const dump = first ?? next.dump;
+    const others = dumps.filter(
+      (d) => d !== dump && !unusable.includes(d.artifact.id),
+    );
+    if (!first && !isWorthIt(dump)) {
+      // Said once as a failure, so that nobody finds it empty without having been told.
+      if (!artifactId) return this.loadWhatIsLeft(app, dumps, unusable, next);
+      await this.saveChoice(app.id, {
+        artifactId: undefined,
+        kept: artifactId,
+      });
+      throw new Error(
+        `the backup this database was to come back from can no longer be read, and no other dump ${dump ? 'with documents can be loaded' : 'can be read'}, so the database is running empty: ${next.passed.join('; ')}${await this.whatElse(app, dump ? [dump, ...others] : others)}. Run the rebuild again to go on without it`,
+      );
+    }
+    const id = dump.artifact.id;
+    if (!first) {
+      await this.saveChoice(app.id, {
+        artifactId: id,
+        kept: artifactId ?? kept,
+      });
+    }
+    try {
+      const said = await this.loadDumpOf(app, dump);
+      return {
+        said: first
+          ? said
+          : `${said}. The dump that was chosen first could not be used: ${next.notes.join(', and ')}`,
+        isLoaded: true,
+      };
+    } catch (err) {
+      const { cause } = err as DumpNotLoaded;
+      if (cause instanceof LoadedBeforeError) return loadedBefore(cause, dumps);
+      const isUnusable = cause instanceof UnusableBackupError;
+      if (isUnusable) {
+        const known = new Set(
+          [...unread, ...dumps.map((d) => d.artifact)].map((d) => d.id),
+        );
+        await this.saveChoice(app.id, {
+          artifactId: undefined,
+          kept: id,
+          unusable: [...unusable, id].filter((u) => known.has(u)),
+        });
+      }
+      const again = others.some(isWorthIt)
+        ? '. Run the rebuild again to go on without this dump'
+        : '. Run the rebuild again: this dump is tried once more, and then it goes on without it';
+      throw new Error(
+        `${(err as Error).message.replace(/\.$/, '')}${await this.whatElse(app, others)}${isUnusable ? again : ''}`,
+      );
+    }
+  }
+
+  /**
+   * Once it was said that the data does not come back: what could not be loaded,
+   * which may load by now, then a dump without documents, which is not the end
+   * of the choice, then nothing.
+   */
+  private async loadWhatIsLeft(
+    app: ApplicationEntity,
+    dumps: FerretDbDump[],
+    unusable: string[],
+    { passed }: ReturnType<typeof chooseSource>,
+  ): Promise<Ended> {
+    const isTried = (d: FerretDbDump) => unusable.includes(d.artifact.id);
+    const left = [
+      ...dumps.filter((d) => isTried(d) && !holdsNone(d)),
+      ...dumps.filter((d) => !isTried(d)).slice(0, 1),
+    ];
+    const again: string[] = [];
+    for (const dump of left) {
+      try {
+        const said = await this.loadDumpOf(app, dump);
+        return {
+          said: holdsNone(dump)
+            ? `${said}. ${['It holds no documents', ...again, ...passed.filter((p) => !p.startsWith(dump.label))].join('; ')}`
+            : said,
+          isLoaded: !holdsNone(dump),
+        };
+      } catch (err) {
+        const { cause } = err as DumpNotLoaded;
+        if (cause instanceof LoadedBeforeError) {
+          return loadedBefore(cause, dumps);
+        }
+        if (!(cause instanceof UnusableBackupError)) throw err;
+        again.push(`${dump.label} could not be loaded this time either`);
+      }
+    }
+    const empty = `database: no dump of it can be ${left.length ? 'loaded' : 'read'}, so the database is running empty`;
+    return {
+      said: `${[empty, ...again, ...passed].join('; ')}${await this.whatElse(app, [])}`,
+      isLoaded: false,
+    };
+  }
+
+  private loadDumpOf(
+    app: ApplicationEntity,
+    { artifact, destination }: FerretDbDump,
+  ): Promise<string> {
+    const engine = this.engines.forEngine(artifact.engine ?? 'postgres-dump');
+    return this.loadArtifact(app.id, engine, artifact, destination, true);
   }
 
   /**
@@ -320,13 +790,23 @@ export class RebuildDataRestorer {
     app: ApplicationEntity,
     databaseHandled: boolean,
     dryRun: boolean,
+    /** One that is left empty, and why. */
+    left?: { name?: string; why: string },
+    /** Whose storage the others have to be in, too. */
+    first?: string,
   ): Promise<RestoredWith[]> {
-    const volumes = app.volumes ?? [];
+    const volumes = [...(app.volumes ?? [])].sort(
+      (a, b) => Number(b.name === first) - Number(a.name === first),
+    );
     if (volumes.length === 0) return [];
 
     const pod = emptyPodRestore();
     const outcomes: RestoredWith[] = [];
     for (const volume of volumes) {
+      if (volume.name === left?.name) {
+        outcomes.push({ kind: 'empty', what: volume.name, why: left.why });
+        continue;
+      }
       outcomes.push(
         await this.prepareVolume(
           app,

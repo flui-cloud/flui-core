@@ -4,6 +4,11 @@ import {
   ONLY_ITS_OWN,
 } from '../../../backups/services/logical-dump-description.util';
 import {
+  DEFINERS_OF_DATABASE,
+  DUMPS_ITS_OWN,
+  NAMED,
+} from '../../../backups/services/logical-dump-mariadb.util';
+import {
   CHOOSE_DATABASE,
   DATABASES,
   USER_TABLES,
@@ -23,6 +28,7 @@ import {
 import { CNPG_REPLICATION_USER } from '../../../postgres-ha/postgres-ha.constants';
 import { HA_REPLICATION_ROLE } from '../../../postgres-ha/utils/postgres-ha-migration.core';
 import { FILES, StepFiles } from '../step-scripts.core';
+import { COPIED_DEFINERS } from './copied-definers.core';
 import { COPIED_ROLES, STANDS_IN } from './copied-roles.core';
 
 /** The database of the instance, as the job that fills it reaches it. */
@@ -32,6 +38,8 @@ export interface CopyInto {
   user: string;
   database: string;
   password: string;
+  /** Who the applications sign in to a MariaDB as, whoever fills it. */
+  app?: string;
 }
 
 /** A database the application makes by itself, and the login it uses there. */
@@ -324,6 +332,11 @@ const MARIADB_LOOK = [
   // Without it nobody could see who waits for the copy, which then could not give way.
   `SEES=$(ask "SELECT COUNT(*) FROM information_schema.user_privileges WHERE privilege_type = 'PROCESS' AND REPLACE(grantee, '''', '') = CURRENT_USER()")`,
   'if [ "$SEES" -eq 0 ]; then refuse unseen; fi',
+  DEFINERS_OF_DATABASE,
+  DUMPS_ITS_OWN,
+  NAMED,
+  'may_dump ask',
+  'if [ -n "$OTHERS" ]; then refuse "definers $(named ask <<< "$OTHERS")"; fi',
 ];
 
 /**
@@ -347,12 +360,17 @@ const MARIADB_COPY = [
   `TO_MAJOR=$(tell -e "SELECT SUBSTRING_INDEX(VERSION(), '.', 1)")`,
   'if [ "$TO_MAJOR" -lt "$MAJOR" ]; then refuse "version $MAJOR $TO_MAJOR"; fi',
   'DUMP=$(command -v mariadb-dump || command -v mysqldump)',
+  COPIED_DEFINERS,
+  'RIGHTS=""',
+  'if [ "$U" = root ]; then RIGHTS=$(ask "$RIGHTS_SQL"); fi',
+  'take_definers "${MARIADB_USER:-${MYSQL_USER:-}}"',
   GIVE_WAY_MARIADB,
   'READER=$(mktemp)',
   'give_way &',
   'WATCH=$!',
   `trap 'kill "$WATCH" 2> /dev/null || true' EXIT`,
-  `{ echo "$BASHPID" > "$READER"; exec "$DUMP" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" --single-transaction --skip-lock-tables --quick $EXTRA "$DB"; } | ${NO_SANDBOX_LINE} | tell ${MARIADB_ONLY_SQL}`,
+  `{ echo "$BASHPID" > "$READER"; exec "$DUMP" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" --single-transaction --skip-lock-tables --quick $EXTRA "$DB"; } | ${NO_SANDBOX_LINE} | renamed | tell ${MARIADB_ONLY_SQL}`,
+  'settle_definers',
   'echo FLUI_COPY_DONE=yes',
 ];
 
@@ -392,6 +410,8 @@ const TROUBLE = {
   gone: "connection to server|server closed the connection|terminating connection|could not (receive|send) data|could not translate host name|Lost connection|Can't connect",
   // The whole line: a row that does not fit is quoted in the ones after it.
   role: '^pg_restore: error: could not execute query: ERROR:  role ".+" does not exist$',
+  // Without root nothing can run as anybody else.
+  definers: 'ERROR (1227|1419) ',
   tools: 'MISSING:[^ ]+|the data is in several others',
 };
 const TROUBLES = Object.values(TROUBLE).join('|').replaceAll("'", '.');
@@ -439,6 +459,7 @@ export const copyEnv = (
   FLUI_MOST_BYTES: String(mostBytes),
   FLUI_COPY_ID: id,
   ...(own ? { FLUI_OWN_DATABASE: own.database } : {}),
+  ...(into.app ? { FLUI_TO_APP: into.app } : {}),
 });
 
 /** What the database, or the job, said of itself. */
@@ -467,6 +488,8 @@ export function factsIn(log: string): CopyFacts | null {
     leftOut: said(log, 'LEFT_OUT')?.split(', ') ?? [],
   };
 }
+
+const GIVE_ROOT = 'Set MARIADB_ROOT_PASSWORD on the original, then ask again.';
 
 const NO_ROOM =
   'The database of the copy has no room for it. Give the database of the original a bigger volume, then ask again.';
@@ -497,6 +520,10 @@ export function whyRefused(log: string): string | null {
       return 'Some of its tables are not InnoDB, so they cannot be copied as they are at one moment while the original runs. Convert them first.';
     case 'unseen':
       return 'The account Flui has there may not see what else is connected, so it could not tell when the copy keeps the original waiting. Give it the PROCESS privilege, or set MARIADB_ROOT_PASSWORD on the original.';
+    case 'definers':
+      return `Something in its database runs as ${rest}, and without the password of root the copy cannot have those accounts. ${GIVE_ROOT}`;
+    case 'accounts':
+      return `Something in its database runs as ${rest}, and those accounts could not be made in the copy.`;
     case 'held':
       return 'Its writes are held since a move to high availability that did not end, so Flui does not know which of its servers has all its data. Finish the move, then ask again.';
     case 'follower':
@@ -543,6 +570,9 @@ export function whyNotCopied(log: string, ended: string): string {
   if (owner) {
     return `What "${owner}" owns could not go in with the rights it has. A check, a generated column or a key of its tables uses something it may not use, such as a function or a schema, or a row does not pass one. Correct that in the original, then ask again.`;
   }
+  if (told(TROUBLE.definers)) {
+    return `Something in its database runs as another account, and without the password of root the copy cannot have it. ${GIVE_ROOT}`;
+  }
   const role = missingRole(log);
   if (role) {
     return `It needs the role "${role}", which the database of the copy does not have, and Flui could not make it there.`;
@@ -552,7 +582,7 @@ export function whyNotCopied(log: string, ended: string): string {
 
 const MOST_NAMES = 8;
 
-/** Of a copy that has roles of its own, what is left to do about them. */
+/** Of a copy whose original has roles or accounts of its own, what became of them. */
 export function toldOfRoles(log: string): string {
   if (said(log, 'ROLES') === 'lost') {
     return 'Its other roles and what they may do were not copied, because its user may not read them or make them.';
@@ -567,6 +597,10 @@ export function toldOfRoles(log: string): string {
   const views = some('VIEWS');
   const renamed = said(log, 'RENAMED');
   const unset = some('NO_PASSWORD');
+  const closed = some('CLOSED');
+  const gone = some('GONE');
+  const unknown = some('UNKNOWN');
+  const less = some('LESS');
   return [
     unset &&
       `Passwords are not copied: set one for ${unset} before anything signs in with it.`,
@@ -576,6 +610,14 @@ export function toldOfRoles(log: string): string {
       `These settings of its roles and its database were not copied, as they may hold keys or personal data: ${settings}.`,
     renamed &&
       `A role of the original has the name of the user of the copy: here it is called "${renamed}".`,
+    closed &&
+      `Nobody can sign in as these accounts, which are in the copy for what runs as them: ${closed}. Where something has to, set a password for it and unlock it.`,
+    gone &&
+      `These accounts did not exist in the original either: ${gone}. What runs as them does not work in the copy, as there.`,
+    unknown &&
+      `The backup does not say what these accounts may do, so they are not in the copy, and what runs as them does not work there: ${unknown}.`,
+    less &&
+      `These accounts may do more in the original than in the copy, where they have only its database: ${less}.`,
   ]
     .filter(Boolean)
     .join(' ');

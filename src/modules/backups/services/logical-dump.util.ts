@@ -1,8 +1,13 @@
 import { cryptSetupScript } from '../utils/rclone-crypt.util';
+import { DEFINERS_OF_DATABASE, KEEP_RIGHTS } from './logical-dump-mariadb.util';
+import { FERRETDB_DUMP } from './logical-dump-ferretdb.util';
 import { POSTGRES_DUMP } from './logical-dump-postgres.util';
+import { DOCUMENTS, isBehindFerretDb } from '../utils/restore-entry.util';
 
 export interface DumpFamilySpec {
-  name: 'postgres' | 'mariadb';
+  name: 'postgres' | 'mariadb' | 'ferretdb';
+  /** Written on its backups, when they are not as the tool writes any other. */
+  format?: string;
   tool: string;
   extension: string;
   defaultPort: number;
@@ -39,6 +44,17 @@ export const DumpFamily = {
 
 export type DumpFamily = (typeof DumpFamily)[keyof typeof DumpFamily];
 
+/** A PostgreSQL that is dumped as the documents in it, under the same name. */
+export const FERRETDB: DumpFamilySpec = {
+  ...DumpFamily.POSTGRES,
+  name: 'ferretdb',
+  format: DOCUMENTS,
+  requiredTools: ['bash', 'gzip', 'perl', 'psql'],
+};
+
+export const familyOf = (family: DumpFamily, image?: string): DumpFamilySpec =>
+  family.name === 'postgres' && isBehindFerretDb(image) ? FERRETDB : family;
+
 /** Where one database's dumps live, relative to the destination prefix. */
 export function dumpPrefix(appId: string): string {
   return `dumps/${appId}/`;
@@ -52,7 +68,7 @@ export function dumpObjectKey(
   return `${dumpPrefix(appId)}${label}/dump.${family.extension}`;
 }
 
-/** What recreates the dumped database's roles, beside a dump that needs them. */
+/** What recreates the dumped database's roles, or who its things run as, beside a dump that needs them. */
 export function dumpDatabaseKey(appId: string, label: string): string {
   return `${dumpPrefix(appId)}${label}/database.sql`;
 }
@@ -133,18 +149,18 @@ const REPORT_SIZE = String.raw`echo "FLUI_DUMP_BYTES=$(/flui/rclone size --json 
 
 /** Over the network, which the server only opens once its first start is over. */
 export const answersScript = (family: DumpFamilySpec): string =>
-  family.name === 'postgres'
+  family.name !== 'mariadb'
     ? `${POSTGRES_CREDENTIALS}\npsql -h 127.0.0.1 -p ${family.defaultPort} -U "$U" -d "$D" -tAc 'SELECT 1' && echo FLUI_ANSWERS`
     : `${MARIADB_CREDENTIALS}\n"$(command -v mariadb || command -v mysql)" -h 127.0.0.1 -P ${family.defaultPort} -u "$U" -e 'SELECT 1' && echo FLUI_ANSWERS`;
 
 export function dumpScript(family: DumpFamilySpec): string {
-  if (family.name === 'postgres') {
+  if (family.name !== 'mariadb') {
     return [
       'set -euo pipefail',
       CRYPT_SETUP,
       POSTGRES_CREDENTIALS,
       POSTGRES_ANSWERS,
-      POSTGRES_DUMP,
+      family.name === 'ferretdb' ? FERRETDB_DUMP : POSTGRES_DUMP,
       REPORT_SIZE,
     ].join('\n');
   }
@@ -156,6 +172,10 @@ export function dumpScript(family: DumpFamilySpec): string {
     'DUMP=$(command -v mariadb-dump || command -v mysqldump)',
     `"$DUMP" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" --single-transaction --skip-lock-tables $EXTRA "$DB" | gzip | /flui/rclone rcat "$FLUI_REMOTE" --s3-no-check-bucket`,
     MARIADB_CONTENTS,
+    DEFINERS_OF_DATABASE,
+    KEEP_RIGHTS,
+    `ask_rights() { "$CLIENT" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" -N -B -e "$1" "$DB"; }`,
+    'if [ -n "${FLUI_REMOTE_DATABASE-}" ]; then keep_rights /flui/rclone rcat "$FLUI_REMOTE_DATABASE" --s3-no-check-bucket; fi',
     REPORT_SIZE,
   ].join('\n');
 }

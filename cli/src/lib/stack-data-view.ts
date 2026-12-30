@@ -236,19 +236,30 @@ const DATA_STATES: Record<string, string> = {
   done: 'done',
 };
 
-/** What was done to its data: all of it that is under way or failed, and the last that went well. */
+type DataStep = NonNullable<InstanceDetail['data']>['steps'][number];
+
+/** What it printed is said to a person, who may have something to finish. */
+const tells = ({ what }: DataStep): boolean =>
+  what === 'definitions' || what === 'copy';
+
+const redone = (later: DataStep[], { component, what }: DataStep): boolean =>
+  later.some((s) => s.component === component && s.what === what);
+
+/** What was done to its data: all of it that is under way or failed, what is left to a person, and the last that went well. */
 export function dataLines({ data }: Pick<InstanceDetail, 'data'>): string[] {
   if (!data) return [];
   const { steps, savedAt, notes } = data;
   const shown = steps.filter(
-    (s, i) => s.state !== 'done' || i >= steps.length - 5,
+    (s, i) =>
+      s.state !== 'done' ||
+      i >= steps.length - 5 ||
+      (tells(s) && !!s.log && !redone(steps.slice(i + 1), s)),
   );
   return section('Data', [
     ...shown.flatMap((s) => [
       `${chalk.bold(s.component)}  ${DATA_WORK[s.what] ?? ''}${s.what === 'step' || s.what === 'verify' ? s.name : ''}  ${DATA_STATES[s.state] ?? chalk.red(s.optional ? 'failed, and stopped nothing' : 'failed')}`,
       ...(s.reason ? [`  ${s.reason}`] : []),
-      ...((s.state === 'failed' || ['definitions', 'copy'].includes(s.what)) &&
-      s.log
+      ...((s.state === 'failed' || tells(s)) && s.log
         ? s.log
             .trimEnd()
             .split('\n')

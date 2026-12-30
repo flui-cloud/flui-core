@@ -126,6 +126,17 @@ describe('a permanent copy with the data of the original', () => {
     expect(did().filter((d) => d.startsWith('drop'))).toEqual([]);
   });
 
+  it('still says who has to be given a password once it is done, and only to whoever may read its data', async () => {
+    w.cluster.said.log = 'FLUI_COPY_NO_PASSWORD="app"';
+    await ask();
+    await w.drive();
+    expect(cloning()).toBeNull();
+    const told = async () => (await now()).steps.map((s) => s.log ?? '').join();
+    expect(await told()).toContain('set one for "app" before');
+    w.refuses.add('data:access');
+    expect(await told()).not.toContain('app');
+  });
+
   it('says what it holds for as long as it exists, and keeps what was written before closed', async () => {
     await ask();
     await w.drive();
@@ -134,6 +145,9 @@ describe('a permanent copy with the data of the original', () => {
       at: expect.any(String),
       notAnonymized: true,
       reachesOriginal: true,
+      setUp: ['postgres', 'umami-db'].map((label) =>
+        expect.objectContaining({ kind: 'copy', state: 'done', label }),
+      ),
     });
     for (const app of w.own()) expect(app.linesFrom).toBeInstanceOf(Date);
     const original = w.tables.apps.filter((a) => a.stackId === STACK_ID);

@@ -285,6 +285,9 @@ echo FLUI_COPY_DONE=yes`,
     for (const name of ['public.v', 'app.key', '"shop_original"', '"r0"']) {
       expect(all).toContain(name);
     }
+    expect(toldOfRoles('FLUI_COPY_CLOSED="jobs@%"')).toMatch(
+      /Nobody can sign in as .*: "jobs@%"\. .* unlock it\.$/,
+    );
     expect(toldOfRoles('FLUI_COPY_DONE=yes')).toBe('');
   });
 

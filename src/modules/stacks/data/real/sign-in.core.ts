@@ -50,6 +50,7 @@ export function signInTo(
           user: root ? 'root' : first('MARIADB_USER', 'MYSQL_USER'),
           database: first('MARIADB_DATABASE', 'MYSQL_DATABASE'),
           password: root ?? first('MARIADB_PASSWORD', 'MYSQL_PASSWORD'),
+          app: first('MARIADB_USER', 'MYSQL_USER'),
         };
   return into.user && into.database && into.password
     ? (into as CopyInto)

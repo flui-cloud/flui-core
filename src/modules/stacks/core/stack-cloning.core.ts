@@ -65,7 +65,7 @@ export interface CopiedData {
   notAnonymized: boolean;
   /** Both were on one cluster, where nothing separates their networks. */
   reachesOriginal?: boolean;
-  /** How its brokers were set up, and what stayed behind: a person has to finish it. */
+  /** How its brokers were set up, what came along and what stayed behind: a person has to finish it. */
   setUp?: DataRun[];
 }
 
@@ -81,7 +81,17 @@ export const copiedDataOf = (
 ): CopiedData | null => {
   const { from, data } = cloning;
   if (!isInside(data)) return null;
-  const setUp = data.runs.filter((r) => r.kind === 'definitions' && !r.closed);
+  // What filled a database is closed once it is there, so the last one counts.
+  const filled = new Map(
+    data.runs
+      .filter((r) => r.kind === 'copy' && r.state === 'done')
+      .map((r) => [r.component, r.id]),
+  );
+  const setUp = data.runs.filter((r) =>
+    r.kind === 'definitions'
+      ? !r.closed
+      : !!r.log && filled.get(r.component) === r.id,
+  );
   return {
     from: from.name,
     at: data.real.at,

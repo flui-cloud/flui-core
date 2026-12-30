@@ -103,9 +103,58 @@ export function sameImageTag(
 export const entryOfImage = (image?: string): string | undefined =>
   nameOf(image) === 'pgvector' ? 'pgvector' : undefined;
 
-/** Its tables belong to an extension that keeps their list, which a dump does not bring back. */
+/** Its tables belong to an extension that keeps their list, which `pg_dump` leaves out. */
 export const isBehindFerretDb = (image?: string): boolean =>
   nameOf(image) === 'postgres-documentdb';
+
+/** What whoever keeps or asks for a backup has to know about it before they need it. */
+export interface BackupWarning {
+  message: string;
+  detail: string;
+}
+
+/** Where a FerretDB that was not installed from the catalog goes back. */
+export const FERRETDB_ENTRY = { slug: 'ferretdb', component: 'db' };
+
+/** Written on the backup by whoever takes it, whatever becomes of the log of its job. */
+export const DOCUMENTS = 'documents';
+
+/**
+ * Whether a backup of FerretDB has the names of its collections. One without
+ * them says what it counted and not how it was written, or not even where it
+ * came from. `unknown` is for whoever loads it, who sees what is in it.
+ */
+export function namesIn(
+  summary: Record<string, unknown> | null | undefined,
+): 'held' | 'none' | 'unknown' {
+  const contents = contentsOf(summary);
+  if (summary?.format === DOCUMENTS || contents?.documents !== undefined) {
+    return 'held';
+  }
+  if (summary?.format) return 'unknown';
+  return contents || !summary?.source ? 'none' : 'unknown';
+}
+
+export const holdsNoNames = (
+  image: string | undefined,
+  summary: Record<string, unknown> | null | undefined,
+): boolean => isBehindFerretDb(image) && namesIn(summary) === 'none';
+
+export const NO_NAMES =
+  'This backup of FerretDB does not hold the names of its collections, so it cannot be restored';
+export const WHAT_DOES =
+  'A new backup can be, and so can a copy of its volume made with the database stopped. This one is kept: the documents are still in it';
+
+/** Of its database, which is what a backup holds and what a restore installs. */
+export const WITHOUT_FERRETDB =
+  'What comes back is the PostgreSQL behind FerretDB, without a FerretDB in front of it. To read the documents, give its address and password to one, in FERRETDB_POSTGRESQL_URL.';
+
+/** Of a database whose newest dump could not bring it back. */
+export const NEWEST_HAS_NO_NAMES: BackupWarning = {
+  message:
+    'The newest backup of this database cannot be restored. Take a new one.',
+  detail: `${NO_NAMES}. ${WHAT_DOES}.`,
+};
 
 const GIB = 1024 ** 3;
 /** Beside the data: the log of the changes a load writes, of which a server keeps about this much. */
