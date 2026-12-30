@@ -171,7 +171,7 @@ export class ClusterResponseDto {
     description:
       "Why the cluster is in this state, when the state alone does not say. Present on a failure — a refused deletion carries the provider's own sentence, which usually names the remedy as well as the cause.",
     example:
-      'Server deletion failed: Server is running. Use force=true to delete running servers.',
+      'Failed to delete node shop-worker-1: the server is locked by another action.',
   })
   // Arbitrary text rather than exempt: what a provider puts in an error
   // message is not something this codebase gets to promise anything about.

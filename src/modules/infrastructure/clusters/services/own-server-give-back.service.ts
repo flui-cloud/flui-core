@@ -30,7 +30,7 @@ export class OwnServerGiveBackStopped extends Error {
     super(
       `Flui could not give back ${last?.name ?? 'a server'}: ${last?.problem ?? 'unknown problem'} ` +
         'The cluster keeps running on the servers not given back yet. Delete it again to retry, ' +
-        'or delete it even if a server cannot be given back, then give that server back by hand (`flui cluster uninstall-command`).',
+        'or remove it from Flui anyway, then give that server back by hand (`flui cluster uninstall-command`).',
     );
   }
 }

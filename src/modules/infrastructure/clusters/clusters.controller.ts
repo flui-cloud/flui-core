@@ -1398,8 +1398,9 @@ export class ClustersController {
   @ApiOperation({
     summary: 'Delete a cluster',
     description:
-      'Initiates cluster deletion. All nodes will be deleted from the cloud provider. ' +
-      'Validates Flui ownership before deletion unless force=true.',
+      'Deletes the servers, disks, keys and firewall of the cluster at the cloud provider, then the cluster. ' +
+      'A server already gone from the provider counts as deleted; one Flui did not create is never deleted. ' +
+      'When something cannot be deleted the cluster stays as `deletion_failed`, with the reason, and can be deleted again.',
   })
   @ApiParam({
     name: 'id',
@@ -1407,11 +1408,12 @@ export class ClustersController {
     example: 'uuid-cluster-id',
   })
   @ApiQuery({
-    name: 'force',
+    name: 'removeAnyway',
     required: false,
     type: Boolean,
     description:
-      'Force deletion without ownership validation (use with caution)',
+      'Remove the cluster from Flui even if something stays at the provider; the operation then lists it in `metadata.leftAtProvider`. ' +
+      'Only for a cluster in `deletion_failed`: any other is refused.',
     example: false,
   })
   @ApiResponse({
@@ -1429,18 +1431,21 @@ export class ClustersController {
   @ApiResponse({ status: 404, description: 'Cluster not found' })
   @ApiResponse({
     status: 400,
-    description: 'Cluster already deleting/deleted',
+    description:
+      'Cluster already deleting or deleted, or `removeAnyway` on one whose deletion has not failed',
   })
   async deleteCluster(
     @Param('id') id: string,
-    @Query('force') force?: string,
+    @Query('removeAnyway') removeAnyway?: string,
   ): Promise<{
     operation_id: string;
     status: string;
     estimated_duration: string;
   }> {
-    const forceDelete = force === 'true' || force === '1';
-    const operation = await this.clustersService.deleteCluster(id, forceDelete);
+    const operation = await this.clustersService.deleteCluster(
+      id,
+      removeAnyway === 'true' || removeAnyway === '1',
+    );
 
     return {
       operation_id: operation.id,

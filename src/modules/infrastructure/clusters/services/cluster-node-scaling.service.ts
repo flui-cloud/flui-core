@@ -10,6 +10,7 @@ import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { IsNull, Repository } from 'typeorm';
 import { ClusterEntity } from '../entities/cluster.entity';
+import { providerName } from '../utils/provider-name';
 import { isOff, isRunning, rereadAddress } from '../utils/server-power.util';
 import { ClusterNodeEntity, NodeType } from '../entities/cluster-node.entity';
 import { NodePriceService } from './node-price.service';
@@ -96,19 +97,11 @@ export interface ExpandSharedVolumeRequest {
   targetSizeGb: number;
 }
 
-const PROVIDER_NAMES: Record<string, string> = {
-  hetzner: 'Hetzner Cloud',
-  scaleway: 'Scaleway',
-  ovh: 'OVHcloud',
-  contabo: 'Contabo',
-};
-
 function refusedOn(provider: string, what: string): string {
   if (provider === 'byos') {
     return `Flui cannot ${what} on your own servers: that is done on the machine itself, outside Flui.`;
   }
-  const name = PROVIDER_NAMES[provider] ?? provider;
-  return `Flui cannot ${what} at ${name}: the provider gives it no way to.`;
+  return `Flui cannot ${what} at ${providerName(provider)}: the provider gives it no way to.`;
 }
 
 @Injectable()

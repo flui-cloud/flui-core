@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClusterEntity } from '../entities/cluster.entity';
+import type { LeftAtProvider } from '../utils/left-at-provider';
 import { AccessService } from 'src/modules/access/services/access.service';
 import { SSHKeyEntity } from 'src/modules/access/entities/ssh-key.entity';
 
@@ -29,11 +30,12 @@ export class ClusterSshCleanupService {
    *
    * @param clusterId - The cluster ID
    * @param force - If true, continue cleanup even if some deletions fail
+   * @returns The keys that could not be deleted, when `force` carried on past them
    */
   async cleanupClusterSSHKeys(
     clusterId: string,
     force: boolean = false,
-  ): Promise<void> {
+  ): Promise<LeftAtProvider[]> {
     this.logger.log(`Starting SSH key cleanup for cluster ${clusterId}`);
 
     const cluster = await this.clusterRepository.findOne({
@@ -42,11 +44,11 @@ export class ClusterSshCleanupService {
 
     if (!cluster) {
       this.logger.warn(`Cluster ${clusterId} not found, skipping SSH cleanup`);
-      return;
+      return [];
     }
 
     let deletedCount = 0;
-    let failedCount = 0;
+    const left: LeftAtProvider[] = [];
 
     // 1. Delete cluster bootstrap key (if exists)
     if (cluster.bootstrapKeyId) {
@@ -57,8 +59,8 @@ export class ClusterSshCleanupService {
         );
         deletedCount++;
       } catch (error) {
-        failedCount++;
         if (force) {
+          left.push({ kind: 'ssh-key', name: `of ${cluster.name}` });
           this.logger.warn(
             `Failed to delete cluster bootstrap key ${cluster.bootstrapKeyId} (force mode, continuing): ${error.message}`,
           );
@@ -81,10 +83,10 @@ export class ClusterSshCleanupService {
         clusterId,
         cluster.name,
         force,
+        left,
       );
       deletedCount += nodeKeysDeleted;
     } catch (error) {
-      failedCount++;
       if (force) {
         this.logger.warn(
           `Failed to delete some node bootstrap keys (force mode, continuing): ${error.message}`,
@@ -95,8 +97,9 @@ export class ClusterSshCleanupService {
     }
 
     this.logger.log(
-      `SSH key cleanup completed for cluster ${cluster.name}: ${deletedCount} deleted, ${failedCount} failed`,
+      `SSH key cleanup completed for cluster ${cluster.name}: ${deletedCount} deleted, ${left.length} failed`,
     );
+    return left;
   }
 
   /**
@@ -119,6 +122,12 @@ export class ClusterSshCleanupService {
         `Cluster bootstrap key ${bootstrapKeyId} deleted successfully`,
       );
     } catch (error) {
+      if (error instanceof NotFoundException) {
+        this.logger.log(
+          `Cluster bootstrap key ${bootstrapKeyId} is already gone`,
+        );
+        return;
+      }
       this.logger.error(
         `Failed to delete cluster bootstrap key ${bootstrapKeyId}: ${error.message}`,
       );
@@ -140,6 +149,7 @@ export class ClusterSshCleanupService {
     clusterId: string,
     clusterName: string,
     force: boolean,
+    left: LeftAtProvider[],
   ): Promise<number> {
     this.logger.log(
       `Searching for node bootstrap keys for cluster ${clusterId}`,
@@ -219,6 +229,7 @@ export class ClusterSshCleanupService {
         errors.push(errorMsg);
 
         if (force) {
+          left.push({ kind: 'ssh-key', name: key.name });
           this.logger.warn(`${errorMsg} (force mode, continuing)`);
         } else {
           this.logger.error(errorMsg);

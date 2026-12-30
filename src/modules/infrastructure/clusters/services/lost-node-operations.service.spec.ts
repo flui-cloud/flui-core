@@ -2,6 +2,7 @@ import {
   OperationStatus,
   OperationType,
 } from '../../servers/entities/infrastructure-operations.entity';
+import { ClusterStatus } from '../entities/cluster.entity';
 import { NodeStatus } from '../entities/cluster-node.entity';
 import { LostNodeOperationsService } from './lost-node-operations.service';
 import { lostNodeOperationMessage } from './lost-node-operations.core';
@@ -14,7 +15,17 @@ function build(opts: {
   liveIds?: string[];
   node?: Record<string, unknown> | null;
   uncordonFails?: boolean;
+  clusterStatus?: ClusterStatus;
 }) {
+  const clusters = {
+    findOne: jest.fn().mockResolvedValue({
+      id: 'c1',
+      masterIpAddress: '203.0.113.10',
+      status: opts.clusterStatus ?? ClusterStatus.READY,
+      metadata: { kept: 'yes' },
+    }),
+    update: jest.fn().mockResolvedValue(undefined),
+  };
   const operations = {
     find: jest.fn().mockResolvedValue(opts.ops),
     update: jest.fn().mockResolvedValue(undefined),
@@ -33,16 +44,12 @@ function build(opts: {
   };
   const service = new LostNodeOperationsService(
     operations as never,
-    {
-      findOne: jest
-        .fn()
-        .mockResolvedValue({ id: 'c1', masterIpAddress: '203.0.113.10' }),
-    } as never,
+    clusters as never,
     { findOne: jest.fn().mockResolvedValue(opts.node ?? null) } as never,
     queue as never,
     hostCommand as never,
   );
-  return { service, operations, hostCommand };
+  return { service, operations, hostCommand, clusters };
 }
 
 const removal = (over: Record<string, unknown> = {}) => ({
@@ -138,5 +145,44 @@ describe('what a closed node operation says', () => {
         'not-attempted',
       ),
     ).toContain('Check the provider for a server that never joined');
+  });
+});
+
+describe('a cluster deletion nothing carries any more', () => {
+  const deletion = () =>
+    removal({ id: 'op-delete', operationType: OperationType.DELETE_CLUSTER });
+
+  it('leaves the cluster ready to be deleted again, with the reason', async () => {
+    const t = build({
+      ops: [deletion()],
+      clusterStatus: ClusterStatus.DELETING,
+    });
+
+    expect(await t.service.closeLost(NOW)).toBe(1);
+
+    expect(t.clusters.update).toHaveBeenCalledWith(
+      { id: 'c1', status: ClusterStatus.DELETING },
+      {
+        status: ClusterStatus.DELETION_FAILED,
+        metadata: expect.objectContaining({
+          kept: 'yes',
+          deletionError: expect.stringContaining('Delete it again'),
+        }),
+      },
+    );
+    expect(t.operations.update).toHaveBeenCalledWith(
+      'op-delete',
+      expect.objectContaining({ status: OperationStatus.FAILED }),
+    );
+    expect(t.hostCommand.run).not.toHaveBeenCalled();
+  });
+
+  it('does not touch a cluster that is no longer being deleted', async () => {
+    const t = build({
+      ops: [deletion()],
+      clusterStatus: ClusterStatus.DELETED,
+    });
+    await t.service.closeLost(NOW);
+    expect(t.clusters.update).not.toHaveBeenCalled();
   });
 });

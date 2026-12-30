@@ -8,11 +8,13 @@ import { HostCommandService } from 'src/modules/providers/core/host/host-command
 import {
   InfrastructureOperationEntity,
   OperationStatus,
+  OperationType,
 } from '../../servers/entities/infrastructure-operations.entity';
-import { ClusterEntity } from '../entities/cluster.entity';
+import { ClusterEntity, ClusterStatus } from '../entities/cluster.entity';
 import { ClusterNodeEntity, NodeStatus } from '../entities/cluster-node.entity';
 import { lostOperations } from '../../../applications/utils/lost-operations.core';
 import {
+  LOST_DELETION_MESSAGE,
   NODE_OPERATIONS,
   Uncordon,
   lostNodeOperationMessage,
@@ -21,7 +23,8 @@ import {
 /**
  * Closes the node operations no job carries any more, once a minute on the
  * copy that runs the scheduled work, and puts the node of a lost removal back
- * in service.
+ * in service. A lost cluster deletion leaves its cluster ready to be deleted
+ * again, rather than `deleting` for ever.
  */
 @Injectable()
 export class LostNodeOperationsService {
@@ -52,11 +55,11 @@ export class LostNodeOperationsService {
     }
   }
 
-  /** Closes every node operation no job carries any more; returns how many. */
+  /** Closes every operation no job carries any more; returns how many. */
   async closeLost(now = new Date()): Promise<number> {
     const inFlight = await this.operations.find({
       where: {
-        operationType: In(NODE_OPERATIONS),
+        operationType: In([...NODE_OPERATIONS, OperationType.DELETE_CLUSTER]),
         status: In([OperationStatus.PENDING, OperationStatus.IN_PROGRESS]),
       },
     });
@@ -85,13 +88,42 @@ export class LostNodeOperationsService {
     }
     if (lost.size) {
       this.logger.warn(
-        `[lost-node-ops] closed ${lost.size} node operation(s) no job was running`,
+        `[lost-node-ops] closed ${lost.size} operation(s) no job was running`,
       );
     }
     return lost.size;
   }
 
+  private async closeDeletion(
+    op: InfrastructureOperationEntity,
+  ): Promise<void> {
+    const cluster = op.resourceId
+      ? await this.clusters.findOne({ where: { id: op.resourceId } })
+      : null;
+    if (cluster?.status === ClusterStatus.DELETING) {
+      await this.clusters.update(
+        { id: cluster.id, status: ClusterStatus.DELETING },
+        {
+          status: ClusterStatus.DELETION_FAILED,
+          metadata: {
+            ...cluster.metadata,
+            deletionError: LOST_DELETION_MESSAGE,
+            deletionFailedAt: new Date().toISOString(),
+          } as never,
+        },
+      );
+    }
+    await this.operations.update(op.id, {
+      status: OperationStatus.FAILED,
+      errorMessage: LOST_DELETION_MESSAGE,
+      completedAt: new Date(),
+    });
+  }
+
   private async close(op: InfrastructureOperationEntity): Promise<void> {
+    if (op.operationType === OperationType.DELETE_CLUSTER) {
+      return this.closeDeletion(op);
+    }
     const meta = (op.metadata ?? {}) as { nodeId?: string; nodeName?: string };
     const uncordon = meta.nodeId
       ? await this.putBack(op.resourceId, meta.nodeId)

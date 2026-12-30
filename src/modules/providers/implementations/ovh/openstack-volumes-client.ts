@@ -61,6 +61,42 @@ export class FluiOpenStackClient extends OpenStackClient {
   }
 
   /**
+   * The server's status, or null once every region has said it is not there.
+   * A region that could not be read is an error, never an absence: the base
+   * client's own lookup takes both for "not found".
+   */
+  async serverStatusAnywhere(serverId: string): Promise<string | null> {
+    const regions = await this.regions('compute');
+    if (regions.length === 0) {
+      throw new Error('OVH answered without any compute region.');
+    }
+    const answers = await Promise.allSettled(
+      regions.map((region) => this.serverStatusIn(region, serverId)),
+    );
+    const found = answers.find(
+      (answer) => answer.status === 'fulfilled' && answer.value !== null,
+    ) as PromiseFulfilledResult<string> | undefined;
+    if (found) return found.value;
+    const unread = answers.find((answer) => answer.status === 'rejected');
+    if (unread) throw unread.reason;
+    return null;
+  }
+
+  private async serverStatusIn(
+    region: string,
+    serverId: string,
+  ): Promise<string | null> {
+    try {
+      return await this.serverStatus(region, serverId);
+    } catch (error) {
+      if (error instanceof Error && / HTTP 404\b/.test(error.message)) {
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  /**
    * A subnet with a gateway makes DHCP hand the node a second default
    * route, which can pull pod egress onto this private-only VNet and into a
    * dead end. Neutron only drops the gateway on an explicit `null`, which

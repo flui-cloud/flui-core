@@ -97,7 +97,7 @@ export class ClusterFirewallIntegrationService {
     clusterId: string,
     provider: CloudProvider,
     hostsCleared = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.logger.log(`Deleting firewall for cluster ${clusterId}`);
 
     try {
@@ -109,7 +109,7 @@ export class ClusterFirewallIntegrationService {
 
       if (!firewall) {
         this.logger.warn(`No firewall found for cluster ${clusterId}`);
-        return;
+        return true;
       }
 
       if (!hostsCleared) {
@@ -122,6 +122,7 @@ export class ClusterFirewallIntegrationService {
       await this.firewallDesiredStateService.deleteFirewall(firewall.id);
 
       this.logger.log(`Firewall deleted for cluster ${clusterId}`);
+      return true;
     } catch (error) {
       // Log error but don't fail cluster deletion
       this.logger.error(
@@ -138,12 +139,13 @@ export class ClusterFirewallIntegrationService {
         this.logger.log(
           `Cleaned up orphaned firewalls for cluster ${clusterId} via label selector`,
         );
+        return true;
       } catch (cleanupError) {
         this.logger.error(
           `Failed to cleanup orphaned firewalls for cluster ${clusterId}: ${cleanupError.message}`,
           cleanupError.stack,
         );
-        // Don't throw - allow cluster deletion to continue
+        return false;
       }
     }
   }

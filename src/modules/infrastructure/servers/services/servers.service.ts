@@ -1,3 +1,4 @@
+import type { ServerDeletionResult } from 'src/modules/providers/interfaces/cloud-provider.interface';
 import {
   Injectable,
   Logger,
@@ -29,6 +30,7 @@ import * as crypto from 'node:crypto';
 import { CAManagerService } from 'src/modules/access/services/ca-manager.service';
 import { InfrastructureOperationsGateway } from '../../operations/gateway/infrastructure-operations.gateway';
 import { CacheService } from 'src/modules/common/cache/cache.service';
+import { asSentence } from 'src/common/utils/as-sentence';
 import { FirewallProviderFactory } from '../../../providers/core/factories/firewall-provider.factory';
 import { ServerRef } from '../utils/provider-server-ref';
 import {
@@ -343,7 +345,7 @@ export class ServersService {
 
     await this.infrastructureQueue.add('delete-server', jobData, {
       attempts: 3,
-      backoff: { type: 'exponential' } as BackoffOptions,
+      backoff: { type: 'exponential', delay: 2000 } as BackoffOptions,
       delay: 1000,
     });
 
@@ -579,7 +581,11 @@ export class ServersService {
     }
   }
 
-  async processDeleteServer(jobData: DeleteServerJobData): Promise<void> {
+  /** Whoever waits on the operation is told it failed only on the last attempt. */
+  async processDeleteServer(
+    jobData: DeleteServerJobData,
+    lastAttempt = true,
+  ): Promise<void> {
     const { operationId, config } = jobData;
     const resourceId = config.server_id;
     const startedAt = Date.now();
@@ -605,8 +611,13 @@ export class ServersService {
         timestamp: new Date(),
       });
 
+      const providerService = this.providerFactory.getProvider(config.provider);
+      const gone =
+        (await providerService.getServerStatus(config.server_id)) ===
+        'not-found';
+
       // Validate server ownership before deletion
-      if (!config.force) {
+      if (!config.force && !gone) {
         await this.validateServerOwnership(
           config.server_id,
           config.provider,
@@ -614,8 +625,9 @@ export class ServersService {
         );
       }
 
-      const providerService = this.providerFactory.getProvider(config.provider);
-      const result = await providerService.deleteServer(config);
+      const result: ServerDeletionResult = gone
+        ? { message: `Server ${config.server_id} was already gone` }
+        : await providerService.deleteServer(config);
 
       await this.updateOperationStatus(
         operationId,
@@ -666,6 +678,14 @@ export class ServersService {
         `Server deletion failed for ${config.server_id}`,
         error,
       );
+      if (!lastAttempt) {
+        await this.updateOperationStatus(
+          operationId,
+          OperationStatus.IN_PROGRESS,
+          { message: `${asSentence(error.message)} Trying again...` },
+        );
+        throw error;
+      }
       await this.updateOperationStatus(operationId, OperationStatus.FAILED, {
         message: `Server deletion failed: ${error.message}`,
         error: error.message,

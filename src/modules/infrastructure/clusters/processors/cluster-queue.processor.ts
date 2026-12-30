@@ -1,5 +1,5 @@
 import { Processor, Process, InjectQueue } from '@nestjs/bull';
-import { Logger, Optional } from '@nestjs/common';
+import { Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { Job, Queue } from 'bull';
 import { CrossProviderFirewallService } from '../../firewalls/services/cross-provider-firewall.service';
@@ -30,6 +30,13 @@ import {
   isControlClusterType,
 } from '../entities/cluster.entity';
 import { ClusterNodeEntity, NodeStatus } from '../entities/cluster-node.entity';
+import {
+  clusterDeletedMessage,
+  type CloudServer,
+  type LeftAtProvider,
+} from '../utils/left-at-provider';
+import { providerName } from '../utils/provider-name';
+import { asSentence } from 'src/common/utils/as-sentence';
 import {
   InfrastructureOperationEntity,
   OperationStatus,
@@ -165,9 +172,9 @@ export class ClusterQueueProcessor {
   private async cleanupSharedVolume(
     cluster: ClusterEntity,
     force: boolean,
-  ): Promise<void> {
+  ): Promise<LeftAtProvider[]> {
     const rawId = cluster.sharedStorageVolumeId;
-    if (!rawId) return;
+    if (!rawId) return [];
     const volumeId = this.formatVolumeRef(
       rawId,
       cluster.provider,
@@ -195,15 +202,17 @@ export class ClusterQueueProcessor {
         this.logger.warn(
           `Provider ${cluster.provider} has no deleteVolume — volume ${volumeId} left at provider`,
         );
+        return [{ kind: 'volume', name: volumeId }];
       }
+      return [];
     } catch (err) {
       const msg = `Failed to delete shared storage volume ${volumeId}: ${(err as Error).message}`;
       if (force) {
         this.logger.warn(`${msg} (force mode, continuing)`);
-      } else {
-        this.logger.error(msg);
-        throw new Error(msg);
+        return [{ kind: 'volume', name: volumeId }];
       }
+      this.logger.error(msg);
+      throw new Error(msg);
     }
   }
 
@@ -796,9 +805,18 @@ export class ClusterQueueProcessor {
       const givenBack = ownServers
         ? await this.giveBackOwnServers(cluster, operationId, force)
         : undefined;
+      const cloudServers: CloudServer[] = ownServers
+        ? []
+        : cluster.nodes
+            .filter((node) => node.providerResourceId)
+            .map((node) => ({
+              name: node.serverName,
+              id: node.providerResourceId,
+            }));
+      const left: LeftAtProvider[] = [];
       const deleteOperations = ownServers
         ? []
-        : await this.deleteClusterNodes(cluster, operationId, force);
+        : await this.deleteClusterNodes(cluster, force, cloudServers);
 
       // Check if there are any operations to wait for
       if (deleteOperations.length > 0) {
@@ -901,6 +919,15 @@ export class ClusterQueueProcessor {
       });
 
       if (clusterToDelete) {
+        if (force) {
+          left.push(
+            ...(await this.serversStillThere(
+              cloudServers,
+              cluster.provider as CloudProvider,
+            )),
+          );
+        }
+
         // If force mode and nodes still exist, delete them from DB
         if (force && clusterToDelete.nodes.length > 0) {
           this.logger.warn(
@@ -934,7 +961,9 @@ export class ClusterQueueProcessor {
         }
 
         if (clusterToDelete.sharedStorageVolumeId) {
-          await this.cleanupSharedVolume(clusterToDelete, force);
+          left.push(
+            ...(await this.cleanupSharedVolume(clusterToDelete, force)),
+          );
           await this.billingIntervals.closeVolumeIntervals(
             clusterToDelete.sharedStorageVolumeId,
           );
@@ -952,10 +981,12 @@ export class ClusterQueueProcessor {
         );
 
         try {
-          await this.clusterSshCleanupService.cleanupClusterSSHKeys(
-            clusterId,
-            force,
-          );
+          const keysLeft =
+            await this.clusterSshCleanupService.cleanupClusterSSHKeys(
+              clusterId,
+              force,
+            );
+          left.push(...(keysLeft ?? []));
           this.logger.log(`SSH keys cleaned up for cluster ${clusterId}`);
         } catch (error) {
           // Log error but don't fail cluster deletion
@@ -974,11 +1005,15 @@ export class ClusterQueueProcessor {
 
         // Delete cluster firewall using new deletion service
         this.logger.log(`Deleting firewall for cluster ${clusterId}`);
-        await this.clusterDeletionService.cleanupClusterFirewall(
-          clusterId,
-          clusterToDelete.provider as CloudProvider,
-          ownServers,
-        );
+        const firewallGone =
+          await this.clusterDeletionService.cleanupClusterFirewall(
+            clusterId,
+            clusterToDelete.provider as CloudProvider,
+            ownServers,
+          );
+        if (firewallGone === false && !ownServers) {
+          left.push({ kind: 'firewall', name: `of ${clusterToDelete.name}` });
+        }
 
         // Delete DNS records tagged with this cluster's ID
         await this.clusterDeletionService.cleanupClusterDnsRecords(clusterId);
@@ -994,10 +1029,11 @@ export class ClusterQueueProcessor {
       await this.updateOperationStatus(operationId, OperationStatus.COMPLETED, {
         message: givenBack
           ? givenBackMessage(givenBack)
-          : 'Cluster deleted successfully',
+          : clusterDeletedMessage(cluster.provider, left),
         progress: 100,
         deletedAt: new Date().toISOString(),
         forcedDeletion: force,
+        ...(left.length > 0 ? { leftAtProvider: left } : {}),
         ...(givenBack ? { givenBack } : {}),
       });
       this.infraGateway.emitCompleted(operationId, clusterId, {
@@ -1015,6 +1051,18 @@ export class ClusterQueueProcessor {
         `Failed to delete cluster ${clusterId}:`,
         error.stack || error.message,
       );
+
+      if ((job.attemptsMade ?? 0) + 1 < (job.opts?.attempts ?? 1)) {
+        await this.updateOperationStatus(
+          operationId,
+          OperationStatus.IN_PROGRESS,
+          {
+            message: `${asSentence(error.message)} Trying again...`,
+            progress: 10,
+          },
+        );
+        throw error;
+      }
 
       // Update operation status to failed
       await this.updateOperationStatus(operationId, OperationStatus.FAILED, {
@@ -1108,8 +1156,8 @@ export class ClusterQueueProcessor {
    */
   private async deleteClusterNodes(
     cluster: ClusterEntity,
-    operationId: string,
     force: boolean,
+    servers: CloudServer[],
   ): Promise<Array<{ nodeId: string; nodeName: string; operationId: string }>> {
     const deleteOperations: Array<{
       nodeId: string;
@@ -1133,17 +1181,13 @@ export class ClusterQueueProcessor {
           continue; // Skip to next node
         }
 
-        // Validate node ownership before deletion (unless force=true)
-        if (!force) {
+        if (await this.alreadyGone(cluster, node)) {
           this.logger.log(
-            `Validating ownership for node ${node.serverName} (${node.providerResourceId})`,
+            `Node ${node.serverName} (${node.providerResourceId}) is already gone from ${cluster.provider}`,
           );
-
-          await this.serversService.validateServerOwnership(
-            node.providerResourceId,
-            cluster.provider as CloudProvider,
-            `Cannot delete cluster node ${node.serverName}. Node is not managed by Flui.`,
-          );
+          await this.billingIntervals.closeNodeIntervals(node.id);
+          await this.nodeRepository.remove(node);
+          continue;
         }
 
         // Update node status to DELETING
@@ -1211,9 +1255,60 @@ export class ClusterQueueProcessor {
     // record — e.g. creation crashed after the provider made the server but
     // before its id was persisted. Node-based deletion can't see those, so match
     // by Flui's cluster-id label to guarantee nothing of THIS cluster survives.
-    await this.sweepOrphanedProviderServers(cluster, deleteOperations);
+    await this.sweepOrphanedProviderServers(
+      cluster,
+      deleteOperations,
+      force,
+      servers,
+    );
 
     return deleteOperations;
+  }
+
+  /**
+   * Whether the provider says the server no longer exists. Fails when it exists
+   * and is not Flui's, or when the provider could not be read: silence is not
+   * proof that a paid server is gone.
+   */
+  private async alreadyGone(
+    cluster: ClusterEntity,
+    node: ClusterNodeEntity,
+  ): Promise<boolean> {
+    const provider = cluster.provider as CloudProvider;
+    const status = await this.serversService.checkServerStatus(
+      node.providerResourceId,
+      provider,
+    );
+    if (status === 'not-found') return true;
+    try {
+      await this.serversService.validateServerOwnership(
+        node.providerResourceId,
+        provider,
+        `Cannot delete cluster node ${node.serverName}. Node is not managed by Flui.`,
+      );
+    } catch (error) {
+      if (!(error instanceof NotFoundException)) throw error;
+      throw new Error(
+        `${providerName(provider)} could not be read, so the server may still be there.`,
+      );
+    }
+    return false;
+  }
+
+  /** The servers the provider does not confirm gone, each with what it said. */
+  private async serversStillThere(
+    servers: CloudServer[],
+    provider: CloudProvider,
+  ): Promise<LeftAtProvider[]> {
+    const read = await Promise.all(
+      servers.map(async ({ name, id }) => {
+        const status = await this.serversService
+          .checkServerStatus(id, provider)
+          .catch(() => 'error');
+        return { kind: 'server' as const, name, id, status };
+      }),
+    );
+    return read.filter(({ status }) => status !== 'not-found');
   }
 
   /**
@@ -1228,7 +1323,10 @@ export class ClusterQueueProcessor {
       nodeName: string;
       operationId: string;
     }>,
+    force: boolean,
+    known: CloudServer[],
   ): Promise<void> {
+    const stuck: string[] = [];
     try {
       const provider = cluster.provider as CloudProvider;
       const handledIds = new Set(
@@ -1253,6 +1351,7 @@ export class ClusterQueueProcessor {
       });
 
       for (const orphan of orphans) {
+        known.push({ name: orphan.name, id: orphan.id });
         this.logger.warn(
           `Sweeping orphaned ${provider} server ${orphan.name} (${orphan.id}) — belongs to cluster ${cluster.name} but is not tracked as a node`,
         );
@@ -1271,12 +1370,16 @@ export class ClusterQueueProcessor {
           this.logger.error(
             `Failed to sweep orphaned server ${orphan.name} (${orphan.id}): ${err?.message ?? err}`,
           );
+          stuck.push(`${orphan.name}: ${err?.message ?? err}`);
         }
       }
     } catch (err: any) {
       this.logger.warn(
         `Orphan server sweep skipped for cluster ${cluster.name}: ${err?.message ?? err}`,
       );
+    }
+    if (stuck.length > 0 && !force) {
+      throw new Error(`Failed to delete ${stuck.join('; ')}`);
     }
   }
 
@@ -1296,7 +1399,7 @@ export class ClusterQueueProcessor {
     const startTime = Date.now();
     const checkInterval = 10000; // 10 seconds
     const pendingOps = new Set(deleteOperations.map((op) => op.operationId));
-    const failedOps: string[] = [];
+    const failures: string[] = [];
 
     this.logger.log(
       `Waiting for ${deleteOperations.length} delete operations to complete...`,
@@ -1309,23 +1412,10 @@ export class ClusterQueueProcessor {
             where: { id: opId },
           });
 
+          const node = deleteOperations.find((op) => op.operationId === opId);
           if (!operation) {
-            // Operation record not found in DB — treat as failure rather than silently
-            // assuming success. If force=true we log and continue; otherwise we stop.
-            const opInfo = deleteOperations.find(
-              (op) => op.operationId === opId,
-            );
-            if (force) {
-              this.logger.warn(
-                `Operation ${opId} not found in DB for node ${opInfo?.nodeName} (force mode, treating as failed)`,
-              );
-              pendingOps.delete(opId);
-              failedOps.push(opId);
-            } else {
-              throw new Error(
-                `Operation ${opId} not found in DB for node ${opInfo?.nodeName}. Cannot verify server deletion.`,
-              );
-            }
+            pendingOps.delete(opId);
+            failures.push(`${node?.nodeName}: the deletion has no record`);
             continue;
           }
 
@@ -1333,46 +1423,23 @@ export class ClusterQueueProcessor {
             operation.status === OperationStatus.COMPLETED ||
             operation.status === OperationStatus.FAILED
           ) {
-            const opInfo = deleteOperations.find(
-              (op) => op.operationId === opId,
-            );
             this.logger.log(
-              `Node deletion ${opInfo?.nodeName} ${operation.status} (${opId})`,
+              `Node deletion ${node?.nodeName} ${operation.status} (${opId})`,
             );
             pendingOps.delete(opId);
 
             if (operation.status === OperationStatus.FAILED) {
-              failedOps.push(opId);
-
-              // With force=true, log but continue
-              if (force) {
-                this.logger.warn(
-                  `Node deletion failed for ${opInfo?.nodeName} (force mode, continuing): ${operation.metadata?.error || operation.errorMessage || 'Unknown error'}`,
-                );
-              } else {
-                // Without force, throw error
-                throw new Error(
-                  `Node deletion failed for ${opInfo?.nodeName}: ${operation.metadata?.error || operation.errorMessage || 'Unknown error'}`,
-                );
-              }
+              failures.push(
+                `${node?.nodeName}: ${operation.metadata?.error || operation.errorMessage || 'Unknown error'}`,
+              );
+            } else if (node && !node.nodeId.startsWith('orphan:')) {
+              await this.billingIntervals.closeNodeIntervals(node.nodeId);
             }
           }
         } catch (error) {
-          // With force, log and continue
-          if (force) {
-            this.logger.error(
-              `Error checking operation ${opId} (force mode, continuing):`,
-              error.message,
-            );
-            pendingOps.delete(opId); // Remove from pending to avoid infinite loop
-            failedOps.push(opId);
-          } else {
-            this.logger.error(
-              `Error checking operation ${opId}:`,
-              error.message,
-            );
-            throw error;
-          }
+          this.logger.error(`Error checking operation ${opId}:`, error.message);
+          pendingOps.delete(opId);
+          failures.push(error.message);
         }
       }
 
@@ -1400,22 +1467,14 @@ export class ClusterQueueProcessor {
     }
 
     if (pendingOps.size > 0) {
-      // With force, log warning but continue
-      if (force) {
-        this.logger.warn(
-          `Timeout waiting for node deletions (force mode, continuing). ${pendingOps.size} operations still pending.`,
-        );
-      } else {
-        throw new Error(
-          `Timeout waiting for node deletions. ${pendingOps.size} operations still pending.`,
-        );
-      }
-    }
-
-    if (failedOps.length > 0 && force) {
-      this.logger.warn(
-        `${failedOps.length} operations failed but continuing due to force mode`,
+      failures.push(
+        `${pendingOps.size} still not finished after ${Math.round(maxWaitTime / 60000)} minutes`,
       );
+    }
+    if (failures.length > 0) {
+      const reason = `Node deletion failed for ${failures.join('; ')}`;
+      if (!force) throw new Error(reason);
+      this.logger.warn(`${reason} (removed from Flui anyway)`);
     }
 
     this.logger.log('All delete operations completed or skipped (force mode)');
@@ -1579,7 +1638,6 @@ export class ClusterQueueProcessor {
             this.logger.debug(
               `Server ${node.serverName} (${node.providerResourceId}) still exists: ${status}`,
             );
-            break; // Exit node loop, wait and retry
           }
         } catch (error) {
           this.logger.warn(`Error checking server status: ${error.message}`);
@@ -1588,7 +1646,6 @@ export class ClusterQueueProcessor {
             `could not be checked: ${error.message}`,
           );
           allDeleted = false;
-          break;
         }
       }
 
@@ -1611,22 +1668,17 @@ export class ClusterQueueProcessor {
     }
 
     // The timeout is the symptom; what is still standing, and in what state, is
-    // the cause — and for the commonest of them the remedy is a single flag.
-    // This sentence travels onto the cluster as `statusReason`, which is the
+    // the cause. This sentence travels onto the cluster as `statusReason`, which is the
     // only thing anybody looking at a `deletion_failed` cluster gets to read.
     const remaining = [...stillThere.entries()]
       .map(([name, status]) => `${name} (${status})`)
       .join(', ');
-    const running = [...stillThere.values()].includes('running');
     const seconds = Math.round(maxWaitTime / 1000);
     const which = remaining ? `: ${remaining}` : '';
-    const hint = running
-      ? ' A running server is not deleted unless deletion is forced.'
-      : '';
     throw new Error(
       `The provider still has ${stillThere.size || 'some'} server(s) after ` +
         `${seconds}s${which}. Firewalls are left in place rather than deleted ` +
-        `while a server might still be using them.${hint}`,
+        `while a server might still be using them.`,
     );
   }
 

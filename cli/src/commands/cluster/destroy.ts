@@ -8,9 +8,15 @@ import { confirmByTypingPrompt } from '../../lib/prompts';
 import { GIVE_BACK_PASSWORD_NOTE } from '../../lib/own-server-give-back';
 import { instancesLost } from '../../lib/instances-lost';
 import { operationStepLine } from '../../lib/operation-step-line';
+import {
+  afterFailureLines,
+  destroyPath,
+  leftAtProviderLines,
+  removeAnywayRefusal,
+} from '../../lib/cluster-removal';
 
 const POLL_INTERVAL_MS = 5000;
-const MAX_WAIT_MS = 600_000;
+const MAX_WAIT_MS = 1_200_000;
 
 export default class ClusterDestroy extends Command {
   static readonly description =
@@ -20,6 +26,7 @@ export default class ClusterDestroy extends Command {
     '<%= config.bin %> <%= command.id %> my-workload-cluster',
     '<%= config.bin %> <%= command.id %> my-workload-cluster --force',
     '<%= config.bin %> <%= command.id %> my-workload-cluster --no-wait',
+    '<%= config.bin %> <%= command.id %> my-workload-cluster --remove-anyway',
   ];
 
   static readonly args = {
@@ -37,6 +44,11 @@ export default class ClusterDestroy extends Command {
     }),
     'no-wait': Flags.boolean({
       description: 'Return immediately after queuing deletion',
+      default: false,
+    }),
+    'remove-anyway': Flags.boolean({
+      description:
+        'After a deletion that failed: remove the cluster from Flui even if something stays at the provider, and list what stayed',
       default: false,
     }),
   };
@@ -82,6 +94,10 @@ export default class ClusterDestroy extends Command {
         { exit: 1 },
       );
     }
+
+    const refusal =
+      flags['remove-anyway'] && removeAnywayRefusal(clusterName, match.status);
+    if (refusal) this.error(refusal, { exit: 1 });
 
     console.log(chalk.red('\n⚠️  DESTROY Workload Cluster\n'));
     console.log(`  ${chalk.bold('Name:')}    ${clusterName}`);
@@ -129,10 +145,7 @@ export default class ClusterDestroy extends Command {
         operation_id: string;
         status: string;
         estimated_duration: string;
-        // `force` on the API means "delete it even though the server is
-        // running" — which is every cluster this command is pointed at. The
-        // gate is the typed cluster name above, not this flag.
-      }>(`/infrastructure/clusters/${clusterId}?force=true`);
+      }>(destroyPath(clusterId, flags['remove-anyway']));
       operationId = result.operation_id;
       spinner.succeed('Deletion queued');
       console.log('');
@@ -211,14 +224,11 @@ export default class ClusterDestroy extends Command {
       if (op.status === 'COMPLETED') {
         waitSpinner.succeed(chalk.green(`Cluster "${clusterName}" destroyed`));
         console.log('');
-        if (givenBack) {
-          printGivenBack(givenBack);
-        } else {
-          console.log(
-            chalk.dim(
-              '  All nodes and associated resources have been removed.\n',
-            ),
-          );
+        const left = op.metadata?.leftAtProvider;
+        if (givenBack) printGivenBack(givenBack);
+        if (left?.length || !givenBack) {
+          const paint = left?.length ? chalk.yellow : chalk.dim;
+          console.log(paint(`${leftAtProviderLines(left).join('\n')}\n`));
         }
         return 'completed';
       }
@@ -228,6 +238,7 @@ export default class ClusterDestroy extends Command {
         waitSpinner.fail('Deletion failed');
         const msg = op.metadata?.error ?? 'Unknown error';
         console.log(chalk.red(`\n  Error: ${msg}\n`));
+        console.log(`${afterFailureLines(clusterName).join('\n')}\n`);
         return 'failed';
       }
     } catch {

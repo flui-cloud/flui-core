@@ -142,10 +142,13 @@ export class ClustersService {
    */
   async deleteCluster(
     clusterId: string,
-    force: boolean = false,
+    removeAnyway: boolean = false,
   ): Promise<InfrastructureOperationEntity> {
     // Delegate to deletion service
-    return await this.clusterDeletionService.deleteCluster(clusterId, force);
+    return await this.clusterDeletionService.deleteCluster(
+      clusterId,
+      removeAnyway,
+    );
   }
 
   /**

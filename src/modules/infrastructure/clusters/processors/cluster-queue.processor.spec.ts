@@ -855,6 +855,9 @@ describe('ClusterQueueProcessor.handleDeleteCluster', () => {
         ]),
       waitForAllDeletions: jest.fn().mockResolvedValue(undefined),
       verifyServersDeleted: jest.fn().mockResolvedValue(undefined),
+      serversService: {
+        checkServerStatus: jest.fn().mockResolvedValue('not-found'),
+      },
       clusterSshCleanupService: {
         cleanupClusterSSHKeys: jest.fn().mockResolvedValue(undefined),
       },

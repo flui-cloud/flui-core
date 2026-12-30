@@ -12,6 +12,9 @@ export const NODE_OPERATIONS = [
   OperationType.REMOVE_WORKER,
 ];
 
+export const LOST_DELETION_MESSAGE =
+  'Flui was stopped while it was deleting this cluster. Delete it again to remove what is left.';
+
 export interface LostNodeOperation {
   operationType: OperationType;
   nodeName: string | null;

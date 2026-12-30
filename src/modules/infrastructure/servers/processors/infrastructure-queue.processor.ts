@@ -37,7 +37,10 @@ export class InfrastructureQueueProcessor {
 
     try {
       await job.progress(0);
-      await this.serversService.processDeleteServer(job.data);
+      await this.serversService.processDeleteServer(
+        job.data,
+        job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+      );
       await job.progress(100);
 
       this.logger.log(`Delete server job completed: ${job.id}`);

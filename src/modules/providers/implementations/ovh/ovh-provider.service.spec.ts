@@ -37,11 +37,11 @@ describe('normalizeOvhServerStatus', () => {
   });
 });
 
-describe('OvhProviderService.getServerStatus — not-found translation', () => {
-  function build(getServerStatus: jest.Mock) {
-    (InfraOvhProviderService as unknown as jest.Mock).mockImplementation(
-      () => ({ getServerStatus }),
-    );
+describe('OvhProviderService.getServerStatus', () => {
+  function build(serverStatusAnywhere: jest.Mock) {
+    (buildOvhOpenStackClient as jest.Mock).mockResolvedValueOnce({
+      serverStatusAnywhere,
+    });
     const credentialProvider = {
       getActiveAccessKeyPair: jest
         .fn()
@@ -50,27 +50,22 @@ describe('OvhProviderService.getServerStatus — not-found translation', () => {
     return new OvhProviderService({} as never, credentialProvider as never);
   }
 
-  it('translates infra\'s "not found" throw into the "not-found" status string waitForDeletionComplete polls for', async () => {
-    const service = build(
-      jest.fn().mockRejectedValue(new Error('OVH server abc-123 not found.')),
-    );
-
+  it('says "not-found" when no region has the server', async () => {
+    const service = build(jest.fn().mockResolvedValue(null));
     await expect(service.getServerStatus('abc-123')).resolves.toBe('not-found');
   });
 
-  it('re-throws any error that is not a "not found" — a transient failure must not look like a completed delete', async () => {
+  it('fails when OVH could not be read, so it never looks like a completed delete', async () => {
     const service = build(
       jest.fn().mockRejectedValue(new Error('OVH API unreachable')),
     );
-
     await expect(service.getServerStatus('abc-123')).rejects.toThrow(
       'OVH API unreachable',
     );
   });
 
-  it('normalizes a real status when the call succeeds', async () => {
+  it('normalizes the status of a server that is there', async () => {
     const service = build(jest.fn().mockResolvedValue('ACTIVE'));
-
     await expect(service.getServerStatus('abc-123')).resolves.toBe('running');
   });
 });

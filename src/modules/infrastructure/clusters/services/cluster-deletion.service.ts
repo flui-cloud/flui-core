@@ -58,14 +58,15 @@ export class ClusterDeletionService {
   ) {}
 
   /**
-   * Delete a cluster
+   * Delete a cluster.
+   *
+   * `removeAnyway` drops it from Flui even when something stays at the provider,
+   * so it is accepted only once an ordinary deletion has failed.
    */
   async deleteCluster(
     clusterId: string,
-    force: boolean = false,
+    removeAnyway: boolean = false,
   ): Promise<InfrastructureOperationEntity> {
-    this.logger.log(`Deleting cluster: ${clusterId} (force: ${force})`);
-
     // Check if cluster exists
     const cluster = await this.clusterRepository.findOne({
       where: { id: clusterId },
@@ -88,6 +89,17 @@ export class ClusterDeletionService {
         `Cluster ${clusterId} has already been deleted`,
       );
     }
+
+    if (removeAnyway && cluster.status !== ClusterStatus.DELETION_FAILED) {
+      throw new BadRequestException(
+        `Cluster ${cluster.name} is ${cluster.status}. Delete it first: only a cluster whose deletion failed can be removed from Flui anyway.`,
+      );
+    }
+
+    const force = removeAnyway;
+    this.logger.log(
+      `Deleting cluster ${clusterId}${force ? ', removing it from Flui whatever stays at the provider' : ''}`,
+    );
 
     // Log retry attempt if status is DELETION_FAILED
     if (cluster.status === ClusterStatus.DELETION_FAILED) {
@@ -154,22 +166,22 @@ export class ClusterDeletionService {
     clusterId: string,
     provider: CloudProvider,
     hostsCleared = false,
-  ): Promise<void> {
+  ): Promise<boolean> {
     this.logger.log(`Cleaning up firewall for cluster ${clusterId}`);
 
     try {
-      await this.clusterFirewallIntegrationService.deleteClusterFirewall(
+      return await this.clusterFirewallIntegrationService.deleteClusterFirewall(
         clusterId,
         provider,
         hostsCleared,
       );
-      this.logger.log(`Firewall cleanup completed for cluster ${clusterId}`);
     } catch (error) {
       // Log error but don't fail cluster deletion
       this.logger.error(
         `Failed to cleanup firewall for cluster ${clusterId}: ${error.message}`,
         error.stack,
       );
+      return false;
     }
   }
 

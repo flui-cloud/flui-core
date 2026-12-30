@@ -374,19 +374,9 @@ export class OvhProviderService implements ICloudProvider {
   }
 
   async getServerStatus(serverId: string): Promise<string> {
-    const svc = await this.delegate();
-    try {
-      const status = await svc.getServerStatus(serverId);
-      return normalizeOvhServerStatus(status);
-    } catch (error) {
-      // @flui-cloud/infra throws when Nova has no such server; Hetzner/Scaleway
-      // return 'not-found' instead, which is what waitForDeletionComplete
-      // polls for to detect a completed delete.
-      if (error instanceof Error && /not found/i.test(error.message)) {
-        return 'not-found';
-      }
-      throw error;
-    }
+    const client = await this.client();
+    const status = await client.serverStatusAnywhere(serverId);
+    return status === null ? 'not-found' : normalizeOvhServerStatus(status);
   }
 
   /** `getServerDetailsAsDto` already scans every region to find the server; reuse it rather than re-scanning. */
