@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 /** Every key Flui mints carries it, and the CLI matches on it. */
 export const API_KEY_PREFIX = 'flui_';
@@ -25,4 +25,37 @@ export const API_KEY_PREFIX = 'flui_';
  */
 export function hashApiKey(presented: string): string {
   return createHash('sha256').update(presented.trim(), 'utf8').digest('hex');
+}
+
+const INSTANCES_FORM = 'instances:';
+
+/** Kept in place of a digest by a key that has no secret now. */
+const NO_SECRET = 'none:';
+
+/**
+ * The stored digest of a key limited to temporary instances, or of any other.
+ *
+ * An API older than the limit looks a key up by the bare digest and would take
+ * a limited one as unlimited; in this form it does not find it.
+ */
+export function storedForm(digest: string, instancesOnly: boolean): string {
+  const bare = bareForm(digest);
+  return instancesOnly ? `${INSTANCES_FORM}${bare}` : bare;
+}
+
+const bareForm = (stored: string): string =>
+  stored.startsWith(INSTANCES_FORM)
+    ? stored.slice(INSTANCES_FORM.length)
+    : stored;
+
+/** What a key holds while nothing opens with it. */
+export const withoutSecret = (): string => `${NO_SECRET}${randomUUID()}`;
+
+export const hasNoSecret = (stored: string): boolean =>
+  bareForm(stored).startsWith(NO_SECRET);
+
+/** Both values a presented key may be stored under. */
+export function storedForms(presented: string): [string, string] {
+  const digest = hashApiKey(presented);
+  return [digest, storedForm(digest, true)];
 }

@@ -14,9 +14,11 @@
 !*.config.js
 !jest.config.js
 !/cli/jest.config.js
+# Sources as they are: the program that runs conversations inside a Workspace
+!/src/modules/workspaces/agent-chat/*.js
 
 # Logs
-logs
+/logs
 *.log
 npm-debug.log*
 pnpm-debug.log*

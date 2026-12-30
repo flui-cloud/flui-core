@@ -33,3 +33,9 @@ export function describeError(error: unknown, context?: string): string {
   }
   return context ? `${context}: ${detail}` : detail;
 }
+
+/** What an error says, and nothing of any other object thrown: it may hold a secret. */
+export function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return typeof error === 'string' ? error : 'unknown error';
+}

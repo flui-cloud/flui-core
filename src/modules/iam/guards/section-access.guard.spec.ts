@@ -1,6 +1,7 @@
 import { ExecutionContext, ForbiddenException } from '@nestjs/common';
 import { SectionAccessGuard } from './section-access.guard';
 import { SectionAccess } from '../constants/iam-sections';
+import { OPEN_TO_LIMITED_KEY } from '../decorators/open-to-limited-key.decorator';
 
 /**
  * The read-only level is only worth having if the API enforces it. A disabled
@@ -118,6 +119,68 @@ describe('SectionAccessGuard — the read-only level', () => {
       guard.canActivate(
         context('DELETE', 'backup', { userId: 'a', isAdmin: true }),
       ),
+    ).resolves.toBe(true);
+  });
+});
+
+describe('SectionAccessGuard — a key limited to some projects or applications', () => {
+  const guard = (open = false) => {
+    const metadata: Record<string, unknown> = {
+      isPublic: false,
+      [OPEN_TO_LIMITED_KEY]: open,
+    };
+    return new SectionAccessGuard(
+      {
+        getAllAndOverride: (key: string) =>
+          key in metadata ? metadata[key] : 'infrastructure',
+      } as never,
+      {
+        resolveSectionAccess: async () => [
+          { key: 'infrastructure', level: 'full' },
+        ],
+      } as never,
+    );
+  };
+  const ask = (verb: string, user: Record<string, unknown>, open = false) =>
+    guard(open).canActivate(context(verb, 'infrastructure', user));
+
+  const keys = [
+    { userId: 'a', isAdmin: true, projectIds: ['p1'] },
+    { userId: 'a', isAdmin: true, applicationIds: ['app1'] },
+    { userId: 'u', projectIds: ['p1'] },
+  ];
+
+  it('changes nothing in a management section, whoever made it', async () => {
+    for (const key of keys) {
+      for (const verb of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+        await expect(ask(verb, key)).rejects.toMatchObject({
+          status: 403,
+          response: {
+            code: 'SECTION_READ_ONLY',
+            message: expect.stringContaining(
+              'limited to some projects or applications',
+            ),
+          },
+        });
+      }
+    }
+  });
+
+  it('still reads it, as the lists before a deploy need', async () => {
+    for (const key of keys) {
+      await expect(ask('GET', key)).resolves.toBe(true);
+    }
+  });
+
+  it('still reaches a route that checks the application itself', async () => {
+    for (const key of keys) {
+      await expect(ask('POST', key, true)).resolves.toBe(true);
+    }
+  });
+
+  it('leaves a key without limits alone', async () => {
+    await expect(
+      ask('DELETE', { userId: 'a', isAdmin: true, projectIds: [] }),
     ).resolves.toBe(true);
   });
 });

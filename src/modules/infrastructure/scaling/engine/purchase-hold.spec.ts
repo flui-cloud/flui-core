@@ -1,3 +1,8 @@
+import {
+  InstallStopped,
+  NodeNotReady,
+  readInstallCheck,
+} from '../../clusters/utils/node-install.util';
 import { OperationStatus } from '../../servers/entities/infrastructure-operations.entity';
 import { JOINS_LOST_IN_A_ROW, purchaseHold, soldOut } from './purchase-hold';
 
@@ -78,6 +83,35 @@ describe('purchaseHold', () => {
       expect(hold).not.toBeNull();
       expect(hold?.until).toBeUndefined();
     });
+  });
+
+  it.each([
+    ['ran out of time', new NodeNotReady('w-1', 480_000, 'Last status: ?.')],
+    [
+      'gave up installing',
+      new InstallStopped(
+        'w-1',
+        readInstallCheck(
+          '[10:00:00] ERROR: K3s could not be downloaded\ninstall-given-up 3',
+        ),
+      ),
+    ],
+    [
+      'could not be installed again',
+      new InstallStopped('w-1', readInstallCheck('install-given-up 1')),
+    ],
+  ])('holds only for a pause when the machine %s', async (_how, error) => {
+    const row = failed(error.message);
+    const hold = (time: string) =>
+      purchaseHold(
+        repo(row, [row]),
+        'c1',
+        null,
+        new Date(`2026-09-25T${time}Z`),
+      );
+
+    expect((await hold('10:05:00'))?.cause).toBe('did-not-join');
+    expect(await hold('10:11:00')).toBeNull();
   });
 
   it('recognises the provider refusals that leave no server behind', () => {

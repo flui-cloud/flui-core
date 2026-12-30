@@ -69,6 +69,23 @@ export class TopologyStreamPayloadDto {
   @Sensitivity(Sensitivity.PUBLIC)
   scalingNote?: string | null;
 
+  @ApiPropertyOptional({
+    description: 'app.stack_changed: the group the app is drawn in now',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  stackId?: string;
+
+  @ApiPropertyOptional({ description: 'app.stack_changed' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  stackName?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'app.stack_changed: true for a saved stack, false for an app or install in none',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  stackSaved?: boolean;
+
   @ApiPropertyOptional({ format: 'uuid', description: 'server.* events' })
   @Sensitivity(Sensitivity.PUBLIC)
   clusterId?: string;

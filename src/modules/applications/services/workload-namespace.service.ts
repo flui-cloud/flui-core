@@ -6,22 +6,18 @@ import { PROJECT_LABEL } from '../../projects/project-spaces.service';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EgressPolicyService } from '../../infrastructure/egress/egress-policy.service';
 import {
+  INSTANCE_LABEL,
   SANDBOX_LABEL,
   isSystemNamespace,
 } from '../../infrastructure/egress/egress-policy.core';
+import { InstanceSpaceService } from '../../stacks/services/instance-space.service';
+import {
+  WORKLOAD_EPHEMERAL_DEFAULT,
+  WORKLOAD_EPHEMERAL_REQUEST,
+} from '../utils/workload-ephemeral';
+import type { InstanceRuntime } from '../utils/runtime-rules';
 
-/** The ceiling a container gets when it declares none of its own. */
-export const WORKLOAD_EPHEMERAL_DEFAULT = '8Gi';
-
-/**
- * Explicit, because a LimitRange copies `default` into `defaultRequest` when the
- * latter is left out — and an 8Gi request would fit eight pods on a node with
- * 71GiB to give. Measured on a real node: the kubelet rotates container logs at
- * 10Mi and keeps five of them, so an idle container can hold 50Mi of logs; the
- * request sits clear of that, or a quiet pod would be ranked for eviction
- * beside a genuine runaway when the node fills.
- */
-export const WORKLOAD_EPHEMERAL_REQUEST = '256Mi';
+export { WORKLOAD_EPHEMERAL_DEFAULT, WORKLOAD_EPHEMERAL_REQUEST };
 
 export const WORKLOAD_LIMIT_RANGE_NAME = 'flui-workload-limits';
 
@@ -71,47 +67,75 @@ export class WorkloadNamespaceService {
     private readonly egress: EgressPolicyService,
     @InjectRepository(ProjectEntity)
     private readonly projects: Repository<ProjectEntity>,
+    private readonly instances?: InstanceSpaceService,
   ) {}
 
   /**
    * With a cluster, the cluster's egress rule is written too, except in a
-   * platform namespace.
+   * platform namespace. The space of a temporary instance is never made here:
+   * it is prepared before anything goes in it, and a deploy only confirms it
+   * still is, or fails. What comes back is how its applications have to run.
    */
   async ensure(
     kubeconfig: string,
     namespace: string,
     labels: Record<string, string> = {},
     clusterId?: string,
-  ): Promise<void> {
+    stackInstanceId?: string | null,
+  ): Promise<InstanceRuntime | null> {
+    if (stackInstanceId) {
+      const { runtime, spaceLabels } = await this.instances!.confirm(
+        kubeconfig,
+        namespace,
+        stackInstanceId,
+      );
+      await this.reportPodSecurity(kubeconfig, namespace, spaceLabels);
+      return runtime;
+    }
     await this.kubernetesService.ensureNamespaceExists(
       kubeconfig,
       namespace,
       labels,
     );
     const current = await this.labelsOf(kubeconfig, namespace);
+    if (current?.[INSTANCE_LABEL]) {
+      throw new ConflictException({
+        code: PROJECT_SPACE_TAKEN_CODE,
+        message: `The space ${namespace} on this cluster belongs to a temporary instance.`,
+      });
+    }
     const holder = current?.[PROJECT_LABEL];
     const wanted = labels[PROJECT_LABEL];
     if (holder && wanted && holder !== wanted) {
       await this.refuseForeignSpace(kubeconfig, namespace, holder);
     }
     if (current && clusterId && !isSystemNamespace(current)) {
-      await this.egress.applyTo(
+      await this.egress.applyByLabels(
         kubeconfig,
         clusterId,
         namespace,
-        current[SANDBOX_LABEL] === 'true',
+        current,
       );
     }
     if (!current || current[SANDBOX_LABEL] === 'true') {
       this.logger.debug(
         `Namespace ${namespace} is a sandbox tenancy or unreadable; its own limits govern it`,
       );
-      return;
+      return null;
     }
     await this.kubernetesService.applyManifest(
       kubeconfig,
       buildWorkloadLimitRange(namespace),
     );
+    await this.reportPodSecurity(kubeconfig, namespace, current);
+    return null;
+  }
+
+  private async reportPodSecurity(
+    kubeconfig: string,
+    namespace: string,
+    current: Record<string, string>,
+  ): Promise<void> {
     const security = workloadPodSecurityLabels();
     if (Object.entries(security).some(([k, v]) => current[k] !== v)) {
       await this.kubernetesService.mergePatchObject(kubeconfig, {

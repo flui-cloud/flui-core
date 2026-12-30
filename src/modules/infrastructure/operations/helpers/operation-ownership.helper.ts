@@ -1,4 +1,5 @@
 import { AuthenticatedUser } from '../../../auth/interfaces/authenticated-user.interface';
+import { hasApplicationLimits } from '../../../auth/utils/credential-ceiling.util';
 import { SECTION } from '../../../iam/constants/iam-sections';
 import { PolicyEngine } from '../../../iam/interfaces/policy-engine.interface';
 
@@ -42,7 +43,8 @@ export async function readsEveryOperation(
   policy: PolicyEngine,
   user: AuthenticatedUser | undefined,
 ): Promise<boolean> {
-  if (!user) return false;
+  // A key limited to some applications is not whoever runs the instance.
+  if (!user || hasApplicationLimits(user)) return false;
   if (user.isAdmin) return true;
   const sections = await policy.resolveSectionAccess({
     userId: user.userId,

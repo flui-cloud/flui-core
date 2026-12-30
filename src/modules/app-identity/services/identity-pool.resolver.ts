@@ -5,9 +5,16 @@ import {
   NotFoundException,
   Optional,
 } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { AppEndpointService } from '../../dns/services/app-endpoint.service';
+import {
+  ClusterEntity,
+  ClusterStatus,
+} from '../../infrastructure/clusters/entities/cluster.entity';
+import { isGone } from '../../infrastructure/clusters/utils/cluster-lifecycle.util';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { IdentityPool } from '../zitadel/identity-pool';
 import { ZitadelIdentityPool } from '../zitadel/zitadel-identity-pool';
@@ -38,15 +45,38 @@ export class IdentityPoolResolver {
     private readonly endpoints: AppEndpointService,
     private readonly encryption: EncryptionService,
     @Optional() @Inject(IDENTITY_POOL_FACTORY) factory?: IdentityPoolFactory,
+    @InjectRepository(ClusterEntity)
+    private readonly clusters?: Repository<ClusterEntity>,
   ) {
     this.makePool =
       factory ?? ((issuer, key) => new ZitadelIdentityPool(issuer, key));
   }
 
+  /**
+   * Whether an identity install can still be asked: `gone` with everything it
+   * held, or `lost` with a cluster that was given up and may still run it.
+   */
+  async whereabouts(installId: string): Promise<'there' | 'gone' | 'lost'> {
+    const server = await this.find(installId);
+    if (!server) return 'gone';
+    const cluster = await this.clusters?.findOne({
+      where: { id: server.clusterId },
+    });
+    if (!cluster || !isGone(cluster)) return 'there';
+    return cluster.status === ClusterStatus.LOST ? 'lost' : 'gone';
+  }
+
+  private async find(
+    installId: string,
+  ): Promise<ApplicationEntity | undefined> {
+    const parts = await this.applications.findByCatalogInstall(installId);
+    return parts.find(
+      (a) => a.metadata?.composedComponent === IDENTITY_COMPONENT,
+    );
+  }
+
   async server(installId: string): Promise<ApplicationEntity> {
-    const server = (
-      await this.applications.findByCatalogInstall(installId)
-    ).find((a) => a.metadata?.composedComponent === IDENTITY_COMPONENT);
+    const server = await this.find(installId);
     if (!server) {
       throw new NotFoundException(`No identity install ${installId}`);
     }

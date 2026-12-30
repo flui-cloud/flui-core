@@ -9,8 +9,18 @@ jest.mock('@octokit/auth-app', () => ({ createAppAuth: jest.fn() }));
 
 import { ApplicationSourceDeployService } from './application-source-deploy.service';
 
+const reapply = async (
+  service: ApplicationSourceDeployService,
+  appId: string,
+  commitSha: string,
+  branch: string,
+) => {
+  const manifest = await service.readManifestAtCommit(appId, commitSha, branch);
+  await service.applyManifest(appId, commitSha, manifest!);
+};
+
 /**
- * `reapplyManifestAtCommit` is the git-push-triggered redeploy path, the one
+ * `readManifestAtCommit` then `applyManifest` is the git-push-triggered redeploy path, the one
  * an app actually rides every time its branch moves.
  */
 describe('ApplicationSourceDeployService — generate/userInput on source deploys', () => {
@@ -100,7 +110,7 @@ deploy:
   it('generates a fresh secret on first deploy and keeps it stable on redeploy', async () => {
     const { service, updateCalls } = build(baseApp);
 
-    await service.reapplyManifestAtCommit('app-1', 'abc1234', 'main');
+    await reapply(service, 'app-1', 'abc1234', 'main');
     expect(updateCalls).toHaveLength(1);
     const firstEnv = updateCalls[0].env as Array<Record<string, unknown>>;
     const jwt = firstEnv.find((e) => e.name === 'JWT_SECRET');
@@ -111,7 +121,7 @@ deploy:
     });
     expect(jwt?.value as string).toHaveLength(32);
 
-    await service.reapplyManifestAtCommit('app-1', 'def5678', 'main');
+    await reapply(service, 'app-1', 'def5678', 'main');
     const secondEnv = updateCalls[1].env as Array<Record<string, unknown>>;
     const jwtAgain = secondEnv.find((e) => e.name === 'JWT_SECRET');
     expect(jwtAgain?.value).toBe(jwt?.value);
@@ -120,7 +130,7 @@ deploy:
   it('seeds valueFrom.userInput.default once, as a user-owned value the manifest never reclaims', async () => {
     const { service, updateCalls } = build(baseApp);
 
-    await service.reapplyManifestAtCommit('app-1', 'abc1234', 'main');
+    await reapply(service, 'app-1', 'abc1234', 'main');
     const firstEnv = updateCalls[0].env as Array<Record<string, unknown>>;
     expect(firstEnv.find((e) => e.name === 'ADMIN_EMAIL')).toMatchObject({
       value: 'admin@example.com',
@@ -134,7 +144,7 @@ deploy:
     ];
     const { service, updateCalls } = build({ ...baseApp, env: existingEnv });
 
-    await service.reapplyManifestAtCommit('app-1', 'abc1234', 'main');
+    await reapply(service, 'app-1', 'abc1234', 'main');
     const env = updateCalls[0].env as Array<Record<string, unknown>>;
     expect(env.find((e) => e.name === 'ADMIN_EMAIL')).toMatchObject({
       value: 'real@company.com',
@@ -146,7 +156,7 @@ deploy:
     const { service, updateCalls } = build(baseApp);
 
     await expect(
-      service.reapplyManifestAtCommit('app-1', 'abc1234', 'main'),
+      reapply(service, 'app-1', 'abc1234', 'main'),
     ).resolves.toBeUndefined();
     const env = updateCalls[0].env as Array<Record<string, unknown>>;
     expect(env.find((e) => e.name === 'ADMIN_PASSWORD')).toBeUndefined();

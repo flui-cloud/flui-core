@@ -361,7 +361,7 @@ describe('MCP agent-facing tool surface', () => {
       expect(ctx.calls).toEqual([
         {
           method: 'DELETE',
-          path: '/applications/a1/install',
+          path: '/applications/a1/install?services=',
           payload: undefined,
         },
       ]);
@@ -386,6 +386,53 @@ describe('MCP agent-facing tool surface', () => {
       expect(out.done).toBe(false);
       expect(out.note).toContain('already being removed');
       expect(ctx.calls).toHaveLength(1);
+    });
+
+    it('names the databases that went and the ones that stayed', async () => {
+      const ctx = apiCtx(() => ({
+        removed: 'application',
+        operationId: 'op3',
+        status: 'PENDING',
+        done: false,
+        attachedServicesRemoved: [{ serviceName: 'db', block: 'postgresql' }],
+        keptNote: '"cache" (redis) stays, because reports uses it too.',
+      }));
+      const out = (await run(uninstall, { id: 'a1' }, ctx)) as Record<
+        string,
+        unknown
+      >;
+      expect(out.servicesRemoved).toEqual(['db (postgresql)']);
+      expect(out.keptNote).toContain('reports');
+    });
+
+    it('takes only the databases the preview named', async () => {
+      const ctx = apiCtx(() => ({
+        removed: 'application',
+        operationId: 'op3',
+        status: 'PENDING',
+        done: false,
+      }));
+      await run(uninstall, { id: 'a1', services: ['i-1', 'i-2'] }, ctx);
+      expect(ctx.calls[0].path).toBe(
+        '/applications/a1/install?services=i-1,i-2',
+      );
+    });
+
+    it('previews a database that goes even when no volume is counted', () => {
+      const preview = find(APPLICATION_TOOLS, 'app_removal_preview');
+      const view = preview.forModel?.({
+        volumesKnown: true,
+        volumes: [],
+        dataWarning: null,
+        snapshotOffer: [
+          { serviceName: 'db', block: 'postgresql', installId: 'i-1' },
+        ],
+        keptNote: '"cache" (redis) stays, because reports uses it too.',
+      }) as Record<string, unknown>;
+      expect(view.servicesRemoved).toEqual(['db (postgresql)']);
+      expect(view.services).toEqual(['i-1']);
+      expect(view.keptNote).toContain('reports');
+      expect(view.dataWarning).toBeNull();
     });
 
     it('relays a single-app delete the same way', async () => {

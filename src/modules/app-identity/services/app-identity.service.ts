@@ -1,17 +1,25 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
+import {
+  instanceCeilingRefusal,
+  instanceCeilingWithholds,
+} from '../../auth/utils/credential-ceiling.util';
+import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationEnvVar } from '../../applications/interfaces/source-config.interface';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { ApplicationDeployService } from '../../applications/services/application-deploy.service';
 import { AppEndpointService } from '../../dns/services/app-endpoint.service';
+import { InstanceReferencesService } from '../../stacks/services/instance-references.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import {
   IDENTITY_COMPONENT,
@@ -78,6 +86,8 @@ export class AppIdentityService {
     private readonly appRows: Repository<ApplicationEntity>,
     private readonly resolver: IdentityPoolResolver,
     private readonly mail: AppIdentityEmailService,
+    @Optional()
+    private readonly instanceReferences?: InstanceReferencesService,
   ) {}
 
   /** The identity installs the caller may read; `managed` is false for one that predates the management key. */
@@ -111,6 +121,10 @@ export class AppIdentityService {
     installId: string,
   ): Promise<IdentityUser[]> {
     const { pool } = await this.poolFor(user, installId, 'app:read');
+    const server = await this.resolver.server(installId);
+    if (instanceCeilingWithholds(user, IAM_PERMISSION.DATA_ACCESS, server)) {
+      throw new ForbiddenException(instanceCeilingRefusal(server.slug));
+    }
     return pool.listUsers();
   }
 
@@ -177,6 +191,10 @@ export class AppIdentityService {
         'This application already signs in with an identity install; disconnect it first.',
       );
     }
+    await this.instanceReferences?.assertMayUseInstall(
+      app,
+      request.identityInstallId,
+    );
     const { pool, issuer } = await this.poolFor(
       user,
       request.identityInstallId,
@@ -243,6 +261,24 @@ export class AppIdentityService {
     await pool.deleteClient(link.projectId, link.clientAppId);
     await this.writeEnv(app, link.envNames, [], user.userId);
     await this.links.delete({ id: link.id });
+  }
+
+  /**
+   * Takes back the client of an application that is going for good: its
+   * variables go with it. An identity install that is gone took the client
+   * along; one on a cluster given up for lost cannot be asked, so only the link
+   * goes and the answer is false. Safe to repeat.
+   */
+  async forget(applicationId: string): Promise<boolean> {
+    const link = await this.links.findOne({ where: { applicationId } });
+    if (!link) return true;
+    const at = await this.resolver.whereabouts(link.identityInstallId);
+    if (at === 'there') {
+      const { pool } = await this.resolver.resolve(link.identityInstallId);
+      await pool.deleteClient(link.projectId, link.clientAppId);
+    }
+    await this.links.delete({ id: link.id });
+    return at !== 'lost';
   }
 
   private async writeEnv(

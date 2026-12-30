@@ -24,6 +24,7 @@ const report = buildStatusReport({
 function build(
   mailFrom?: string,
   ring = jest.fn().mockResolvedValue(undefined),
+  muted: string[] = [],
 ) {
   const send = jest.fn().mockResolvedValue(undefined);
   const users = {
@@ -48,6 +49,9 @@ function build(
       get: (key: string) => (key === 'MAIL_FROM' ? mailFrom : undefined),
     } as never,
     moduleRef as never,
+    undefined,
+    undefined,
+    { find: async () => muted.map((userId) => ({ userId })) } as never,
   );
   jest.spyOn(service, 'report').mockResolvedValue(report);
   return { service, ring, send };
@@ -81,5 +85,14 @@ describe('the weekly report', () => {
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({ to: [{ email: 'ada@example.test' }] }),
     );
+  });
+
+  it('stays in the Inbox of who turned its email off', async () => {
+    const { service, ring, send } = build('flui@example.test', undefined, [
+      'u1',
+    ]);
+    await service.tellWeekly(NOW);
+    expect(ring).toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
   });
 });

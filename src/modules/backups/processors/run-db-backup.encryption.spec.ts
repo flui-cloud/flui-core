@@ -13,6 +13,7 @@ import { EncryptionMode } from '../enums/destination-health.enum';
 function make(
   cipher: string,
   retirePlaintext = jest.fn(async () => undefined),
+  source?: object,
 ) {
   const order: string[] = [];
   const saved: any[] = [];
@@ -80,6 +81,8 @@ function make(
       }),
     } as any,
     { forEngine: jest.fn(() => engine) } as any,
+    undefined,
+    { findOne: jest.fn(async () => source ?? null) } as any,
   );
   const handle = () =>
     processor.handle({
@@ -98,6 +101,41 @@ describe('RunDbBackupProcessor — what a database artifact says about its encry
     });
     expect(t.saved[0].encryptionMode).toBe(EncryptionMode.FLUI_MANAGED);
     expect(t.locations[0].objectKeyPrefix).toBe('pgbackrest/app-1/encrypted/');
+  });
+
+  it('records what it was taken from, so it goes back into the same thing', async () => {
+    const t = make('none', undefined, {
+      id: 'app-1',
+      projectId: 'project-1',
+      imageRef: 'docker.io/library/mariadb:11@sha256:aa',
+      labels: {
+        'flui.cloud/catalog-app': 'wordpress-composed',
+        'flui.cloud/composed-component': 'db',
+      },
+      volumes: [{ size: '5Gi' }],
+    });
+    await t.handle();
+    expect(t.saved[0].manifestSummary.source).toEqual({
+      catalogApp: 'wordpress-composed',
+      component: 'db',
+      image: 'docker.io/library/mariadb:11@sha256:aa',
+      projectId: 'project-1',
+      volumeSize: '5Gi',
+    });
+  });
+
+  it('records how it was written, when the engine says so', async () => {
+    const t = make('none');
+    const facts = await t.engine.describeForArtifact();
+    t.engine.describeForArtifact.mockResolvedValue({
+      ...facts,
+      format: 'documents',
+    } as never);
+    await t.handle();
+    expect(t.saved[0].manifestSummary.format).toBe('documents');
+    const other = make('none');
+    await other.handle();
+    expect(other.saved[0].manifestSummary).not.toHaveProperty('format');
   });
 
   it('never claims encryption the repository did not report', async () => {

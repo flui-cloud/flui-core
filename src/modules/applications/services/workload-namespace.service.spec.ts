@@ -14,7 +14,10 @@ describe('the ceiling a workload namespace carries', () => {
   const build = (labels: Record<string, string> | undefined) => {
     const applied: string[] = [];
     const patched: Array<Record<string, any>> = [];
-    const fenced: Array<{ namespace: string; isolated: boolean }> = [];
+    const fenced: Array<{
+      namespace: string;
+      labels: Record<string, string>;
+    }> = [];
     const service = new WorkloadNamespaceService(
       {
         ensureNamespaceExists: jest.fn().mockResolvedValue(undefined),
@@ -29,14 +32,14 @@ describe('the ceiling a workload namespace carries', () => {
         ),
       } as never,
       {
-        applyTo: jest.fn(
+        applyByLabels: jest.fn(
           async (
             _kc: string,
             _c: string,
             namespace: string,
-            isolated: boolean,
+            labels: Record<string, string>,
           ) => {
-            fenced.push({ namespace, isolated });
+            fenced.push({ namespace, labels });
           },
         ),
       } as never,
@@ -87,7 +90,7 @@ describe('the ceiling a workload namespace carries', () => {
     );
     await expect(
       service.ensure('kc', 'user-bob', {}, 'c1'),
-    ).resolves.toBeUndefined();
+    ).resolves.toBeNull();
     expect(applied).toEqual([]);
     expect(applyTo).not.toHaveBeenCalled();
   });
@@ -147,13 +150,17 @@ describe('the ceiling a workload namespace carries', () => {
     it('is written into an application namespace', async () => {
       const { service, fenced } = build({ 'flui.cloud/tier': 'user' });
       await service.ensure('kc', 'p-team', {}, 'c1');
-      expect(fenced).toEqual([{ namespace: 'p-team', isolated: false }]);
+      expect(fenced).toEqual([
+        { namespace: 'p-team', labels: { 'flui.cloud/tier': 'user' } },
+      ]);
     });
 
-    it('takes the guest-area shape in a guest area', async () => {
+    it('goes by the labels the space has, in a guest area too', async () => {
       const { service, fenced } = build({ 'flui.cloud/sandbox': 'true' });
       await service.ensure('kc', 'p-guest', {}, 'c1');
-      expect(fenced).toEqual([{ namespace: 'p-guest', isolated: true }]);
+      expect(fenced).toEqual([
+        { namespace: 'p-guest', labels: { 'flui.cloud/sandbox': 'true' } },
+      ]);
     });
 
     it('never reaches a platform namespace, nor a deploy that names no cluster', async () => {
@@ -262,6 +269,57 @@ describe('the ceiling a workload namespace carries', () => {
         ),
       ).rejects.toMatchObject({ response: { code: 'PROJECT_SPACE_TAKEN' } });
       expect(deleted).toEqual([]);
+    });
+  });
+
+  describe('the space of a temporary instance', () => {
+    const mount = (labels: Record<string, string>, confirm: jest.Mock) => {
+      const k8s = {
+        ensureNamespaceExists: jest.fn().mockResolvedValue(undefined),
+        getResource: jest.fn().mockResolvedValue({ metadata: { labels } }),
+        applyManifest: jest.fn(),
+        mergePatchObject: jest.fn(),
+      };
+      const service = new WorkloadNamespaceService(
+        k8s as never,
+        { applyTo: jest.fn() } as never,
+        {} as never,
+        { confirm } as never,
+      );
+      return { service, k8s };
+    };
+
+    it('is confirmed, never made here nor given a second set of limits', async () => {
+      const runtime = { untrusted: false };
+      const confirm = jest.fn().mockResolvedValue({ runtime, spaceLabels: {} });
+      const { service, k8s } = mount({}, confirm);
+      await expect(
+        service.ensure('kc', 'i-shop-1', {}, 'c1', 'inst-a'),
+      ).resolves.toBe(runtime);
+      expect(confirm).toHaveBeenCalledWith('kc', 'i-shop-1', 'inst-a');
+      expect(k8s.ensureNamespaceExists).not.toHaveBeenCalled();
+      expect(k8s.applyManifest).not.toHaveBeenCalled();
+    });
+
+    it('stops the deploy when it cannot be confirmed', async () => {
+      const { service } = mount(
+        {},
+        jest.fn().mockRejectedValue(new Error('not ready')),
+      );
+      await expect(
+        service.ensure('kc', 'i-shop-1', {}, 'c1', 'inst-a'),
+      ).rejects.toThrow('not ready');
+    });
+
+    it('takes in no application from outside', async () => {
+      const { service, k8s } = mount(
+        { 'flui.cloud/instance': 'inst-a' },
+        jest.fn(),
+      );
+      await expect(
+        service.ensure('kc', 'i-shop-1', {}, 'c1'),
+      ).rejects.toMatchObject({ response: { code: 'PROJECT_SPACE_TAKEN' } });
+      expect(k8s.applyManifest).not.toHaveBeenCalled();
     });
   });
 });

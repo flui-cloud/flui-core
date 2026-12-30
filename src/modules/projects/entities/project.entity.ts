@@ -6,6 +6,7 @@ import {
   PrimaryGeneratedColumn,
   UpdateDateColumn,
 } from 'typeorm';
+import type { InstanceLimits } from '../../stacks/core/instance-limits.core';
 
 /**
  * First-class project: a global (cross-cluster) grouping of applications. An app
@@ -38,6 +39,10 @@ export class ProjectEntity {
   /** Optional UI accent (hex or token). */
   @Column({ type: 'varchar', length: 32, nullable: true })
   color: string | null;
+
+  /** Lower limits for the temporary instances of this project; empty follows the installation. */
+  @Column({ type: 'jsonb', nullable: true })
+  instanceLimits: Partial<InstanceLimits> | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

@@ -2,7 +2,12 @@ import * as k8s from '@kubernetes/client-node';
 import { ModuleRef } from '@nestjs/core';
 import { ScalingEngineService } from '../scaling/engine/scaling-engine.service';
 import { WhatIfAnswer } from '../scaling/engine/what-if.core';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Not } from 'typeorm';
 import { KubernetesService } from '../shared/services/kubernetes.service';
@@ -37,6 +42,15 @@ import {
   describeCapacityOutcome,
   resolveAutoscaleActuation,
 } from './services/autoscale-actuation';
+import { InstanceReservationsService } from './services/instance-reservations.service';
+import {
+  ClusterRoom,
+  HeldRoom,
+  hasRoom,
+  outstanding,
+  usable,
+  waitingApart,
+} from '../../stacks/core/instance-room.core';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import {
   ARM_SERVER_WARNING_CODE,
@@ -47,6 +61,12 @@ import {
   ReconcileStatusResponseDto,
   ClusterPowerOperationResponseDto,
 } from './dto/cluster-power-management.dto';
+
+const NOTHING_HELD = { cpu: 0, memory: 0 };
+const HELD_REFUSED =
+  'There would be room on this cluster, but it is held for a temporary instance being prepared. Add a server, or remove that instance, and try again.';
+const HELD_ACCEPTED =
+  'The room left on this cluster is held for a temporary instance being prepared. This is accepted all the same: if both do not fit, one waits until there is room, and Flui adds a server when it can.';
 
 export interface LiveNodeFacts {
   takesNewApps: boolean;
@@ -95,6 +115,8 @@ export class ClustersService {
     private readonly kubernetesService: KubernetesService,
     private readonly actuationService: AutoscaleActuationService,
     private readonly moduleRef: ModuleRef,
+    @Optional()
+    private readonly reservations?: InstanceReservationsService,
   ) {}
 
   /**
@@ -352,6 +374,8 @@ export class ClustersService {
    * @param memoryRequest  - Memory request in mebibytes (e.g. 256 for "256Mi")
    * @param replicas       - Number of replicas (default 1)
    * @param profileName    - Human-readable profile name for the response (optional)
+   * @param stackInstanceId - The temporary instance it is for, which must not
+   *   be refused the room it reserved itself (optional)
    */
   async checkResourceAvailability(
     clusterId: string,
@@ -359,6 +383,7 @@ export class ClustersService {
     memoryRequest: number,
     replicas: number = 1,
     profileName: string | null = null,
+    stackInstanceId?: string,
   ): Promise<ResourceAvailabilityResponseDto> {
     const cluster = await this.clusterRepository.findOne({
       where: { id: clusterId },
@@ -367,16 +392,13 @@ export class ClustersService {
       throw new NotFoundException(`Cluster ${clusterId} not found`);
     }
 
-    const kubeconfig = await this.getKubeconfig(clusterId);
-
-    const [total, used] = await Promise.all([
-      this.kubernetesService.getNodeAllocatable(kubeconfig),
-      this.kubernetesService.getPodResourceRequests(kubeconfig),
-    ]);
+    const { room, held: reserved } = await this.readRoom(clusterId);
+    const { total, used } = room;
+    const held = outstanding(reserved, used.byNamespace, stackInstanceId);
 
     // Apply 10% safety margin
-    const availableCpu = Math.floor(total.cpu * 0.9) - used.cpu;
-    const availableMemory = Math.floor(total.memory * 0.9) - used.memory;
+    const availableCpu = usable(total.cpu) - used.cpu - held.cpu;
+    const availableMemory = usable(total.memory) - used.memory - held.memory;
 
     const requiredCpu = cpuRequest * replicas;
     const requiredMemory = memoryRequest * replicas;
@@ -395,6 +417,8 @@ export class ClustersService {
 
     let canDeploy: boolean;
     let reason: ResourceAvailabilityReason = null;
+    let onlyHeld = false;
+    const need = { cpuMillicores: requiredCpu, peakMemoryMi: requiredMemory };
     const placement =
       hasEnoughCpu && hasEnoughMemory
         ? null
@@ -410,21 +434,47 @@ export class ClustersService {
     if (hasEnoughCpu && hasEnoughMemory) {
       canDeploy = true;
     } else if (answered?.verdict === 'fits') {
-      canDeploy = true;
+      onlyHeld =
+        (held.cpu > 0 || held.memory > 0) && !hasRoom(room, held, need, 'fits');
+      canDeploy = !onlyHeld || willGrow;
+      if (onlyHeld) {
+        reason = willGrow ? 'autoscaling_pending' : 'insufficient_resources';
+      }
     } else if (answered) {
       canDeploy = answered.verdict === 'buys' && willGrow;
       reason = canDeploy ? 'autoscaling_pending' : 'insufficient_resources';
     } else if (willGrow) {
       canDeploy = true;
       reason = 'autoscaling_pending';
+      onlyHeld = hasRoom(room, NOTHING_HELD, need);
     } else {
       canDeploy = false;
       reason = 'insufficient_resources';
+      onlyHeld = hasRoom(room, NOTHING_HELD, need);
     }
+    const waiting = waitingApart(used.waiting, reserved);
+    const crowded =
+      canDeploy &&
+      !reason &&
+      (waiting.cpu > 0 || waiting.memory > 0) &&
+      !hasRoom(
+        room,
+        { cpu: held.cpu + waiting.cpu, memory: held.memory + waiting.memory },
+        need,
+        answered ? 'fits' : null,
+      );
 
     const formatCpu = (mc: number) => `${mc}m`;
     const formatMem = (mi: number) =>
       mi >= 1024 ? `${(mi / 1024).toFixed(1).replace('.0', '')}Gi` : `${mi}Mi`;
+
+    let reasonMessage: string | null = null;
+    if (onlyHeld) {
+      reasonMessage = canDeploy ? HELD_ACCEPTED : HELD_REFUSED;
+    } else if (reason) {
+      reasonMessage =
+        answered?.sentence ?? describeCapacityOutcome(actuation, reason);
+    }
 
     return {
       canDeploy,
@@ -442,11 +492,30 @@ export class ClustersService {
       used: { cpu: formatCpu(used.cpu), memory: formatMem(used.memory) },
       autoscalingEnabled,
       actuation,
-      reasonMessage: reason
-        ? (answered?.sentence ?? describeCapacityOutcome(actuation, reason))
+      reasonMessage,
+      // Where scaling saw room is the very room that is held.
+      placement: onlyHeld ? null : placement,
+      heldForInstances:
+        held.cpu > 0 || held.memory > 0
+          ? { cpu: formatCpu(held.cpu), memory: formatMem(held.memory) }
+          : null,
+      warning: crowded
+        ? `Containers already waiting to start need ${formatCpu(waiting.cpu)} of CPU and ${formatMem(waiting.memory)} of memory. With them there is not room for everything, so something may have to wait.`
         : null,
-      placement,
     };
+  }
+
+  /** What a cluster has and gives, with the room held for temporary instances. */
+  async readRoom(
+    clusterId: string,
+  ): Promise<{ room: ClusterRoom; held: HeldRoom[] }> {
+    const kubeconfig = await this.getKubeconfig(clusterId);
+    const held = (await this.reservations?.on(clusterId)) ?? [];
+    const [total, used] = await Promise.all([
+      this.kubernetesService.getNodeAllocatable(kubeconfig),
+      this.kubernetesService.getPodResourceRequests(kubeconfig),
+    ]);
+    return { room: { total, used }, held };
   }
 
   private async placementFor(

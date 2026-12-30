@@ -2,6 +2,7 @@ import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository } from 'typeorm';
+import { readTold } from '../action-cycle/action-risks.core';
 import { UserEventsGateway } from '../auth/gateway/user-events.gateway';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import {
@@ -9,6 +10,7 @@ import {
   InboxDto,
   InboxItemDto,
   InboxView,
+  RequestInInbox,
   toInboxItemDto,
 } from './dto/inbox.dto';
 import { InboxItemEntity } from './entities/inbox-item.entity';
@@ -17,10 +19,13 @@ import {
   INBOX_MAX_PER_PERSON,
   INBOX_STAGE,
   INBOX_STATE,
+  InboxHolder,
   InboxNote,
   TITLE_MAX,
   oneLine,
   ownPath,
+  requestIn,
+  ringOf,
   shownState,
   uuidOrNull,
 } from './inbox.core';
@@ -48,13 +53,14 @@ const PUT = `
   INSERT INTO "inbox_items" (
     "recipientUserId", "topicKey", "kind", "state", "stage", "round",
     "openUntil", "tone", "title", "body", "link", "linkLabel",
-    "applicationId", "projectId", "clusterId", "needs", "readAt", "changedAt"
+    "applicationId", "projectId", "clusterId", "needs", "readAt", "changedAt",
+    "rings", "foldKey", "about"
   )
   SELECT u."id", $2::varchar, $3::varchar, $4::varchar, $5::smallint,
          $6::timestamptz, $7::timestamptz, $8::varchar, $9::varchar,
          $10::varchar, $11::varchar, $12::varchar, $13::uuid, $14::uuid,
          $15::uuid, $16::jsonb, CASE WHEN $17::boolean THEN now() END,
-         ${AT}
+         ${AT}, $21::varchar, $22::varchar, $23::varchar
     FROM "users" u
    WHERE u."id" = $1::uuid
      AND (NOT $18::boolean OR EXISTS (
@@ -69,6 +75,8 @@ const PUT = `
     "applicationId" = EXCLUDED."applicationId",
     "projectId" = EXCLUDED."projectId", "clusterId" = EXCLUDED."clusterId",
     "needs" = EXCLUDED."needs",
+    "rings" = EXCLUDED."rings", "foldKey" = EXCLUDED."foldKey",
+    "about" = EXCLUDED."about",
     "changedAt" = CASE WHEN ${KNOWN} THEN "inbox_items"."changedAt" ELSE ${AT} END,
     "readAt" = CASE WHEN ${KNOWN} THEN "inbox_items"."readAt" END,
     "archivedAt" = CASE WHEN ${KNOWN} THEN "inbox_items"."archivedAt" END,
@@ -132,6 +140,9 @@ export class InboxService {
           note.onlyIfThere ?? false,
           note.quietIfSame ?? false,
           note.at ?? null,
+          ringOf(note),
+          note.foldKey?.slice(0, 200) ?? null,
+          note.about ?? null,
         ],
       );
       const written = rows[0];
@@ -148,6 +159,14 @@ export class InboxService {
     }
   }
 
+  /** Whoever has an item about it, and what they need to read it. */
+  async holdersOf(topicKey: string): Promise<InboxHolder[]> {
+    return this.items.find({
+      where: { topicKey },
+      select: { recipientUserId: true, needs: true },
+    });
+  }
+
   async list(user: AuthenticatedUser, view: InboxView): Promise<InboxDto> {
     const readable = await this.readable(user);
     const now = new Date();
@@ -157,9 +176,10 @@ export class InboxService {
       if (view === 'waiting') return waiting(i);
       return view === 'archived' ? !!i.archivedAt : !i.archivedAt;
     });
+    const asked = await this.requestsOf(user.userId, shown);
     return {
       ...countsOf(readable, waiting),
-      items: shown.map((i) => toInboxItemDto(i, now)),
+      items: shown.map((i) => toInboxItemDto(i, now, asked.get(i.id))),
     };
   }
 
@@ -170,7 +190,49 @@ export class InboxService {
     });
     if (!item) return null;
     const [readable] = await this.reach.readableBy(user, [item]);
-    return readable ? toInboxItemDto(readable, new Date()) : null;
+    if (!readable) return null;
+    const asked = await this.requestsOf(user.userId, [readable]);
+    return toInboxItemDto(readable, new Date(), asked.get(readable.id));
+  }
+
+  /** By item, what is said of a request before it is answered, and all of its sentence where the title is only the start of it. */
+  private async requestsOf(
+    userId: string,
+    items: InboxItemEntity[],
+  ): Promise<Map<string, RequestInInbox>> {
+    const about = new Map<string, InboxItemEntity>();
+    for (const item of items) {
+      const request = requestIn(item.topicKey);
+      if (request) about.set(request, item);
+    }
+    if (!about.size) return new Map();
+    const rows: Array<{
+      id: string;
+      action: string;
+      sentence: string;
+      told: unknown;
+    }> = await this.items.query(
+      `SELECT "id", "action", "sentence", "requester"->'told' AS told
+         FROM "action_proposals"
+        WHERE "id" = ANY($1::uuid[]) AND "ownerUserId" = $2`,
+      [[...about.keys()], userId],
+    );
+    const whole = (text: string) => oneLine(text, text.length) ?? '';
+    return new Map(
+      rows.map(({ id, action, sentence, told }) => {
+        const item = about.get(id) as InboxItemEntity;
+        const { clause, ...rest } = readTold(told);
+        return [
+          item.id,
+          {
+            action,
+            sentence: item.title.endsWith('…') ? whole(sentence) : undefined,
+            clause: clause && whole(clause),
+            ...rest,
+          },
+        ];
+      }),
+    );
   }
 
   async counts(user: AuthenticatedUser): Promise<InboxCountsDto> {

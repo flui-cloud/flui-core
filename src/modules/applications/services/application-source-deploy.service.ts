@@ -2,6 +2,8 @@ import {
   Injectable,
   Logger,
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   NotFoundException,
   Inject,
   Optional,
@@ -9,7 +11,11 @@ import {
   HttpException,
 } from '@nestjs/common';
 import { ApplicationsRepository } from '../repositories/applications.repository';
-import { RepositoriesRepository } from '../../repositories/repositories/repositories.repository';
+import {
+  RepositoriesRepository,
+  ownsRepository,
+} from '../../repositories/repositories/repositories.repository';
+import { RepositoryEntity } from '../../repositories/entities/repository.entity';
 import { GitHubOAuthService } from '../../repositories/services/github-oauth.service';
 import { GitHubAppService } from '../../repositories/services/github-app.service';
 import { GithubAppUserAuthService } from '../../repositories/services/github-app-user-auth.service';
@@ -17,12 +23,15 @@ import { GhcrPackagesService } from '../../repositories/services/ghcr-packages.s
 import { ApplicationWorkflowService } from './application-workflow.service';
 import { ApplicationService } from './application.service';
 import { ApplicationDeployService } from './application-deploy.service';
+import { assertNotBeingDeleted } from './release-gate.core';
 import { ApplicationManifest } from '../interfaces/application-manifest.interface';
 import {
   validateApplicationManifest,
   parseApplicationManifest,
   serializeApplicationManifest,
 } from '../utils/application-manifest.util';
+import { healthProbeOf } from '../utils/manifest-health-probe.util';
+import { initNotice } from '../utils/application-init.util';
 import {
   applyDeployOverrides,
   collectOverrideShadows,
@@ -39,6 +48,10 @@ import {
 } from '../interfaces/source-config.interface';
 import { scalingFromManifest } from '../utils/manifest-scaling.util';
 import { RepositoriesService } from '../../repositories/services/repositories.service';
+import {
+  assertImageName,
+  assertWorkflowValues,
+} from '../../repositories/utils/workflow-values';
 import {
   mergeAppEnv,
   mergeLinkEnv,
@@ -97,6 +110,7 @@ import {
 import { ReplicatedVolumesService } from '../../replicated-volumes/services/replicated-volumes.service';
 import { manifestSelfFacts } from '../manifest-self-facts.core';
 import { RepoFactsReaderService } from './repo-facts-reader.service';
+import type { EndpointGatewayConfig } from '../../dns/interfaces/endpoint-gateway-config.interface';
 import { EndpointType } from '../../dns/enums/endpoint-type.enum';
 import { HostnameMode } from '../../dns/enums/hostname-mode.enum';
 import { CertChallenge } from '../../dns/enums/cert-challenge.enum';
@@ -107,11 +121,37 @@ import {
   withEndpointFailure,
   withoutEndpointFailure,
 } from '../utils/endpoint-failure.util';
+import {
+  ENDPOINT_GATEWAY_METADATA_KEY,
+  ENDPOINT_SPEC_METADATA_KEY,
+  readEndpointSpecOf,
+} from '../utils/endpoint-spec.util';
 import { EndpointDiagnosisService } from '../../scaling/services/endpoint-diagnosis.service';
 import { FluiRegistryPublisherService } from '../../flui-registry/services/flui-registry-publisher.service';
 import { manifestResourcesToApplication } from '../utils/manifest-resources.util';
-
-const ENDPOINT_SPEC_METADATA_KEY = 'flui.endpoint.spec';
+import {
+  InstancePlace,
+  placeOf,
+  sameSpace,
+} from '../../stacks/core/stack-instance-names.core';
+import {
+  InstanceSurroundings,
+  secretNameInInstance,
+  serviceValueInInstance,
+} from '../../stacks/core/instance-references.core';
+import { InstanceReferencesService } from '../../stacks/services/instance-references.service';
+import {
+  instanceOtherRepository,
+  instanceRepositoryDisconnected,
+} from '../../stacks/stack-errors';
+import {
+  DeployIdentity,
+  Places,
+  elsewhereWarning,
+  repositoryNameIn,
+  resolveDeployTarget,
+  undecidedTargetMessage,
+} from '../utils/deploy-identity.util';
 
 /** `deploy.domain` as the manifest wrote it: every field an override, none of them the trigger. */
 interface EndpointSpec {
@@ -146,6 +186,8 @@ export interface PreparedApplicationFromYaml {
   attachedServices: string[];
   /** True when an application left behind by an earlier attempt was reused. */
   adopted: boolean;
+  /** Worth saying to the caller; none of them stops the deploy. */
+  warnings: string[];
 }
 
 /**
@@ -166,7 +208,15 @@ export interface PrepareOptions {
    * a deleted orphan means a person already dealt with it.
    */
   adoptApplicationId?: string;
+  /** Asked on the application found, or on `null`, before anything is written. */
+  authorize?: (existing: ApplicationEntity | null) => Promise<void>;
+  /** Keeps the applications the caller may read. Without it none is named to them. */
+  readable?: (apps: ApplicationEntity[]) => Promise<ApplicationEntity[]>;
+  /** The component of a temporary instance this deploy is for. Never the caller's to choose. */
+  place?: InstancePlace;
 }
+
+type DeployGate = Pick<PrepareOptions, 'authorize' | 'readable' | 'place'>;
 
 const SERVICE_REF_SKIP_REASON = {
   'not-found': 'matches no app',
@@ -213,6 +263,8 @@ export class ApplicationSourceDeployService {
     private readonly registry?: FluiRegistryPublisherService,
     @Optional()
     private readonly replicatedVolumes?: ReplicatedVolumesService,
+    @Optional()
+    private readonly instanceReferences?: InstanceReferencesService,
   ) {}
 
   /** Builds push to the instance's own registry, so no GHCR token is needed. */
@@ -231,12 +283,14 @@ export class ApplicationSourceDeployService {
     userId: string,
     dto: DeployFromYamlDto,
     userEmail: string,
+    opts?: DeployGate,
   ): Promise<DeployFromYamlResponseDto> {
     if (dto.validateOnly) {
       return this.buildValidationPreview(
         userId,
         this.parseAndValidate(dto.yaml),
         dto,
+        opts,
       );
     }
 
@@ -244,10 +298,15 @@ export class ApplicationSourceDeployService {
       userId,
       dto,
       userEmail,
+      opts,
     );
     const { app, manifest, branch, buildPaths, skipBuild, resolvedImageRef } =
       prepared;
-    const warnings = await this.architectureWarnings(dto.clusterId);
+    const warnings = [
+      ...prepared.warnings,
+      ...(await this.architectureWarnings(dto.clusterId)),
+      ...initNotice(manifest),
+    ];
 
     if (skipBuild && resolvedImageRef) {
       const reason = dto.imageRef
@@ -256,10 +315,11 @@ export class ApplicationSourceDeployService {
       this.logger.log(
         `skipBuild: deploying ${app.slug} with imageRef=${resolvedImageRef}`,
       );
-      const operation = await this.applicationDeployService.deploy(app.id, {
-        imageRef: resolvedImageRef,
-        reason,
-      });
+      const operation = await this.applicationDeployService.deploy(
+        app.id,
+        { imageRef: resolvedImageRef, reason },
+        userId,
+      );
       return {
         applicationId: app.id,
         slug: app.slug,
@@ -371,18 +431,32 @@ export class ApplicationSourceDeployService {
     }
 
     const buildPaths = this.resolveBuildPaths(manifest);
+    this.assertBuildable(manifest, dto);
 
     const adopted = opts?.adoptApplicationId
-      ? await this.resolveAdoptedApp(opts.adoptApplicationId, dto.clusterId)
+      ? await this.resolveAdoptedApp(opts.adoptApplicationId, dto, opts.place)
       : null;
-    let app =
-      adopted ??
-      (await this.findExistingApp(
-        dto.clusterId,
-        repository.id,
-        branch,
-        manifest.metadata.name,
-      ));
+    const target = adopted
+      ? { app: adopted, warnings: [] }
+      : await this.findExistingApp(
+          dto.clusterId,
+          {
+            repositoryId: repository.id,
+            branch,
+            name: manifest.metadata.name,
+            projectId: dto.projectId,
+            releaseName: dto.overrides?.name,
+            place: opts?.place,
+          },
+          opts,
+        );
+    let app = target.app;
+    await opts?.authorize?.(app);
+    if (app) assertNotBeingDeleted(app);
+    const connection =
+      app && opts?.place
+        ? await this.connectionOfComponent(app, repository)
+        : repository;
 
     const effectiveOverrides = this.resolveInstallOverrides(
       manifest,
@@ -400,7 +474,7 @@ export class ApplicationSourceDeployService {
     // Resolve the imageRef to use when skipping the build:
     //   1. dto.imageRef (explicit) — wins
     //   2. app.imageRef (--no-build on existing app)
-    //   3. GHCR latest tag for {owner}/{repoName} (--no-build, app deleted/missing)
+    //   3. the last image recorded as built from this branch (--no-build, app deleted/missing)
     const skipBuild = dto.skipBuild === true || !!dto.imageRef;
     const resolvedImageRef = skipBuild
       ? await this.resolveSkipBuildImageRef({
@@ -410,6 +484,8 @@ export class ApplicationSourceDeployService {
           owner,
           repoName,
           subPath: buildPaths.subPath,
+          branch,
+          name: manifest.metadata.name,
         })
       : null;
 
@@ -421,15 +497,16 @@ export class ApplicationSourceDeployService {
       manifest,
       { clusterId: dto.clusterId, projectId: app?.projectId ?? null },
       existingEnv,
+      opts?.place,
     );
     const resources = this.resolveResources(manifest);
-    const healthProbe = this.resolveHealthProbe(manifest);
+    const healthProbe = healthProbeOf(manifest);
 
     const sourceConfig = {
       type: 'git_build' as const,
-      repositoryId: repository.id,
+      repositoryId: connection.id,
       branch,
-      gitUrl: repository.cloneUrl,
+      gitUrl: connection.cloneUrl,
       dockerfile: buildPaths.dockerfile,
       context: buildPaths.context,
       ...(buildPaths.subPath ? { subPath: buildPaths.subPath } : {}),
@@ -439,6 +516,9 @@ export class ApplicationSourceDeployService {
       manifest,
       effectiveOverrides,
     );
+
+    const onControlServer =
+      dto.allowMasterPlacement === true ? { allowMasterPlacement: true } : {};
 
     if (!app) {
       this.logger.log(
@@ -473,8 +553,10 @@ export class ApplicationSourceDeployService {
           autoDeploy: false,
           metadata: manifestMetadata,
           projectId: dto.projectId,
+          ...onControlServer,
         },
         userId,
+        ...(opts?.place ? ([opts.place] as const) : ([] as const)),
       );
     } else {
       this.logger.log(`Updating existing application from manifest: ${app.id}`);
@@ -503,6 +585,7 @@ export class ApplicationSourceDeployService {
         healthProbe: healthProbe as any,
         startCommand: manifest.deploy.startCommand ?? null,
         metadata: updatedMetadata,
+        ...onControlServer,
       });
 
       app = await this.applicationsRepository.findById(app.id);
@@ -523,7 +606,7 @@ export class ApplicationSourceDeployService {
       app,
       manifest,
       branch,
-      repositoryId: repository.id,
+      repositoryId: connection.id,
       buildPaths,
       skipBuild,
       resolvedImageRef,
@@ -531,22 +614,27 @@ export class ApplicationSourceDeployService {
         (a) => `${a.name}=${a.block}`,
       ),
       adopted: adopted !== null,
+      warnings: target.warnings,
     };
   }
 
   /**
    * The row a caller asked to reuse, when reusing it is defensible.
    *
-   * Two refusals, both of which fall back to the ordinary lookup rather than
-   * failing: the row is gone (a person removed the orphan, which is exactly
-   * the outcome the removal preview exists to produce), or it belongs to
-   * another cluster (an identity this deploy has no claim on). Neither is an
-   * error — but neither is silent, because a reuse that did not happen changes
+   * The refusals fall back to the ordinary lookup rather than failing: the row
+   * is gone (a person removed the orphan, which is exactly the outcome the
+   * removal preview exists to produce), or it belongs to another cluster or
+   * project (an identity this deploy has no claim on). None is an error — but
+   * none is silent, because a reuse that did not happen changes
    * what the next screen shows.
    */
   private async resolveAdoptedApp(
     applicationId: string,
-    clusterId: string,
+    {
+      clusterId,
+      projectId,
+    }: Pick<DeployFromYamlDto, 'clusterId' | 'projectId'>,
+    place?: InstancePlace,
   ): Promise<ApplicationEntity | null> {
     const app = await this.applicationsRepository.findById(applicationId);
     if (!app) {
@@ -561,10 +649,58 @@ export class ApplicationSourceDeployService {
       );
       return null;
     }
+    if (projectId && app.projectId !== projectId) {
+      this.logger.warn(
+        `Asked to reuse application ${applicationId}, which is not in project ${projectId} — creating a new one instead.`,
+      );
+      return null;
+    }
+    if (
+      !sameSpace(app, place) ||
+      (place && app.componentName !== place.componentName)
+    ) {
+      this.logger.warn(
+        `Asked to reuse application ${applicationId}, which is not in the space this deploy is for — creating a new one instead.`,
+      );
+      return null;
+    }
     this.logger.log(
       `Reusing application ${app.slug} (${app.id}) left behind by an earlier attempt.`,
     );
     return app;
+  }
+
+  /**
+   * The connection a component of a temporary instance is built through. Each
+   * person connects a repository on their own, and builds go through the one
+   * of the application's owner, whoever deploys.
+   */
+  private async connectionOfComponent(
+    app: ApplicationEntity,
+    asked: RepositoryEntity,
+  ): Promise<RepositoryEntity> {
+    const component = app.componentName;
+    const source = app.sourceConfig as GitBuildSourceConfig;
+    if (source?.type !== 'git_build') throw instanceOtherRepository(component);
+    const fullName = asked.repositoryFullName;
+    const saved = await this.repositoriesRepository.findById(
+      source.repositoryId,
+    );
+    const builtFrom =
+      saved?.repositoryFullName ?? repositoryNameIn(source.gitUrl);
+    if (builtFrom && builtFrom.toLowerCase() !== fullName.toLowerCase()) {
+      throw instanceOtherRepository(component, builtFrom);
+    }
+    if (saved && ownsRepository(saved, app.userId)) return saved;
+    if (ownsRepository(asked, app.userId)) return asked;
+    const again = app.userId
+      ? await this.repositoriesRepository.findByUserIdAndFullName(
+          app.userId,
+          fullName,
+        )
+      : null;
+    if (!again) throw instanceRepositoryDisconnected(component, fullName);
+    return again;
   }
 
   /**
@@ -607,16 +743,18 @@ export class ApplicationSourceDeployService {
     userId: string,
     manifest: ApplicationManifest,
     dto: DeployFromYamlDto,
+    opts?: DeployGate,
   ): Promise<DeployFromYamlResponseDto> {
     const preview = applyDeployOverrides(
       applyEnvironmentProfile(manifest, dto.branch ?? 'main'),
       dto.overrides,
     );
     await this.validateAttachedServices(preview);
-    const [checks, warnings] = await Promise.all([
-      this.installationChecks(userId, preview, dto),
+    const [{ checks, elsewhere }, onArm] = await Promise.all([
+      this.installationChecks(userId, preview, dto, opts),
       this.architectureWarnings(dto.clusterId),
     ]);
+    const warnings = [...elsewhere, ...onArm, ...initNotice(preview)];
     return {
       applicationId: '',
       slug: '',
@@ -639,8 +777,10 @@ export class ApplicationSourceDeployService {
     userId: string,
     manifest: ApplicationManifest,
     dto: DeployFromYamlDto,
-  ): Promise<ManifestCheck[]> {
+    opts?: DeployGate,
+  ): Promise<{ checks: ManifestCheck[]; elsewhere: string[] }> {
     const branch = dto.branch ?? 'main';
+    this.assertBuildable(manifest, dto);
     const cluster = await this.readCluster(dto.clusterId);
     const repository = dto.repoFullName
       ? await this.repositoriesRepository
@@ -655,15 +795,43 @@ export class ApplicationSourceDeployService {
         : this.canRead(() => this.assertGhcrPatPresent(userId)),
     ]);
 
-    const existingApp =
+    const none = { app: null, warnings: [] as string[] };
+    const { app: existingApp, warnings: elsewhere } =
       repository && cluster.found
         ? await this.findExistingApp(
             dto.clusterId,
-            repository.id,
-            branch,
-            manifest.metadata.name,
-          ).catch(() => null)
-        : null;
+            {
+              repositoryId: repository.id,
+              branch,
+              name: manifest.metadata.name,
+              projectId: dto.projectId,
+              releaseName: dto.overrides?.name,
+              place: opts?.place,
+            },
+            opts,
+          ).catch((error) => {
+            // The deploy would be refused with it, so the check is too.
+            if (
+              error instanceof ConflictException ||
+              error instanceof ForbiddenException
+            ) {
+              throw error;
+            }
+            return none;
+          })
+        : none;
+    await opts?.authorize?.(existingApp);
+    if (existingApp && opts?.place) {
+      await this.connectionOfComponent(existingApp, repository);
+    }
+    if (opts?.place) {
+      await this.buildManifestEnv(
+        manifest,
+        { clusterId: dto.clusterId },
+        [],
+        opts.place,
+      );
+    }
 
     const zone = await this.clusterDnsZoneService
       .getZoneAssignment(dto.clusterId)
@@ -671,7 +839,7 @@ export class ApplicationSourceDeployService {
 
     const repo = await this.repoFacts(userId, dto, branch, !!repository);
 
-    return allChecksFor(
+    const checks = allChecksFor(
       {
         clusterFound: cluster.found,
         clusterReady: cluster.ready,
@@ -681,7 +849,11 @@ export class ApplicationSourceDeployService {
         githubConnected,
         registryCredential,
         existingApp: existingApp?.slug ?? null,
-        capacity: await this.readCapacity(dto.clusterId, manifest),
+        capacity: await this.readCapacity(
+          dto.clusterId,
+          manifest,
+          opts?.place?.stackInstanceId,
+        ),
         exposure:
           manifest.deploy?.exposure === 'internal' ? 'internal' : 'public',
         dnsZone: zoneName(zone),
@@ -699,6 +871,7 @@ export class ApplicationSourceDeployService {
       manifestSelfFacts(manifest),
       repo,
     );
+    return { checks, elsewhere };
   }
 
   /**
@@ -818,6 +991,7 @@ export class ApplicationSourceDeployService {
   private async readCapacity(
     clusterId: string,
     manifest: ApplicationManifest,
+    stackInstanceId?: string,
   ): Promise<CapacityFact | null> {
     const requests = manifest.deploy?.resources?.requests;
     const cpuMc = cpuToMillicores(requests?.cpu);
@@ -833,6 +1007,7 @@ export class ApplicationSourceDeployService {
         cpuMc,
         memMi,
         replicas,
+        ...(stackInstanceId ? ([null, stackInstanceId] as const) : []),
       );
       return {
         fits: availability.canDeploy,
@@ -889,34 +1064,81 @@ export class ApplicationSourceDeployService {
     return manifest;
   }
 
-  /**
-   * App identity for manifest deploys = (cluster, repository, branch, name).
-   * The name is part of the key so a monorepo can host several Applications
-   * on the same branch (one flui.yaml per deployable). Renaming metadata.name
-   * therefore creates a new app — like renaming a Helm release.
-   */
+  /** The application this deploy updates; see `resolveDeployTarget`. */
   private async findExistingApp(
     clusterId: string,
-    repositoryId: string,
-    branch: string,
-    name: string,
-  ) {
-    const apps = await this.applicationsRepository.findByClusterId(clusterId);
-    return (
-      apps.find((a) => {
-        const cfg = a.sourceConfig as {
-          type?: string;
-          repositoryId?: string;
-          branch?: string;
-        } | null;
-        return (
-          cfg?.type === 'git_build' &&
-          cfg.repositoryId === repositoryId &&
-          cfg.branch === branch &&
-          a.name === name
-        );
-      }) ?? null
+    identity: DeployIdentity,
+    gate?: DeployGate,
+  ): Promise<{ app: ApplicationEntity | null; warnings: string[] }> {
+    const { app, undecided, elsewhere, sharingProject } = resolveDeployTarget(
+      await this.applicationsRepository.findByClusterId(clusterId),
+      identity,
     );
+    if (undecided.length) {
+      await this.authorizeOneOf([...undecided, null], gate);
+      throw new ConflictException(
+        undecidedTargetMessage(
+          identity.name,
+          await this.placesOf(undecided, gate),
+          { projectNamed: !!identity.projectId, sharingProject },
+        ),
+      );
+    }
+    const warnings = elsewhere.length
+      ? [elsewhereWarning(identity.name, await this.placesOf(elsewhere, gate))]
+      : [];
+    return { app, warnings };
+  }
+
+  /** A caller who may do none of what is open to them is refused, not told what is there. */
+  private async authorizeOneOf(
+    choices: Array<ApplicationEntity | null>,
+    gate?: DeployGate,
+  ): Promise<void> {
+    if (!gate?.authorize) return;
+    let refusal: ForbiddenException | undefined;
+    for (const choice of choices) {
+      try {
+        await gate.authorize(choice);
+        return;
+      } catch (error) {
+        if (!(error instanceof ForbiddenException)) throw error;
+        refusal = error;
+      }
+    }
+    throw refusal;
+  }
+
+  private async placesOf(
+    apps: ApplicationEntity[],
+    gate?: DeployGate,
+  ): Promise<Places> {
+    const readable = (await gate?.readable?.(apps)) ?? [];
+    return {
+      readable: readable.length
+        ? await this.applicationsRepository.findWithProject(
+            readable.map((a) => a.id),
+          )
+        : [],
+      hidden: apps.length - readable.length,
+    };
+  }
+
+  /** Before anything is created: the workflow would be refused with these. */
+  private assertBuildable(
+    manifest: ApplicationManifest,
+    dto: DeployFromYamlDto,
+  ): void {
+    if (dto.skipBuild || dto.imageRef) return;
+    const paths = this.resolveBuildPaths(manifest);
+    assertWorkflowValues({
+      branch: dto.branch,
+      ...paths,
+      buildArgs: manifest.build?.args,
+    });
+    if (paths.subPath && !this.buildsToInstanceRegistry()) {
+      assertImageName(`ghcr.io/${paths.subPath.toLowerCase()}`);
+    }
   }
 
   /**
@@ -924,7 +1146,7 @@ export class ApplicationSourceDeployService {
    * monorepo sub-path (used for the GHCR image segment and the workflow paths
    * filter). Single-app repos (context '.', root Dockerfile) yield no subPath.
    */
-  private resolveBuildPaths(manifest: ApplicationManifest): {
+  resolveBuildPaths(manifest: ApplicationManifest): {
     dockerfile: string;
     context: string;
     subPath?: string;
@@ -950,74 +1172,72 @@ export class ApplicationSourceDeployService {
     return { dockerfile, context, subPath };
   }
 
-  private resolveHealthProbe(manifest: ApplicationManifest) {
-    return manifest.deploy.healthcheck
-      ? {
-          type: 'http' as const,
-          httpPath: manifest.deploy.healthcheck.path,
-          httpPort: manifest.deploy.healthcheck.port ?? manifest.deploy.port,
-          httpScheme: 'HTTP' as const,
-        }
-      : { type: 'none' as const };
-  }
-
   /**
-   * Re-read the app's flui.yaml at a pushed commit and apply its runtime config
-   * (env, port, exposure, resources, healthcheck, domain) to the existing app,
-   * so a `git push` is git-authoritative like `flui deploy` — not an image swap
-   * over stale DB env. Build configuration is left untouched: the image the
-   * caller is about to deploy was already built from this commit.
-   *
-   * Best-effort: a missing, renamed or invalid manifest is logged and skipped,
-   * never blocking the deploy. Writes only the DB row; the caller triggers the
-   * single rollout that carries the refreshed env (writing env alone starts no
-   * rollout — the reconciler keys off the last deploy's manifest hash).
+   * The app's flui.yaml at a built commit, read from GitHub. Best-effort: a
+   * missing, renamed or invalid one is logged and never blocks the deploy.
    */
-  async reapplyManifestAtCommit(
+  async readManifestAtCommit(
     appId: string,
     commitSha: string,
     branch?: string,
-  ): Promise<void> {
+  ): Promise<ApplicationManifest | null> {
     const app = await this.applicationsRepository.findById(appId);
-    if (app?.sourceType !== ApplicationSourceType.GIT_BUILD) return;
+    if (app?.sourceType !== ApplicationSourceType.GIT_BUILD) return null;
 
     const sourceConfig = app.sourceConfig as GitBuildSourceConfig;
-    if (!sourceConfig?.repositoryId) return;
+    if (!sourceConfig?.repositoryId) return null;
     const repository = await this.repositoriesRepository.findOwnedById(
       sourceConfig.repositoryId,
       app.userId,
     );
     const [owner, repoName] = (repository?.repositoryFullName ?? '').split('/');
-    if (!owner || !repoName) return;
+    if (!repository || !owner || !repoName) return null;
 
-    const short = commitSha.slice(0, 7);
-    let manifest: ApplicationManifest | null = null;
+    const at = `${app.slug}@${commitSha.slice(0, 7)}`;
     try {
       const { manifests } = await this.repositoriesService.getFluiManifests(
-        app.userId,
+        app.userId ?? repository.userId,
         owner,
         repoName,
         commitSha,
       );
       const chosen = pickAppManifest(manifests, app.name, sourceConfig.subPath);
       if (chosen?.content) {
-        manifest = applyEnvironmentProfile(
+        return applyEnvironmentProfile(
           parseApplicationManifest(chosen.content),
           branch,
         );
       }
+      this.logger.warn(
+        `flui.yaml ${at}: no matching manifest at this commit — deploying with existing env.`,
+      );
     } catch (error) {
       this.logger.warn(
-        `reapply flui.yaml ${app.slug}@${short}: ${error.message} — deploying with existing env.`,
+        `flui.yaml ${at}: ${error.message} — deploying with existing env.`,
       );
-      return;
     }
-    if (!manifest) {
-      this.logger.warn(
-        `reapply flui.yaml ${app.slug}@${short}: no matching manifest at this commit — deploying with existing env.`,
-      );
-      return;
-    }
+    return null;
+  }
+
+  /**
+   * Apply the runtime config of a built commit's flui.yaml (env, port, exposure,
+   * resources, healthcheck, domain) to the existing app, so a `git push` is
+   * git-authoritative like `flui deploy` — not an image swap over stale DB env.
+   * Build configuration is left untouched: the image the caller is about to
+   * deploy was already built from this commit.
+   *
+   * Writes only the DB row; the caller triggers the single rollout that carries
+   * the refreshed env (writing env alone starts no rollout — the reconciler keys
+   * off the last deploy's manifest hash).
+   */
+  async applyManifest(
+    appId: string,
+    commitSha: string,
+    manifest: ApplicationManifest,
+  ): Promise<void> {
+    const app = await this.applicationsRepository.findById(appId);
+    if (!app) return;
+    const short = commitSha.slice(0, 7);
 
     const existingEnv = this.seedAndWarnUserInputs(
       manifest,
@@ -1027,6 +1247,7 @@ export class ApplicationSourceDeployService {
       manifest,
       { clusterId: app.clusterId, projectId: app.projectId ?? null },
       existingEnv,
+      placeOf(app),
     );
     this.warnEnvShadows(existingEnv, manifestEnv);
     await this.assertReplicatedVolumes(manifest, app.clusterId, app);
@@ -1050,7 +1271,7 @@ export class ApplicationSourceDeployService {
       ),
       resources: this.resolveResources(manifest),
       ...scalingFromManifest(manifest, app.scaling),
-      healthProbe: this.resolveHealthProbe(manifest) as any,
+      healthProbe: healthProbeOf(manifest) as any,
       startCommand: manifest.deploy.startCommand ?? null,
       metadata: endpointSpecJson
         ? { ...app.metadata, [ENDPOINT_SPEC_METADATA_KEY]: endpointSpecJson }
@@ -1199,17 +1420,48 @@ export class ApplicationSourceDeployService {
     manifest: ApplicationManifest,
     scope: ServiceRefScope,
     existingEnv: ApplicationEnvVar[] = [],
+    place?: InstancePlace,
   ): Promise<ApplicationEnvVar[]> {
     const existingByName = new Map(existingEnv.map((e) => [e.name, e]));
+    const declared = normalizeManifestEnv(manifest.deploy.env);
+    const around =
+      place &&
+      declared.some((e) => e.valueFrom?.service || e.valueFrom?.secretRef)
+        ? await this.surroundingsOf(place)
+        : null;
     const out: ApplicationEnvVar[] = [];
-    for (const e of normalizeManifestEnv(manifest.deploy.env)) {
+    for (const e of declared) {
       const ref = readServiceRef(e);
-      const resolved = ref
-        ? await this.resolveServiceRef(e.name, ref, scope)
-        : this.manifestEnvVar(e, existingByName.get(e.name));
+      let resolved: ApplicationEnvVar | null;
+      if (!ref) {
+        resolved = this.manifestEnvVar(e, existingByName.get(e.name));
+      } else if (around) {
+        resolved = {
+          name: e.name,
+          value: serviceValueInInstance(around, ref, place),
+          source: 'manifest',
+          serviceRef: ref,
+        };
+      } else {
+        resolved = await this.resolveServiceRef(e.name, ref, scope);
+      }
+      if (around && resolved?.externalSecretRef) {
+        const { secretName, key } = resolved.externalSecretRef;
+        resolved.externalSecretRef = {
+          secretName: secretNameInInstance(around, secretName, place),
+          key,
+        };
+      }
       if (resolved) out.push(resolved);
     }
     return out;
+  }
+
+  private surroundingsOf(place: InstancePlace): Promise<InstanceSurroundings> {
+    if (!this.instanceReferences) {
+      throw new Error('This process cannot read names of a temporary instance');
+    }
+    return this.instanceReferences.around(place.stackInstanceId);
   }
 
   /**
@@ -1242,6 +1494,7 @@ export class ApplicationSourceDeployService {
    * when both apps are assigned to one, the same project). Missing, cross-
    * cluster or cross-project targets are skipped with a warning rather than
    * failing the deploy — the var is simply absent, as it was before 0.8.0.
+   * An application of a temporary instance is never a match: it goes away.
    */
   private async resolveServiceRef(
     name: string,
@@ -1249,16 +1502,17 @@ export class ApplicationSourceDeployService {
     scope: ServiceRefScope,
   ): Promise<ApplicationEnvVar | null> {
     const app = await this.applicationsRepository.findBySlug(ref.service);
-    const sibling = app
-      ? {
-          slug: app.slug,
-          namespace: app.k8sNamespace,
-          port: app.port,
-          clusterId: app.clusterId,
-          projectId: app.projectId,
-          deleted: !!app.deletedAt,
-        }
-      : null;
+    const sibling =
+      app && !app.stackInstanceId
+        ? {
+            slug: app.slug,
+            namespace: app.k8sNamespace,
+            port: app.port,
+            clusterId: app.clusterId,
+            projectId: app.projectId,
+            deleted: !!app.deletedAt,
+          }
+        : null;
 
     const { value, reason } = resolveServiceRefAgainst(ref, scope, sibling);
     if (reason) {
@@ -1338,8 +1592,11 @@ export class ApplicationSourceDeployService {
     repoName: string;
     /** Monorepo image segment: package is {repoName}/{subPath} on GHCR. */
     subPath?: string;
+    branch: string;
+    /** The application's name, by which a deleted one is recognised. */
+    name: string;
   }): Promise<string> {
-    const { userId, dto, app, owner, repoName, subPath } = opts;
+    const { userId, dto, app, owner, repoName, subPath, branch, name } = opts;
     if (dto.imageRef) return dto.imageRef;
     if (app?.imageRef) return app.imageRef;
     if (this.buildsToInstanceRegistry()) {
@@ -1351,28 +1608,38 @@ export class ApplicationSourceDeployService {
     const packageName = subPath
       ? `${repoName}/${subPath}`.toLowerCase()
       : repoName;
-    const latest = await this.ghcrPackagesService.getLatestTag(
+    const imageName = `ghcr.io/${owner}/${packageName}`.toLowerCase();
+    const others = (
+      await this.applicationsRepository.findAppNamesBuilding(imageName)
+    ).filter((other) => other !== name);
+    if (others.length > 0) {
+      throw new BadRequestException(
+        `Cannot skip build: ${imageName} also holds images of ${others.join(', ')}, and nothing tells them apart. ` +
+          `Pass \`--image <ref>\` with the image you want, or run \`flui deploy\` without --no-build.`,
+      );
+    }
+    const recorded = await this.applicationsRepository.findBuiltImageRefs(
+      imageName,
+      branch,
+    );
+    const tag = await this.ghcrPackagesService.firstAvailableTag(
       userId,
       owner,
       packageName,
+      recorded.map((ref) => ref.slice(imageName.length + 1)),
     );
-    if (latest) {
-      const ref = `ghcr.io/${owner.toLowerCase()}/${packageName.toLowerCase()}:${latest}`;
+    if (tag) {
       this.logger.log(
-        `skipBuild: app missing/no image — using GHCR latest tag for ${owner}/${packageName}: ${ref}`,
+        `skipBuild: no application yet — using the last image built from ${branch}: ${imageName}:${tag}`,
       );
-      return ref;
+      return `${imageName}:${tag}`;
     }
 
     throw new BadRequestException(
-      `Cannot skip build: no image available. ` +
-        `No prior build found for ${dto.repoFullName} on GHCR and no existing app with an imageRef. ` +
+      `Cannot skip build: no image of ${dto.repoFullName} is known to have been built from branch "${branch}". ` +
         `Options:\n` +
         `  • Run \`flui deploy\` (without --no-build) to perform a fresh build\n` +
-        `  • Pass \`--image <ref>\` with an explicit image reference (e.g. ghcr.io/${owner}/${repoName}:abc1234)\n` +
-        `If the build does exist on GHCR but isn't visible, you likely don't have a ` +
-        `GHCR PAT configured (GitHub App / OAuth tokens cannot read container packages). ` +
-        `Save one via POST /repositories/github-app/packages-pat or the dashboard.`,
+        `  • Pass \`--image <ref>\` with the image you want (e.g. ${imageName}:abc1234)`,
     );
   }
 
@@ -1443,6 +1710,8 @@ export class ApplicationSourceDeployService {
       );
       return;
     }
+    // An instance gets its addresses together with what decides who may open them.
+    if (app.stackInstanceId) return;
     const label = `ensurePublicEndpoint(${app.slug})`;
 
     // Whatever this run decides replaces what the last one left behind — an
@@ -1519,13 +1788,19 @@ export class ApplicationSourceDeployService {
 
     let endpoint: AppEndpointEntity;
     try {
-      endpoint = await this.appEndpointService.createEndpoint(app.clusterId, {
-        applicationId,
-        clusterDnsZoneId: assignment?.id,
-        certificateRequired: spec.tls !== false,
-        ...(spec.fqdn ? { fqdn: spec.fqdn } : {}),
-        ...this.endpointOverrides(spec, wildcardIssuer?.certificateProvider),
-      });
+      endpoint = await this.appEndpointService.createEndpoint(
+        app.clusterId,
+        {
+          applicationId,
+          clusterDnsZoneId: assignment?.id,
+          certificateRequired: spec.tls !== false,
+          ...(spec.fqdn ? { fqdn: spec.fqdn } : {}),
+          ...this.endpointOverrides(spec, wildcardIssuer?.certificateProvider),
+        },
+        app.metadata?.[
+          ENDPOINT_GATEWAY_METADATA_KEY
+        ] as unknown as EndpointGatewayConfig,
+      );
     } catch (err) {
       throw await this.endpointFailure(app, errorMessage(err));
     }
@@ -1576,14 +1851,7 @@ export class ApplicationSourceDeployService {
    * we would otherwise silently replace with one of our own.
    */
   private readEndpointSpec(app: ApplicationEntity): EndpointSpec | null {
-    const raw = app.metadata?.[ENDPOINT_SPEC_METADATA_KEY];
-    if (raw === undefined || raw === null || raw === '') return {};
-    if (typeof raw === 'object') return raw as EndpointSpec;
-    try {
-      return JSON.parse(String(raw)) as EndpointSpec;
-    } catch {
-      return null;
-    }
+    return readEndpointSpecOf<EndpointSpec>(app.metadata);
   }
 
   /**

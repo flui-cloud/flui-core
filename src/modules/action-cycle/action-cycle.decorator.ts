@@ -1,5 +1,6 @@
 import { SetMetadata } from '@nestjs/common';
 import { SentenceClause } from './action-cycle.core';
+import type { RisksOf } from './action-risks.core';
 import type { ActionOutcome } from './commands/command-outcome.core';
 
 export const ACTION_CYCLE_KEY = 'agent:actionCycle';
@@ -59,6 +60,20 @@ export interface ActionCycleDecl {
    */
   clause?: SentenceClause;
   /**
+   * What this action's *body* can add that a person answers every time, like
+   * an action in `ALWAYS_ASK_ACTIONS`: such a call is covered by no standing
+   * permission and offers none. Its own `consequence` is read in place of the
+   * action's.
+   *
+   * `asks` has the contract of {@link clause}. A body that makes it throw asks.
+   */
+  everyTime?: {
+    asks: (body: unknown) => boolean;
+    consequence?: string;
+    /** Without it the call is not stopped at all, by this or anything here. */
+    only?: true;
+  };
+  /**
    * The numbers "always" stops at, read off the body the person approved: a
    * yes to three copies covers up to three, never thirty.
    */
@@ -116,6 +131,12 @@ export interface ActionCycleDecl {
    * a guess dressed as a fact.
    */
   consequence?: string;
+  /**
+   * What is lost, opened, copied or run by a yes, in short lines a surface
+   * shows without reading the arguments. An empty list says there is nothing;
+   * left out, whoever shows the request keeps all of its words in view.
+   */
+  risks?: RisksOf;
 }
 
 /**

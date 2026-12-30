@@ -92,6 +92,27 @@ describe('what the person confirming in the chat is shown', () => {
     expect(chatActionRequest(refusal).sentence).toBe(refusal.sentence);
   });
 
+  it('carries what a yes does and what it is about, as the refusal has them', () => {
+    const consequence = 'What people wrote is copied. It goes to "milan".';
+    const shown = chatActionRequest({ ...refusal, consequence });
+    expect(shown.consequence).toBe(consequence);
+    expect(shown.action).toBe(refusal.action);
+  });
+
+  it('carries each choice as it was stored for the Inbox', () => {
+    const parameters = [{ name: 'databases.db', value: 'starts empty' }];
+    expect(chatActionRequest({ ...refusal, parameters }).parameters).toEqual(
+      parameters,
+    );
+  });
+
+  it('makes neither up when the refusal has none', () => {
+    const shown = chatActionRequest({ ...refusal, action: '' });
+    expect(shown.action).toBeUndefined();
+    expect(shown.consequence).toBeUndefined();
+    expect(shown.parameters).toBeUndefined();
+  });
+
   it('points at the request it will answer, so the click lands on that one', () => {
     const shown = chatActionRequest(refusal);
     expect(shown.proposalId).toBe('p-1');

@@ -15,6 +15,7 @@ import { MailModule } from './modules/mail/mail.module';
 import { AppIdentityModule } from './modules/app-identity/app-identity.module';
 import { MessagingModule } from './modules/messaging/messaging.module';
 import { DbImportModule } from './modules/db-import/db-import.module';
+import { DataCapabilitiesModule } from './modules/data-capabilities/data-capabilities.module';
 import { InboxModule } from './modules/inbox/inbox.module';
 import { DashboardContractModule } from './common/dashboard-contract/dashboard-contract.module';
 import { WorkspacesModule } from './modules/workspaces/workspaces.module';
@@ -53,6 +54,7 @@ import { ActionCycleGuard } from './modules/action-cycle/action-cycle.guard';
 import { ActionCycleModule } from './modules/action-cycle/action-cycle.module';
 import { CommandReplayModule } from './modules/action-cycle/commands/command-replay.module';
 import { OperatingContextModule } from './modules/operating-context/operating-context.module';
+import { PreviewBuildsModule } from './modules/preview-builds/preview-builds.module';
 import { WebhooksModule } from './modules/webhooks/webhooks.module';
 import { ImageRegistryModule } from './modules/image-registry/image-registry.module';
 import { FluiRegistryModule } from './modules/flui-registry/flui-registry.module';
@@ -63,6 +65,8 @@ import { AuthzModule } from './modules/authz/authz.module';
 import { BackupsModule } from './modules/backups/backups.module';
 import { InstallationReleaseModule } from './modules/installation-release/installation-release.module';
 import { FleetModule } from './modules/fleet/fleet.module';
+import { ProblemsModule } from './modules/problems/problems.module';
+import { LogsModule } from './modules/logs/logs.module';
 import { DbLifecycleModule } from './modules/db-lifecycle/db-lifecycle.module';
 import { PostgresHaModule } from './modules/postgres-ha/postgres-ha.module';
 import { ReplicatedVolumesModule } from './modules/replicated-volumes/replicated-volumes.module';
@@ -74,6 +78,8 @@ import { VisualizationsModule } from './modules/visualizations/visualizations.mo
 import { TopologyModule } from './modules/topology/topology.module';
 import { DatabaseConsoleModule } from './modules/database-console/database-console.module';
 import { ProjectsModule } from './modules/projects/projects.module';
+import { InstanceRemovalModule } from './modules/stacks/instance-removal.module';
+import { StacksModule } from './modules/stacks/stacks.module';
 import { DemoModule } from './modules/demo/demo.module';
 import { MaskModule } from './modules/mask/mask.module';
 import { PlatformUpdatesModule } from './modules/platform-updates/platform-updates.module';
@@ -82,6 +88,7 @@ import { SshAccessModule } from './modules/ssh-access/ssh-access.module';
 import { CaRotationModule } from './modules/access/ca-rotation/ca-rotation.module';
 import { StatusReportModule } from './modules/status-report/status-report.module';
 import { SecurityModule } from './modules/security/security.module';
+import { LeftoversModule } from './modules/leftovers/leftovers.module';
 import { AttachedServicesModule } from './modules/attached-services/attached-services.module';
 import { QueueIntakeModule } from './common/queues/queue-intake.module';
 
@@ -158,6 +165,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     AppIdentityModule,
     MessagingModule,
     DbImportModule,
+    DataCapabilitiesModule,
     IdentityConsoleModule,
     AssistantModule,
     InboxModule,
@@ -176,6 +184,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     ApplicationsModule,
     AppBuildsModule,
     WebhooksModule,
+    PreviewBuildsModule,
     ImageRegistryModule,
     FluiRegistryModule,
     TemplatesModule,
@@ -188,6 +197,8 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     BackupsModule,
     InstallationReleaseModule,
     FleetModule,
+    ProblemsModule,
+    LogsModule,
     DbLifecycleModule,
     PostgresHaModule,
     ReplicatedVolumesModule,
@@ -201,6 +212,8 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     IamModule,
     AccountModule,
     ProjectsModule,
+    StacksModule,
+    InstanceRemovalModule,
     SandboxModule,
     // The global fence records guest activity through it.
     SandboxGateModule,
@@ -217,6 +230,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     // Above applications and catalog both, so `deploy.services[]` can provision
     // a building block without either importing the other.
     AttachedServicesModule,
+    LeftoversModule,
     ScheduleModule.forRoot(),
     LeadershipModule,
     CommandReplayModule,

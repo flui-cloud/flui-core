@@ -62,7 +62,11 @@ function run(opts: {
   const processor = new RunDbRestoreProcessor(
     { update: jest.fn() } as never,
     { findOne: jest.fn().mockResolvedValue(null), save: jest.fn() } as never,
-    { findOne: jest.fn().mockResolvedValue(install), save: jest.fn() } as never,
+    {
+      findOne: jest.fn().mockResolvedValue(install),
+      find: jest.fn().mockResolvedValue([]),
+      update: jest.fn(),
+    } as never,
     { findOne: jest.fn().mockResolvedValue(null) } as never,
     {
       findById: jest.fn().mockResolvedValue({
@@ -87,6 +91,10 @@ function run(opts: {
       findPublishedBySlug: jest.fn().mockResolvedValue({
         manifest: {
           spec: {
+            image: {
+              repository: 'ghcr.io/flui-cloud/flui-postgres',
+              tag: '17',
+            },
             env: (opts.declared ?? ['FLUI_PG_RESTORE']).map((name) => ({
               name,
             })),
@@ -126,15 +134,19 @@ describe('RunDbRestoreProcessor — encrypted and plaintext repositories', () =>
     expect(r.installer.install).not.toHaveBeenCalled();
   });
 
-  it('refuses when the catalog would drop the key variable, instead of failing mid-recovery', async () => {
+  it('adds the variable of the key to an entry that does not name it', async () => {
     const r = run({
       summary: ENCRYPTED,
       restoreEnv: { FLUI_PG_RESTORE: '1', FLUI_PG_CIPHER_PASS: 'k' },
       declared: ['FLUI_PG_RESTORE'],
     });
-    await expect(r.done).rejects.toThrow(
-      /does not declare FLUI_PG_CIPHER_PASS/,
-    );
+    await r.done;
+    expect(r.installer.install).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses an entry whose image does not restore, which would come up empty', async () => {
+    const r = run({ summary: ENCRYPTED, declared: ['FLUI_PG_CIPHER_PASS'] });
+    await expect(r.done).rejects.toThrow(/does not declare FLUI_PG_RESTORE/);
     expect(r.installer.install).not.toHaveBeenCalled();
   });
 });

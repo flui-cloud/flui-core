@@ -210,7 +210,7 @@ export const BACKUP_TOOLS: ToolDef[] = [
     name: 'backup_list',
     routes: ['GET /backup-artifacts'],
     description:
-      'List the backups of one application (pass applicationId — it may be a database that no longer exists) or of one cluster (pass clusterId). Each backup has an id; a database backup id is what backup_restore_database takes.',
+      'List the backups of one application (pass applicationId — it may be a database that no longer exists) or of one cluster (pass clusterId). Each backup has an id; a database backup id is what backup_restore_database takes. One whose `manifestSummary.kind` is `last-backup` is what Flui saved of a temporary instance right before removing it: `manifestSummary.lastBackup` says which instance, and it is deleted by itself at `expiresAt`. Deleting it earlier is for the PERSON, with `flui backup delete <id>`: no tool does it.',
     scope: MCP_SCOPE.BACKUP_READ,
     inputSchema: {
       applicationId: z.string().optional(),
@@ -255,13 +255,19 @@ export const BACKUP_TOOLS: ToolDef[] = [
     name: 'backup_restore_database',
     routes: ['POST /backup-artifacts/:id/restore-database'],
     description:
-      'Restore a database backup (id from backup_list) into a NEW database named `name` — also when the original database was deleted. Omit `at` for everything that was archived, or pass an ISO-8601 instant. clusterId defaults to the original cluster while it exists. Nothing existing is modified.',
+      'Restore a database backup (id from backup_list) into a NEW database named `name` — also when the original database was deleted. Omit `at` for everything that was archived, or pass an ISO-8601 instant. clusterId defaults to the original cluster while it exists. Nothing existing is modified. The last backup of a temporary instance is refused until `fromTemporaryInstance` is given.',
     scope: MCP_SCOPE.BACKUP_WRITE,
     inputSchema: {
       artifactId: z.string(),
       name: z.string(),
       at: z.string().optional(),
       clusterId: z.string().optional(),
+      fromTemporaryInstance: z
+        .boolean()
+        .optional()
+        .describe(
+          'Only after you told the PERSON, in the words of the refusal, which temporary instance the backup comes from and that restoring it runs what the code there wrote, and they said yes. It asks for an approval every time.',
+        ),
     },
     run: (args, ctx) =>
       ctx.api.post(
@@ -270,6 +276,9 @@ export const BACKUP_TOOLS: ToolDef[] = [
           name: args.name,
           ...(args.at ? { recoveryTargetTime: args.at } : {}),
           ...(args.clusterId ? { clusterId: args.clusterId } : {}),
+          ...(args.fromTemporaryInstance
+            ? { fromTemporaryInstance: true }
+            : {}),
         },
       ),
   }),

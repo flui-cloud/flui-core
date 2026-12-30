@@ -31,6 +31,7 @@ import { DbPodPlacementService } from './db-pod-placement.service';
 import { DbPoolerCutService } from './db-pooler-cut.service';
 import { pausedAndOpen } from '../utils/pooler-cut.core';
 import { managementNetworkOn } from '../../infrastructure/networking/management-network.state';
+import { assertNotInInstance } from '../../stacks/stack-errors';
 import {
   DB_LIFECYCLE_QUEUE,
   DB_LIFECYCLE_JOB_TYPES,
@@ -63,10 +64,14 @@ export class DbMigrationService {
     dto: CreateDbMigrationDto,
     opts?: { fullMigrationId?: string },
   ): Promise<DbMigrationEntity> {
-    const app = await this.appRepo.findOne({ where: { id: dto.srcAppId } });
+    const app = await this.appRepo.findOne({
+      where: { id: dto.srcAppId },
+      relations: { stack: true },
+    });
     if (!app) {
       throw new NotFoundException(`Application ${dto.srcAppId} not found`);
     }
+    assertNotInInstance(app);
     const cluster = await this.clusterRepo.findOne({
       where: { id: dto.targetClusterId },
     });

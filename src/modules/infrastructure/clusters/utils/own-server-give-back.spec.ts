@@ -253,9 +253,34 @@ describe('the give-back script on a server', () => {
     expect(existsSync(at('var/lib/flui/storage/app/data'))).toBe(true);
   });
 
+  it('takes Flui’s own K3s settings off even without an uninstaller, and leaves the person’s', () => {
+    const k3s = 'etc/rancher/k3s/config.yaml.d';
+    put(`${k3s}/20-flui-agent-token.yaml`, 'agent-token: "x"\n', 0o600);
+    put(`${k3s}/50-flui-memory.yaml`, '');
+    put(`${k3s}/90-mine.yaml`, 'mine: true\n');
+    put('etc/rancher/k3s/config.yaml', 'mine: true\n');
+
+    expect(run()).toContain(GIVE_BACK_MARK.done);
+
+    expect(existsSync(at(`${k3s}/20-flui-agent-token.yaml`))).toBe(false);
+    expect(existsSync(at(`${k3s}/50-flui-memory.yaml`))).toBe(false);
+    expect(read(`${k3s}/90-mine.yaml`)).toBe('mine: true\n');
+    expect(read('etc/rancher/k3s/config.yaml')).toBe('mine: true\n');
+  });
+
+  it('leaves no empty K3s folder when only Flui’s settings were there', () => {
+    put('etc/rancher/k3s/config.yaml.d/20-flui-agent-token.yaml', 'x');
+    run();
+    expect(existsSync(at('etc/rancher'))).toBe(false);
+  });
+
   it('says when the cluster software would not come off', () => {
     put('var/lib/rancher/k3s/agent/x', '');
+    put('etc/rancher/k3s/config.yaml.d/20-flui-agent-token.yaml', 'x');
     expect(run()).toContain(`${GIVE_BACK_MARK.incomplete} cluster-software`);
+    expect(
+      existsSync(at('etc/rancher/k3s/config.yaml.d/20-flui-agent-token.yaml')),
+    ).toBe(false);
   });
 
   it('leaves the password rule the person chose, and points it out', () => {

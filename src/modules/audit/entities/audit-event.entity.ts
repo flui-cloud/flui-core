@@ -48,7 +48,7 @@ export class AuditEventEntity {
   @Column({ type: 'varchar' })
   action: string;
 
-  /** Route parameters only, never the body: a body is where a secret would be. */
+  /** Route parameters and the ids of what was read, never the body: a body is where a secret would be. */
   @Column({ type: 'jsonb', nullable: true })
   target: Record<string, string> | null;
 

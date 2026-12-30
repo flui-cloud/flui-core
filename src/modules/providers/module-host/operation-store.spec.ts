@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import { ProviderOperations1790000000120 } from '../../../migrations/1790000000120-ProviderOperations';
+import { ProviderOperations1790000000200 } from '../../../migrations/1790000000200-ProviderOperations';
 import { StepResult } from './contract.generated';
 import { DatabaseOperationStore } from './database-operation-store';
 import { FileOperationStore, putOnce } from './file-operation-store';
@@ -358,7 +358,7 @@ describe('FileOperationStore', () => {
       type: 'postgres',
       url: DATABASE_URL,
       entities: [ProviderOperationEntity, ProviderInstallationEntity],
-      migrations: [ProviderOperations1790000000120],
+      migrations: [ProviderOperations1790000000200],
       extra: { max: 1 },
     }).initialize();
     await db.runMigrations();

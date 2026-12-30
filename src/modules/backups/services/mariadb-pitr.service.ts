@@ -3,6 +3,7 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -17,6 +18,9 @@ import {
   BaseNotDue,
   ContinuousBackupEngine,
   EngineEnableOptions,
+  RestoreRefusal,
+  StoredBase,
+  StoredChanges,
 } from './continuous-backup-engine.interface';
 import {
   SHIPPER_ZSTD_FEATURE,
@@ -36,6 +40,7 @@ import {
   renderShipperConfig,
 } from './mariadb-pitr.util';
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
+import { StorageBackendFactory } from '../../storage/factories/storage-backend.factory';
 import { BackupDestinationsService } from './backup-destinations.service';
 import { PlaintextRetirementService } from './plaintext-retirement.service';
 import {
@@ -59,23 +64,42 @@ import {
   shipperPresent,
 } from './mariadb-pitr-exec.util';
 import {
+  logShippingProblem,
+  logsFillingNotice,
+  unreadableServer,
+} from './mariadb-log-shipping.util';
+import {
   BASE_INCOMPLETE,
+  DATABASE_NOT_ANSWERING,
   DATABASE_NOT_RUNNING,
   LOG_BIN_OFF,
   NO_SHIPPER_FOR_POLICY,
   ShippingState,
   TOOLING_SCRIPT,
+  CLOCKS_APART_MS,
   baseBackupScript,
+  baseBegan,
   baseLabel,
   markRestorePointScript,
   missingToolMessage,
   nextBaseDue,
+  parseServerLogs,
   prepareServerScript,
   releaseServerScript,
+  serverLogsScript,
   repositoryWindow,
   shipperSecretManifest,
   utcIso,
 } from './mariadb-pitr-scripts.util';
+import { storedObjects } from '../utils/stored-objects.util';
+import { readRefusal } from './mariadb-restore-refusal.util';
+import { assertArchiveMayEnter } from '../../stacks/stack-errors';
+import {
+  holdLogs,
+  logFiles,
+  ownLogLimit,
+  releaseLogs,
+} from '../utils/held-logs.util';
 
 /**
  * Continuous backup for MariaDB: a base backup plus its binary logs.
@@ -113,6 +137,7 @@ export class MariadbPitrService implements ContinuousBackupEngine {
     private readonly clusterRepo: Repository<ClusterEntity>,
     private readonly destinations: BackupDestinationsService,
     private readonly retirement: PlaintextRetirementService,
+    private readonly storage: StorageBackendFactory,
   ) {}
 
   async resolveTarget(appId: string): Promise<MariadbTarget> {
@@ -144,6 +169,81 @@ export class MariadbPitrService implements ContinuousBackupEngine {
    * someone to an action that changes nothing.
    */
   async requireTooling(appId: string): Promise<void> {
+    const target = await this.requireServer(appId);
+    const unreadable = await unreadableServer(this.k8s, target);
+    if (unreadable) throw new BadRequestException(unreadable);
+  }
+
+  /** Its companion lays the data down before the server starts: without one the server starts empty. */
+  restoreProblem(): string | null {
+    return process.env.MARIADB_SHIPPER_IMAGE?.trim()
+      ? null
+      : 'This installation has no backup companion for MariaDB (MARIADB_SHIPPER_IMAGE is not set), and only that can bring this backup back.';
+  }
+
+  async logShippingProblem(appId: string): Promise<string | null> {
+    return logShippingProblem(this.k8s, await this.resolveTarget(appId));
+  }
+
+  async storageNotice(appId: string): Promise<string | null> {
+    return logsFillingNotice(this.k8s, await this.resolveTarget(appId));
+  }
+
+  /**
+   * A log is saved after it was written, so one saved before the base began has
+   * nothing of after it. The two clocks are not the same one.
+   */
+  async changesInStorage(
+    appId: string,
+    base: StoredBase,
+  ): Promise<StoredChanges> {
+    let last = 0;
+    for await (const { key, at } of this.stored(appId, base, 'binlog/')) {
+      if (/\/binlog\.\d+(\.zst)?(\.bin)?$/.test(key))
+        last = Math.max(last, +at);
+    }
+    const began = baseBegan(base.engineRef);
+    return {
+      any: last > 0,
+      afterCopy: last > 0 && !(began && last < +began - CLOCKS_APART_MS),
+      lastAt: last ? new Date(last) : null,
+    };
+  }
+
+  /** `mariadb-backup` prepares a base to its own end, so it is whole without any log. */
+  async copyStandsAlone(
+    appId: string,
+    base: StoredBase,
+    log: string,
+  ): Promise<boolean> {
+    for await (const { key } of this.stored(appId, base, 'binlog/')) {
+      if (/\/(binlog\.\d+)(\.zst)?(\.bin)?$/.exec(key)?.[1] === log)
+        return false;
+    }
+    let newest = '';
+    for await (const { key } of this.stored(appId, base, 'base/')) {
+      const label = /\/base\/([^/]+)\/binlog_info(\.bin)?$/.exec(key)?.[1];
+      if (label > newest) newest = label;
+    }
+    return newest === base.engineRef;
+  }
+
+  private stored(appId: string, base: StoredBase, folder: string) {
+    return storedObjects(
+      this.storage,
+      this.destinations,
+      base.destination,
+      `${this.artifactObjectPrefix(appId, base.generation)}${folder}`,
+    );
+  }
+
+  async restoreRefused(
+    restoredAppId: string,
+  ): Promise<RestoreRefusal | 'laid' | null> {
+    return readRefusal(this.k8s, await this.resolveTarget(restoredAppId));
+  }
+
+  private async requireServer(appId: string): Promise<MariadbTarget> {
     const target = await this.resolveTarget(appId);
 
     if ((await shipperPresent(this.k8s, target)) === false) {
@@ -163,7 +263,13 @@ export class MariadbPitrService implements ContinuousBackupEngine {
     if (missing) throw new BadRequestException(missing);
 
     const logBin = await queryDatabase(this.k8s, target, 'SELECT @@log_bin');
+    // Not a refusal of the engine: a database that did not answer must not
+    // end up with another kind of backup because of it.
+    if (logBin === undefined) {
+      throw new ServiceUnavailableException(DATABASE_NOT_ANSWERING);
+    }
     if (logBin !== '1') throw new BadRequestException(LOG_BIN_OFF);
+    return target;
   }
 
   /**
@@ -175,8 +281,9 @@ export class MariadbPitrService implements ContinuousBackupEngine {
     destination: BackupDestinationEntity,
     opts?: EngineEnableOptions,
   ): Promise<void> {
-    await this.requireTooling(appId);
-    const target = await this.resolveTarget(appId);
+    // Not the whole of `requireTooling`: every run passes here, and a policy
+    // whose shipper cannot follow the server still has its full copies to take.
+    const target = await this.requireServer(appId);
     const features = await shipperFeatures(this.k8s, target);
     const crypt = features.has(SHIPPER_CRYPT_FEATURE)
       ? deriveCryptPasswords(await this.destinations.passphraseFor(destination))
@@ -201,10 +308,12 @@ export class MariadbPitrService implements ContinuousBackupEngine {
       encrypted: !!crypt,
       compressed,
     });
+    const keepLogs = !(await unreadableServer(this.k8s, target));
+    const limit = await this.keepAcrossRestarts(appId, target, keepLogs);
     await execInDatabase(
       this.k8s,
       target,
-      prepareServerScript(mariadbClient(target)),
+      prepareServerScript(mariadbClient(target), { keepLogs, limit }),
     );
     this.logger.log(
       `[mariadb-pitr] prepared app=${appId} for continuous backup`,
@@ -236,12 +345,46 @@ export class MariadbPitrService implements ContinuousBackupEngine {
           `[mariadb-pitr] could not remove the shipper destination for app=${appId}: ${err?.message}`,
         ),
       );
+    const limit = await this.keepAcrossRestarts(appId, target, false);
     await execInDatabase(
       this.k8s,
       target,
-      releaseServerScript(mariadbClient(target)),
+      releaseServerScript(mariadbClient(target), limit),
     );
     this.logger.log(`[mariadb-pitr] released app=${appId}`);
+  }
+
+  /**
+   * Writes the limits on the change log where the server reads them when it
+   * starts, without restarting it. Returns the size it has without a backup.
+   */
+  private async keepAcrossRestarts(
+    appId: string,
+    target: MariadbTarget,
+    keepLogs: boolean,
+  ): Promise<string | null> {
+    const app = await this.appRepo.findOne({ where: { id: appId } });
+    const files = logFiles(app?.configFiles);
+    if (!app?.configFiles || !files.length) return null;
+
+    const wanted = files.map(({ index, content }) => ({
+      index,
+      content: keepLogs ? holdLogs(content) : releaseLogs(content),
+    }));
+    if (wanted.some(({ index, content }, i) => content !== files[i].content)) {
+      const configFiles = app.configFiles.map((file, i) => ({
+        ...file,
+        content: wanted.find((w) => w.index === i)?.content ?? file.content,
+      }));
+      await this.appRepo.update({ id: appId }, { configFiles });
+    }
+    await this.k8s.patchSecret(
+      target.kubeconfig,
+      target.namespace,
+      `${target.container}-secret`,
+      Object.fromEntries(wanted.map((w) => [`file-${w.index}`, w.content])),
+    );
+    return ownLogLimit(files);
   }
 
   /** Hands the shipper its destination: {@link shipperSecretManifest}. */
@@ -253,6 +396,7 @@ export class MariadbPitrService implements ContinuousBackupEngine {
     crypt?: CryptPasswords,
     compressed = false,
   ): Promise<void> {
+    assertArchiveMayEnter(target.namespace);
     const config = renderShipperConfig({
       appId,
       dest,
@@ -401,9 +545,16 @@ export class MariadbPitrService implements ContinuousBackupEngine {
     newestRecoverable: string | null;
     backupCount: number;
   }> {
-    return repositoryWindow(
-      await listRepository(this.k8s, await this.resolveTarget(appId)),
-    );
+    const target = await this.resolveTarget(appId);
+    const listing = await listRepository(this.k8s, target);
+    const server = await execInDatabase(
+      this.k8s,
+      target,
+      serverLogsScript(mariadbClient(target)),
+    )
+      .then((said) => parseServerLogs(said ?? ''))
+      .catch(() => null);
+    return repositoryWindow(listing, server);
   }
 
   /**
@@ -425,8 +576,8 @@ export class MariadbPitrService implements ContinuousBackupEngine {
     if (!state || !(await shipperConfigCurrent(this.k8s, target, state))) {
       return null;
     }
-    const { bases } = await listRepository(this.k8s, target);
-    const lastBaseAt = utcIso(bases.at(-1)?.at);
+    const listing = await listRepository(this.k8s, target).catch(() => null);
+    const lastBaseAt = utcIso(listing?.bases.at(-1)?.at);
     if (!lastBaseAt) return null;
     const dueAt = nextBaseDue(lastBaseAt, everyDays, Date.now());
     if (!dueAt) return null;

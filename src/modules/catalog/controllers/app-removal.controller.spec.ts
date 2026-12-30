@@ -28,6 +28,8 @@ describe('DELETE /applications/:id/install', () => {
     install?: Record<string, unknown> | null;
     uninstall?: jest.Mock;
     deleteApplication?: jest.Mock;
+    underway?: boolean;
+    preview?: object;
   }) => {
     const uninstall =
       over.uninstall ??
@@ -44,9 +46,10 @@ describe('DELETE /applications/:id/install', () => {
           .fn()
           .mockResolvedValue(over.install ?? null),
         uninstall,
+        isUnderway: jest.fn().mockResolvedValue(over.underway ?? true),
       } as never,
       { deleteApplication } as never,
-      { preview: jest.fn() } as never,
+      { preview: jest.fn().mockResolvedValue(over.preview ?? null) } as never,
     );
     return { controller, uninstall, deleteApplication };
   };
@@ -68,7 +71,9 @@ describe('DELETE /applications/:id/install', () => {
       done: false,
       label: 'Uninstall Immich',
     });
-    expect(uninstall).toHaveBeenCalledWith('inst1', 'u1');
+    expect(uninstall).toHaveBeenCalledWith('inst1', 'u1', {
+      services: undefined,
+    });
     expect(deleteApplication).not.toHaveBeenCalled();
   });
 
@@ -84,7 +89,9 @@ describe('DELETE /applications/:id/install', () => {
       operationId: 'op3',
       label: 'Delete immich-web',
     });
-    expect(deleteApplication).toHaveBeenCalledWith('a1', 'u1');
+    expect(deleteApplication).toHaveBeenCalledWith('a1', 'u1', {
+      services: undefined,
+    });
     expect(uninstall).not.toHaveBeenCalled();
   });
 
@@ -113,12 +120,100 @@ describe('DELETE /applications/:id/install', () => {
     expect(deleteApplication).not.toHaveBeenCalled();
   });
 
+  it('starts over the removal an earlier version left half way', async () => {
+    const { controller, uninstall } = build({
+      install: {
+        id: 'inst1',
+        status: CatalogInstallStatus.UNINSTALLING,
+        displayName: 'Immich',
+        operationId: 'op-old',
+      },
+      underway: false,
+    });
+    const out = await controller.remove('a1', req);
+    expect(uninstall).toHaveBeenCalled();
+    expect(out.operationId).toBe('op2');
+    expect(out.alreadyUnderway).toBeUndefined();
+  });
+
+  it('takes an empty list for none, and not for all', async () => {
+    const { controller, deleteApplication } = build({ install: null });
+    await controller.remove('a1', req, '');
+    expect(deleteApplication).toHaveBeenCalledWith('a1', 'u1', {
+      services: [],
+    });
+  });
+
+  it('reports what the uninstall takes, whatever the preview had said', async () => {
+    const service = { block: 'postgresql', keptFor: [], unsure: [] };
+    const { controller } = build({
+      install: {
+        id: 'inst1',
+        status: CatalogInstallStatus.RUNNING,
+        displayName: 'Immich',
+      },
+      preview: {
+        snapshotOffer: [
+          { serviceName: 'db', block: 'postgresql', sentence: 'offer' },
+          { serviceName: 'held', block: 'postgresql', sentence: 'offer' },
+        ],
+      },
+      uninstall: jest.fn().mockResolvedValue({
+        operation: {
+          id: 'op2',
+          status: 'PENDING',
+          metadata: {
+            attachedServices: [
+              { ...service, name: 'db' },
+              { ...service, name: 'held', heldBack: true },
+            ],
+          },
+        },
+      }),
+    });
+    const out = await controller.remove('a1', req, 'i-db');
+    expect(out.attachedServicesRemoved).toEqual([
+      { serviceName: 'db', block: 'postgresql', sentence: 'offer' },
+    ]);
+    expect(out.keptNote).toContain('"held" (postgresql) stays');
+  });
+
+  it('removes only the services the caller says it was shown', async () => {
+    const { controller, deleteApplication } = build({ install: null });
+    await controller.remove('a1', req, 'i-1, i-2');
+    expect(deleteApplication).toHaveBeenCalledWith('a1', 'u1', {
+      services: ['i-1', 'i-2'],
+    });
+  });
+
   // The existing `DELETE /applications/:id` does not pass one, so a delete it
   // starts belongs to nobody and its owner-checked operation read refuses
   // everyone. This route was written after that rule and carries the caller.
   it('records the caller as the owner of the operation it starts', async () => {
     const { controller, deleteApplication } = build({ install: null });
     await controller.remove('a1', { user: { userId: 'someone' } } as never);
-    expect(deleteApplication).toHaveBeenCalledWith('a1', 'someone');
+    expect(deleteApplication).toHaveBeenCalledWith('a1', 'someone', {
+      services: undefined,
+    });
+  });
+
+  it('reports the databases the deletion takes, and not one that stays', async () => {
+    const service = { name: 'db', block: 'postgresql', bbApplicationId: 'pg' };
+    const { controller } = build({
+      deleteApplication: jest.fn().mockResolvedValue({
+        id: 'op3',
+        status: 'PENDING',
+        metadata: {
+          attachedServices: [
+            { ...service, keptFor: [] },
+            { ...service, name: 'shared', keptFor: ['reports'] },
+          ],
+        },
+      }),
+    });
+    const out = await controller.remove('a1', req);
+    expect(out.attachedServicesRemoved.map((s) => s.serviceName)).toEqual([
+      'db',
+    ]);
   });
 });

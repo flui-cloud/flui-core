@@ -9,6 +9,7 @@ jest.mock('@kubernetes/client-node', () => ({
   PatchStrategy: { MergePatch: 'application/merge-patch+json' },
 }));
 
+import { matches } from '../../sandbox/testing/memory-repository';
 import { BackupRetentionSweeper } from './backup-retention.sweeper';
 import { BackupEngineClass } from '../enums/backup-engine-class.enum';
 
@@ -37,8 +38,12 @@ describe('BackupRetentionSweeper', () => {
       platformRows?: any[];
       dumpPolicies?: any[];
       dumpRows?: any[];
+      lastBackups?: any[];
+      eraseFails?: boolean;
+      metadata?: object;
     } = {},
   ) {
+    const erased: string[] = [];
     const deletedArtifacts: string[] = [];
     const artifactRepo = {
       find: jest.fn(async (q: any) => {
@@ -123,9 +128,18 @@ describe('BackupRetentionSweeper', () => {
         ),
         findDbPoliciesByEngine: jest.fn(async () => opts.dumpPolicies ?? []),
       } as any,
+      {
+        over: async () => opts.lastBackups ?? [],
+        erase: async ({ id }: { id: string }) => {
+          erased.push(id);
+          if (opts.eraseFails) throw new Error('the storage is away');
+        },
+      } as any,
+      { findOne: async () => ({ id: 'app1', metadata: opts.metadata }) } as any,
     );
     return {
       sweeper,
+      erased,
       artifactRepo,
       locationRepo,
       deletedArtifacts,
@@ -143,6 +157,50 @@ describe('BackupRetentionSweeper', () => {
     metadata: {},
     ...over,
   });
+
+  it.each<[string, string | undefined, string[], boolean]>([
+    ['is running empty', 'deployed', [], false],
+    ['has lost where it was', undefined, [], false],
+    ['loaded it', 'loaded', ['a1'], true],
+    ['is over', 'reconciled', ['a1'], true],
+    ['ended without anything to load', 'reconciled', [], false],
+    ['is followed by another', 'repointed', ['a1'], true],
+  ])(
+    'keeps the dump a rebuild chose until it is loaded: one that %s',
+    async (_what, phase, deleted, loaded) => {
+      const { sweeper, deletedArtifacts } = make({
+        expired: [artifact({ engineClass: BackupEngineClass.DATABASE })],
+        metadata: {
+          'flui.rebuild.data': { from: 'dump', artifactId: 'a1', loaded },
+          ...(phase ? { rebuild: { phase } } : {}),
+        },
+      });
+      await sweeper.sweep();
+      expect(deletedArtifacts).toEqual(deleted);
+    },
+  );
+
+  it.each([
+    [undefined, []],
+    [true, ['a1']],
+  ])(
+    'keeps the one an unfinished rebuild took before the present choice (loaded: %s)',
+    async (loaded, deleted) => {
+      const { sweeper, deletedArtifacts } = make({
+        expired: [artifact({ engineClass: BackupEngineClass.DATABASE })],
+        metadata: {
+          'flui.rebuild.data': {
+            from: 'dump',
+            artifactId: 'a2',
+            kept: 'a1',
+            loaded,
+          },
+        },
+      });
+      await sweeper.sweep();
+      expect(deletedArtifacts).toEqual(deleted);
+    },
+  );
 
   it('deletes the objects before the row', async () => {
     const order: string[] = [];
@@ -523,6 +581,98 @@ describe('BackupRetentionSweeper', () => {
       await sweeper.sweep();
 
       expect(deletedArtifacts).toEqual(['c']);
+    });
+  });
+
+  describe('the last backup of a temporary instance', () => {
+    const last = (over: Partial<any> = {}) =>
+      artifact({
+        id: 'last',
+        engineClass: BackupEngineClass.DATABASE,
+        engine: 'postgres-dump',
+        manifestSummary: { kind: 'last-backup' },
+        ...over,
+      });
+
+    it('goes at its end although it is the only one, and only through its own way', async () => {
+      const w = make({
+        lastBackups: [last()],
+        siblings: 1,
+        newestDbArtifact: { id: 'last' },
+      });
+      await w.sweeper.sweep();
+      expect(w.erased).toEqual(['last']);
+      expect(w.deletedArtifacts).toEqual([]);
+      expect(w.deleteObjects).not.toHaveBeenCalled();
+    });
+
+    it('takes no turn of the others, however many are past their end', async () => {
+      const w = make();
+      await w.sweeper.sweep();
+      const [{ where }] = w.artifactRepo.find.mock.calls[0];
+      expect(matches(artifact({ expiresAt: new Date(0) }), where)).toBe(true);
+      expect(matches(last({ expiresAt: new Date(0) }), where)).toBe(false);
+    });
+
+    it('stays while a restore reads it, or its storage does not answer', async () => {
+      const read = make({ lastBackups: [last()], inFlightRestores: 1 });
+      await read.sweeper.sweep();
+      expect(read.erased).toEqual([]);
+      const away = make({
+        lastBackups: [last(), last({ id: 'other' })],
+        eraseFails: true,
+      });
+      await away.sweeper.sweep();
+      expect(away.erased).toEqual(['last', 'other']);
+      expect(away.deletedArtifacts).toEqual([]);
+    });
+
+    it('protects no other backup less: the newest base of each stays, whatever else is there', async () => {
+      const base = artifact({
+        id: 'base',
+        engineClass: BackupEngineClass.DATABASE,
+        engine: 'postgres-dump',
+        manifestSummary: {},
+      });
+      const w = make({
+        expired: [base],
+        newestDbArtifact: base,
+        lastBackups: [last()],
+        selfPruningEngines: [],
+        engineKeys: () => ['k'],
+      });
+      await w.sweeper.sweep();
+      expect(w.deletedArtifacts).toEqual([]);
+      expect(w.erased).toEqual(['last']);
+    });
+
+    it('is not counted among the copies that let another one go', async () => {
+      const w = make({ expired: [artifact()], siblings: 5 });
+      await w.sweeper.sweep();
+      const asked = [
+        ...w.artifactRepo.findOne.mock.calls,
+        ...w.artifactRepo.count.mock.calls,
+        ...w.artifactRepo.find.mock.calls.filter(
+          ([q]: any[]) =>
+            [q?.where].flat()[0]?.engineClass === BackupEngineClass.DATABASE,
+        ),
+      ].map(([q]: any[]) => q.where);
+      const others = ([] as any[])
+        .concat(...asked)
+        .filter((w) => w.engineClass !== BackupEngineClass.PLATFORM);
+      const rows = [
+        { manifestSummary: { kind: 'last-backup' } },
+        { manifestSummary: {} },
+      ];
+      expect(others.length).toBeGreaterThan(1);
+      for (const { manifestSummary } of others.filter(
+        (o) => o.engineClass === BackupEngineClass.DATABASE,
+      )) {
+        expect(rows.map((r) => matches(r, { manifestSummary }))).toEqual([
+          false,
+          true,
+        ]);
+      }
     });
   });
 

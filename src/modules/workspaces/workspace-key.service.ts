@@ -7,6 +7,7 @@ import { ApplicationAccessService } from '../applications/services/application-a
 import { ApiKeyEntity } from '../auth/entities/api-key.entity';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { ApiKeyService } from '../auth/services/api-key.service';
+import { closeSocketsOfKey } from '../auth/utils/key-sockets.util';
 import { IAM_PERMISSION } from '../iam/constants/iam-permissions';
 import { MCP_SCOPE } from '../mcp/constants/mcp-scopes';
 import { WorkspaceProjectEntity } from './entities/workspace-project.entity';
@@ -83,6 +84,7 @@ export class WorkspaceKeyService {
   ): Promise<void> {
     if (!workspace.keyId) return;
     await this.keyRows.update({ id: workspace.keyId }, { revoked: true });
+    closeSocketsOfKey(workspace.keyId);
   }
 
   private async reachable(
@@ -92,7 +94,7 @@ export class WorkspaceKeyService {
     const linked = await this.links.findBy({ workspaceId });
     const kept: string[] = [];
     for (const { projectId } of linked) {
-      const mayRead = await this.access.canInProject(
+      const mayRead = await this.access.canInWholeProject(
         owner,
         IAM_PERMISSION.APP_READ,
         projectId,
@@ -113,15 +115,22 @@ export class WorkspaceKeyService {
         { id: workspace.keyId, revoked: false },
         { name, projectIds, applicationIds: null, scopes: [...SCOPES] },
       );
-      if (affected) return workspace.keyId;
+      if (affected) {
+        closeSocketsOfKey(workspace.keyId);
+        return workspace.keyId;
+      }
     }
+    const before =
+      workspace.keyId &&
+      (await this.keyRows.findOneBy({ id: workspace.keyId }));
     const { entity } = await this.keys.generateApiKey(
       name,
       owner.userId,
-      undefined,
+      (before && before.expiresAt) || undefined,
       [...SCOPES],
       [],
       projectIds,
+      (before && before.temporaryInstancesOnly) || undefined,
     );
     await this.keys.disarm(entity.id);
     await this.workspaces.update({ id: workspace.id }, { keyId: entity.id });

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { BUILD_CANCELLED } from '../build-cancelled';
 import {
   Injectable,
   Logger,
@@ -12,7 +14,7 @@ import {
 } from '../dto/build-namespace.dto';
 import { BuildCheckResponseDto } from '../dto/build-check-response.dto';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { Octokit } from '@octokit/rest';
@@ -218,6 +220,7 @@ export class AppBuildService {
 
     const jobName = this.buildJobService.buildJobName(
       app.slug || applicationId.substring(0, 8),
+      randomUUID(),
     );
 
     const build = await this.appBuildsRepository.create({
@@ -537,14 +540,17 @@ export class AppBuildService {
       await this.operationRepository.update(build.operationId, {
         status: OperationStatus.FAILED,
         completedAt: new Date(),
-        errorMessage: 'Build cancelled by user',
+        errorMessage: BUILD_CANCELLED,
       });
     }
 
     // 5. Reset application to PENDING (only for app-linked builds)
     if (build.applicationId) {
       await this.applicationRepository
-        .update(build.applicationId, { status: ApplicationStatus.PENDING })
+        .update(
+          { id: build.applicationId, status: Not(ApplicationStatus.DELETING) },
+          { status: ApplicationStatus.PENDING },
+        )
         .catch(() => {});
     }
 
@@ -692,7 +698,7 @@ export class AppBuildService {
 
     const repoNameMatch = /\/([^/]+?)(\.git)?$/.exec(gitUrl);
     const repoSlug = repoNameMatch ? repoNameMatch[1] : 'build';
-    const jobName = this.buildJobService.buildJobName(repoSlug);
+    const jobName = this.buildJobService.buildJobName(repoSlug, randomUUID());
 
     const build = await this.appBuildsRepository.create({
       applicationId: null,

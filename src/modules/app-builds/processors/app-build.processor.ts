@@ -1,7 +1,7 @@
 import { Processor, Process, InjectQueue } from '@nestjs/bull';
 import { Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { Job, Queue } from 'bull';
 import { PassThrough } from 'node:stream';
 import * as k8s from '@kubernetes/client-node';
@@ -22,7 +22,11 @@ import { RepositoryCredentialEntity } from '../../repositories/entities/reposito
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { ApplicationEventsGateway } from '../../applications/gateway/application-events.gateway';
-import { ApplicationDeployService } from '../../applications/services/application-deploy.service';
+import {
+  BuiltReleaseService,
+  HeldBuild,
+  RELEASE_HELD_BUILD,
+} from '../services/built-release.service';
 import { AppBuildsRepository } from '../repositories/app-builds.repository';
 import { TriggerBuildJobData } from '../services/app-build.service';
 import {
@@ -66,7 +70,7 @@ export class AppBuildProcessor {
     private readonly eventsGateway: ApplicationEventsGateway,
     private readonly appBuildsRepository: AppBuildsRepository,
     private readonly buildJobService: BuildJobService,
-    private readonly applicationDeployService: ApplicationDeployService,
+    private readonly releases: BuiltReleaseService,
     private readonly clustersService: ClustersService,
     @InjectQueue('app-build') private readonly buildQueue: Queue,
     private readonly buildCacheInspectionService: BuildCacheInspectionService,
@@ -305,11 +309,7 @@ export class AppBuildProcessor {
             duration: Date.now() - startedAt,
             timestamp: new Date(),
           });
-          await this.applicationDeployService.triggerDeployWithImage(
-            applicationId,
-            existing.imageRef,
-            app.userId,
-          );
+          await this.releases.release(app, existing.imageRef, activeBuildId);
           return;
         }
       }
@@ -328,6 +328,7 @@ export class AppBuildProcessor {
       );
       jobName = this.buildJobService.buildJobName(
         repoName,
+        activeBuildId,
         headCommitSha ?? build.commitSha,
         forceSuffix,
       );
@@ -821,12 +822,11 @@ export class AppBuildProcessor {
       // ── Trigger Path A deploy (only for app-linked builds) ───────────────
       let deployOperationId: string | undefined;
       if (!isStandalone) {
-        const deployOperation =
-          await this.applicationDeployService.triggerDeployWithImage(
-            applicationId,
-            finalImageRef,
-            app.userId,
-          );
+        const deployOperation = await this.releases.release(
+          app,
+          finalImageRef,
+          activeBuildId,
+        );
         deployOperationId = deployOperation?.id;
       }
 
@@ -872,7 +872,10 @@ export class AppBuildProcessor {
 
       if (!isStandalone && applicationId) {
         await this.applicationRepository
-          .update(applicationId, { status: ApplicationStatus.PENDING })
+          .update(
+            { id: applicationId, status: Not(ApplicationStatus.DELETING) },
+            { status: ApplicationStatus.PENDING },
+          )
           .catch(() => {});
       }
 
@@ -888,6 +891,13 @@ export class AppBuildProcessor {
       this.triggerCacheScanIfIdle(job.data.buildClusterId);
       throw error;
     }
+  }
+
+  /** Adds nothing to how many builds run at once. */
+  @Process({ name: RELEASE_HELD_BUILD, concurrency: 0 })
+  releaseHeld(job: Job<HeldBuild>): Promise<void> {
+    const isLastTry = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
+    return this.releases.releaseHeld(job.data, isLastTry);
   }
 
   /**

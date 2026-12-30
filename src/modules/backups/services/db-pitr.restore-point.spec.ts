@@ -28,7 +28,6 @@ function build(base: Record<string, unknown> | null) {
     null as never,
     restoreJobs as never,
     null as never,
-    { findOne: jest.fn().mockResolvedValue({ userId: 'u1' }) } as never,
     { exists: jest.fn().mockResolvedValue(true) } as never,
   );
   return { service, artifacts, restoreJobs };
@@ -55,6 +54,7 @@ describe('restoring a restore point taken before a deploy', () => {
         sourceDestinationId: 'dest-1',
         recoveryTargetTime: '2026-10-01T10:00:00.000Z',
       }),
+      { projectId: undefined },
     );
   });
 

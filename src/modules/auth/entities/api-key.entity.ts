@@ -68,6 +68,14 @@ export class ApiKeyEntity {
   projectIds: string[] | null;
 
   /**
+   * True on a key that may change only temporary instances and what they run.
+   * It narrows the two lists above and never widens them. Null, as on every
+   * key made before it, changes nothing.
+   */
+  @Column({ type: 'boolean', nullable: true })
+  temporaryInstancesOnly: boolean | null;
+
+  /**
    * When this key last authenticated a request, to the nearest minute.
    *
    * Null means "not seen since this column existed", which is deliberately not

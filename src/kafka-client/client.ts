@@ -1,5 +1,6 @@
 import {
   Admin,
+  ConfigSource,
   ConfigResourceTypes,
   ISocketFactory,
   Kafka,
@@ -58,6 +59,16 @@ function isoTs(ts: string | undefined): string | undefined {
   if (!Number.isFinite(n) || n <= 0) return undefined;
   return new Date(n).toISOString();
 }
+
+const topicRequest = (spec: CreateTopicSpec) => ({
+  topic: spec.topic,
+  numPartitions: spec.numPartitions ?? 1,
+  replicationFactor: spec.replicationFactor ?? 1,
+  configEntries: Object.entries(spec.configs ?? {}).map(([name, value]) => ({
+    name,
+    value,
+  })),
+});
 
 /**
  * A multi-broker Kafka client over kafkajs, exposing the higher-level operations
@@ -168,19 +179,61 @@ export class KafkaClient {
     return { name, partitions, configs };
   }
 
+  /** Every topic people made, as it would be created again: only the settings that are its own. */
+  async topicSpecs(): Promise<Required<CreateTopicSpec>[]> {
+    const topics = (await this.listTopics()).filter((t) => !t.internal);
+    if (!topics.length) return [];
+    const admin = await this.admin();
+    const { resources } = await admin.describeConfigs({
+      includeSynonyms: false,
+      resources: topics.map(({ name }) => ({
+        type: ConfigResourceTypes.TOPIC,
+        name,
+      })),
+    });
+    return topics.map(({ name, partitions, replicationFactor }) => {
+      const found = resources.find((r) => r.resourceName === name);
+      if (!found || found.errorCode) {
+        throw new Error(`The settings of topic "${name}" cannot be read.`);
+      }
+      return {
+        topic: name,
+        numPartitions: partitions,
+        replicationFactor,
+        configs: Object.fromEntries(
+          found.configEntries
+            .filter(
+              (e) =>
+                e.configSource === ConfigSource.TOPIC_CONFIG &&
+                e.configValue !== null,
+            )
+            .map((e) => [e.configName, e.configValue]),
+        ),
+      };
+    });
+  }
+
   async createTopic(spec: CreateTopicSpec): Promise<{ created: boolean }> {
     const admin = await this.admin();
     const created = await admin.createTopics({
       waitForLeaders: true,
-      topics: [
-        {
-          topic: spec.topic,
-          numPartitions: spec.numPartitions ?? 1,
-          replicationFactor: spec.replicationFactor ?? 1,
-        },
-      ],
+      topics: [topicRequest(spec)],
     });
     return { created };
+  }
+
+  /** Those already there stay as they are. One request, so that a slow broker is not waited for topic by topic. */
+  async createTopics(specs: CreateTopicSpec[]): Promise<void> {
+    if (!specs.length) return;
+    const admin = await this.admin();
+    await admin.createTopics({
+      waitForLeaders: false,
+      timeout: 15_000,
+      topics: specs.map(topicRequest),
+    });
+    const there = new Set(await admin.listTopics());
+    const missing = specs.filter((s) => !there.has(s.topic)).length;
+    if (missing) throw new Error(`${missing} topics are not there yet.`);
   }
 
   async deleteTopic(name: string): Promise<void> {

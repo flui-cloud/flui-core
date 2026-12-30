@@ -32,13 +32,16 @@ deploy:
   port: 3000
 `;
 
-  const build = (rows: Record<string, Record<string, unknown>>) => {
+  const build = (
+    rows: Record<string, Record<string, unknown>>,
+    onCluster: object[] = [],
+  ) => {
     const createCalls: unknown[][] = [];
     const updateCalls: Array<[string, Record<string, unknown>]> = [];
 
     const applicationsRepository = {
       // Nothing matches by identity: the branch below is a fresh Flui branch.
-      findByClusterId: async () => [],
+      findByClusterId: async () => onCluster,
       findById: async (id: string) => rows[id] ?? null,
       update: async (id: string, patch: Record<string, unknown>) => {
         updateCalls.push([id, patch]);
@@ -108,6 +111,33 @@ deploy:
       },
       env: [],
     },
+  });
+
+  it.each(['deleting', 'deleted'])(
+    'refuses, before touching anything, one that is %s',
+    async (status) => {
+      const rows = stranded();
+      Object.assign(rows['app-left-behind'], { status });
+      const { service, createCalls, updateCalls } = build(rows);
+      await expect(
+        service.prepareApplicationFromYaml('u1', dto(), 'u1@x.test', {
+          adoptApplicationId: 'app-left-behind',
+        }),
+      ).rejects.toMatchObject({ response: { code: 'APP_BEING_DELETED' } });
+      expect(createCalls).toEqual([]);
+      expect(updateCalls).toEqual([]);
+    },
+  );
+
+  it('refuses to deploy onto the application of this manifest while it is being deleted', async () => {
+    const rows = stranded();
+    const app = Object.assign(rows['app-left-behind'], { status: 'deleting' });
+    app.sourceConfig.branch = 'flui/deploy-bbbbbbb';
+    const { service, updateCalls } = build(rows, [app]);
+    await expect(
+      service.prepareApplicationFromYaml('u1', dto(), 'u1@x.test'),
+    ).rejects.toMatchObject({ response: { code: 'APP_BEING_DELETED' } });
+    expect(updateCalls).toEqual([]);
   });
 
   it('reuses the named row and rebinds it to the new branch, creating nothing', async () => {

@@ -6,7 +6,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { v4 as uuidv4, validate as uuidValidate } from 'uuid';
+import { validate as uuidValidate } from 'uuid';
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { RepositoriesRepository } from '../../repositories/repositories/repositories.repository';
 import {
@@ -21,16 +21,20 @@ import {
   resolveWorkflowDelivery,
 } from '../../repositories/services/workflow-consent';
 import { GitHubTokenResolverService } from '../../repositories/services/github-token-resolver.service';
+import { WorkflowGeneratorService } from '../../repositories/services/workflow-generator.service';
 import {
-  FLUI_WEBHOOK_SECRET,
-  WorkflowGeneratorService,
-} from '../../repositories/services/workflow-generator.service';
+  webhookSecretName,
+  webhookTokenFor,
+} from '../../repositories/services/webhook-secret';
 import { GithubAppUserAuthService } from '../../repositories/services/github-app-user-auth.service';
+import { RepositoryEntity } from '../../repositories/entities/repository.entity';
+import { ApplicationEntity } from '../entities/application.entity';
 import { ApplicationStatus } from '../enums/application-status.enum';
 import {
   ApplicationSourceConfig,
   GitBuildSourceConfig,
 } from '../interfaces/source-config.interface';
+import { assertNotBeingDeleted } from './release-gate.core';
 import { ApplicationBuildWatcherService } from './application-build-watcher.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -174,23 +178,25 @@ export class ApplicationWorkflowService {
     userId: string,
     owner: string,
     repo: string,
+    appSlug: string,
     token: string,
   ): Promise<void> {
+    const secret = webhookSecretName(appSlug);
     try {
       await this.githubWorkflowService.saveRepoSecret(
         userId,
         owner,
         repo,
-        FLUI_WEBHOOK_SECRET,
+        secret,
         token,
       );
     } catch (err) {
       this.logger.error(
-        `Failed to save ${FLUI_WEBHOOK_SECRET} on ${owner}/${repo}: ${err.message}`,
+        `Failed to save ${secret} on ${owner}/${repo}: ${err.message}`,
         err.stack,
       );
       throw new BadRequestException(
-        `Flui could not write the ${FLUI_WEBHOOK_SECRET} repository secret to ${owner}/${repo}, so it did not commit the workflow. The workflow reads that secret to report the build back, and Flui will not leave a file that cannot work in your repository. Check that the GitHub connection is allowed to manage this repository's secrets, then try again.`,
+        `Flui could not write the ${secret} repository secret to ${owner}/${repo}, so it did not commit the workflow. The workflow reads that secret to report the build back, and Flui will not leave a file that cannot work in your repository. Check that the GitHub connection is allowed to manage this repository's secrets, then try again.`,
       );
     }
   }
@@ -345,12 +351,40 @@ export class ApplicationWorkflowService {
   ): Promise<GenerateWorkflowResultDto> {
     this.logger.log(`Generating GitHub Actions workflow for app ${appId}`);
 
-    const app = await this.applicationsRepository.findById(appId);
-    if (!app) throw new NotFoundException('Application not found');
+    const { repository, commitResult } = await this.withLinkedRepository(
+      appId,
+      (app, repository) =>
+        this.commitWorkflowV1(app, repository, appId, userId, dto),
+    );
 
-    const repository = await this.resolveLinkedRepository(app);
+    const runId = await this.recordFirstRun(appId, userId, {
+      owner: repository.owner,
+      repo: repository.repositoryName,
+      branch: dto.branch,
+      commitSha: commitResult.sha,
+      force: dto.force,
+    });
 
-    const webhookToken = uuidv4();
+    this.logger.log(
+      `Workflow committed for app ${appId}. workflowUrl=${commitResult.workflowUrl}`,
+    );
+
+    return {
+      committed: true,
+      workflowUrl: commitResult.workflowUrl,
+      runId,
+      buildStarted: true,
+    };
+  }
+
+  private async commitWorkflowV1(
+    app: ApplicationEntity,
+    repository: RepositoryEntity,
+    appId: string,
+    userId: string,
+    dto: GenerateWorkflowDto,
+  ) {
+    const webhookToken = webhookTokenFor(app.webhookToken);
     const baseUrl = this.configService.get<string>('WEBHOOK_BASE_URL') ?? '';
     const fluiWebhookUrl = `${baseUrl}/api/v1/webhooks/github-actions`;
 
@@ -363,6 +397,7 @@ export class ApplicationWorkflowService {
       branchName: dto.branch,
       githubUsername: repository.owner,
       repoName: repository.repositoryName,
+      appSlug: app.slug,
       fluiAppId: appId,
       fluiWebhookUrl,
       framework: dto.framework,
@@ -392,6 +427,7 @@ export class ApplicationWorkflowService {
         userId,
         repository.owner,
         repository.repositoryName,
+        app.slug,
         webhookToken,
       );
     }
@@ -421,7 +457,7 @@ export class ApplicationWorkflowService {
     // AWAITING_BUILD here so the background watcher picks it up on its next
     // tick and so the frontend has a distinct "build in progress" state to
     // show — even if fetching the runId below fails transiently.
-    await this.applicationsRepository.update(appId, {
+    await this.applicationsRepository.updateUnlessDeleting(appId, {
       buildPath: 'github-actions',
       webhookToken,
       imageRegistryHost: null,
@@ -443,50 +479,32 @@ export class ApplicationWorkflowService {
       force: dto.force,
     });
 
-    let runId: string | undefined;
-    try {
-      await this.delay(4000);
-      const run = await this.githubWorkflowService.getLatestWorkflowRun(
-        userId,
-        repository.owner,
-        repository.repositoryName,
-        dto.branch,
-        commitResult.sha,
-      );
-      if (run) {
-        runId = run.runId;
-        await this.applicationsRepository.update(appId, {
-          workflowRunId: runId,
-          workflowRunUrl: run.url,
-          lastBuildStatus: run.status,
-          lastBuildConclusion: run.conclusion ?? null,
-        });
-        await this.recordExternalBuildStarted({
-          applicationId: appId,
-          provider: BuildProvider.GITHUB_ACTIONS,
-          branch: dto.branch,
-          externalRunId: runId,
-          externalUrl: run.url,
-          commitSha: run.headSha || commitResult.sha,
-          force: dto.force,
-        });
-      }
-    } catch (error) {
-      this.logger.warn(
-        `Could not fetch initial workflow run ID: ${error.message}`,
-      );
-    }
+    return { repository, commitResult };
+  }
 
-    this.logger.log(
-      `Workflow committed for app ${appId}. workflowUrl=${commitResult.workflowUrl}`,
-    );
-
-    return {
-      committed: true,
-      workflowUrl: commitResult.workflowUrl,
-      runId,
-      buildStarted: true,
+  /**
+   * Holds the repository's secrets while `work` writes one and stores it. The
+   * application is read again once they are held: a repair may just have given
+   * it another token.
+   */
+  private async withLinkedRepository<T>(
+    appId: string,
+    work: (app: ApplicationEntity, repository: RepositoryEntity) => Promise<T>,
+  ): Promise<T> {
+    const load = async () => {
+      const app = await this.applicationsRepository.findById(appId);
+      if (!app) throw new NotFoundException('Application not found');
+      return { app, repository: await this.resolveLinkedRepository(app) };
     };
+    const { repository } = await load();
+    return this.applicationsRepository.withRepositorySecrets(
+      `${repository.owner}/${repository.repositoryName}`,
+      async () => {
+        const now = await load();
+        assertNotBeingDeleted(now.app);
+        return work(now.app, now.repository);
+      },
+    );
   }
 
   /**
@@ -539,7 +557,9 @@ export class ApplicationWorkflowService {
       // With backend polling on the generated workflow has no Notify steps, so
       // no secret is written and naming one would point at a line the reader
       // cannot find.
-      webhookSecretName: backendPollingOnly ? null : FLUI_WEBHOOK_SECRET,
+      webhookSecretName: backendPollingOnly
+        ? null
+        : webhookSecretName(app.slug),
       writesGhcrSecret: true,
       ghcrSecretName: 'FLUI_GHCR_TOKEN',
       registry,
@@ -588,17 +608,68 @@ export class ApplicationWorkflowService {
   ): Promise<GenerateWorkflowResultDto> {
     this.logger.log(`V3: Generating universal workflow for app ${appId}`);
 
-    const app = await this.applicationsRepository.findById(appId);
-    if (!app) throw new NotFoundException('Application not found');
+    const { repository, workflowFileName, commitResult, proposed } =
+      await this.withLinkedRepository(appId, (app, repository) =>
+        this.commitWorkflowV3(
+          app,
+          repository,
+          appId,
+          userId,
+          dto,
+          isSandboxGuest,
+        ),
+      );
 
-    const repository = await this.resolveLinkedRepository(app);
+    if (proposed) {
+      this.logger.log(
+        `V3 workflow proposed for app ${appId}. pullRequest=${commitResult.pullRequestUrl}`,
+      );
+      return {
+        committed: true,
+        workflowUrl: commitResult.workflowUrl,
+        pullRequestUrl: commitResult.pullRequestUrl,
+        buildStarted: false,
+      };
+    }
 
-    const webhookToken = uuidv4();
+    const runId = await this.recordFirstRun(appId, userId, {
+      owner: repository.owner,
+      repo: repository.repositoryName,
+      branch: dto.branch,
+      commitSha: commitResult.sha,
+      workflowFileName,
+      force: dto.force,
+    });
+
+    this.logger.log(
+      `V3 workflow committed for app ${appId}. workflowUrl=${commitResult.workflowUrl}`,
+    );
+
+    return {
+      committed: true,
+      workflowUrl: commitResult.workflowUrl,
+      runId,
+      buildStarted: true,
+    };
+  }
+
+  private async commitWorkflowV3(
+    app: ApplicationEntity,
+    repository: RepositoryEntity,
+    appId: string,
+    userId: string,
+    dto: GenerateWorkflowV3Dto,
+    isSandboxGuest: boolean,
+  ) {
     const workflowFileName = fluiWorkflowFileName(app.slug);
     const delivery = resolveWorkflowDelivery({
       requested: dto.delivery,
       isSandboxGuest,
     });
+    const webhookToken = webhookTokenFor(
+      app.webhookToken,
+      delivery === 'pull-request',
+    );
     const registry = await this.registry.currentPushTarget({
       id: appId,
       slug: app.slug,
@@ -621,6 +692,7 @@ export class ApplicationWorkflowService {
         userId,
         repository.owner,
         repository.repositoryName,
+        app.slug,
         webhookToken,
       );
     }
@@ -652,7 +724,7 @@ export class ApplicationWorkflowService {
     // build clock would start counting an event that has not happened.
     const proposed = commitResult.pullRequestUrl !== undefined;
 
-    const marked = await this.markAwaitingExternalBuild(appId, userId, {
+    await this.markAwaitingExternalBuild(appId, userId, {
       app,
       owner: repository.owner,
       repo: repository.repositoryName,
@@ -665,32 +737,12 @@ export class ApplicationWorkflowService {
       dockerfilePath: dto.dockerfilePath,
       isFluiManaged: dto.isFluiManaged ?? app.isFluiManaged ?? false,
       buildStarted: !proposed,
+      resolveRun: false,
       force: dto.force,
       imageRegistryHost: registry?.host ?? null,
     });
 
-    if (proposed) {
-      this.logger.log(
-        `V3 workflow proposed for app ${appId}. pullRequest=${commitResult.pullRequestUrl}`,
-      );
-      return {
-        committed: true,
-        workflowUrl: commitResult.workflowUrl,
-        pullRequestUrl: commitResult.pullRequestUrl,
-        buildStarted: false,
-      };
-    }
-
-    this.logger.log(
-      `V3 workflow committed for app ${appId}. workflowUrl=${commitResult.workflowUrl}`,
-    );
-
-    return {
-      committed: true,
-      workflowUrl: commitResult.workflowUrl,
-      runId: marked.runId,
-      buildStarted: true,
-    };
+    return { repository, workflowFileName, commitResult, proposed };
   }
 
   /**
@@ -755,28 +807,29 @@ export class ApplicationWorkflowService {
       ...(params.dockerfilePath ? { dockerfile: params.dockerfilePath } : {}),
     } as ApplicationSourceConfig;
 
-    await this.applicationsRepository.update(appId, {
-      buildPath: 'github-actions',
-      webhookToken: params.webhookToken,
-      isFluiManaged: params.isFluiManaged,
-      sourceConfig: mergedSourceConfig,
-      imageRegistryHost:
-        params.imageRegistryHost === undefined
-          ? await this.registry.currentHost()
-          : params.imageRegistryHost,
-      ...(params.buildStarted
-        ? {
-            status: ApplicationStatus.AWAITING_BUILD,
-            buildStartedAt: new Date(),
-          }
-        : {}),
-      workflowRunId: null,
-      workflowRunUrl: null,
-      lastBuildStatus: null,
-      lastBuildConclusion: null,
-    });
+    const { imageRegistryHost = await this.registry.currentHost() } = params;
+    const written = await this.applicationsRepository.updateUnlessDeleting(
+      appId,
+      {
+        buildPath: 'github-actions',
+        webhookToken: params.webhookToken,
+        isFluiManaged: params.isFluiManaged,
+        sourceConfig: mergedSourceConfig,
+        imageRegistryHost,
+        ...(params.buildStarted
+          ? {
+              status: ApplicationStatus.AWAITING_BUILD,
+              buildStartedAt: new Date(),
+            }
+          : {}),
+        workflowRunId: null,
+        workflowRunUrl: null,
+        lastBuildStatus: null,
+        lastBuildConclusion: null,
+      },
+    );
 
-    if (!params.buildStarted) return {};
+    if (!written || !params.buildStarted) return {};
 
     await this.recordExternalBuildStarted({
       applicationId: appId,
@@ -791,6 +844,22 @@ export class ApplicationWorkflowService {
     // returning here loses nothing but the head start.
     if (params.resolveRun === false) return {};
 
+    return { runId: await this.recordFirstRun(appId, userId, params) };
+  }
+
+  /** Best effort: the build watcher finds the run on its own when this misses it. */
+  private async recordFirstRun(
+    appId: string,
+    userId: string,
+    params: {
+      owner: string;
+      repo: string;
+      branch: string;
+      commitSha: string;
+      workflowFileName?: string;
+      force?: boolean;
+    },
+  ): Promise<string | undefined> {
     let runId: string | undefined;
     try {
       await this.delay(4000);
@@ -829,7 +898,7 @@ export class ApplicationWorkflowService {
       );
     }
 
-    return { runId };
+    return runId;
   }
 
   /**

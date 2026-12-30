@@ -9,6 +9,7 @@ import {
   toDate,
 } from './backup-cron.util';
 import { computeHealth, newestFirst } from './backup-health.util';
+import { contentsNote, contentsOf } from './backup-contents.util';
 
 export {
   MISSED_SLACK_MS,
@@ -48,6 +49,8 @@ export interface BackupRun {
   expiresAt: string | null;
   stored: BackupRunStored;
   errorMessage: string | null;
+  /** What to know before counting on this backup: empty, partial or of the wrong database. */
+  note: string | null;
 }
 
 export interface BackupSchedule {
@@ -257,6 +260,7 @@ export function toBackupRun(
   artifacts: ActivityArtifact[],
   now: Date,
   cron: string | null = null,
+  currentDatabase?: string,
 ): BackupRun {
   const started = toDate(job.startedAt);
   const finished = toDate(job.finishedAt);
@@ -278,6 +282,10 @@ export function toBackupRun(
     expiresAt: earliestExpiry(artifacts),
     stored: jobStored(artifacts, now),
     errorMessage: job.errorMessage ?? null,
+    note:
+      artifacts
+        .map((a) => contentsNote(a.manifestSummary, currentDatabase))
+        .find((n) => n !== null) ?? null,
   };
 }
 
@@ -290,8 +298,12 @@ export function buildPolicyActivity(
 ): BackupPolicyActivity {
   const cron = policy.cronSchedule?.trim() || null;
   const ordered = newestFirst(jobs);
+  const currentDatabase = ordered
+    .flatMap((j) => artifactsByJob.get(j.id) ?? [])
+    .map((a) => contentsOf(a.manifestSummary)?.database)
+    .find(Boolean);
   const run = (j: ActivityJob) =>
-    toBackupRun(j, artifactsByJob.get(j.id) ?? [], now, cron);
+    toBackupRun(j, artifactsByJob.get(j.id) ?? [], now, cron, currentDatabase);
   return {
     policyId: policy.id,
     policyName: policy.name,

@@ -10,3 +10,7 @@
  * by somebody else and is somebody else's to remove.
  */
 export const ENDPOINT_ID_LABEL = 'flui-endpoint-id';
+
+/** The policies a route goes through, in order. */
+export const MIDDLEWARES_ANNOTATION =
+  'traefik.ingress.kubernetes.io/router.middlewares';

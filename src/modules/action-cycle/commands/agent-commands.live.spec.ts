@@ -276,7 +276,9 @@ live('approved commands on Postgres', () => {
     const id = await ask(service, attempt({ body: { password: 'x' } }));
     const row = await service.ownProposal(id, owner);
     expect(row).not.toHaveProperty('argumentsSealed');
-    expect(row.parameters).toEqual([{ name: 'password', value: 'hidden' }]);
+    expect(row.parameters).toEqual([
+      { name: 'password', value: 'hidden', in: 'body' },
+    ]);
   });
 
   it('has the tables the entities describe', async () => {

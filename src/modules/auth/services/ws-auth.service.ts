@@ -17,6 +17,7 @@ import { JwtPayload } from '../interfaces/jwt-payload.interface';
 import { IdentityRole, UserEntity } from '../entities/user.entity';
 import { FLUI_SESSION_COOKIE } from '../utils/cookie-extractor.util';
 import { projectRolesOf } from '../utils/credential-ceiling.util';
+import { followKey } from '../utils/key-sockets.util';
 import { isDashboardOrigin } from '../web-session/web-session.core';
 import { readSessionCookie } from '../web-session/web-session.cookies';
 import { LiveSocketsService } from '../web-session/live-sockets.service';
@@ -97,7 +98,10 @@ export class WsAuthService implements OnModuleInit {
       throw new UnauthorizedException('Missing authentication token');
     }
     if (token.startsWith('flui_')) {
-      return this.apiKeyStrategy.validate(token);
+      const { user, keyId } =
+        await this.apiKeyStrategy.validateWithRecord(token);
+      followKey(socket, keyId, user.userId);
+      return user;
     }
     return process.env.AUTH_MODE === 'local'
       ? this.verifyLocal(token)

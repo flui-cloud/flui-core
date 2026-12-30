@@ -115,7 +115,10 @@ export class ShowcaseService {
     if (note?.trim()) {
       application.description = note.trim();
     }
-    await this.applications.save(application);
+    await this.applications.update(application.id, {
+      tags: application.tags,
+      description: application.description,
+    });
     this.logger.log(`${application.slug} is in the showcase`);
 
     const published = (await this.list()).find((i) => i.id === applicationId);
@@ -133,7 +136,7 @@ export class ShowcaseService {
     application.tags = (application.tags ?? []).filter(
       (tag) => tag !== SHOWCASE_TAG,
     );
-    await this.applications.save(application);
+    await this.applications.update(application.id, { tags: application.tags });
     this.logger.log(`${application.slug} left the showcase`);
   }
 
@@ -142,8 +145,9 @@ export class ShowcaseService {
    * application, and refuses rather than guessing when it names several.
    */
   async resolve(ref: string): Promise<ApplicationEntity> {
+    const permanent = { stackInstanceId: IsNull(), deletedAt: IsNull() };
     const bySlug = await this.applications.findOne({
-      where: { slug: ref, deletedAt: IsNull() },
+      where: { slug: ref, ...permanent },
     });
     if (bySlug) return bySlug;
 
@@ -155,7 +159,7 @@ export class ShowcaseService {
     }
 
     const byName = await this.applications.find({
-      where: { name: ref, deletedAt: IsNull() },
+      where: { name: ref, ...permanent },
     });
     if (byName.length === 1) return byName[0];
     if (byName.length > 1) {

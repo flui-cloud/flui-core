@@ -13,6 +13,7 @@ import { AlertEventsService } from './services/alert-events.service';
 // Schedulers
 import { AlertMaintenanceScheduler } from './schedulers/alert-maintenance.scheduler';
 import { TrafficWatchService } from './services/traffic-watch.service';
+import { AppTrafficWatchService } from './services/app-traffic-watch.service';
 import { TrafficWatchController } from './controllers/traffic-watch.controller';
 import { InstallationNowService } from './services/installation-now.service';
 import { CapacityAdviceService } from './services/capacity-advice.service';
@@ -34,6 +35,7 @@ import { ServerEntity } from '../infrastructure/servers/entities/server.entity';
 import { ClusterNodeEntity } from '../infrastructure/clusters/entities/cluster-node.entity';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
 import { AlertEventEntity } from './entities/alert-event.entity';
+import { ApplicationEntity } from '../applications/entities/application.entity';
 import { UserEntity } from '../auth/entities/user.entity';
 import { MailModule } from '../mail/mail.module';
 import { AlertAudienceService } from './services/alert-audience.service';
@@ -42,6 +44,13 @@ import { AlertRoutingService } from './services/alert-routing.service';
 import { AlertDestinationsService } from './services/alert-destinations.service';
 import { AlertDestinationsController } from './controllers/alert-destinations.controller';
 import { AlertDestinationEntity } from './entities/alert-destination.entity';
+import { EmailChoicesController } from './emails/email-choices.controller';
+import { EmailChoicesService } from './emails/email-choices.service';
+import { EmailDailyEntity } from './emails/email-daily.entity';
+import { EmailDigestEntity } from './emails/email-digest.entity';
+import { EmailDigestService } from './emails/email-digest.service';
+import { EmailMuteEntity } from './emails/email-mute.entity';
+import { NotificationSettingEntity } from './emails/notification-setting.entity';
 import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { IamModule } from '../iam/iam.module';
 
@@ -76,8 +85,13 @@ import { ApplicationsModule } from '../applications/applications.module';
       ClusterEntity,
       AlertEventEntity,
       AlertDestinationEntity,
+      EmailDailyEntity,
+      EmailDigestEntity,
+      EmailMuteEntity,
+      NotificationSettingEntity,
       SandboxWaitlistEntity,
       UserEntity,
+      ApplicationEntity,
     ]),
     ApplicationsModule,
     MailModule,
@@ -95,9 +109,11 @@ import { ApplicationsModule } from '../applications/applications.module';
     ApplicationLogsController,
     AlertEventsController,
     AlertDestinationsController,
+    EmailChoicesController,
   ],
   providers: [
     TrafficWatchService,
+    AppTrafficWatchService,
     InstallationNowService,
     AppHealthChecksService,
     CapacityAdviceService,
@@ -111,6 +127,8 @@ import { ApplicationsModule } from '../applications/applications.module';
     AlertAudienceService,
     AlertRoutingService,
     AlertDestinationsService,
+    EmailChoicesService,
+    EmailDigestService,
     AlertMaintenanceScheduler,
   ],
   exports: [
@@ -123,6 +141,7 @@ import { ApplicationsModule } from '../applications/applications.module';
     AlertMailService,
     AlertAudienceService,
     AlertRoutingService,
+    EmailChoicesService,
   ],
 })
 export class ObservabilityModule {}

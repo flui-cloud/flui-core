@@ -182,6 +182,8 @@ export function buildCycle(
     decls?: ActionCycleDecl[];
     route?: Route;
     subjectNames?: unknown;
+    /** What a request is about; the world's own target without it. */
+    targets?: unknown;
     /** Off, a yes is written down and nothing starts it. */
     execute?: boolean;
   } = {},
@@ -247,7 +249,7 @@ export function buildCycle(
     watched: { state: 'waiting', says: 'In progress.' },
     principal: (requester) => ({ userId: requester.userId }),
   };
-  const targets = {
+  const targets = options.targets ?? {
     describe: () => Promise.resolve(world.target),
     read: () => Promise.resolve(world.target),
   };

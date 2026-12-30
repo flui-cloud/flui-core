@@ -112,3 +112,16 @@ export async function deleteQueue(
       .catch((e) => (isNotFound(e) ? false : Promise.reject(e)));
   }
 }
+
+/** Every stream of the account, whoever made it. Throws while one is still there. */
+export async function deleteEverything(jsm: JetStreamManager): Promise<void> {
+  const names: string[] = [];
+  for await (const stream of jsm.streams.list()) names.push(stream.config.name);
+  for (const name of names) {
+    await jsm.streams
+      .delete(name)
+      .catch((e) => (isNotFound(e) ? false : Promise.reject(e)));
+  }
+  const left = await jsm.streams.list().next();
+  if (left.length) throw new Error(`${left.length} queue(s) are still there`);
+}

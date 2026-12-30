@@ -1,4 +1,5 @@
 import { ApiError } from '../api-client';
+import { SeveralAppsError } from '../app-by-name';
 import { ConfigStorage } from '../config-storage';
 import {
   FoundLink,
@@ -134,6 +135,9 @@ export function localProxySource(
         entry.cluster,
       );
     } catch (error) {
+      if (error instanceof SeveralAppsError) {
+        throw new TargetError(error.message, 'flui link');
+      }
       const status = error instanceof ApiError ? error.statusCode : undefined;
       if (status === 401 || status === 403) {
         throw new TargetError(

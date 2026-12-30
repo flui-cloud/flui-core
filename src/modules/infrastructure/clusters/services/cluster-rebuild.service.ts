@@ -3,20 +3,16 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   forwardRef,
 } from '@nestjs/common';
 import { InjectQueue } from '@nestjs/bull';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Queue } from 'bull';
-import {
-  DataSource,
-  EntityManager,
-  In,
-  IsNull,
-  MoreThan,
-  Repository,
-} from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, Repository } from 'typeorm';
 import { ClusterEntity, ClusterStatus } from '../entities/cluster.entity';
+import { outstanding } from '../../../stacks/core/instance-room.core';
+import { InstanceReservationsService } from './instance-reservations.service';
 import { ApplicationEntity } from '../../../applications/entities/application.entity';
 import { ApplicationStatus } from '../../../applications/enums/application-status.enum';
 import { ApplicationServiceEntity } from '../../../attached-services/entities/application-service.entity';
@@ -49,6 +45,7 @@ import {
   waitsFor,
 } from './rebuild-order.util';
 import { ControlRestoreSourceService } from './control-restore-source.service';
+import { rebuildInFlight } from '../utils/rebuild-in-flight.util';
 import {
   ControlRestorePlan,
   EndpointMove,
@@ -68,6 +65,7 @@ import {
   blockingRefusals,
   isPlatformComponent,
   isRebuildable,
+  isTemporary,
   isRetired,
   parseCpuMillis,
   parseMemoryMi,
@@ -86,7 +84,6 @@ function fitsWhatTheySetAside(
     capacity.requiredCpuMillis <= capacity.availableCpuMillis
   );
 }
-const REBUILD_JOB_TIMEOUT_MS = 3_600_000;
 const DEPLOY_POLL_MS = 5_000;
 const DEPLOY_WAIT_MS = 20 * 60_000;
 
@@ -135,6 +132,8 @@ export class ClusterRebuildService {
     @InjectRepository(ApplicationServiceEntity)
     private readonly attachmentRepo: Repository<ApplicationServiceEntity>,
     private readonly controlSources: ControlRestoreSourceService,
+    @Optional()
+    private readonly reservations?: InstanceReservationsService,
   ) {}
 
   async plan(fromId: string, toId: string): Promise<RebuildPlan> {
@@ -206,6 +205,15 @@ export class ClusterRebuildService {
       warnings.push(
         `${platform.length} platform component(s) recorded on ${from.name} are ` +
           `not rebuilt: ${to.name} runs its own.`,
+      );
+    }
+
+    const temporary = listed.filter(isTemporary);
+    if (temporary.length > 0) {
+      warnings.push(
+        `${temporary.length} application(s) of temporary instances are not ` +
+          `rebuilt: ${temporary.map((app) => app.slug).join(', ')}. Ask for new ` +
+          `instances once the applications they copy are back.`,
       );
     }
 
@@ -414,7 +422,7 @@ export class ClusterRebuildService {
         force: opts.force ?? false,
         mode,
       },
-      { attempts: 1, timeout: REBUILD_JOB_TIMEOUT_MS },
+      { attempts: 1 },
     );
 
     this.logger.log(
@@ -425,19 +433,12 @@ export class ClusterRebuildService {
 
   /**
    * Two runs over the same applications would deploy each twice and load its
-   * dump twice at once. A run older than the job's own timeout is not in
-   * flight any more, whatever its row still says — an API restart leaves one
-   * behind — so it does not block the re-run that continues it.
+   * dump twice at once. One that has not said for a while that it is there is
+   * not in flight any more, whatever its row still says — an API restart leaves
+   * one behind — so it does not block the re-run that continues it.
    */
   private async refuseConcurrentRun(from: ClusterEntity): Promise<void> {
-    const running = await this.operationRepo.findOne({
-      where: {
-        operationType: OperationType.REBUILD_CLUSTER,
-        resourceId: from.id,
-        status: In([OperationStatus.PENDING, OperationStatus.IN_PROGRESS]),
-        createdAt: MoreThan(new Date(Date.now() - REBUILD_JOB_TIMEOUT_MS)),
-      },
-    });
+    const running = await rebuildInFlight(this.operationRepo, from.id);
     if (running) {
       throw new BadRequestException(
         `A rebuild of ${from.name} is already running (operation ${running.id}). ` +
@@ -1241,7 +1242,9 @@ export class ClusterRebuildService {
     // 2000000m and a 3.7Gi one as 0Mi, refusing every rebuild.
     const allocatable = await this.k8s.getNodeAllocatable(kubeconfig);
     // Allocatable is the size of the cluster, not the room in it.
+    const reserved = (await this.reservations?.on(to.id)) ?? [];
     const requested = await this.k8s.getPodResourceRequests(kubeconfig);
+    const held = outstanding(reserved, requested.byNamespace);
 
     let cpu = 0;
     let memory = 0;
@@ -1260,9 +1263,12 @@ export class ClusterRebuildService {
         parseMemoryMi(r?.memory?.request ?? r?.memory?.limit) * replicas;
     }
 
-    const availableCpuMillis = Math.max(allocatable.cpu - requested.cpu, 0);
+    const availableCpuMillis = Math.max(
+      allocatable.cpu - requested.cpu - held.cpu,
+      0,
+    );
     const availableMemoryMi = Math.max(
-      allocatable.memory - requested.memory,
+      allocatable.memory - requested.memory - held.memory,
       0,
     );
     return {

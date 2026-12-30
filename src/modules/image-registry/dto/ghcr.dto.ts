@@ -1,4 +1,37 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
+
+/** A release that ran an image version now deleted: nothing brings it back. */
+export class LostRevisionDto {
+  @ApiProperty({ example: 12, description: 'Revision number of the release' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  revisionNumber: number;
+
+  @ApiProperty({
+    example: 'ghcr.io/acme/flui-web:a3f9c1d',
+    description: 'Image the release ran',
+  })
+  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  imageRef: string;
+
+  @ApiProperty({ description: 'When it was released' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  releasedAt: Date;
+}
+
+export class ImageVersionDeletedDto {
+  @ApiProperty({ example: true })
+  @Sensitivity(Sensitivity.PUBLIC)
+  deleted: boolean;
+
+  @ApiProperty({
+    type: [LostRevisionDto],
+    description:
+      'Releases of the application that ran this version and can no longer be restored by a rollback, newest first',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  cannotRestore: LostRevisionDto[];
+}
 
 export class GhcrTagDto {
   @ApiProperty({

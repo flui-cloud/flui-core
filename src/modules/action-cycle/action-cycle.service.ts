@@ -23,6 +23,7 @@ import {
   argsDigest,
   asksEveryTime,
   bindingOf,
+  bodyAsksEveryTime,
   composeSentence,
   concessionCovers,
   dashboardBaseUrl,
@@ -38,7 +39,9 @@ import {
   waiting,
 } from './action-cycle.answers';
 import { ActionCycleDecl } from './action-cycle.decorator';
+import { toldOf } from './action-risks.core';
 import { ActionSubjectNames, withNameOf } from './action-subject-names';
+import { placeSentence } from './copy-target.core';
 import {
   InfrastructureOperationEntity,
   OperationStatus,
@@ -54,6 +57,7 @@ import {
   RESULT_KEPT_MS,
   isTerminal,
   movedSince,
+  sameTaken,
   shownParameters,
 } from './commands/command.core';
 import { CommandCatalogService } from './commands/command-catalog.service';
@@ -171,25 +175,74 @@ export class ActionCycleService {
     }
     await this.refuseWhileInDoubt(attempt, digest);
 
-    const standing = await this.matchingConcession(attempt, binding);
+    let everyTime = await this.isAnsweredEveryTime(attempt, binding);
+    const standing = everyTime
+      ? null
+      : await this.matchingConcession(attempt, binding);
     if (standing) {
-      // Fire-and-forget: "when was this last used" is register material, and a
-      // failed bookkeeping write must not refuse a call that was allowed.
-      void this.concessions
-        .update(standing.id, { lastUsedAt: new Date() })
-        .catch((error) =>
-          this.logger.warn(
-            `Could not stamp concession ${standing.id} as used: ${String(error)}`,
-          ),
-        );
-      return attempt.operationKey
-        ? this.runNamed(attempt, binding, digest, standing)
-        : { grantId: standing.id };
+      const verdict = await this.runUnder(standing, attempt, binding, digest);
+      if (verdict) return verdict;
+      everyTime = true;
     }
 
     await this.catalog.check(attempt.decl.action, attempt.body);
-    const proposal = await this.raise(attempt, binding, digest, existing);
+    await this.subjectNames?.assertDataSaid(
+      attempt.decl.action,
+      binding,
+      attempt.body,
+    );
+    const proposal = await this.raise(
+      attempt,
+      binding,
+      digest,
+      existing,
+      everyTime,
+    );
     throw waiting(proposal, this.decideUrl(proposal.id));
+  }
+
+  /**
+   * Nothing when the call takes in, since it was looked at, what a person
+   * answers every time: then the permission does not cover it.
+   */
+  private async runUnder(
+    standing: AgentConcessionEntity,
+    attempt: ActionAttempt,
+    binding: ActionBinding | undefined,
+    digest: string,
+  ): Promise<ActionVerdict | null> {
+    if (attempt.operationKey) {
+      await this.catalog.check(attempt.decl.action, attempt.body);
+    }
+    const fields = attempt.operationKey
+      ? await this.describe(attempt, binding, digest, false)
+      : null;
+    if (await this.isAnsweredEveryTime(attempt, binding)) return null;
+    // Fire-and-forget: "when was this last used" is register material, and a
+    // failed bookkeeping write must not refuse a call that was allowed.
+    void this.concessions
+      .update(standing.id, { lastUsedAt: new Date() })
+      .catch((error) =>
+        this.logger.warn(
+          `Could not stamp concession ${standing.id} as used: ${String(error)}`,
+        ),
+      );
+    return fields
+      ? this.runNamed(attempt, fields, digest, standing)
+      : { grantId: standing.id };
+  }
+
+  /** By its action, by what its body adds, by the data it would work on, or by what is there now. */
+  private async isAnsweredEveryTime(
+    { decl, body }: ActionAttempt,
+    binding: ActionBinding | undefined,
+  ): Promise<boolean> {
+    return (
+      asksEveryTime(decl.action) ||
+      bodyAsksEveryTime(decl, body) ||
+      !!(await this.subjectNames?.holdsRealData(decl.action, binding, body)) ||
+      !!(await this.subjectNames?.asksAPerson(decl.action, binding, body))
+    );
   }
 
   /**
@@ -404,12 +457,10 @@ export class ActionCycleService {
    */
   private async runNamed(
     attempt: ActionAttempt,
-    binding: ActionBinding | undefined,
+    fields: Partial<ActionProposalEntity>,
     digest: string,
     standing: AgentConcessionEntity,
   ): Promise<ActionVerdict> {
-    await this.catalog.check(attempt.decl.action, attempt.body);
-    const fields = await this.describe(attempt, binding, digest);
     const now = new Date();
     let written: Decision;
     try {
@@ -459,7 +510,7 @@ export class ActionCycleService {
     attempt: ActionAttempt,
     binding: ActionBinding | undefined,
   ): Promise<AgentConcessionEntity | null> {
-    if (!attempt.keyId || asksEveryTime(attempt.decl.action)) return null;
+    if (!attempt.keyId) return null;
     const candidates = await this.concessions.find({
       where: {
         ownerUserId: attempt.ownerUserId,
@@ -478,30 +529,44 @@ export class ActionCycleService {
       }),
     );
     if (!covers.some((c) => c.target)) return covers[0] ?? null;
-    const now = await this.targets.describe(attempt.decl.action, {
-      params: stringsOf(attempt.params),
-      query: attempt.query ?? {},
-      body: attempt.body ?? null,
-    });
+    const now = await this.targets.describe(
+      attempt.decl.action,
+      argumentsOf(attempt),
+    );
     return covers.find((c) => !movedSince(c.target, now)) ?? null;
   }
 
   /**
    * One open question per operation, so an agent that retries three times asks
    * once. An expired one is asked again under the same id, in today's words
-   * and about the resource as it is today.
+   * and about the resource as it is today. One that would take more or less
+   * than it says is closed instead: a yes on its way to it must find nothing.
    */
   private async raise(
     attempt: ActionAttempt,
     binding: ActionBinding | undefined,
     digest: string,
     existing: ActionProposalEntity | null,
+    everyTime: boolean,
   ): Promise<ActionProposalEntity> {
+    const describe = () => this.describe(attempt, binding, digest, everyTime);
     const open = existing?.status === PROPOSAL_STATUS.PENDING ? existing : null;
-    if (open && isProposalLive(open)) return open;
-    if (open) return this.askAgain(open, attempt, binding, digest);
+    if (open) {
+      const { action } = attempt.decl;
+      const now = await this.targets.describe(action, argumentsOf(attempt));
+      if (sameTaken(open.target, now)) {
+        return isProposalLive(open)
+          ? open
+          : this.askAgain(open, await describe());
+      }
+      if (!(await this.close(open))) {
+        return (
+          (await this.proposals.findOne({ where: { id: open.id } })) ?? open
+        );
+      }
+    }
 
-    const fields = await this.describe(attempt, binding, digest);
+    const fields = await describe();
     try {
       const saved = await this.proposals.save(this.proposals.create(fields));
       this.events.emit({ what: 'raised', proposal: saved });
@@ -516,11 +581,8 @@ export class ActionCycleService {
 
   private async askAgain(
     lapsed: ActionProposalEntity,
-    attempt: ActionAttempt,
-    binding: ActionBinding | undefined,
-    digest: string,
+    fields: Partial<ActionProposalEntity>,
   ): Promise<ActionProposalEntity> {
-    const fields = await this.describe(attempt, binding, digest);
     const { affected } = await this.proposals.update(
       {
         id: lapsed.id,
@@ -534,24 +596,52 @@ export class ActionCycleService {
     return now ?? lapsed;
   }
 
+  /** False when somebody answered it meanwhile. Its key is free for the one that follows. */
+  private async close(open: ActionProposalEntity): Promise<boolean> {
+    const patch = {
+      status: PROPOSAL_STATUS.EXPIRED,
+      argumentsSealed: null,
+      operationKey: null,
+    };
+    const { affected } = await this.proposals.update(
+      { id: open.id, status: PROPOSAL_STATUS.PENDING },
+      patch,
+    );
+    if (affected) {
+      this.events.emit({
+        what: 'decided',
+        proposal: Object.assign(open, patch),
+      });
+    }
+    return !!affected;
+  }
+
   /** Everything about the call that is kept: the arguments sealed, the rest for a person to read. */
   private async describe(
     attempt: ActionAttempt,
     binding: ActionBinding | undefined,
     digest: string,
+    everyTime: boolean,
   ): Promise<Partial<ActionProposalEntity>> {
-    const args: CommandArguments = {
-      params: stringsOf(attempt.params),
-      query: attempt.query ?? {},
-      body: attempt.body ?? null,
-    };
-    const { action } = attempt.decl;
+    const args = argumentsOf(attempt);
+    const { decl, body } = attempt;
+    const { action } = decl;
+    // Before the words: what joins in between is then in them and not in
+    // here, and the yes stops when it runs.
     const target = await this.targets.describe(action, args);
     // Composed here and stored, so what a person reads is what was written
     // down.
     const shown =
-      withNameOf(target, await this.subjectNames?.label(action, binding)) ??
-      withNameOf(target, binding);
+      withNameOf(
+        target,
+        await this.subjectNames?.label(action, binding, body),
+      ) ?? withNameOf(target, binding);
+    const told = this.subjectNames
+      ? await this.subjectNames.told(action, binding, body)
+      : body;
+    const consequence =
+      (bodyAsksEveryTime(decl, body) && decl.everyTime?.consequence) ||
+      decl.consequence;
     const typed = nameToType(action, args.params, target?.name);
     return {
       ownerUserId: attempt.ownerUserId,
@@ -561,25 +651,21 @@ export class ActionCycleService {
       binding: binding ?? null,
       argsDigest: digest,
       operationKey: attempt.operationKey ?? null,
-      sentence: composeSentence(
-        attempt.decl.sentence,
-        shown,
-        attempt.decl.clause,
-        attempt.body,
-      ),
+      sentence: composeSentence(decl.sentence, shown, decl.clause, told),
       // A request that cannot state its own edge is not allowed to offer a
       // standing permission. Both halves have to hold — a declared edge, and a
       // credential to attach it to.
       offersAlways:
         !!binding &&
         !!attempt.keyId &&
-        !asksEveryTime(action) &&
-        (!attempt.decl.limits || !!limitsOf(attempt.decl, attempt.body)),
-      estimateRef: attempt.decl.estimate
-        ? (renderRoute(attempt.decl.estimate, attempt.params) ?? null)
+        !everyTime &&
+        (!decl.limits || !!limitsOf(decl, body)),
+      estimateRef: decl.estimate
+        ? (renderRoute(decl.estimate, attempt.params) ?? null)
         : null,
-      consequence: attempt.decl.consequence ?? null,
-      parameters: shownParameters(args),
+      consequence:
+        [consequence, placeSentence(told)].filter(Boolean).join(' ') || null,
+      parameters: shownParameters({ query: args.query, body: told }),
       target,
       requester: {
         userId: attempt.ownerUserId,
@@ -588,6 +674,7 @@ export class ActionCycleService {
         kind: 'agent',
         roles: attempt.roles ?? {},
         scopes: attempt.scopes,
+        told: toldOf(decl, told, target?.taken),
       },
       confirmByName: !!typed,
       argumentsSealed: this.sealer.sealArguments(args),
@@ -837,9 +924,15 @@ export class ActionCycleService {
 
   // ── Standing permissions, and taking them back ──────────────────────
 
-  listConcessions(ownerUserId: string): Promise<AgentConcessionEntity[]> {
+  listConcessions(
+    ownerUserId: string,
+    keyId?: string | null,
+  ): Promise<AgentConcessionEntity[]> {
     return this.concessions.find({
-      where: { ownerUserId },
+      where: {
+        ownerUserId,
+        ...(keyId === undefined ? {} : { keyId: keyId ?? IsNull() }),
+      },
       order: { createdAt: 'DESC' },
       take: 200,
     });
@@ -848,9 +941,13 @@ export class ActionCycleService {
   async ownConcession(
     id: string,
     ownerUserId: string,
+    keyId?: string | null,
   ): Promise<AgentConcessionEntity> {
     const concession = await this.concessions.findOne({ where: { id } });
-    if (concession?.ownerUserId !== ownerUserId) {
+    if (
+      concession?.ownerUserId !== ownerUserId ||
+      (keyId !== undefined && (concession.keyId ?? null) !== keyId)
+    ) {
       throw new NotFoundException(`Concession ${id} not found`);
     }
     return concession;
@@ -970,6 +1067,14 @@ function limitsOf(
   } catch {
     return undefined;
   }
+}
+
+function argumentsOf(attempt: ActionAttempt): CommandArguments {
+  return {
+    params: stringsOf(attempt.params),
+    query: attempt.query ?? {},
+    body: attempt.body ?? null,
+  };
 }
 
 function stringsOf(

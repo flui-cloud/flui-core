@@ -50,6 +50,10 @@ export function actorOf(
   return keyId ? { kind: 'key', keyId } : { kind: 'user' };
 }
 
+/** Which key the request came with; none for a person signed in. */
+export const keyIdOf = (req: object): string | undefined =>
+  (req as RequestWithApiKey)[CURRENT_API_KEY_ID];
+
 /** The request's actor: its principal, whichever key row authenticated it, and the surface it came through. */
 export function actorFromRequest(
   req: {

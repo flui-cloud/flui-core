@@ -1,9 +1,9 @@
 import { buildQueueScaledObject } from '../../messaging/keda/keda.manifest';
 import { isOwnFluiImageRef } from '../../flui-registry/registry-image';
-import {
-  EGRESS_BANDWIDTH_ANNOTATION,
-  guestEgressBandwidth,
-} from '../utils/guest-runtime';
+import { isPreviewPackageImage } from '../../preview-builds/core/preview-workflow.core';
+import { EGRESS_BANDWIDTH_ANNOTATION } from '../utils/guest-runtime';
+import { runtimeRulesOf } from '../utils/runtime-rules';
+import { fenceWaitContainer, fenceWaitLines } from '../utils/fence-wait';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -20,6 +20,7 @@ import { getProjectPath } from '../../../common/utils/project-root.util';
 import { FrameworkType } from '../../frameworks/framework-core/enums/framework-type.enum';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { renderableEnv } from '../utils/env-write.util';
+import { withoutRestoreKeys } from '../utils/restore-keys-env';
 import {
   assertManifestInputs,
   cronInputProblems,
@@ -45,6 +46,7 @@ import {
   renderPgbouncerIni,
   renderUserlist,
 } from '../utils/db-pooler.core';
+import { labelsToWrite } from '../utils/platform-keys.util';
 import { isPlatformApi } from '../schedulers/platform-api-sizing';
 import {
   databaseHaPrimarySelector,
@@ -52,7 +54,10 @@ import {
 } from '../../postgres-ha/postgres-ha.types';
 import { REPLICATED_STORAGE_CLASS } from '../../replicated-volumes/replicated-volumes.constants';
 import { isAppUdpPort } from '../../../common/net/public-udp';
-import { APP_DATA_PRIORITY_CLASS, keepsData } from '../utils/app-data-priority';
+import {
+  APP_DATA_PRIORITY_CLASS,
+  ranksAsData,
+} from '../utils/app-data-priority';
 
 export interface GeneratedManifest {
   kind: ApplicationResourceKind;
@@ -444,6 +449,9 @@ export class ApplicationManifestGeneratorService {
               fsGroup: POOLER_GID,
               seccompProfile: { type: 'RuntimeDefault' },
             },
+            ...(runtimeRulesOf(app).waitsForFence && {
+              initContainers: [fenceWaitContainer()],
+            }),
             containers: [
               {
                 name: 'pgbouncer',
@@ -522,7 +530,8 @@ export class ApplicationManifestGeneratorService {
    *
    * Defensive guard: for a monorepo git_build app (subPath set) the GHCR package
    * is `{repo}/{subPath}`; refuse to deploy an image missing that segment rather
-   * than shipping a guaranteed ImagePullBackOff.
+   * than shipping a guaranteed ImagePullBackOff. The package of a preview is
+   * beside that one, and has a name of its own.
    */
   private resolveDeployImageRef(
     app: ApplicationEntity,
@@ -541,7 +550,13 @@ export class ApplicationManifestGeneratorService {
     const ownRegistryImage =
       !!app.imageRegistryHost &&
       isOwnFluiImageRef(imageRef, app.imageRegistryHost, app.id);
-    if (isGitBuild && source?.subPath && imageRef && !ownRegistryImage) {
+    if (
+      isGitBuild &&
+      source?.subPath &&
+      imageRef &&
+      !ownRegistryImage &&
+      !isPreviewPackageImage(imageRef)
+    ) {
       const segment = `/${source.subPath.toLowerCase()}:`;
       if (!imageRef.toLowerCase().includes(segment)) {
         throw new Error(
@@ -810,7 +825,17 @@ export class ApplicationManifestGeneratorService {
       )
       .replaceAll(
         '{{IMAGE_PULL_SECRETS_BLOCK}}',
-        this.reindent(this.renderImagePullSecretsBlock(imagePullSecretName), 4),
+        this.reindent(
+          [
+            this.renderImagePullSecretsBlock(imagePullSecretName),
+            ...(runtimeRulesOf(app).waitsForFence
+              ? ['      initContainers:', ...fenceWaitLines()]
+              : []),
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          4,
+        ),
       )
       .replaceAll(
         '{{CONTAINER_SECURITY_CONTEXT_BLOCK}}',
@@ -1113,18 +1138,19 @@ export class ApplicationManifestGeneratorService {
    * A replicated volume is attached to one node at a time, and a host port is
    * held by one pod per node: either way the new pod of a rolling update would
    * wait for something the old pod never lets go. A guest's area is shared out
-   * whole among its applications, so its quota would never admit that pod.
+   * whole among its applications, so its quota would never admit that pod, and
+   * two versions in a temporary instance would migrate one database together.
    * The null clears the rolling settings a Deployment created without this
    * keeps through a merge patch: the cluster refuses them next to Recreate.
    */
   private renderStrategyBlock(app: ApplicationEntity): string {
-    const guest = app.securityContext?.guestBaseline === true;
+    const { stopFirst, hostPorts } = runtimeRulesOf(app);
     const replicated = (app.volumes ?? []).some(
       (v) => this.resolveStorageClass(app, v) === REPLICATED_STORAGE_CLASS,
     );
     const holdsHostPort =
-      !guest && (app.udpPorts ?? []).some((p) => isAppUdpPort(p.port));
-    return guest || replicated || holdsHostPort
+      hostPorts && (app.udpPorts ?? []).some((p) => isAppUdpPort(p.port));
+    return stopFirst || replicated || holdsHostPort
       ? '  strategy:\n    type: Recreate\n    rollingUpdate: null\n'
       : '';
   }
@@ -1155,7 +1181,7 @@ export class ApplicationManifestGeneratorService {
   private renderNodePlacementBlock(app: ApplicationEntity): string {
     const { nodeSelector, tolerations } = this.nodePlacement(app);
     const lines: string[] = [];
-    if (keepsData(app)) {
+    if (ranksAsData(app)) {
       lines.push(`      priorityClassName: ${APP_DATA_PRIORITY_CLASS}`);
     }
     if (nodeSelector) {
@@ -1226,12 +1252,11 @@ export class ApplicationManifestGeneratorService {
 
   /** Pod-level securityContext; emits only declared fields, nothing when the app declares none. */
   private renderPodSecurityContextBlock(app: ApplicationEntity): string {
-    const sc = app.securityContext;
+    const { confined } = runtimeRulesOf(app);
+    const sc = app.securityContext ?? (confined ? {} : undefined);
     if (!sc) return '';
     const lines: string[] = [
-      ...(sc.guestBaseline
-        ? ['      automountServiceAccountToken: false']
-        : []),
+      ...(confined ? ['      automountServiceAccountToken: false'] : []),
       '      securityContext:',
     ];
     if (sc.fsGroup !== undefined) {
@@ -1246,7 +1271,7 @@ export class ApplicationManifestGeneratorService {
       lines.push(`        runAsGroup: ${sc.runAsGroup}`);
     if (sc.runAsNonRoot !== undefined)
       lines.push(`        runAsNonRoot: ${sc.runAsNonRoot}`);
-    if (sc.hardened || sc.guestBaseline) {
+    if (sc.hardened || confined) {
       lines.push('        seccompProfile:', '          type: RuntimeDefault');
     }
     return lines.at(-1) !== '      securityContext:' ? lines.join('\n') : '';
@@ -1255,7 +1280,7 @@ export class ApplicationManifestGeneratorService {
   /** Container-level securityContext, only when `hardened`: drop all caps, no privilege escalation. */
   private renderContainerSecurityContextBlock(app: ApplicationEntity): string {
     if (!app.securityContext?.hardened) {
-      if (!app.securityContext?.guestBaseline) return '';
+      if (!runtimeRulesOf(app).confined) return '';
       return [
         '          securityContext:',
         '            allowPrivilegeEscalation: false',
@@ -1301,7 +1326,7 @@ export class ApplicationManifestGeneratorService {
     }
     // A guest pod runs under the baseline Pod Security level, which refuses a
     // host port outright: publishing one would keep the pod from starting.
-    if (!app.securityContext?.guestBaseline) {
+    if (runtimeRulesOf(app).hostPorts) {
       for (const udp of app.udpPorts ?? []) {
         if (!isAppUdpPort(udp.port)) continue;
         entries.push(
@@ -1321,7 +1346,10 @@ export class ApplicationManifestGeneratorService {
     // is not in the Secret puts the pod in CreateContainerConfigError, and
     // writing it as an empty string would hand the container a credential that
     // is blank but present. Neither is what "waiting for a person" means.
-    const env = renderableEnv(app.env);
+    const env = withoutRestoreKeys(
+      renderableEnv(app.env),
+      this.companionsOf(app),
+    );
     if (!env.length) return '';
     const lines: string[] = ['          env:'];
     for (const e of env) {
@@ -1386,6 +1414,7 @@ export class ApplicationManifestGeneratorService {
    * the user can spot than crash the whole deploy.
    */
   private decryptIfEncrypted(value: string): string {
+    if (!value) return value;
     try {
       return this.encryptionService.decrypt(value);
     } catch (err) {
@@ -1459,8 +1488,13 @@ export class ApplicationManifestGeneratorService {
    */
   private renderInitContainersBlock(app: ApplicationEntity): string {
     const inits = this.companionsOf(app).initContainers ?? [];
-    if (inits.length === 0) return '';
-    return ['      initContainers:', this.renderCompanionContainers(app, inits)]
+    const wait = runtimeRulesOf(app).waitsForFence ? fenceWaitLines() : [];
+    if (inits.length === 0 && wait.length === 0) return '';
+    return [
+      '      initContainers:',
+      ...wait,
+      this.renderCompanionContainers(app, inits),
+    ]
       .filter(Boolean)
       .join('\n');
   }
@@ -1474,12 +1508,19 @@ export class ApplicationManifestGeneratorService {
     specs: SidecarSpec[],
   ): string {
     if (specs.length === 0) return '';
+    const { confinedCompanions } = runtimeRulesOf(app);
     return specs
       .flatMap((s) => [
         `        - name: ${this.fillSlug(s.name, app)}`,
         `          image: "${s.image}"`,
         ...(s.imagePullPolicy
           ? [`          imagePullPolicy: ${s.imagePullPolicy}`]
+          : []),
+        ...(confinedCompanions
+          ? [
+              '          securityContext:',
+              '            allowPrivilegeEscalation: false',
+            ]
           : []),
         ...sidecarCommandLines(s),
         ...sidecarEnvLines(s),
@@ -1680,15 +1721,16 @@ export class ApplicationManifestGeneratorService {
   // ─── Metadata builders ───────────────────────────────────────────────────────
 
   private buildLabels(app: ApplicationEntity): Record<string, string> {
-    return {
+    const own = {
       app: app.slug,
       'app.kubernetes.io/name': app.slug,
       'app.kubernetes.io/managed-by': 'flui-cloud',
       'app.kubernetes.io/instance': app.slug,
       'flui-app-id': app.id,
       'flui.cloud/app-kind': app.kind,
-      ...app.labels,
     };
+    // Spread twice: first for the order of the lines, last to win.
+    return { ...own, ...labelsToWrite(app.labels), ...own };
   }
 
   /**
@@ -1774,9 +1816,7 @@ export class ApplicationManifestGeneratorService {
     // app pointing at the app's own port, which made vmagent poll `/metrics` on
     // thousands of ports that serve application traffic. Edge HTTP signals come from
     // Traefik instead; a per-app opt-in lands with the observability manifest block.
-    const egress = app.securityContext?.guestBaseline
-      ? guestEgressBandwidth()
-      : null;
+    const egress = runtimeRulesOf(app).egressBandwidth;
     return {
       'flui.cloud/config-hash': this.computeConfigHash(app, config),
       [ENV_HASH_ANNOTATION]: envHashOf(restartEnvOf(app)),

@@ -91,9 +91,13 @@ export function runLines(runs: BackupRun[]): string[] {
       encrypted(r.encrypted),
       [r.stored, storedPaint(r.stored)],
     ]);
-    if (!r.errorMessage) return line;
-    const error = `  ${r.errorMessage}`;
-    return `${line}\n${chalk.red(error)}`;
+    if (r.errorMessage) {
+      const error = `  ${r.errorMessage}`;
+      return `${line}\n${chalk.red(error)}`;
+    }
+    if (!r.note) return line;
+    const note = `  ${r.note}`;
+    return `${line}\n${chalk.yellow(note)}`;
   });
   return [header, ...lines];
 }

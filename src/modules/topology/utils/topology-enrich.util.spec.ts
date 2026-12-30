@@ -71,6 +71,15 @@ describe('groupKeyOf', () => {
     ).toBe('app:p1');
   });
 
+  it('never takes a temporary copy for a replica of the original', () => {
+    const sourceConfig = { gitUrl: 'https://github.com/acme/shop' };
+    expect(
+      groupKeyOf(
+        record({ id: 't1', sourceConfig, stackInstanceId: 'instance-1' }),
+      ),
+    ).toBe('app:t1');
+  });
+
   it('matches images by repository, whatever the tag', () => {
     const v1 = record({ sourceConfig: { imageRef: 'ghcr.io/acme/api:1.2' } });
     const v2 = record({
@@ -92,6 +101,27 @@ describe('imageRepository', () => {
     ['ghcr.io/acme/api@sha256:00', 'ghcr.io/acme/api'],
   ])('%s → %s', (ref, repo) => {
     expect(imageRepository(ref)).toBe(repo);
+  });
+});
+
+describe('assignStacks marks a temporary copy', () => {
+  it('and leaves a permanent application as it was', () => {
+    const apps = [
+      { id: 'copy', clusterId: 'c1' },
+      { id: 'kept', clusterId: 'c1' },
+    ] as TopologyAppDto[];
+    assignStacks(
+      apps,
+      new Map([
+        ['copy', record({ id: 'copy', stackInstanceId: 'instance-1' })],
+        ['kept', record({ id: 'kept', stackInstanceId: null })],
+      ]),
+      new Map(),
+    );
+    expect(apps.map((a) => a.stackInstanceId)).toEqual([
+      'instance-1',
+      undefined,
+    ]);
   });
 });
 

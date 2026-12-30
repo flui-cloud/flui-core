@@ -1,5 +1,9 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
+import {
+  JOIN_LIMIT_MS,
+  SERVER_PURCHASE_LIMIT_MS,
+} from '../utils/creation-time-limits.util';
 import { ClusterBoundsRegistry } from './cluster-bounds.registry';
 import {
   BadRequestException,
@@ -138,6 +142,26 @@ describe('ClusterScalingService', () => {
         expect.any(Object),
       );
     });
+
+    it.each([
+      [1, 1],
+      [2, 1],
+      [3, 2],
+      [5, 3],
+    ])(
+      'gives %i worker(s) time for %i purchase(s) and joins in a row, so nobody takes the job for lost',
+      async (count, inARow) => {
+        const { svc, queueAdd } = makeService({
+          cluster: baseCluster({ maxNodes: 20 }),
+        });
+        await svc.addWorkers('c-1', count);
+        const { timeout, attempts } = queueAdd.mock.calls[0][2];
+        expect(attempts).toBe(1);
+        expect(timeout).toBeGreaterThan(
+          inARow * (SERVER_PURCHASE_LIMIT_MS + JOIN_LIMIT_MS),
+        );
+      },
+    );
 
     it('adds an arm worker and carries the warning on the operation', async () => {
       const providers = {

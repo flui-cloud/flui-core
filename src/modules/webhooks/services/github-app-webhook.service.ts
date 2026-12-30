@@ -1,6 +1,7 @@
 import { Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import * as crypto from 'node:crypto';
 import { GitHubIntegrationConfigService } from '../../repositories/services/github-integration-config.service';
+import { PreviewRoundsService } from '../../stacks/previews/preview-rounds.service';
 import { GitHubAppService } from '../../repositories/services/github-app.service';
 
 @Injectable()
@@ -10,6 +11,7 @@ export class GitHubAppWebhookService {
   constructor(
     private readonly integrationConfig: GitHubIntegrationConfigService,
     private readonly githubAppService: GitHubAppService,
+    private readonly previews: PreviewRoundsService,
   ) {}
 
   async validateSignature(payload: Buffer, signature: string): Promise<void> {
@@ -20,12 +22,15 @@ export class GitHubAppWebhookService {
       );
     }
 
-    const expected =
+    const expected = Buffer.from(
       'sha256=' +
-      crypto.createHmac('sha256', secret).update(payload).digest('hex');
+        crypto.createHmac('sha256', secret).update(payload).digest('hex'),
+    );
+    const given = Buffer.from(signature ?? '');
 
     if (
-      !crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
+      given.length !== expected.length ||
+      !crypto.timingSafeEqual(expected, given)
     ) {
       throw new UnauthorizedException('Invalid webhook signature');
     }
@@ -45,6 +50,8 @@ export class GitHubAppWebhookService {
         return this.handleInstallationEvent(action, payload);
       case 'workflow_run':
         return this.handleWorkflowRunEvent(action, payload);
+      case 'pull_request':
+        return this.handlePullRequestEvent(payload);
       default:
         this.logger.debug(`Ignoring unhandled GitHub App event: ${event}`);
         return { received: true };
@@ -74,6 +81,22 @@ export class GitHubAppWebhookService {
         break;
       default:
         this.logger.debug(`Ignoring installation action: ${action}`);
+    }
+    return { received: true };
+  }
+
+  /** Answered at once: GitHub does not wait for what follows, and the periodic round does it anyway. */
+  private handlePullRequestEvent(payload: any): { received: boolean } {
+    const repositoryId = payload?.repository?.id;
+    const number = Number(payload?.pull_request?.number ?? payload?.number);
+    if (repositoryId && Number.isInteger(number)) {
+      void this.previews
+        .heard(String(repositoryId), number)
+        .catch((error) =>
+          this.logger.warn(
+            `Pull request #${number} waits for a round: ${error.message}`,
+          ),
+        );
     }
     return { received: true };
   }

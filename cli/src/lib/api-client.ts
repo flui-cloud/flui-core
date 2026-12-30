@@ -7,6 +7,7 @@ import {
   certificateMessage,
   isCertificateError,
 } from './certificate-trust';
+import { beingDeletedMessage } from './release-refusal';
 import { errorCodeOf, visitorErrorMessage } from './visitor-session';
 
 /**
@@ -66,6 +67,7 @@ export class ApiClient {
       const data = error.response.data as any;
       return new ApiError(
         visitorErrorMessage(errorCodeOf(data)) ??
+          beingDeletedMessage(errorCodeOf(data), data?.message) ??
           (data?.message || error.message),
         error.response.status,
         data,
@@ -104,8 +106,14 @@ export class ApiClient {
   /**
    * PUT request
    */
-  async put<T>(path: string, data?: any): Promise<T> {
-    const response = await this.client.put<T>(path, data);
+  async put<T>(
+    path: string,
+    data?: any,
+    opts?: { timeoutMs?: number },
+  ): Promise<T> {
+    const response = await this.client.put<T>(path, data, {
+      ...(opts?.timeoutMs !== undefined ? { timeout: opts.timeoutMs } : {}),
+    });
     return response.data;
   }
 

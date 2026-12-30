@@ -10,6 +10,7 @@ import { GitHubTokenResolverService } from '../../repositories/services/github-t
 import { GithubAppUserAuthService } from '../../repositories/services/github-app-user-auth.service';
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { ApplicationEntity } from '../entities/application.entity';
+import { ApplicationSourceType } from '../enums/application-source-type.enum';
 import { FluiRegistryPublisherService } from '../../flui-registry/services/flui-registry-publisher.service';
 import { isFluiImageRef } from '../../flui-registry/registry-image';
 
@@ -261,6 +262,19 @@ export class GhcrSecretRefreshService {
     }
   }
 
+  /** What this application's pull secret would log in to GHCR with; undefined when it has none. */
+  async basicCredentialsFor(
+    app: Pick<ApplicationEntity, 'sourceType' | 'userId'>,
+    owner: string,
+  ): Promise<string | undefined> {
+    if (app.sourceType !== ApplicationSourceType.GIT_BUILD) return undefined;
+    const found = await this.resolvePullCredentials(app.userId, owner);
+    return (
+      found &&
+      Buffer.from(`${found.username}:${found.token}`).toString('base64')
+    );
+  }
+
   /**
    * Preference order for the pull secret credentials:
    *
@@ -343,7 +357,7 @@ export class GhcrSecretRefreshService {
     token: string,
   ): Promise<{ url: string; status: number; wwwAuth: string | null }> {
     if (!imageRef) return { url: '(no-imageRef)', status: 0, wwwAuth: null };
-    const [, owner, name] = imageRef.split('/');
+    const [, owner, name] = imageRef.split('@')[0].split('/');
     const repo = name?.split(':')[0];
     const tag = name?.split(':')[1] ?? 'latest';
     const url = `https://ghcr.io/v2/${owner}/${repo}/manifests/${tag}`;

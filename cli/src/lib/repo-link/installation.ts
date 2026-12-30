@@ -2,6 +2,7 @@ import { ApiClient } from '../api-client';
 import { ConfigStorage, StaleKeyFileError } from '../config-storage';
 import { openProfileKey } from '../vault/open-profile-key';
 import { VaultLockedError } from '../vault/session-key';
+import { SeveralAppsError, appByName } from '../app-by-name';
 
 export interface InstallationApi {
   me(): Promise<unknown>;
@@ -68,18 +69,28 @@ export async function locateApp(
       )
     : clusters;
   if (!pool.length) return { missing: 'cluster' };
-  for (const candidate of pool) {
-    const apps = await api.apps(candidate.id).catch(() => []);
-    const found = apps.find(named(app));
-    if (found?.id) {
-      return {
-        cluster: candidate.name,
-        clusterId: candidate.id,
-        appId: found.id,
-      };
-    }
+  const places: Array<AppPlace & { isShort: boolean }> = [];
+  for (const { id, name } of pool) {
+    const apps = await api.apps(id).catch(() => []);
+    const found = await appByName(apps, app, async () => []);
+    if (!found?.id) continue;
+    places.push({
+      cluster: name,
+      clusterId: id,
+      appId: found.id,
+      isShort: found.slug?.toLowerCase() === app.toLowerCase(),
+    });
   }
-  return { missing: 'app' };
+  const short = places.filter((p) => p.isShort);
+  const [found, ...others] = short.length ? short : places;
+  if (!found) return { missing: 'app' };
+  if (others.length) {
+    throw new SeveralAppsError(
+      `"${app}" is on several clusters: ${[found, ...others].map((p) => p.cluster).join(', ')}. Say in the link which cluster it is on.`,
+    );
+  }
+  const { cluster: on, clusterId, appId } = found;
+  return { cluster: on, clusterId, appId };
 }
 
 export type KeyRead =

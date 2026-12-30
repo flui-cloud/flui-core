@@ -25,6 +25,7 @@ import type { Request as HttpRequest } from 'express';
 import { ApplicationAccessService } from '../applications/services/application-access.service';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { actorFromRequest } from '../auth/utils/actor.util';
+import { hasApplicationLimits } from '../auth/utils/credential-ceiling.util';
 import {
   CreateOperatorDto,
   NamedDto,
@@ -179,9 +180,8 @@ export class OperatorsController {
     const { kind } = actorFromRequest(
       req as unknown as Parameters<typeof actorFromRequest>[0],
     );
-    const { applicationIds, projectIds } = req.user;
-    // A key kept to some applications could otherwise make one that reaches more.
-    if (kind === 'agent' || applicationIds?.length || projectIds?.length) {
+    // A limited key could otherwise make one that reaches more.
+    if (kind === 'agent' || hasApplicationLimits(req.user)) {
       throw new ForbiddenException({
         statusCode: 403,
         code: OPERATORS_FOR_PEOPLE_CODE,

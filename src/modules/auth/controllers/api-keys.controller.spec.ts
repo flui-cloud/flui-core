@@ -173,10 +173,19 @@ async function harness(initial: Principal): Promise<Harness> {
             (generate as (...a: unknown[]) => unknown)(...args),
           listForUser: async (userId: string) =>
             keys.filter((k) => k.userId === userId),
-          updateApplicationIds: (...args: unknown[]) =>
-            (update as (...a: unknown[]) => unknown)(...args),
-          updateProjectIds: (...args: unknown[]) =>
-            (updateProjects as (...a: unknown[]) => unknown)(...args),
+          isLent: async (id: string) => id === 'workspace-key',
+          findById: async (id: string) => keys.find((k) => k.id === id) ?? null,
+          updateLimits: async (
+            id: string,
+            userId: string,
+            change: {
+              applicationIds?: string[] | null;
+              projectIds?: string[] | null;
+            },
+          ) =>
+            'projectIds' in change
+              ? updateProjects(id, userId, change.projectIds)
+              : update(id, userId, change.applicationIds),
           findOwned: async (id: string, userId: string) =>
             keys.find(
               (k) => k.id === id && k.userId === userId && !k.revoked,
@@ -642,6 +651,19 @@ describe('api keys — what the listing and the catalogue say', () => {
       .send({ name: 'third', groups: ['apps:look'] })
       .expect(201);
     expect(res.body.current).toBe(false);
+  });
+
+  it('makes none for the key of a Workspace, and says who can', async () => {
+    h.withKey('workspace-key');
+    const made = h.generate.mock.calls.length;
+    const res = await h
+      .http()
+      .post('/auth/api-keys')
+      .send({ name: 'copy', groups: ['apps:look'] })
+      .expect(403);
+    expect(res.body.message).toContain('Do that yourself in Settings');
+    expect(h.generate.mock.calls).toHaveLength(made);
+    h.withKey(undefined);
   });
 
   it('names the scopes that put a group out of reach', async () => {

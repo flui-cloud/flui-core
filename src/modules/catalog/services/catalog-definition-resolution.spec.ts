@@ -19,6 +19,7 @@ function installer(definitionRepo: object, catalogService: object = {}) {
     {} as never,
     catalogService as never,
     {} as never,
+    {} as never,
   );
 }
 

@@ -15,6 +15,12 @@ import {
   watchStorageGrowth,
 } from './watches/operations.watch';
 import { watchRelease } from './watches/release.watch';
+import {
+  watchCopyGone,
+  watchCopyMade,
+  watchInstanceReady,
+  watchInstancesGone,
+} from './watches/stacks.watch';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -31,6 +37,12 @@ export const OUTCOME_WATCHES = {
   issuer: { within: 10 * MINUTE },
   component: { within: 15 * MINUTE },
   registry: { within: 30 * MINUTE },
+  /** A temporary instance, to the moment it runs. */
+  'instance-ready': { within: DAY },
+  'instances-gone': { within: DAY },
+  /** A permanent copy of a stack, to the moment it runs. */
+  'copy-made': { within: DAY },
+  'copy-gone': { within: DAY },
 } as const satisfies Record<string, { within: number }>;
 
 export type OutcomeWatchName = keyof typeof OUTCOME_WATCHES;
@@ -67,6 +79,14 @@ export class OutcomeWatchesService {
         return this.probe(COMPONENT_PROBE, question);
       case 'registry':
         return this.probe(REGISTRY_PROBE, question);
+      case 'instance-ready':
+        return watchInstanceReady(this.db, question);
+      case 'instances-gone':
+        return watchInstancesGone(this.db, question);
+      case 'copy-made':
+        return watchCopyMade(this.db, question);
+      case 'copy-gone':
+        return watchCopyGone(this.db, question);
     }
   }
 

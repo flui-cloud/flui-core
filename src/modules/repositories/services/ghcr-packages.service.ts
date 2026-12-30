@@ -59,54 +59,28 @@ export class GhcrPackagesService {
   }
 
   /**
-   * Returns the most recently updated tag for a GHCR container package, or
-   * null if the package doesn't exist or has no tagged versions.
-   *
-   * Used by the source-deploy "use latest image" recovery path: when the
-   * application has been deleted from Flui but the GHCR package still has
-   * builds from previous deploys, this lets `flui deploy --no-build` (or
-   * `flui deploy --image latest`) recover without rebuilding.
-   *
-   * Versions are returned by GitHub already sorted by `updated_at DESC`.
-   * `digest`-only versions (no tag) are skipped.
+   * The first of these tags the package still holds, or null when it holds
+   * none of them or is gone. The caller says which tags are acceptable: what
+   * the package lists first may come from any branch of the repository.
    */
-  async getLatestTag(
+  async firstAvailableTag(
     userId: string,
     owner: string,
     packageName: string,
+    tags: string[],
   ): Promise<string | null> {
-    this.logger.log(`getLatestTag: looking up ${owner}/${packageName} on GHCR`);
-    let versions: GhcrPackageVersion[];
+    if (tags.length === 0) return null;
     try {
-      versions = await this.listVersions(userId, owner, packageName);
+      const versions = await this.listVersions(userId, owner, packageName);
+      const held = new Set(versions.flatMap((v) => v.tags));
+      return tags.find((tag) => held.has(tag)) ?? null;
     } catch (err) {
       if (err instanceof NotFoundException) {
-        this.logger.warn(
-          `getLatestTag: package ${owner}/${packageName} not found on GHCR (404)`,
-        );
+        this.logger.warn(`Package ${owner}/${packageName} not found on GHCR`);
         return null;
       }
-      this.logger.error(
-        `getLatestTag: failed for ${owner}/${packageName}: ${err instanceof Error ? err.message : String(err)}`,
-      );
       throw err;
     }
-    this.logger.log(
-      `getLatestTag: found ${versions.length} versions for ${owner}/${packageName}`,
-    );
-    for (const v of versions) {
-      const firstTag = v.tags.find((t) => t && t !== 'latest');
-      if (firstTag) {
-        this.logger.log(
-          `getLatestTag: latest tag for ${owner}/${packageName} = ${firstTag}`,
-        );
-        return firstTag;
-      }
-    }
-    this.logger.warn(
-      `getLatestTag: ${versions.length} versions but no tagged ones for ${owner}/${packageName}`,
-    );
-    return null;
   }
 
   async listVersions(

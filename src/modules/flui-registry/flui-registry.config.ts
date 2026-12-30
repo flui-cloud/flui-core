@@ -29,6 +29,8 @@ export interface FluiRegistryConfig {
   keepTags: number;
   /** Space one application's images may take before pushes are refused; 0 = no limit. */
   appQuotaMb: number;
+  /** Space the images of pull requests from forks may take, all applications together. Never without a limit. */
+  forkQuotaMb: number;
   /** Largest single upload request the route lets through; 0 = no limit. */
   maxRequestMb: number;
   /** Requests per second per address on `/v2`, and the burst above it; 0 = no limit. */
@@ -146,6 +148,7 @@ export function fluiRegistryConfigFrom(
       get('FLUI_REGISTRY_CACHE_IMAGE')?.trim() || REGISTRY_CACHE_IMAGE,
     keepTags: seconds(get('FLUI_REGISTRY_KEEP_TAGS'), 3),
     appQuotaMb: count(get('FLUI_REGISTRY_APP_QUOTA_MB'), 0),
+    forkQuotaMb: seconds(get('FLUI_REGISTRY_FORK_QUOTA_MB'), 5 * 1024),
     maxRequestMb: count(get('FLUI_REGISTRY_MAX_REQUEST_MB'), 0),
     rateAverage: count(get('FLUI_REGISTRY_RATE_AVERAGE'), 100),
     rateBurst: count(get('FLUI_REGISTRY_RATE_BURST'), 200),

@@ -16,12 +16,12 @@ export interface OperationRow {
   updatedAt?: Date | null;
 }
 
-export function lostOperations(
-  inFlight: OperationRow[],
+export function lostOperations<T extends OperationRow>(
+  inFlight: T[],
   liveOperationIds: Set<string>,
   now: Date,
   graceMs = LOST_AFTER_MS,
-): OperationRow[] {
+): T[] {
   return inFlight.filter((op) => {
     if (liveOperationIds.has(op.id)) return false;
     const touched = (op.updatedAt ?? op.createdAt).getTime();

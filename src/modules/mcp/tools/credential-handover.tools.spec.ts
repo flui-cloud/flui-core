@@ -236,6 +236,25 @@ describe('what a hand-off hands back', () => {
     expect(command).not.toContain('--unscoped');
   });
 
+  it('asks for a key limited to temporary instances when told so, and only then', async () => {
+    const tool = CREDENTIAL_HANDOVER_TOOLS.find(
+      (t) => t.name === 'api_key_request',
+    ) as ToolDef;
+    const commandFor = async (args: object) => {
+      const out = await runTool(ctxFor(), tool, {
+        purpose: 'previews',
+        ...args,
+      });
+      return JSON.parse(
+        (out as { content: Array<{ text: string }> }).content[0].text,
+      ).cliAction.command as string;
+    };
+    expect(await commandFor({ temporaryInstancesOnly: true })).toContain(
+      '--temporary-instances-only',
+    );
+    expect(await commandFor({})).not.toContain('--temporary-instances-only');
+  });
+
   /**
    * A personal inference connection is private by design, so an empty list is
    * not evidence of absence. Saying so in the payload is what stops an agent

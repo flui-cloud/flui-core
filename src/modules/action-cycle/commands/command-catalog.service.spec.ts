@@ -139,7 +139,7 @@ describe('what an approved command may run', () => {
   });
 
   it('is the closed list of operations the API declares', () => {
-    expect(catalog.actions()).toEqual([COPIES]);
+    expect(catalog.actionsThatAlwaysWait()).toEqual([COPIES]);
   });
 
   it('passes every guard, records the departure, then reaches the operation', async () => {
@@ -208,7 +208,7 @@ describe('what an approved command may run', () => {
     );
     blind.collect();
     host.injectables.set(RouteGuard, guard);
-    expect(blind.actions()).toEqual([]);
+    expect(blind.actionsThatAlwaysWait()).toEqual([]);
   });
 
   it('marks its request with something no client can send', () => {

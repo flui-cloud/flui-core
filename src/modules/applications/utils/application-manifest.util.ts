@@ -1,7 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import * as yaml from 'js-yaml';
 import { validate, type FluiValidationWarning } from '@flui-cloud/spec';
+import { readUntrustedYaml } from '../../../common/utils/untrusted-yaml.util';
 import { ApplicationManifest } from '../interfaces/application-manifest.interface';
+import { INIT_NOT_RUN, takeInit } from './application-init.util';
 
 export interface ApplicationManifestResult {
   manifest: ApplicationManifest;
@@ -25,15 +27,18 @@ export function validateApplicationManifest(
 ): ApplicationManifestResult {
   let parsed: unknown;
   try {
-    parsed = yaml.load(raw);
+    parsed = readUntrustedYaml(raw);
   } catch (err) {
     throw new BadRequestException(`Invalid YAML: ${err.message}`);
   }
 
-  const result = validate(parsed);
-  if (!result.valid) {
+  const { rest, init, errors } = takeInit(parsed);
+  const result = validate(rest);
+  if (!result.valid || errors.length) {
     throw new BadRequestException(
-      result.errors.map((e) => `${e.path}: ${e.message}`).join('; '),
+      [...result.errors.map((e) => `${e.path}: ${e.message}`), ...errors].join(
+        '; ',
+      ),
     );
   }
   if (result.manifest.kind !== 'Application') {
@@ -42,7 +47,11 @@ export function validateApplicationManifest(
     );
   }
 
-  return { manifest: result.manifest, warnings: result.warnings };
+  if (!init) return { manifest: result.manifest, warnings: result.warnings };
+  return {
+    manifest: { ...result.manifest, init },
+    warnings: [...result.warnings, INIT_NOT_RUN],
+  };
 }
 
 /**

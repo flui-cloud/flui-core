@@ -7,10 +7,16 @@ const proposal = {
   requester: { kind: 'agent', keyId: 'key-1' },
 };
 
-async function recorded(status: string, reason?: string) {
+async function recorded(status: string, reason?: string, dataAccess = false) {
   const events = new ActionCycleEvents();
   const record = jest.fn(async () => undefined);
-  new CommandAuditListener(events, { record } as never).onModuleInit();
+  new CommandAuditListener(
+    events,
+    { record } as never,
+    {
+      auditOf: () => ({ permission: 'app:deploy', dataAccess }),
+    } as never,
+  ).onModuleInit();
   events.emit({
     what: 'command',
     proposal,
@@ -52,6 +58,11 @@ describe('the audit of a command', () => {
       });
     },
   );
+
+  it('says what it took, and that it read data', async () => {
+    const [[entry]] = await recorded('SUCCEEDED', undefined, true);
+    expect(entry).toMatchObject({ permission: 'app:deploy', dataAccess: true });
+  });
 
   it.each(['AUTHORIZED', 'RUNNING', 'OBSERVING'])(
     'does not write %s, which is not an outcome',

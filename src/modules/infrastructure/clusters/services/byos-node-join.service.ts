@@ -23,7 +23,10 @@ import {
   DEFAULT_INTERNAL_CIDRS,
 } from '../../../providers/core/firewall/nftables-ruleset';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
-import { getScriptsBaseUrl } from '../../../../config/bootstrap.config';
+import {
+  getScriptsBaseUrl,
+  INSTALL_FETCH_OPTIONS,
+} from '../../../../config/bootstrap.config';
 import { SharedStorageExportReconciler } from './shared-storage-export.reconciler';
 import { K3S_DEFAULT_VERSION } from '../constants';
 import { k3sArtifactEnv } from '../../../../config/k3s-artifacts.config';
@@ -39,6 +42,7 @@ import {
 import { WireGuardPeerService } from '../../networking/services/wireguard-peer.service';
 import { fluiAccessBootBlock } from '../../networking/flui-access';
 import { readFluiAccessSources } from './flui-access.reconciler';
+import { AGENT_TOKEN_CLEAR, joinTokensOf } from '../utils/join-tokens.util';
 
 const TOKEN_TTL_MS = 30 * 60 * 1000;
 const RULESET_PATH = '/etc/flui/flui-firewall.nft';
@@ -184,7 +188,9 @@ export class ByosNodeJoinService {
       });
     }
 
-    const k3sToken = this.encryptionService.decrypt(cluster.k3sTokenEncrypted);
+    const { k3sToken } = joinTokensOf(cluster, 'agent', (sealed) =>
+      this.encryptionService.decrypt(sealed),
+    );
     const caPublicKey = await this.caManager.nodeTrustKeys();
     const scriptsBaseUrl =
       process.env.BOOTSTRAP_SCRIPTS_URL || getScriptsBaseUrl(token.useLatest);
@@ -415,8 +421,9 @@ PRIVATE_IP=$(ip -4 -o addr show 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | g
 export PRIVATE_IP FLUI_BOOTSTRAP_NODE_PRIVATE_IP="\${PRIVATE_IP:-}"
 echo "[Flui] Joining as worker '${p.serverName}' (private IP \${PRIVATE_IP:-unknown}) to ${p.masterIp}:6443"
 ${p.fluiAccessBlock}
+${AGENT_TOKEN_CLEAR}
 echo "[Flui] Downloading k3s-worker-init.sh ..."
-curl -fsSL "\${SCRIPTS_BASE_URL}/k3s-worker-init.sh" -o /tmp/k3s-worker-init.sh
+curl -fsSL ${INSTALL_FETCH_OPTIONS} "\${SCRIPTS_BASE_URL}/k3s-worker-init.sh" -o /tmp/k3s-worker-init.sh
 chmod +x /tmp/k3s-worker-init.sh
 /tmp/k3s-worker-init.sh
 

@@ -1,0 +1,445 @@
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { In, IsNull, Not, Or, Repository } from 'typeorm';
+import { ApplicationEntity } from '../../applications/entities/application.entity';
+import { ApplicationStatus } from '../../applications/enums/application-status.enum';
+import { AppManagementService } from '../../applications/services/app-management.service';
+import {
+  ApplicationDeployService,
+  NEVER_QUEUED_MESSAGE,
+  ReleaseOvertakenError,
+} from '../../applications/services/application-deploy.service';
+import { stillCarried } from '../../applications/utils/deploy-in-flight.util';
+import { pendingEnvKeys } from '../../applications/utils/env-write.util';
+import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.entity';
+import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
+import { CatalogInstallProcessor } from '../../catalog/processors/catalog-install.processor';
+import { RegistryImageCopyService } from '../../flui-registry/services/registry-image-copy.service';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
+import {
+  InfrastructureOperationEntity,
+  OperationStatus,
+  OperationType,
+} from '../../infrastructure/servers/entities/infrastructure-operations.entity';
+import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
+import { EncryptionService } from '../../shared/encryption/services/encryption.service';
+import {
+  inOrder,
+  needsOf,
+  ownImage,
+  revisionOf,
+} from '../core/copy-settle.core';
+import { ChosenVersion } from '../core/copy-versions.core';
+import type { SnapshotComponent } from '../core/stack-snapshot.core';
+import { usesData } from '../data/instance-data.core';
+import {
+  type CopyProgress,
+  type CopyWork,
+  hostsAmong,
+  rowOf,
+  versionsOf,
+} from './copy-work';
+import {
+  CannotGoOnError,
+  OutOfDateError,
+  StepFailedError,
+  UncertainDataError,
+  ofComponent,
+  whyNotReleased,
+} from './executor-errors';
+import {
+  DataMark,
+  ReleaseFacts,
+  dataAfter,
+  mayHaveRun,
+  neverStarted,
+  nextStep,
+} from './release-step.core';
+
+export { addressOf, rowOf, versionsOf } from './copy-work';
+export type { CopyData, CopyProgress, CopyWork } from './copy-work';
+
+/** What may be done for a component in this pass, besides looking at it. */
+type May = 'look' | 'prepare' | 'start';
+
+type Outcome = 'running' | 'moving' | 'held' | 'unwell';
+
+const RELEASES = [
+  OperationType.DEPLOY_APPLICATION,
+  OperationType.ROLLBACK_APPLICATION,
+];
+
+/**
+ * Releases the components of a copy, each once what it needs is running, and
+ * finishes what came from the catalog. Every call looks at what is recorded,
+ * starts what can start and returns: nothing is waited for here.
+ */
+@Injectable()
+export class CopyComponentsService {
+  private readonly logger = new Logger(CopyComponentsService.name);
+
+  constructor(
+    @InjectRepository(ApplicationEntity)
+    private readonly applications: Repository<ApplicationEntity>,
+    @InjectRepository(CatalogInstallEntity)
+    private readonly installs: Repository<CatalogInstallEntity>,
+    @InjectRepository(InfrastructureOperationEntity)
+    private readonly operations: Repository<InfrastructureOperationEntity>,
+    @InjectRepository(ClusterEntity)
+    private readonly clusters: Repository<ClusterEntity>,
+    private readonly deploys: ApplicationDeployService,
+    private readonly management: AppManagementService,
+    private readonly images: RegistryImageCopyService,
+    private readonly catalog: CatalogInstallProcessor,
+    private readonly k8s: KubernetesService,
+    private readonly encryption: EncryptionService,
+  ) {}
+
+  async advance(work: CopyWork): Promise<CopyProgress> {
+    const { snapshot } = work;
+    const versions = versionsOf(work);
+    const ordered = inOrder({
+      components: snapshot.components.map((source) => ({ source })),
+    }).map((c) => c.source);
+    const running = new Set<string>();
+    const progress: CopyProgress = {
+      total: ordered.length,
+      running: 0,
+      moving: 0,
+      waitingFor: [],
+      unwell: [],
+    };
+    let placed: Promise<void> | null = null;
+    const place = () => (placed ??= work.beforeRelease());
+
+    const errors: unknown[] = [];
+
+    for (const [index, component] of ordered.entries()) {
+      const version = versions.get(component.applicationId);
+      const missing = missingOf(component, ordered.slice(0, index), running);
+      let outcome: Outcome = 'held';
+      try {
+        const may = mayDo(work, component, missing, errors.length > 0);
+        outcome = await this.advanceOne(work, component, version, may, place);
+      } catch (error) {
+        const known = ofComponent(error, component.label);
+        if (known instanceof OutOfDateError) throw known;
+        errors.push(known);
+      }
+      if (outcome === 'running') running.add(component.applicationId);
+      else addWaiting(progress, component, outcome);
+    }
+    if (errors.length) throw worstOf(errors);
+    progress.running = running.size;
+    await this.finishInstalls(work, running);
+    return progress;
+  }
+
+  /** Of the ones asked about, those whose release is not over. Throws when one of them left its data in doubt. */
+  async unsettled(
+    work: CopyWork,
+    components: SnapshotComponent[],
+  ): Promise<string[]> {
+    const versions = versionsOf(work);
+    const waits: string[] = [];
+    for (const component of components) {
+      const version = versions.get(component.applicationId);
+      const { step } = await this.look(work, component, version);
+      if (step.do === 'wait') waits.push(component.label);
+    }
+    return waits;
+  }
+
+  /** The same without a word about their data: for when it is thrown away. */
+  async releasing(
+    work: CopyWork,
+    components: SnapshotComponent[],
+  ): Promise<string[]> {
+    const going: string[] = [];
+    for (const component of components) {
+      const latest = await this.latestOf(rowOf(component, work));
+      if (latest && isInFlight(latest) && stillCarried(latest, new Date())) {
+        going.push(component.label);
+      }
+    }
+    return going;
+  }
+
+  latestOf({
+    id,
+  }: ApplicationEntity): Promise<InfrastructureOperationEntity | null> {
+    return this.operations.findOne({
+      where: {
+        resourceId: id,
+        operationType: In(RELEASES),
+        // Nothing was attempted by it: the one before is still what happened.
+        errorMessage: Or(IsNull(), Not(NEVER_QUEUED_MESSAGE)),
+      },
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  private async look(
+    work: CopyWork,
+    component: SnapshotComponent,
+    version: ChosenVersion,
+  ) {
+    const app = rowOf(component, work);
+    const own = ownImage({ source: component, version }, app.id);
+    const { digest } = version.image;
+    const latest = await this.latestOf(app);
+    const facts: ReleaseFacts = {
+      app,
+      latest,
+      wanted: { ref: own?.ref ?? version.image.ref, digest },
+      usesData: usesData(component, work.snapshot),
+      paused: !!latest && !!work.data?.paused(app, latest),
+      since: work.since,
+      dataCheckedAt: work.dataCheckedAt,
+      now: new Date(),
+    };
+    let step = nextStep(facts);
+    if (step.do === 'inspect') {
+      facts.latest = await this.inspect(app, step.release, work.outOfTime);
+      step = nextStep(facts);
+    }
+    if (step.do === 'uncertain') {
+      const { errorMessage, status } = step.release;
+      this.logger.warn(
+        `${app.slug} may have half changed its data: ${errorMessage ?? status}`,
+      );
+      await this.holdStill(app);
+      throw new UncertainDataError(
+        component.label,
+        becauseOf(
+          app,
+          status === OperationStatus.COMPLETED
+            ? 'It was started and did not stay up.'
+            : whyNotReleased(errorMessage),
+        ),
+      );
+    }
+    return { app, own, latest: facts.latest, step };
+  }
+
+  private async advanceOne(
+    work: CopyWork,
+    component: SnapshotComponent,
+    version: ChosenVersion,
+    may: May,
+    place: () => Promise<void>,
+  ): Promise<Outcome> {
+    const { app, own, latest, step } = await this.look(
+      work,
+      component,
+      version,
+    );
+    switch (step.do) {
+      case 'done':
+        return this.released(work, component, app);
+      case 'failed': {
+        this.logger.warn(`${app.slug} was not released: ${step.reason}`);
+        throw notReleased(work, component, app, step.reason);
+      }
+      case 'release': {
+        if (may === 'look') return 'held';
+        await place();
+        if (work.data && !(await work.data.before(component, app, latest))) {
+          return 'moving';
+        }
+        if (may === 'prepare') return 'held';
+        const moved = own?.ref === step.image ? own : null;
+        if (moved) await this.images.copy(moved.copy, work.stop);
+        await this.release(work, app, version, step.image, latest, moved?.host);
+        return 'moving';
+      }
+      default:
+        return isUnwell(app, latest) ? 'unwell' : 'moving';
+    }
+  }
+
+  private async released(
+    { data }: CopyWork,
+    component: SnapshotComponent,
+    app: ApplicationEntity,
+  ): Promise<Outcome> {
+    return !data || (await data.running(component, app)) ? 'running' : 'moving';
+  }
+
+  private async release(
+    work: CopyWork,
+    app: ApplicationEntity,
+    version: ChosenVersion,
+    image: string,
+    latest: InfrastructureOperationEntity | null,
+    host?: string,
+  ): Promise<void> {
+    await work.assertCurrent();
+    const { replicas } = (latest?.metadata ?? {}) as DataMark;
+    const revision = revisionOf(version);
+    const source = app.sourceConfig as unknown as Record<string, string>;
+    const moved = Object.entries(revision).some(([k, v]) => source?.[k] !== v);
+    const toHost = host && host !== app.imageRegistryHost;
+    if (moved || toHost || (replicas && app.replicas === 0)) {
+      await this.applications.update(app.id, {
+        ...(moved ? { sourceConfig: { ...source, ...revision } as never } : {}),
+        ...(toHost ? { imageRegistryHost: host } : {}),
+        ...(replicas && app.replicas === 0 ? { replicas } : {}),
+      });
+    }
+    try {
+      await this.deploys.setDesiredImage(app.id, image, {
+        userId: work.requestedBy ?? app.userId ?? undefined,
+        origin: 'system',
+        expectedGeneration: app.desiredImageGeneration ?? 0,
+        byCopy: true,
+      });
+    } catch (error) {
+      // Somebody else released it between the read and here: the next look sees that one.
+      if (!(error instanceof ReleaseOvertakenError)) throw error;
+    }
+  }
+
+  /** Doubt is written on the release, or it would be forgotten with its containers. */
+  private async inspect(
+    app: ApplicationEntity,
+    release: InfrastructureOperationEntity,
+    outOfTime = false,
+  ): Promise<InfrastructureOperationEntity> {
+    const data = await this.dataNow(app, release);
+    const doubt = data === 'uncertain' || (data === 'going' && outOfTime);
+    const mark: DataMark = doubt
+      ? { data: 'uncertain', replicas: app.replicas }
+      : { data };
+    const metadata: InfrastructureOperationEntity['metadata'] = {
+      ...release.metadata,
+      ...mark,
+    };
+    if (doubt) {
+      await this.operations.update(release.id, { metadata: metadata as never });
+    }
+    return { ...release, metadata } as InfrastructureOperationEntity;
+  }
+
+  private async dataNow(
+    app: ApplicationEntity,
+    release: InfrastructureOperationEntity,
+  ): Promise<DataMark['data']> {
+    const wentThrough = release.status === OperationStatus.COMPLETED;
+    if (!wentThrough && !mayHaveRun(release)) return 'untouched';
+    const { imageRef = '' } = release.metadata as { imageRef?: string };
+    const pods = await this.podsOf(app);
+    if (wentThrough) return dataAfter(pods, imageRef);
+    return neverStarted(pods, imageRef) ? 'untouched' : 'uncertain';
+  }
+
+  /** A container that keeps failing starts over by itself, and each time it could change the data again. */
+  private async holdStill(app: ApplicationEntity): Promise<void> {
+    if (app.replicas === 0) return;
+    try {
+      await this.management.stop(app.id);
+    } catch (error) {
+      // Its release ended before anything was there to stop.
+      if (!(error instanceof NotFoundException)) throw error;
+    }
+  }
+
+  private async podsOf(app: ApplicationEntity) {
+    const cluster = await this.clusters.findOne({
+      where: { id: app.clusterId },
+    });
+    if (!cluster?.kubeconfigEncrypted) {
+      throw new Error('The cluster cannot be reached.');
+    }
+    return this.k8s.listPodsByLabel(
+      this.encryption.decrypt(cluster.kubeconfigEncrypted),
+      app.k8sNamespace,
+      `flui-app-id=${app.id}`,
+    );
+  }
+
+  /** What an install from the catalog does once its parts run, such as replacing its first password. */
+  private async finishInstalls(
+    work: CopyWork,
+    running: Set<string>,
+  ): Promise<void> {
+    for (const install of work.rows.installs) {
+      if (install.status === CatalogInstallStatus.RUNNING) continue;
+      const parts = work.snapshot.components.filter((c) =>
+        install.applicationIds.includes(rowOf(c, work).id),
+      );
+      if (!parts.every((c) => running.has(c.applicationId))) continue;
+      await this.catalog.finishCopy(install.id, hostsAmong(parts, work));
+      install.status = CatalogInstallStatus.RUNNING;
+      await this.installs.update(install.id, { status: install.status });
+    }
+  }
+}
+
+const missingOf = (
+  component: SnapshotComponent,
+  before: SnapshotComponent[],
+  running: Set<string>,
+): string[] =>
+  needsOf({ source: component }).filter(
+    (need) =>
+      !running.has(need) && before.some((c) => c.applicationId === need),
+  );
+
+/** After one could not go on the others are still looked at, and nothing new is started. */
+function mayDo(
+  { data }: CopyWork,
+  component: SnapshotComponent,
+  missing: string[],
+  isStuck: boolean,
+): May {
+  if (isStuck) return 'look';
+  if (!missing.length) return 'start';
+  return data?.preparesWithout(component, missing) ? 'prepare' : 'look';
+}
+
+function addWaiting(
+  progress: CopyProgress,
+  { label }: SnapshotComponent,
+  outcome: Outcome,
+): void {
+  progress.waitingFor.push(label);
+  if (outcome === 'moving') progress.moving++;
+  if (outcome === 'unwell') progress.unwell.push(label);
+}
+
+const worstOf = (errors: unknown[]): unknown =>
+  errors.find((e) => e instanceof UncertainDataError) ??
+  errors.find((e) => e instanceof CannotGoOnError) ??
+  errors[0];
+
+function notReleased(
+  { data }: CopyWork,
+  { label }: SnapshotComponent,
+  app: ApplicationEntity,
+  why: string,
+): Error {
+  const reason = becauseOf(app, whyNotReleased(why));
+  if (!data?.changed(app)) return new CannotGoOnError(reason, label);
+  return new StepFailedError(
+    label,
+    `Its data was prepared for this version, and then it did not start. ${reason} The version before is not started again on data that changed. Try again and confirm that the data is good, create the data again, or remove this temporary instance.`,
+  );
+}
+
+const isInFlight = ({ status }: InfrastructureOperationEntity): boolean =>
+  status === OperationStatus.PENDING || status === OperationStatus.IN_PROGRESS;
+
+/** With the likely reason, when nobody said what to put where the source has a secret of its own. */
+function becauseOf({ env }: ApplicationEntity, reason: string): string {
+  const names = pendingEnvKeys(env ?? []);
+  if (!names.length) return reason;
+  return `${reason.replace(/\.?$/, '.')} No value was given for ${names.join(', ')}.`;
+}
+
+const isUnwell = (
+  app: ApplicationEntity,
+  latest: InfrastructureOperationEntity | null,
+): boolean =>
+  latest?.status === OperationStatus.COMPLETED &&
+  app.status !== ApplicationStatus.WAITING_FOR_ROOM;

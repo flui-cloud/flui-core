@@ -17,6 +17,7 @@ import { ActionAttempt, ActionCycleService } from './action-cycle.service';
 import {
   ACTION_PROPOSAL_CODE,
   ACTION_PROPOSAL_DENIED_CODE,
+  bodyAsksEveryTime,
   stripApiPrefix,
 } from './action-cycle.core';
 import { OPERATION_KEY_MAX, operationKeyOf } from './commands/command.core';
@@ -246,6 +247,7 @@ export class ActionCycleGuard implements CanActivate {
     // would describe the deploy this call is not doing — and that sentence is
     // stored verbatim and copied onto whatever is conceded.
     if (isDryRun(decl, req.body)) return null;
+    if (decl.everyTime?.only && !bodyAsksEveryTime(decl, req.body)) return null;
 
     const operationKey = operationKeyOf(req.headers as Record<string, unknown>);
     if (operationKey && operationKey.length > OPERATION_KEY_MAX) {

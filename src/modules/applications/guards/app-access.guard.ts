@@ -6,6 +6,7 @@ import {
   SetMetadata,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { isUUID } from 'class-validator';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
@@ -17,6 +18,8 @@ import {
   applicationCeilingWithholds,
   ceilingRefusal,
   credentialCeiling,
+  instanceCeilingRefusal,
+  instanceCeilingWithholds,
 } from '../../auth/utils/credential-ceiling.util';
 import { DATA_DOOR_KEY } from '../../iam/decorators/data-door.decorator';
 import { OPEN_ON_SHOWCASE_KEY } from '../../iam/decorators/open-on-showcase.decorator';
@@ -59,6 +62,31 @@ export class AppAccessGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const allowed = await this.mayAct(context);
+    const { method, params, user } = context
+      .switchToHttp()
+      .getRequest<Request & { user?: AuthenticatedUser }>();
+    const id = params?.applicationId ?? params?.appId ?? params?.id;
+    if (allowed && isUUID(id) && this.isDataDoor(context)) {
+      await this.access.assertDataOpen(user, id);
+    }
+    // Taking one away needs nothing of it running, and neither does reading.
+    if (allowed && !['GET', 'HEAD', 'DELETE'].includes(method) && isUUID(id)) {
+      await this.access.assertAwake(id);
+    }
+    return allowed;
+  }
+
+  private isDataDoor(context: ExecutionContext): boolean {
+    return (
+      this.reflector.getAllAndOverride<boolean>(DATA_DOOR_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) === true
+    );
+  }
+
+  private async mayAct(context: ExecutionContext): Promise<boolean> {
     const req = context
       .switchToHttp()
       .getRequest<Request & { user?: AuthenticatedUser }>();
@@ -92,11 +120,7 @@ export class AppAccessGuard implements CanActivate {
         ? IAM_PERMISSION.APP_READ
         : IAM_PERMISSION.APP_WRITE);
 
-    const dataDoor =
-      this.reflector.getAllAndOverride<boolean>(DATA_DOOR_KEY, [
-        context.getHandler(),
-        context.getClass(),
-      ]) === true;
+    const dataDoor = this.isDataDoor(context);
     const openOnShowcase =
       this.reflector.getAllAndOverride<boolean>(OPEN_ON_SHOWCASE_KEY, [
         context.getHandler(),
@@ -127,11 +151,22 @@ export class AppAccessGuard implements CanActivate {
     // declared, which is every key minted before that ceiling existed, plus
     // every one minted without it since) keeps the fast path below exactly as
     // it was: refused without ever touching the database, so the answer
-    // cannot depend on whether the row exists.
-    if (user.projectIds?.length) {
+    // cannot depend on whether the row exists. A key limited to temporary
+    // instances needs the row too: it says whether the application is in one.
+    if (user.projectIds?.length || user.temporaryInstancesOnly) {
       const app = await this.apps.findByIdLite(id); // 404 if missing
       if (applicationAccessWithheld(user, id, app.projectId ?? null)) {
         throw new ForbiddenException(applicationCeilingRefusal(id));
+      }
+      if (
+        instanceCeilingWithholds(user, action, app) ||
+        (asksForData(app) &&
+          instanceCeilingWithholds(user, IAM_PERMISSION.DATA_ACCESS, app))
+      ) {
+        throw new ForbiddenException(instanceCeilingRefusal(app.slug));
+      }
+      if (user.temporaryInstancesOnly) {
+        await this.access.assertKeyMay(user, action, id);
       }
       if (user.isAdmin) return true;
       await this.access.assertCan(user, action, app);

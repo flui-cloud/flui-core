@@ -1,3 +1,5 @@
+import { PROXY_SOURCE_CIDRS } from '../../infrastructure/egress/proxy-sources';
+
 /**
  * The network fence around one tenancy.
  *
@@ -12,30 +14,12 @@
  * "your data was readable by a stranger".
  */
 
-/**
- * The ingress controller, allowed in by address because it cannot be selected.
- *
- * Traefik runs `hostNetwork: true` to bind :80/:443 on the node, and kube-router
- * never treats a host-networked pod as a policy peer — so no selector can match
- * it. Its packets source from the node's `flannel.1`/`cni0`, inside the pod
- * CIDR: k3s gives each node a `/24` of `10.42.0.0/16` and the CNI takes `.0`
- * and `.1`, handing pods `.2` upwards. Two addresses per node, never a pod's.
- *
- * Opening the whole `/16` instead was measured letting one tenancy reach
- * another's service, which is the sentence this fence exists to prevent.
- */
-export const SANDBOX_INGRESS_SOURCE_CIDRS = Array.from(
-  { length: 256 },
-  (_, n) => `10.42.${n}.0/31`,
-);
-
 export function buildSandboxNetworkPolicy(
   namespace: string,
   options: { ingressNamespace?: string; ingressSourceCidrs?: string[] } = {},
 ): string {
   const ingressNamespace = options.ingressNamespace ?? 'kube-system';
-  const sourceCidrs =
-    options.ingressSourceCidrs ?? SANDBOX_INGRESS_SOURCE_CIDRS;
+  const sourceCidrs = options.ingressSourceCidrs ?? PROXY_SOURCE_CIDRS;
   const cidrBlocks = sourceCidrs
     .map((cidr) => `        - ipBlock:\n            cidr: ${cidr}`)
     .join('\n');

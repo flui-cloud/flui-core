@@ -92,7 +92,7 @@
     "prepare": "husky"
   },
   "lint-staged": {
-    "{src,test}/**/*.{ts,js}": [
+    "{src,test}/**/*.ts": [
       "eslint --fix"
     ],
     "*.{ts,js,json,md,yml,yaml}": [

@@ -21,10 +21,12 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { CrashDiagnosesRepository } from '../repositories/crash-diagnoses.repository';
+import { CrashDiagnosisEntity } from '../entities/crash-diagnosis.entity';
 import { CrashDiagnosisDto } from '../dto/crash-diagnosis.dto';
 import { toCrashDiagnosisDto } from '../mappers/crash-diagnosis.mapper';
 import { CrashDiagnosisStatusFilter } from '../enums/crash-diagnosis-status-filter.enum';
 import { AppAccessGuard } from '../../applications/guards/app-access.guard';
+import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { AppManagementService } from '../../applications/services/app-management.service';
 import { UpdateResourcesDto } from '../../applications/dto/app-management.dto';
 import type { Request } from 'express';
@@ -58,6 +60,7 @@ export class CrashDiagnosesController {
   constructor(
     private readonly crashDiagnosesRepository: CrashDiagnosesRepository,
     private readonly appManagement: AppManagementService,
+    private readonly access: ApplicationAccessService,
   ) {}
 
   @Get()
@@ -85,6 +88,7 @@ export class CrashDiagnosesController {
         status: status ?? CrashDiagnosisStatusFilter.ALL,
         limit: limit ?? 50,
         offset: offset ?? 0,
+        from: await this.access.linesFrom(applicationId),
       },
     );
     return entries.map((e) => toCrashDiagnosisDto(e));
@@ -98,10 +102,7 @@ export class CrashDiagnosesController {
     @Param('id') applicationId: string,
     @Param('diagnosisId') id: string,
   ): Promise<CrashDiagnosisDto> {
-    const entry = await this.crashDiagnosesRepository.findById(id);
-    if (entry?.applicationId !== applicationId) {
-      throw new NotFoundException(`Crash diagnosis ${id} not found`);
-    }
+    const entry = await this.shown(applicationId, id);
     return toCrashDiagnosisDto(entry);
   }
 
@@ -111,10 +112,7 @@ export class CrashDiagnosesController {
     @Param('id') applicationId: string,
     @Param('diagnosisId') id: string,
   ): Promise<CrashDiagnosisDto> {
-    const entry = await this.crashDiagnosesRepository.findById(id);
-    if (entry?.applicationId !== applicationId) {
-      throw new NotFoundException(`Crash diagnosis ${id} not found`);
-    }
+    await this.shown(applicationId, id);
     await this.crashDiagnosesRepository.markResolved(id);
     const updated = await this.crashDiagnosesRepository.findById(id);
     return toCrashDiagnosisDto(updated);
@@ -147,10 +145,7 @@ export class CrashDiagnosesController {
     @Req() req: Request,
     @Body() shown?: UpdateResourcesDto,
   ): Promise<CrashDiagnosisDto> {
-    const entry = await this.crashDiagnosesRepository.findById(id);
-    if (entry?.applicationId !== applicationId) {
-      throw new NotFoundException(`Crash diagnosis ${id} not found`);
-    }
+    const entry = await this.shown(applicationId, id);
     if (entry.resolvedAt) {
       throw new ConflictException(
         'This diagnosis is already resolved; there is nothing left to apply.',
@@ -176,5 +171,20 @@ export class CrashDiagnosesController {
     await this.crashDiagnosesRepository.markResolved(id);
     const updated = await this.crashDiagnosesRepository.findById(id);
     return toCrashDiagnosisDto(updated);
+  }
+
+  private async shown(
+    applicationId: string,
+    id: string,
+  ): Promise<CrashDiagnosisEntity> {
+    const entry = await this.crashDiagnosesRepository.findById(id);
+    const from = await this.access.linesFrom(applicationId);
+    if (
+      entry?.applicationId !== applicationId ||
+      (from && entry.createdAt <= from)
+    ) {
+      throw new NotFoundException(`Crash diagnosis ${id} not found`);
+    }
+    return entry;
   }
 }

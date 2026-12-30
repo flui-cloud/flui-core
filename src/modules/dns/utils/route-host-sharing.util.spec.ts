@@ -32,6 +32,21 @@ describe('several routes on one host', () => {
     application: { name: 'web', projectId: 'p' },
   };
 
+  it('keeps a temporary instance off a host outside it, whichever came first', () => {
+    const permanent = { projectId: 'p', stackInstanceId: null };
+    const one = { projectId: 'p', stackInstanceId: 'i-1' };
+    const other = { projectId: 'p', stackInstanceId: 'i-2' };
+    expect(mayShareHost(permanent, one)).toBe(false);
+    expect(mayShareHost(one, permanent)).toBe(false);
+    expect(mayShareHost(one, other)).toBe(false);
+    expect(mayShareHost(one, { ...one })).toBe(true);
+    expect(mayShareHost(permanent, { projectId: 'p' })).toBe(true);
+    expect(
+      mayShareHost({ userId: 'u' }, { userId: 'u', stackInstanceId: 'i-1' }),
+    ).toBe(false);
+    expect(() => check([web], one, '/login')).toThrow('temporary instance');
+  });
+
   it('adds a second path for the same project', () => {
     expect(() => check([web], { projectId: 'p' }, '/api')).not.toThrow();
   });

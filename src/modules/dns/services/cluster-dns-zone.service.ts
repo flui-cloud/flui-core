@@ -36,6 +36,11 @@ import { CertificateProvider } from '../../providers/enums/certificate-provider.
 import { ICredentialProvider } from '../../providers/interfaces/credential-provider.interface';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 import { DnsProvider } from '../../providers/enums/dns-provider.enum';
+import {
+  dnsAccountKeyWarning,
+  dnsApiToken,
+  dnsKeyPair,
+} from '../../providers/utils/dns-key.util';
 import { ConfigureIssuerDto } from '../dto/configure-issuer.dto';
 import { ClusterDnsGateway } from '../gateway/cluster-dns.gateway';
 import {
@@ -1223,25 +1228,8 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
     for (const dnsProvider of await this.getDnsProvidersForCluster(clusterId)) {
       if (!this.acmeCertificateService.supportsDns01(dnsProvider)) continue;
       try {
-        const credential = await this.resolveDnsCredential(dnsProvider);
-        const manifest =
-          this.acmeCertificateService.generateDnsCredentialSecretManifest(
-            dnsProvider,
-            credential,
-          );
-        await this.kubernetesService.applyManifest(kubeconfig, manifest);
-
-        const webhook =
-          this.acmeCertificateService.getDns01WebhookConfig(dnsProvider);
-        await this.kubernetesService.waitForSecret(
-          kubeconfig,
-          webhook.secretName,
-          'cert-manager',
-        );
+        await this.applyDnsCredentialSecret(clusterId, kubeconfig, dnsProvider);
         applied.push(dnsProvider);
-        this.logger.log(
-          `Applied DNS-01 credential Secret for ${dnsProvider} in cert-manager namespace for cluster ${clusterId}`,
-        );
       } catch (err) {
         this.logger.warn(
           `Could not apply the DNS-01 credential Secret for ${dnsProvider} on cluster ${clusterId}: ${err instanceof Error ? err.message : String(err)}`,
@@ -1249,6 +1237,58 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
       }
     }
     return applied;
+  }
+
+  private async applyDnsCredentialSecret(
+    clusterId: string,
+    kubeconfig: string,
+    dnsProvider: DnsProvider,
+  ): Promise<void> {
+    const credential = await this.resolveDnsCredential(dnsProvider);
+    const manifest =
+      this.acmeCertificateService.generateDnsCredentialSecretManifest(
+        dnsProvider,
+        credential,
+      );
+    await this.kubernetesService.applyManifest(kubeconfig, manifest);
+
+    const webhook =
+      this.acmeCertificateService.getDns01WebhookConfig(dnsProvider);
+    await this.kubernetesService.waitForSecret(
+      kubeconfig,
+      webhook.secretName,
+      'cert-manager',
+    );
+    this.logger.log(
+      `Applied DNS-01 credential Secret for ${dnsProvider} in cert-manager namespace for cluster ${clusterId}`,
+    );
+  }
+
+  /**
+   * Writes the key in use today over the copy a cluster holds, after that key
+   * changed. False when the cluster holds none: a cluster without wildcard
+   * certificates is not given one here.
+   */
+  async refreshDnsKey(
+    clusterId: string,
+    dnsProvider: DnsProvider,
+  ): Promise<boolean> {
+    if (!this.acmeCertificateService.supportsDns01(dnsProvider)) return false;
+    const cluster = await this.clusterRepository.findOne({
+      where: { id: clusterId },
+    });
+    if (!cluster) throw new NotFoundException(`Cluster ${clusterId} not found`);
+    const kubeconfig = await this.getKubeconfig(cluster);
+    const { secretName } =
+      this.acmeCertificateService.getDns01WebhookConfig(dnsProvider);
+    const held = await this.kubernetesService.secretExists(
+      kubeconfig,
+      secretName,
+      'cert-manager',
+    );
+    if (!held) return false;
+    await this.applyDnsCredentialSecret(clusterId, kubeconfig, dnsProvider);
+    return true;
   }
 
   /** Reads the provider credential in the shape its cert-manager webhook expects. */
@@ -1259,18 +1299,26 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
     const webhook =
       this.acmeCertificateService.getDns01WebhookConfig(dnsProvider);
     if (webhook.credential.kind === 'api_token') {
-      return {
-        kind: 'api_token',
-        token: await this.credentialProvider.getActiveApiToken(cloudProvider),
-      };
+      const token = await dnsApiToken(this.credentialProvider, cloudProvider);
+      this.warnIfAccountKey(token.source, dnsProvider);
+      return { kind: 'api_token', token: token.key };
     }
-    const pair =
-      await this.credentialProvider.getActiveAccessKeyPair(cloudProvider);
+    const pair = await dnsKeyPair(this.credentialProvider, cloudProvider);
+    this.warnIfAccountKey(pair.source, dnsProvider);
     return {
       kind: 'access_key_pair',
-      accessKey: pair.accessKey,
-      secretKey: pair.secretKey,
+      accessKey: pair.key.accessKey,
+      secretKey: pair.key.secretKey,
     };
+  }
+
+  private warnIfAccountKey(
+    source: 'dns' | 'account',
+    dnsProvider: DnsProvider,
+  ): void {
+    if (source === 'account') {
+      this.logger.warn(dnsAccountKeyWarning(dnsProvider));
+    }
   }
 
   /**

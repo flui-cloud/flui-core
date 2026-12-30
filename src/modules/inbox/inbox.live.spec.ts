@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { DataSource } from 'typeorm';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
+import { ActionProposalEntity } from '../action-cycle/entities/action-proposal.entity';
 import { InboxItemEntity } from './entities/inbox-item.entity';
-import { InboxNote, InboxState } from './inbox.core';
+import { InboxNote, InboxState, requestTopic } from './inbox.core';
 import { InboxService } from './inbox.service';
 
 /** Order, repeats and whose item it is are decided by the database. */
@@ -41,7 +42,7 @@ live('the Inbox on Postgres', () => {
     db = await new DataSource({
       type: 'postgres',
       url,
-      entities: [InboxItemEntity],
+      entities: [InboxItemEntity, ActionProposalEntity],
     }).initialize();
     for (const id of [ada, bob]) {
       await db.query(`INSERT INTO users (id, email) VALUES ($1, $2)`, [
@@ -130,9 +131,102 @@ live('the Inbox on Postgres', () => {
     expect(await titles()).toEqual(['over']);
   });
 
+  it('says in full what is asked where the title is only the start of it, to its owner alone', async () => {
+    const requests = db.getRepository(ActionProposalEntity);
+    const ask = async (sentence: string) => {
+      const { id } = await requests.save({
+        ownerUserId: ada,
+        action: 'POST /applications/:id/deploy',
+        routePath: '/applications/a/deploy',
+        argsDigest: randomUUID(),
+        sentence,
+        status: 'PENDING',
+      });
+      return { id, topicKey: requestTopic(id) };
+    };
+    const long = `copy ${'every table of the shop, '.repeat(20)}and nothing else`;
+    const whole = await ask(long);
+    const short = await ask('restart shop');
+    await inbox.put(note('waiting', { ...whole, title: long }));
+    await inbox.put(
+      note('waiting', { ...whole, title: long, recipientUserId: bob }),
+    );
+    const mine = await only();
+    expect(mine.title.length).toBeLessThanOrEqual(200);
+    expect(mine.sentence).toBe(long);
+    expect((await inbox.one(as(ada), mine.id))?.sentence).toBe(long);
+    expect((await only(bob)).sentence).toBeUndefined();
+    await inbox.put(note('waiting', { ...short, title: 'Restart shop' }));
+    expect(
+      (await inbox.list(as(ada), 'inbox')).items.map((i) => i.sentence),
+    ).toEqual(expect.arrayContaining([long, undefined]));
+    await requests.delete({ ownerUserId: ada });
+  });
+
+  it('carries what to know before answering a request, and nothing of it to anybody else', async () => {
+    const requests = db.getRepository(ActionProposalEntity);
+    const told = {
+      clause: 'in project "Lab",\n on cluster "paris"',
+      risks: [
+        {
+          code: 'data_copied',
+          message: 'It is copied.',
+          level: 'risk' as const,
+        },
+      ],
+      destination: { project: 'Lab', cluster: 'paris', sameAsOriginal: false },
+    };
+    const action = 'POST /projects/:projectId/stacks/:stackId/clone';
+    const ask = async (requester: object | null) => {
+      const { id } = await requests.save({
+        ownerUserId: ada,
+        action,
+        argsDigest: randomUUID(),
+        sentence: 'copy it',
+        status: 'PENDING',
+        requester: requester as never,
+      });
+      return { topicKey: requestTopic(id), title: 'Copy it' };
+    };
+    const asked = await ask({ userId: ada, kind: 'agent', roles: {}, told });
+    await inbox.put(note('waiting', asked));
+    await inbox.put(note('waiting', { ...asked, recipientUserId: bob }));
+    const mine = await only();
+    expect(mine).toMatchObject({
+      ...told,
+      clause: 'in project "Lab", on cluster "paris"',
+      action,
+    });
+    expect(mine.sentence).toBeUndefined();
+    expect(await inbox.one(as(ada), mine.id)).toEqual(mine);
+    const other = await only(bob);
+    expect([other.action, other.risks, other.destination]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+
+    await db.query(`DELETE FROM inbox_items WHERE "recipientUserId" = $1`, [
+      ada,
+    ]);
+    await inbox.put(note('waiting', await ask(null)));
+    expect(await only()).toMatchObject({ action });
+    expect((await only()).risks).toBeUndefined();
+    await requests.delete({ ownerUserId: ada });
+  });
+
   it('does not begin an item that may only be changed', async () => {
     expect(await inbox.put(note('done', { onlyIfThere: true }))).toBeNull();
     expect(await titles()).toEqual([]);
+  });
+
+  it('knows who was told, to close it for them without a sound', async () => {
+    const needs = ['cluster:manage'];
+    await inbox.put(note('attention', { needs }));
+    expect(await inbox.holdersOf('request:1')).toEqual([
+      expect.objectContaining({ recipientUserId: ada, needs }),
+    ]);
+    expect(await inbox.holdersOf('request:2')).toEqual([]);
   });
 
   it('keeps an archived question among what waits, and refuses to delete it', async () => {

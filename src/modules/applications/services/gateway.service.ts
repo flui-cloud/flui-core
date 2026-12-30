@@ -28,6 +28,7 @@ import {
   SetGatewayPolicyDto,
 } from '../dto/gateway-route.dto';
 import { ReconciliationStatus } from '../../infrastructure/shared/enums/reconciliation-status.enum';
+import { assertMayChangeAddresses } from '../../stacks/stack-errors';
 
 /**
  * App-scoped gateway control plane. Routes ARE the app's endpoints: an app
@@ -61,6 +62,7 @@ export class GatewayService {
     dto: AddGatewayRouteDto,
   ): Promise<GatewayRouteDto> {
     const app = await this.getApp(appId);
+    assertMayChangeAddresses(app);
 
     const clusterDnsZoneId =
       dto.clusterDnsZoneId ??
@@ -104,6 +106,10 @@ export class GatewayService {
   ): Promise<GatewayRouteDto> {
     const endpoint = await this.getOwnedEndpoint(appId, endpointId);
 
+    if (dto.path !== undefined || dto.auth !== undefined) {
+      assertMayChangeAddresses(await this.getApp(appId));
+    }
+
     const current: EndpointGatewayConfig = { ...endpoint.gatewayConfig };
     if (dto.path !== undefined) current.path = dto.path ?? undefined;
     if (dto.auth !== undefined) current.auth = dto.auth ?? undefined;
@@ -136,6 +142,7 @@ export class GatewayService {
     endpointId: string,
   ): Promise<{ clusterCleaned: boolean }> {
     await this.getOwnedEndpoint(appId, endpointId);
+    assertMayChangeAddresses(await this.getApp(appId));
     const cleaned =
       await this.reconciliationService.deleteEndpointResources(endpointId);
     await this.appEndpointService.deleteEndpoint(endpointId);

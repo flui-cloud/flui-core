@@ -24,7 +24,8 @@ import { DecideProposalDto, SettleCommandDto } from './dto/decide-proposal.dto';
 import { ActionRequestDto, toRequestDto } from './dto/action-request.dto';
 import { AgentConcessionEntity } from './entities/agent-concession.entity';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
-import { actorFromRequest } from '../auth/utils/actor.util';
+import { actorFromRequest, keyIdOf } from '../auth/utils/actor.util';
+import { hasApplicationLimits } from '../auth/utils/credential-ceiling.util';
 import { RequestWithApiKey } from '../auth/strategies/api-key.strategy';
 
 export const AGENT_MAY_NOT_DECIDE_CODE = 'AGENT_MAY_NOT_DECIDE';
@@ -185,7 +186,7 @@ export class ActionCycleController {
   @Get('concessions')
   @ApiOperation({ summary: 'What your agents may do without asking' })
   async listConcessions(@Req() req: Request) {
-    return this.cycle.listConcessions(this.userId(req));
+    return this.cycle.listConcessions(this.userId(req), limitedKey(req));
   }
 
   @Get('concessions/:id/operations')
@@ -197,7 +198,7 @@ export class ActionCycleController {
       'take a permission back is entitled to see what continues either way.',
   })
   async runningUnder(@Req() req: Request, @Param('id') id: string) {
-    await this.cycle.ownConcession(id, this.userId(req));
+    await this.cycle.ownConcession(id, this.userId(req), limitedKey(req));
     const running = await this.cycle.runningUnder(id);
     return running.map((operation) => ({
       id: operation.id,
@@ -224,6 +225,7 @@ export class ActionCycleController {
     @Query('stop') stop?: string,
   ) {
     this.refuseAgents(req);
+    await this.cycle.ownConcession(id, this.userId(req), limitedKey(req));
     return this.cycle.revoke(id, this.userId(req), stop === 'true');
   }
 
@@ -278,5 +280,12 @@ export class ActionCycleController {
 /** An agent reads what it asked for itself, never what the person's other agents did. */
 function askingKey(req: Request): string | null | undefined {
   const actor = actorFromRequest(req as Request & RequestWithApiKey);
-  return actor.kind === 'agent' ? (actor.keyId ?? null) : undefined;
+  return actor.kind === 'agent' ? (actor.keyId ?? null) : limitedKey(req);
+}
+
+/** A key kept to a part of the installation is not told about the rest of it. */
+function limitedKey(req: Request): string | null | undefined {
+  return hasApplicationLimits(req.user as AuthenticatedUser | undefined)
+    ? (keyIdOf(req) ?? null)
+    : undefined;
 }

@@ -13,14 +13,17 @@ export class MeController {
 
   /** Effective permission set for the current user. Drives dashboard show/hide. */
   @Get('permissions')
-  async permissions(
-    @Req() req: Request,
-  ): Promise<{ permissions: string[]; isAdmin: boolean }> {
+  async permissions(@Req() req: Request): Promise<{
+    permissions: string[];
+    isAdmin: boolean;
+    temporaryInstancesOnly?: true;
+  }> {
     const user = req.user as AuthenticatedUser;
     const principal: IamPrincipal = principalFromUser(user);
     return {
       permissions: await this.policy.getEffectivePermissions(principal),
       isAdmin: !!user.isAdmin,
+      ...(user.temporaryInstancesOnly ? { temporaryInstancesOnly: true } : {}),
     };
   }
 

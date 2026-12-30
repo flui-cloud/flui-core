@@ -18,20 +18,9 @@ import { WebhooksService } from './webhooks.service';
 const TOKEN = 'b6f0a2de-1f0a-4a7a-9a5f-0f2c5a9d1e77';
 
 function build(app: { id: string; webhookToken: string | null } | null) {
-  const applicationRepository = {
-    findOne: jest.fn(async () => app),
-    update: jest.fn(async () => undefined),
-  };
-  const eventsGateway = new Proxy({}, { get: () => jest.fn() }) as Record<
-    string,
-    jest.Mock
-  >;
   return new WebhooksService(
-    applicationRepository as never,
-    {} as never,
-    {} as never,
-    eventsGateway as never,
-    {} as never,
+    { findOne: jest.fn(async () => app) } as never,
+    { handleReportedBuild: jest.fn(async () => undefined) } as never,
     { host: () => null } as never,
   );
 }

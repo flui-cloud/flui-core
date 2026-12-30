@@ -286,8 +286,11 @@ prune_repository() {
 # `--stop-never` follows the server like a replica and writes each log verbatim.
 # It exits when the connection drops — a database restart, a network blip — so
 # the supervisor loop below brings it back rather than assuming it stays up.
+READER_SAID="${TMPDIR:-/tmp}/flui-reader.err"
+
 start_reader() {
-  local first floor
+  local first floor said
+  said="$(flui-server-tls "$HOST" "$PORT" 2>&1)"
   first="$(mysql_cmd 'SHOW BINARY LOGS' | head -1 | awk '{print $1}')"
   [ -z "$first" ] && return 1
 
@@ -321,7 +324,7 @@ start_reader() {
     --user=root --password="$DBPW" \
     --raw --stop-never \
     --result-file="$SPOOL/" \
-    "$first" &
+    "$first" 2> >(tee "$READER_SAID" >&2) &
   READER_PID=$!
   # Backgrounding always succeeds, so without this a reader that dies on its
   # first command — a starting log the server does not have — is reported as
@@ -330,10 +333,16 @@ start_reader() {
   sleep 1
   if ! kill -0 "$READER_PID" 2>/dev/null; then
     READER_PID=""
+    # Waiting does not fix this one, and calling it a database out of reach
+    # hides that nothing will ever be shipped.
+    if grep -q 'reported unrecognized' "$READER_SAID" 2>/dev/null; then
+      log "ERROR: the mariadb-binlog in this image does not recognise the version of this server, so none of its binary logs can be shipped until the image is newer; full copies still work"
+      return 2
+    fi
     log "reader could not follow the server from $first; retrying next tick"
     return 1
   fi
-  log "reader started from $first (pid $READER_PID)"
+  log "reader started from $first (pid $READER_PID)${said:+; $said}"
 }
 
 # Ships anything whose local copy differs in size from the repository's.
@@ -536,8 +545,10 @@ while true; do
   if [ -z "${READER_PID:-}" ] || ! kill -0 "$READER_PID" 2>/dev/null; then
     # Not fatal and not silent: a database that is restarting, or not up yet,
     # is the normal reason to be here.
-    if ! start_reader; then
-      log "database not reachable yet; retrying in ${TICK}s"
+    start_reader
+    started=$?
+    if [ "$started" -ne 0 ]; then
+      [ "$started" -eq 2 ] || log "database not reachable yet; retrying in ${TICK}s"
       sleep "$TICK"
       continue
     fi

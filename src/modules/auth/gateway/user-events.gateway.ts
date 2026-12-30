@@ -58,6 +58,10 @@ export class UserEventsGateway implements OnGatewayInit {
       );
       throw new WsException('Forbidden: cannot subscribe to another user');
     }
+    // The room carries alerts on every application the person sees.
+    if (auth.temporaryInstancesOnly) {
+      throw new WsException('Forbidden: this key follows only its instances');
+    }
     const room = `user:${data.userId}`;
     client.join(room);
     this.logger.log(`Client ${client.id} (user=${auth.userId}) joined ${room}`);
@@ -84,7 +88,8 @@ export class UserEventsGateway implements OnGatewayInit {
     const byId = new Map<string, AuthenticatedUser>();
     for (const socket of await this.server.fetchSockets()) {
       const user = (socket.data as { user?: AuthenticatedUser }).user;
-      if (user?.userId && !byId.has(user.userId)) byId.set(user.userId, user);
+      if (!user?.userId || user.temporaryInstancesOnly) continue;
+      if (!byId.has(user.userId)) byId.set(user.userId, user);
     }
     return [...byId.values()];
   }

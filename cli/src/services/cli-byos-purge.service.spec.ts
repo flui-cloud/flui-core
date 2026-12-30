@@ -1,3 +1,13 @@
+import { execFileSync } from 'node:child_process';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { CliByosPurgeService } from './cli-byos-purge.service';
 
 /**
@@ -35,6 +45,27 @@ describe('the BYOS purge script', () => {
   it('clears the K3s node password', () => {
     // A fresh install mints a different one and k3s refuses it.
     expect(script()).toContain('/etc/rancher/node');
+  });
+
+  it('removes Flui’s K3s settings whether or not K3s is still installed, and only those', () => {
+    const lines = script()
+      .split('\n')
+      .filter((l) => l.includes('/etc/rancher'))
+      .filter((l) => !l.includes('.bashrc'));
+    const after = (files: string[]) => {
+      const root = mkdtempSync(join(tmpdir(), 'purge-'));
+      const dir = join(root, 'k3s/config.yaml.d');
+      mkdirSync(dir, { recursive: true });
+      for (const f of files) writeFileSync(join(dir, f), '');
+      execFileSync('bash', [
+        '-c',
+        lines.join('\n').replaceAll('/etc/rancher', root),
+      ]);
+      return existsSync(dir) ? readdirSync(dir) : null;
+    };
+    const flui = ['10-flui-tls-san.yaml', '20-flui-agent-token.yaml'];
+    expect(after([...flui, '90-mine.yaml'])).toEqual(['90-mine.yaml']);
+    expect(after(flui)).toBeNull();
   });
 
   it('still uninstalls K3s and the firewall table', () => {

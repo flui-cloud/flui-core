@@ -53,6 +53,7 @@ const service = () => {
     deploy as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   jest.spyOn(svc, 'setActiveImage').mockResolvedValue(undefined as never);
   return { svc, deploy };

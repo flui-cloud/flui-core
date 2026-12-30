@@ -113,6 +113,8 @@ export interface DrainSubject {
   isServer?: boolean;
   /** Prepared to hold copies of replicated volumes. */
   holdsCopies?: boolean;
+  /** Volumes that stay on this machine and belong to a temporary instance that sleeps: no pod says so. */
+  asleepVolumes?: string[];
 }
 
 const DAEMONSET = 'DaemonSet';
@@ -173,6 +175,15 @@ export function checkDrain(subject: DrainSubject): DrainCheck {
   }
   const dedicated = new Set(subject.dedicatedApps.map((app) => app.id));
 
+  const asleepVolumes = subject.asleepVolumes ?? [];
+  for (const volume of asleepVolumes) {
+    blockers.push({
+      kind: 'bound-volume',
+      what: volume,
+      fix: 'A temporary instance that is asleep keeps its data on this machine, and wakes up only here. Remove the instance, or wait until it ends.',
+    });
+  }
+
   const daemons = subject.pods.filter((pod) => pod.ownerKind === DAEMONSET);
   const evictable = subject.pods.filter((pod) => pod.ownerKind !== DAEMONSET);
 
@@ -194,7 +205,10 @@ export function checkDrain(subject: DrainSubject): DrainCheck {
       `${evictable.length} part(s) would be started again on another machine.`,
     );
   }
-  if (!evictable.some((pod) => pod.boundVolumes.length)) {
+  if (
+    !asleepVolumes.length &&
+    !evictable.some((pod) => pod.boundVolumes.length)
+  ) {
     cleared.push(
       'Nothing on this node holds a volume that cannot move with it.',
     );

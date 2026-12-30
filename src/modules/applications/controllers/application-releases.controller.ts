@@ -12,6 +12,7 @@ import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.inte
 import { AppAccessGuard } from '../guards/app-access.guard';
 import { ApplicationService } from '../services/application.service';
 import { ApplicationReleaseService } from '../services/application-release.service';
+import { ApplicationPromotionService } from '../promotion/application-promotion.service';
 import { ApplicationVersionsService } from '../services/application-versions.service';
 import {
   ApplicationReleaseDto,
@@ -29,6 +30,7 @@ export class ApplicationReleasesController {
     private readonly applicationService: ApplicationService,
     private readonly applicationReleaseService: ApplicationReleaseService,
     private readonly applicationVersionsService: ApplicationVersionsService,
+    private readonly promotions: ApplicationPromotionService,
   ) {}
 
   // ── Releases ──────────────────────────────────────────
@@ -100,10 +102,12 @@ export class ApplicationReleasesController {
   @ApiResponse({ status: 200, type: [AppRevisionResponseDto] })
   async getRevisions(
     @Param('id') id: string,
+    @Req() req: Request,
   ): Promise<AppRevisionResponseDto[]> {
     const revisions = await this.applicationService.getRevisions(id);
-    return revisions.map((r) =>
-      this.applicationService.toRevisionResponseDto(r),
+    return this.promotions.nameOrigins(
+      req.user as AuthenticatedUser,
+      revisions.map((r) => this.applicationService.toRevisionResponseDto(r)),
     );
   }
 
@@ -116,11 +120,16 @@ export class ApplicationReleasesController {
   async getRevisionById(
     @Param('id') id: string,
     @Param('revisionId') revisionId: string,
+    @Req() req: Request,
   ): Promise<AppRevisionResponseDto> {
     const revision = await this.applicationService.getRevisionById(
       id,
       revisionId,
     );
-    return this.applicationService.toRevisionResponseDto(revision);
+    const [named] = await this.promotions.nameOrigins(
+      req.user as AuthenticatedUser,
+      [this.applicationService.toRevisionResponseDto(revision)],
+    );
+    return named;
   }
 }

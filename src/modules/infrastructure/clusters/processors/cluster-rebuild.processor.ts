@@ -9,6 +9,10 @@ import {
 } from '../../servers/entities/infrastructure-operations.entity';
 import { ClusterRebuildService } from '../services/cluster-rebuild.service';
 import {
+  rebuildAlreadyAtIt,
+  whileSayingItIsThere,
+} from '../utils/rebuild-in-flight.util';
+import {
   RebuildMode,
   RebuildResultApp,
 } from '../interfaces/cluster-rebuild.interface';
@@ -48,18 +52,33 @@ export class ClusterRebuildProcessor {
   async handle(job: Job<RebuildClusterJobData>): Promise<void> {
     const { operationId, userId, fromId, toId, includeStopped, force, mode } =
       job.data;
-    await this.operationRepo.update(
-      { id: operationId },
-      { status: OperationStatus.IN_PROGRESS, startedAt: new Date() },
-    );
 
     try {
-      const result = await this.rebuild.execute(userId, fromId, toId, {
-        includeStopped,
-        force,
-        mode,
-        onProgress: (done) => this.report(operationId, done),
-      });
+      const other = await rebuildAlreadyAtIt(
+        this.operationRepo,
+        fromId,
+        operationId,
+      );
+      if (other) {
+        throw new Error(
+          `A rebuild of this cluster is already running (operation ${other.id}). Run again once it has finished, to continue what it did not`,
+        );
+      }
+      await this.operationRepo.update(
+        { id: operationId },
+        { status: OperationStatus.IN_PROGRESS, startedAt: new Date() },
+      );
+      const result = await whileSayingItIsThere(
+        this.operationRepo,
+        operationId,
+        () =>
+          this.rebuild.execute(userId, fromId, toId, {
+            includeStopped,
+            force,
+            mode,
+            onProgress: (done) => this.report(operationId, done),
+          }),
+      );
 
       // Partly complete is not failed. Applications that came back are running
       // on recovered data whatever happened to the rest, and a re-run continues

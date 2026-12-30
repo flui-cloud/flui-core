@@ -15,6 +15,7 @@ const push: PlannedPush = {
   message: { v: 1, about: 'request', id: 'item-1' },
   ttlSeconds: 90,
   urgent: true,
+  ring: 'answer' as const,
 };
 
 /** What the browser does with it. */

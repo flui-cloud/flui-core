@@ -47,6 +47,11 @@ describe('an application in a guest area', () => {
     expect(deploymentOf(app).spec.strategy).toBeUndefined();
   });
 
+  it('does so in a temporary instance too, which has a quota of its own', () => {
+    const copy = Object.assign({}, app, { stackInstanceId: 'i1' });
+    expect(deploymentOf(copy).spec.strategy?.type).toBe('Recreate');
+  });
+
   it('runs every container with what the area gives it, the companions included', () => {
     const fitted = withGuestRuntime(
       fitStackToArea(app, [], DEFAULT_SANDBOX_QUOTA),

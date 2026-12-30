@@ -9,7 +9,7 @@ import { ApplicationSourceDeployService } from './application-source-deploy.serv
 
 type Internals = {
   registry?: { host: () => string | null };
-  ghcrPackagesService: { getLatestTag: jest.Mock };
+  ghcrPackagesService: { firstAvailableTag: jest.Mock };
   githubAppUserAuthService: { getGhcrPatStatus: jest.Mock };
   resolveSkipBuildImageRef: (o: object) => Promise<string>;
   buildsToInstanceRegistry: () => boolean;
@@ -20,7 +20,9 @@ function service(host: string | null): Internals {
     ApplicationSourceDeployService.prototype,
   ) as Internals;
   svc.registry = { host: () => host };
-  svc.ghcrPackagesService = { getLatestTag: jest.fn(async () => 'abc1234') };
+  svc.ghcrPackagesService = {
+    firstAvailableTag: jest.fn(async () => 'abc1234'),
+  };
   return svc;
 }
 
@@ -41,7 +43,7 @@ describe('deploying from a manifest when the instance runs its own registry', ()
         repoName: 'shop',
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
-    expect(svc.ghcrPackagesService.getLatestTag).not.toHaveBeenCalled();
+    expect(svc.ghcrPackagesService.firstAvailableTag).not.toHaveBeenCalled();
   });
 
   it('still reuses the image an existing application runs', async () => {

@@ -90,9 +90,9 @@ function setup(
   };
   const appRepo = {
     findOne: jest.fn(async () => app),
-    save: jest.fn(async (a: any) => {
-      calls.push(`rebind-app:${a.clusterId}`);
-      return a;
+    save: jest.fn(),
+    update: jest.fn(async (_id: string, patch: any) => {
+      calls.push(`rebind-app:${patch.clusterId}`);
     }),
   };
   const endpointRepo = {
@@ -667,18 +667,17 @@ describe('bridge-before-fence fixes after review', () => {
     mig.fullMigrationId = 'fm-1';
     mig.provisionOverrides = { env: [{ name: 'DATABASE_URL', value: 'b' }] };
     const appRepo = (processor as any).appRepo;
-    const saved: any[] = [];
-    appRepo.save.mockImplementation(async (a: any) => {
-      saved.push({ clusterId: a.clusterId, env: a.env });
-      return a;
-    });
+    const before = { ...app };
 
     await processor.runCutover({ data: { migrationId: mig.id } });
 
-    expect(saved[0]).toEqual({
+    const written = {
       clusterId: 'B',
       env: [{ name: 'DATABASE_URL', value: 'b' }],
-    });
+    };
+    expect(appRepo.update.mock.calls).toEqual([[app.id, written]]);
+    expect(appRepo.save).not.toHaveBeenCalled();
+    expect(app).toEqual({ ...before, ...written });
     expect(app.env).toEqual([{ name: 'DATABASE_URL', value: 'b' }]);
   });
 

@@ -7,7 +7,10 @@ import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.en
 import { beingDestroyed } from '../../infrastructure/clusters/utils/cluster-lifecycle.util';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
-import { ApplicationsRepository } from '../repositories/applications.repository';
+import {
+  ApplicationsRepository,
+  isObservable,
+} from '../repositories/applications.repository';
 import { AppResourcesRepository } from '../repositories/app-resources.repository';
 import { ApplicationManifestGeneratorService } from './application-manifest-generator.service';
 import {
@@ -48,6 +51,7 @@ type K8sResource = {
 
 import { ReconciliationStatus } from '../../infrastructure/shared/enums/reconciliation-status.enum';
 import { applyAppManifest } from '../utils/app-manifest-scope';
+import { isPausedByAnother } from './volume-pause-lease.service';
 
 export interface ReconciliationSummary {
   applicationId: string;
@@ -215,6 +219,15 @@ export class ApplicationReconciliationService {
   }
 
   /**
+   * The same check for one application, now, if the periodic one would look at
+   * it: not one that somebody stopped, or that is being updated.
+   */
+  async reconcileObserved(applicationId: string): Promise<void> {
+    const app = await this.applicationsRepository.findById(applicationId);
+    if (app && isObservable(app.status)) await this.reconcileOne(app.id);
+  }
+
+  /**
    * Reconcile a single application by ID (on-demand).
    */
   async reconcileOne(applicationId: string): Promise<ReconciliationSummary> {
@@ -265,6 +278,14 @@ export class ApplicationReconciliationService {
       );
       return summary;
     }
+    // Stopped with its whole temporary instance: that nothing of it runs is no fault.
+    if (
+      app.stackInstanceId &&
+      app.status === ApplicationStatus.STOPPED &&
+      app.replicas === 0
+    ) {
+      return summary;
+    }
 
     const resources = await this.appResourcesRepository.findByApplicationId(
       app.id,
@@ -287,6 +308,14 @@ export class ApplicationReconciliationService {
       summary,
     );
     const { allReady, anyFailed, anyDrift, transientFailures } = aggregate;
+
+    // Stopped on purpose and about to run again: what was last seen of it stands.
+    if (aggregate.anyPaused) {
+      await this.applicationsRepository.update(app.id, {
+        lastReconciliationAt: new Date(),
+      });
+      return summary;
+    }
 
     // Transient apiserver errors (ECONNREFUSED, 503 "apiserver not ready", …)
     // must not flip the app to FAILED: we cannot observe its real state, so we
@@ -412,15 +441,20 @@ export class ApplicationReconciliationService {
     allReady: boolean;
     anyFailed: boolean;
     anyDrift: boolean;
+    anyPaused: boolean;
     transientFailures: number;
   }> {
     let allReady = true;
     let anyFailed = false;
     let anyDrift = false;
+    let anyPaused = false;
     let transientFailures = 0;
     for (const resource of resources) {
       try {
-        await this.reconcileResource(app, resource, kubeconfig, summary);
+        if (await this.reconcileResource(app, resource, kubeconfig, summary)) {
+          anyPaused = true;
+          continue;
+        }
         const updated = await this.appResourcesRepository.findById(resource.id);
         if (updated.status === ApplicationResourceStatus.FAILED)
           anyFailed = true;
@@ -447,7 +481,7 @@ export class ApplicationReconciliationService {
         }
       }
     }
-    return { allReady, anyFailed, anyDrift, transientFailures };
+    return { allReady, anyFailed, anyDrift, anyPaused, transientFailures };
   }
 
   private async readinessOf(
@@ -475,12 +509,13 @@ export class ApplicationReconciliationService {
     );
   }
 
+  /** True for one that is stopped while a copy of its data is taken, of which nothing is written. */
   private async reconcileResource(
     app: ApplicationEntity,
     resource: AppResourceEntity,
     kubeconfig: string,
     summary: ReconciliationSummary,
-  ): Promise<void> {
+  ): Promise<boolean> {
     // Drift-ignored apps: still observe readiness (so the dashboard shows
     // running/degraded correctly) but suppress drift detection entirely.
     // This covers SYSTEM-category apps, whose manifests are owned by the
@@ -521,8 +556,9 @@ export class ApplicationReconciliationService {
         // Auto-heal: re-apply if desired manifest available
         await this.tryAutoHeal(app, resource, kubeconfig, summary);
       }
-      return;
+      return false;
     }
+    if (isPausedByAnother(actual)) return true;
 
     // 2. Compute actual hash from the last-applied-configuration annotation.
     // That annotation holds the exact byte-for-byte JSON string written by
@@ -605,6 +641,7 @@ export class ApplicationReconciliationService {
     if (!driftIgnored && reconciliationStatus === ReconciliationStatus.DRIFT) {
       await this.tryAutoHeal(app, resource, kubeconfig, summary);
     }
+    return false;
   }
 
   /**

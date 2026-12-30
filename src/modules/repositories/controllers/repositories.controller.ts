@@ -48,6 +48,8 @@ import {
 } from '../dto/repository-apply.dto';
 import { RepoApplyService } from '../services/repo-apply.service';
 import { mapApplyClause } from '../map-apply-clause';
+import { allowsControlServer } from '../../applications/deploy-clause';
+import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { SANDBOX_GUEST_REQUEST } from '../../sandbox/guards/sandbox-fence.guard';
 
 @ApiTags('Repositories')
@@ -59,6 +61,7 @@ export class RepositoriesController {
     private readonly webhookService: WebhookService,
     private readonly repoMapService: RepoMapService,
     private readonly repoApplyService: RepoApplyService,
+    private readonly applicationAccess: ApplicationAccessService,
   ) {}
 
   @Get('available')
@@ -471,6 +474,7 @@ export class RepositoriesController {
     sentence:
       'commit Flui-rendered manifests to repository {id} and start their builds',
     clause: mapApplyClause,
+    everyTime: { asks: allowsControlServer },
     consequence:
       'A new branch flui/deploy-<sha7> is created in the repository at the commit that was read — the branch you name is read and never written to — and one commit lands on it carrying a flui.yaml and a build workflow per unit. That commit starts a GitHub Actions build for each, which spends this repository’s Actions minutes, and one application is created per unit on the Flui branch.',
     outcome: { watch: 'release' },
@@ -520,7 +524,11 @@ export class RepositoriesController {
     @Param('id', new ParseUUIDPipe({ errorHttpStatusCode: 404 })) id: string,
     @Body() dto: RepositoryApplyDto,
   ): Promise<RepositoryApplyResponseDto> {
-    const { userId, email } = req.user as AuthenticatedUser;
+    const user = req.user as AuthenticatedUser;
+    const { userId, email } = user;
+    await this.applicationAccess.assertCanCreate(user, {
+      clusterId: dto.clusterId,
+    });
     const repository = await this.repositoriesService.getRepository(userId, id);
     const marked = req as Request & { [SANDBOX_GUEST_REQUEST]?: unknown };
     return this.repoApplyService.apply(userId, email, {
@@ -530,6 +538,7 @@ export class RepositoriesController {
       branch: dto.branch || repository.defaultBranch,
       clusterId: dto.clusterId,
       unitIds: dto.unitIds,
+      allowMasterPlacement: dto.allowMasterPlacement,
       isSandboxGuest: marked[SANDBOX_GUEST_REQUEST] !== undefined,
     });
   }

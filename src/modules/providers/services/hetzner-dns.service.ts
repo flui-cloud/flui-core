@@ -30,6 +30,7 @@ import {
 } from '../interfaces/dns-provider.interface';
 import { ICredentialProvider } from '../interfaces/credential-provider.interface';
 import { CloudProvider } from '../enums/cloud-provider.enum';
+import { dnsApiToken } from '../utils/dns-key.util';
 
 const HETZNER_PAGE_SIZE = 50;
 
@@ -137,7 +138,8 @@ export class HetznerDnsService implements IDnsProvider {
   }
 
   private async createConfiguration(): Promise<Configuration> {
-    const token = await this.credentialProvider.getActiveApiToken(
+    const { key: token } = await dnsApiToken(
+      this.credentialProvider,
       CloudProvider.HETZNER,
     );
 
@@ -155,7 +157,8 @@ export class HetznerDnsService implements IDnsProvider {
   }
 
   private async createZonesApi(): Promise<ZonesApi> {
-    const token = await this.credentialProvider.getActiveApiToken(
+    const { key: token } = await dnsApiToken(
+      this.credentialProvider,
       CloudProvider.HETZNER,
     );
     const configuration = await this.createConfiguration();
@@ -165,7 +168,8 @@ export class HetznerDnsService implements IDnsProvider {
   }
 
   private async createRRSetsApi(): Promise<ZoneRRSetsApi> {
-    const token = await this.credentialProvider.getActiveApiToken(
+    const { key: token } = await dnsApiToken(
+      this.credentialProvider,
       CloudProvider.HETZNER,
     );
     const configuration = await this.createConfiguration();
@@ -175,7 +179,8 @@ export class HetznerDnsService implements IDnsProvider {
   }
 
   private async createRRSetActionsApi(): Promise<ZoneRRSetActionsApi> {
-    const token = await this.credentialProvider.getActiveApiToken(
+    const { key: token } = await dnsApiToken(
+      this.credentialProvider,
       CloudProvider.HETZNER,
     );
     const configuration = await this.createConfiguration();

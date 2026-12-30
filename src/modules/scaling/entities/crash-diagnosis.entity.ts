@@ -70,6 +70,10 @@ export class CrashDiagnosisEntity {
   @Column({ type: 'timestamptz', nullable: true })
   resolvedAt: Date | null;
 
+  /** Somebody dismissed it or took its advice: it is not written again about the same copies. */
+  @Column({ type: 'boolean', default: false })
+  closedByPerson: boolean;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;
 }

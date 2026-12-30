@@ -13,6 +13,7 @@ jest.mock('axios', () => {
 });
 
 import axios from 'axios';
+import { NotificationChoicesService } from '../../push/notification-choices.service';
 import { InboxBellService } from '../../inbox/inbox-bell.service';
 import { createHmac, randomBytes } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
@@ -76,10 +77,12 @@ function build(
         { userId: 'maintainer-1' },
       ]),
   } as unknown as UserEventsGateway;
+  const followersOf = jest.fn().mockResolvedValue([]);
   const moduleRef = {
-    get: jest.fn((token: unknown) =>
-      token === InboxBellService ? { ring } : gateway,
-    ),
+    get: jest.fn((token: unknown) => {
+      if (token === InboxBellService) return { ring };
+      return token === NotificationChoicesService ? { followersOf } : gateway;
+    }),
   };
   const audience = {
     recipients: jest.fn().mockResolvedValue(['admin-1', 'away-1']),
@@ -107,7 +110,7 @@ function build(
     encryption as never,
     moduleRef as never,
   );
-  return { service, ring, audience, destinations, mail };
+  return { service, ring, audience, destinations, mail, followersOf };
 }
 
 beforeEach(() => {
@@ -125,6 +128,68 @@ describe('AlertRoutingService — the bell', () => {
     );
     expect(ring.mock.calls[0][0]).toEqual(['owner-1']);
     expect(ring.mock.calls[0][1].needs).toBeNull();
+  });
+
+  it('rings who follows a shared application too, and the owner even when that is not known', async () => {
+    const { service, ring, followersOf } = build();
+    const down = event({ applicationId: 'a1', applicationSlug: 'shop' });
+    followersOf.mockResolvedValueOnce(['mate-1']);
+    await service.deliver('fired', down, { ownerUserId: 'owner-1' });
+    expect(followersOf).toHaveBeenCalledWith('a1', 'owner-1');
+    followersOf.mockRejectedValueOnce(new Error('down'));
+    await service.deliver('fired', down, { ownerUserId: 'owner-1' });
+    expect(ring.mock.calls.map(([to, , also]) => [to, also])).toEqual([
+      [['owner-1'], ['mate-1']],
+      [['owner-1'], []],
+    ]);
+    expect(ring.mock.calls[0][1].about).toBe('applications');
+  });
+
+  it('rings who follows an application nobody owns, as somebody who only reads it', async () => {
+    const { service, ring, followersOf } = build();
+    followersOf.mockResolvedValueOnce(['mate-1']);
+    await service.deliver('fired', event({ applicationId: 'a1' }));
+    expect(followersOf).toHaveBeenCalledWith('a1', null);
+    const [people, { needs }, followers] = ring.mock.calls[0];
+    expect(people).not.toContain('mate-1');
+    expect(needs).toEqual(['cluster:manage']);
+    expect(followers).toEqual(['mate-1']);
+  });
+
+  it('rings for the traffic of an application, as serious as it is to its owner', async () => {
+    const { service, ring } = build();
+    const shop = { applicationId: 'a1', clusterId: 'c1', severity: 'warning' };
+    for (const alertname of [
+      'FluiAppTrafficPeak',
+      'FluiAppErrorsSudden',
+      'FluiAppRestarting',
+    ]) {
+      await service.deliver('fired', event({ ...shop, alertname }), {
+        ownerUserId: 'owner-1',
+      });
+    }
+    const told = ring.mock.calls.map(([, news]) => [news.severity, news.rings]);
+    expect(told).toEqual([
+      ['info', 'problem'],
+      ['critical', 'problem'],
+      ['warning', undefined],
+    ]);
+  });
+
+  it('joins what a whole cluster says of one fault, never what single applications say', async () => {
+    const { service, ring } = build();
+    await service.deliver('fired', event({ clusterId: 'c1' }), {
+      ownerUserId: 'owner-1',
+    });
+    await service.deliver(
+      'fired',
+      event({ clusterId: 'c1', applicationId: 'a1' }),
+      { ownerUserId: 'owner-1' },
+    );
+    expect(ring.mock.calls.map(([, news]) => news.foldKey)).toEqual([
+      'alert:FluiNodeDown:c1',
+      null,
+    ]);
   });
 
   it('does not repeat what was wrong once it is over', async () => {
@@ -170,7 +235,7 @@ describe('AlertRoutingService — where the bell leads', () => {
       '/management/backup/overview',
     );
     expect(await linkOf({ clusterId: 'c1', fluiKind: 'node' })).toBe(
-      '/cluster/c1/nodes',
+      '/monitor/servers/c1/node-1/problems',
     );
     expect(await linkOf({ applicationId: 'a1' })).toBeUndefined();
     expect(await linkOf({})).toBeUndefined();
@@ -212,9 +277,13 @@ describe('AlertRoutingService — email', () => {
     expect(mail.sendTo).not.toHaveBeenCalled();
 
     await service.deliver('fired', event({ severity: 'critical' }), {});
-    expect(mail.sendTo).toHaveBeenCalledWith('fired', expect.anything(), [
-      'oncall@example.com',
-    ]);
+    expect(mail.sendTo).toHaveBeenCalledWith(
+      'fired',
+      expect.anything(),
+      ['oncall@example.com'],
+      'destination',
+      '/account/notifications?address=m1',
+    );
   });
 });
 

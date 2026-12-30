@@ -22,11 +22,11 @@ import { sortVersionsForDisplay } from '../utils/version-ordering.util';
 import { ApplicationReleaseService } from './application-release.service';
 import { ApplicationReleaseDto } from '../dto/application-release.dto';
 import { curateVersionHistory } from '../utils/version-history.util';
+import { PLATFORM_CHILD_WINDOW_MS } from '../utils/image-digest.util';
+import { podSelectorsOf } from './revision-record.service';
 import { judgeReleasable } from '../utils/version-releasability';
 import { pinnedTagForRepository } from '../../../config/release.config';
 import { GhcrTagDto } from '../../image-registry/dto/ghcr.dto';
-
-const PLATFORM_CHILD_WINDOW_MS = 10_000;
 
 // CI tags every push to `main` with a short SHA, so a GHCR-backed system app
 // accumulates hundreds of anonymous versions. Named tags and anything ever
@@ -80,14 +80,7 @@ export class ApplicationVersionsService {
       // label on the pod template — try common fallbacks based on the app
       // slug, which matches `app.kubernetes.io/instance` / `app` across
       // system manifests (e.g. flui-api, zitadel, grafana).
-      const selectors = [
-        `flui-app-id=${app.id}`,
-        ...(app.slug
-          ? [`app.kubernetes.io/instance=${app.slug}`, `app=${app.slug}`]
-          : []),
-      ];
-
-      for (const selector of selectors) {
+      for (const selector of podSelectorsOf(app)) {
         const pods = await this.kubernetesService.listPodsByLabel(
           kubeconfig,
           app.k8sNamespace,

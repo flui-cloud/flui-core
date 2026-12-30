@@ -48,7 +48,70 @@ const create = (service: CliClustersService, sshMode: SshMode) =>
     metadata: { isObservabilityCluster: true, sshMode },
   } as never);
 
+const LISTED = 'K3S_AGENT_TOKEN flui-system/flui-secrets/K3S_AGENT_TOKEN\n';
+
 describe('creating a cluster record', () => {
+  let release: jest.SpyInstance;
+  const ships = (answer: () => Promise<Response>) =>
+    release.mockImplementation(answer);
+
+  beforeEach(() => {
+    release = jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(async () => new Response(LISTED));
+  });
+  afterEach(() => release.mockRestore());
+
+  it.each([
+    [
+      'does not list it',
+      async () =>
+        new Response('# K3S_AGENT_TOKEN\nK3S_TOKEN flui-system/a/K3S_TOKEN\n'),
+    ],
+    ['has no such list', async () => new Response('404', { status: 404 })],
+    [
+      'could not be read',
+      async () => {
+        throw new Error('offline');
+      },
+    ],
+  ])(
+    'gives it no token for workers when the release it installs %s',
+    async (_why, answer) => {
+      ships(answer);
+      const { cluster } = await create(
+        serviceWith({ getCaPublicKey: jest.fn() }),
+        'ephemeral-key',
+      );
+      expect(cluster.k3sAgentTokenEncrypted).toBeNull();
+    },
+  );
+
+  it('asks the release this installation downloads', async () => {
+    const before = process.env.BOOTSTRAP_SCRIPTS_URL;
+    process.env.BOOTSTRAP_SCRIPTS_URL =
+      'https://example.com/bootstrap-scripts/abc1234/scripts';
+    try {
+      await create(serviceWith({ getCaPublicKey: jest.fn() }), 'ephemeral-key');
+    } finally {
+      if (before === undefined) delete process.env.BOOTSTRAP_SCRIPTS_URL;
+      else process.env.BOOTSTRAP_SCRIPTS_URL = before;
+    }
+    expect(release.mock.calls.map((c) => c[0])).toEqual([
+      'https://example.com/bootstrap-scripts/abc1234/manifests/SECRETS',
+    ]);
+  });
+
+  it('gives it a token for workers that is not the one that adds servers', async () => {
+    const { cluster } = await create(
+      serviceWith({ getCaPublicKey: jest.fn() }),
+      'ephemeral-key',
+    );
+
+    expect(cluster.k3sAgentTokenEncrypted).toMatch(/^sealed:.{40,}/);
+    expect(cluster.k3sAgentTokenEncrypted).not.toBe(cluster.k3sTokenEncrypted);
+  });
+
   /**
    * The CA getter creates one as a side effect. A cluster built for someone
    * else must leave no CA behind on the machine that built it.

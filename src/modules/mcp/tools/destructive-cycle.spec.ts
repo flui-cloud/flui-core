@@ -60,6 +60,8 @@ function declarations(): Map<string, Declared> {
       const block = rest.slice(0, rest.indexOf('\n  })'));
       const action = /action:\s*\n?\s*'([^']+)'/.exec(block)?.[1];
       if (!action) continue;
+      // Stops only for some bodies: an agent may well meet nothing there.
+      if (/only: true|: FROM_TEMPORARY_INSTANCE_ASKS/.test(block)) continue;
       const bindList = /bind:\s*\[([^\]]*)\]/.exec(block)?.[1] ?? '';
       // One chunk per declared key, so a sentence spread over concatenated
       // literals is read whole and an `estimate` after it is not read as part

@@ -18,9 +18,11 @@ import {
   KopiaSnapshotOutcome,
   parseKopiaSnapshotLog,
 } from '../../backups/utils/kopia-snapshot-outcome.util';
+import { ProgramFailedError } from '../../backups/services/backup-failure.util';
 import { KopiaJobQueue } from '../../backups/utils/kopia-queue.util';
 import { DataSource } from 'typeorm';
 import { withAdvisoryLockWaiting } from '../../common/leadership/advisory-lock';
+import { assertArchiveMayEnter } from '../../stacks/stack-errors';
 
 const POLL_MS = 5000;
 /** Waiting for another Job on the same repository, before giving up. */
@@ -241,6 +243,7 @@ export class KopiaVolumeEngineService {
     manifest: Record<string, unknown>;
     deadlineSeconds: number;
   }): Promise<string> {
+    assertArchiveMayEnter(args.namespace);
     const secretName = kopiaSecretName(args.jobName);
     await this.k8s.applyManifest(
       args.kubeconfig,
@@ -273,12 +276,11 @@ export class KopiaVolumeEngineService {
         const tail = log
           .split('\n')
           .filter((l) => l.trim() && !l.startsWith('FLUI_'))
-          .slice(-4)
-          .join(' ');
-        const detail = tail ? `: ${tail.slice(0, 400)}` : '';
-        throw new Error(
-          `kopia Job ${args.namespace}/${args.jobName} failed${detail}`,
-        );
+          .slice(-4);
+        const failed = `kopia Job ${args.namespace}/${args.jobName} failed`;
+        this.logger.error([failed, ...tail].join('\n'));
+        const detail = tail.length ? `: ${tail.join(' ').slice(0, 400)}` : '';
+        throw new ProgramFailedError(`${failed}${detail}`, tail.join('\n'));
       }
       return log;
     } finally {

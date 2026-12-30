@@ -62,6 +62,16 @@ class Routes {
     return { ok: true };
   }
 
+  @Get('applications/:id/promote/:sourceId')
+  promotionPreview() {
+    return { ok: true };
+  }
+
+  @Post('applications/:id/promote/:sourceId')
+  promote() {
+    return { ok: true };
+  }
+
   @Post('clusters/:clusterId/applications')
   create() {
     return { ok: true };
@@ -294,6 +304,14 @@ describe('SandboxFenceGuard over HTTP', () => {
         .put('/applications/app-1/backup-decision')
         .expect(403);
       expect(decided.body.code).toBe(SANDBOX_NOT_IN_TRIAL_CODE);
+    });
+
+    it('does not hand a guest the image of an application the trial only shows', async () => {
+      const path = '/applications/app-1/promote/shown-app';
+      const previewed = await http().get(path).expect(403);
+      expect(previewed.body.code).toBe(SANDBOX_NOT_IN_TRIAL_CODE);
+      const promoted = await http().post(path).expect(403);
+      expect(promoted.body.code).toBe(SANDBOX_NOT_IN_TRIAL_CODE);
     });
 
     it('tells a signed-in guest the installation\u2019s sections are not in the trial', async () => {

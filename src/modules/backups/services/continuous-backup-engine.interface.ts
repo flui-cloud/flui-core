@@ -2,6 +2,7 @@ import { BackupDestinationEntity } from '../entities/backup-destination.entity';
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
 import { RestoreStrategy } from '../enums/restore-job.enum';
 import { ArtifactCompression } from './db-compression.util';
+import { DumpContents } from './logical-dump-postgres.util';
 
 /**
  * What a restore needs to know about an artifact when everything else is gone.
@@ -36,6 +37,10 @@ export interface ArtifactEngineFacts {
    * and database, which exist in the recovered data, whatever the engine.
    */
   identities: { user: string; database: string };
+  /** How a dump is written, when it is not as its tool writes any other. */
+  format?: string;
+  /** What a logical dump holds, as counted on the server when it was taken. */
+  contents?: DumpContents;
   /** Engine position the base backup ends at, when the engine has one. */
   position?: Record<string, string>;
   /**
@@ -57,6 +62,13 @@ export interface EngineEnableOptions {
   archiveTimeoutSeconds?: number;
 }
 
+/** One dump, as its backup recorded it. */
+export interface DumpSource {
+  sourceAppId: string;
+  engineRef: string;
+  destination: BackupDestinationEntity;
+}
+
 /** A moment a continuous backup can be restored to, recorded before a change. */
 export interface RestorePointMark {
   /** The server's own clock at the mark, ISO-8601. */
@@ -71,6 +83,32 @@ export interface BaseNotDue {
   dueAt: string;
 }
 
+/** Where a base sits, for what is read from the storage itself. */
+export interface StoredBase {
+  destination: BackupDestinationEntity;
+  generation?: string;
+  engineRef: string;
+  /** The artifact's own record of it. */
+  summary?: Record<string, unknown>;
+}
+
+export interface RestoreRefusal {
+  /** Why it was not restored, for the person: never a line of its log. */
+  said: string;
+  /** The log its copy ends in, when that is all that is missing. */
+  missingLog?: string;
+  /** The storage did not answer, or may not have: nothing proves that anything is missing. */
+  unread?: boolean;
+}
+
+export interface StoredChanges {
+  any: boolean;
+  /** False only when none of them can be of after the base. */
+  afterCopy: boolean;
+  /** When the last of them was saved. */
+  lastAt: Date | null;
+}
+
 /**
  * One continuous-backup engine.
  *
@@ -83,6 +121,30 @@ export interface BaseNotDue {
  * the workload's own container, using the environment that container already
  * has. Flui supplies object-storage credentials and nothing else.
  */
+/** Nobody could see how the load ended: the data may be there. */
+export class LoadNotSeenError extends Error {}
+
+/** It is the backup that does not load, however often it is tried. */
+export class UnusableBackupError extends Error {}
+
+/** The database says that a backup was already loaded whole into it. */
+export class LoadedBeforeError extends Error {
+  constructor(
+    message: string,
+    readonly engineRef: string,
+  ) {
+    super(message);
+  }
+}
+
+/** What a database holds once a dump was loaded into it. */
+export interface LoadedDump {
+  /** How many tables, null when the engine could not count them. */
+  tables: number | null;
+  /** What is not as it was in the backup, for whoever asked: names, no values. */
+  left?: string | null;
+}
+
 export interface ContinuousBackupEngine {
   /** Matches the catalog's declared `engine:`. */
   readonly engine: string;
@@ -142,6 +204,9 @@ export interface ContinuousBackupEngine {
   /** Take a base backup and return its engine-side reference. */
   baseBackup(appId: string, type?: 'full' | 'incr' | 'diff'): Promise<string>;
 
+  /** Why this installation cannot bring one of its backups back at all, or null. */
+  restoreProblem?(): string | null;
+
   /**
    * Which kind of base backup to take right now.
    *
@@ -165,6 +230,42 @@ export interface ContinuousBackupEngine {
    * the base then would report protection that may have stopped.
    */
   baseNotDue?(appId: string, everyDays: number): Promise<BaseNotDue | null>;
+
+  /**
+   * Why the changes made after a base are not reaching the repository, in
+   * words for the database's owner, or null. Only for an engine whose log is
+   * carried by a second process, which can stop while bases keep succeeding.
+   */
+  logShippingProblem?(appId: string): Promise<string | null>;
+
+  /** What the owner of the database should look at, though its backup works. Throws when nobody could look. */
+  storageNotice?(appId: string): Promise<string | null>;
+
+  /**
+   * What was saved after a base, read from the storage itself, so also when
+   * the database is gone. Throws when it cannot be read.
+   */
+  changesInStorage?(appId: string, base: StoredBase): Promise<StoredChanges>;
+
+  /**
+   * Whether the storage itself confirms that `log`, the one this base ends in,
+   * is not there and that no later base is. Throws when it cannot be read.
+   */
+  copyStandsAlone?(
+    appId: string,
+    base: StoredBase,
+    log: string,
+  ): Promise<boolean>;
+
+  /**
+   * Why the data was not laid down, seen in what laid it down; 'laid' once a
+   * later start did, null when there is nothing to say. Asked all along the
+   * restore: some engines say it once, and their next start complains of what
+   * the first one left instead.
+   */
+  restoreRefused?(
+    restoredAppId: string,
+  ): Promise<RestoreRefusal | 'laid' | null>;
 
   /**
    * Where this engine's objects live, relative to the destination's own
@@ -303,6 +404,12 @@ export interface ContinuousBackupEngine {
   }): Record<string, string>;
 
   /**
+   * What a restored database is booted with beside the restore itself, so that
+   * it takes nothing meant for the original, which may still be running.
+   */
+  besideOriginalEnv?(): Record<string, string>;
+
+  /**
    * Put the restored instance's own credentials back, once it is up.
    *
    * Optional because not every engine can wait until then. A recovered data
@@ -311,8 +418,16 @@ export interface ContinuousBackupEngine {
    * local socket that needs no password, while MariaDB has no equivalent and
    * does it during the restore itself, before the server ever accepts a
    * connection.
+   *
+   * `stopped` says why the restore will not get any further, or null while it
+   * may. Rejects only when the data did not come back, or nobody could tell.
+   * Once it is back a step that fails is retried, then told: it resolves with
+   * what the person has to know, or do, about the result.
    */
-  reconcileAfterRestore?(newAppId: string): Promise<void>;
+  reconcileAfterRestore?(
+    newAppId: string,
+    stopped?: () => Promise<string | null>,
+  ): Promise<string | null | void>;
 
   /**
    * Whether a restore can stop at a moment between two backups. An engine
@@ -334,13 +449,43 @@ export interface ContinuousBackupEngine {
    * For engines whose backup is loaded through the server rather than laid
    * down as a data directory before it boots: the new install needs no
    * restore mode, and the load is a step of its own.
+   *
    */
   loadIntoRestored?(
     newAppId: string,
-    source: {
-      sourceAppId: string;
-      engineRef: string;
-      destination: BackupDestinationEntity;
+    source: DumpSource & {
+      /** The server's version when the dump was taken, when it was recorded. */
+      engineVersion?: string;
+      /** The new database signs in with the names of the source: what belonged to its other roles stays theirs. */
+      sameNames?: boolean;
+      /** Leaves for a while what `loadedAlready` reads, until `forgetLoad`. */
+      leaveSign?: boolean;
     },
-  ): Promise<void>;
+    /** Throws when another worker took the restore over: nothing is loaded, or stopped, by two. */
+    assertCurrent?: () => Promise<void>,
+  ): Promise<LoadedDump>;
+
+  /**
+   * What a load left behind when it ended and Flui stopped before writing it
+   * down, or null when nothing says that it ended.
+   */
+  loadedAlready?(
+    newAppId: string,
+    engineRef: string,
+  ): Promise<LoadedDump | null>;
+
+  /** Once it is written down that it was loaded. */
+  forgetLoad?(newAppId: string): Promise<void>;
+
+  /**
+   * What a job needs in its environment to read one dump, for whoever loads it
+   * somewhere else. Only for engines that have `loadIntoRestored`.
+   */
+  dumpReader?(source: DumpSource): Promise<Record<string, string>>;
+
+  /**
+   * What a job needs to store one dump, always encrypted, under the name given
+   * for it: written twice it is one. Only for engines that have `dumpReader`.
+   */
+  dumpWriter?(source: DumpSource): Promise<Record<string, string>>;
 }

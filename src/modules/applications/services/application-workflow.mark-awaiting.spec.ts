@@ -17,17 +17,26 @@ import { ApplicationStatus } from '../enums/application-status.enum';
  * two halves of the fix: the wait is skippable, and skipping it still records
  * everything the build watcher needs to find the run later.
  */
-const build = () => {
+const build = (options: { leaving?: boolean } = {}) => {
   const updates: Array<{ id: string; patch: Record<string, unknown> }> = [];
   const savedBuilds: Record<string, unknown>[] = [];
   const harness = { runsLookedUp: 0 };
 
   const applicationsRepository = {
+    withRepositorySecrets: (_repo: string, work: () => unknown) => work(),
     findById: async () => ({
       id: 'app-1',
       slug: 'their-app',
       sourceConfig: { type: 'git_build' },
     }),
+    updateUnlessDeleting: async (
+      id: string,
+      patch: Record<string, unknown>,
+    ) => {
+      if (options.leaving) return false;
+      updates.push({ id, patch });
+      return true;
+    },
     update: async (id: string, patch: Record<string, unknown>) => {
       updates.push({ id, patch });
     },
@@ -145,6 +154,15 @@ describe('markAwaitingExternalBuild — the wait for the run id', () => {
       branch: 'flui/deploy-3f9a2c1',
       commitSha: 'c'.repeat(40),
     });
+  });
+
+  it('does not bring back an application whose deletion was asked for meanwhile', async () => {
+    const h = build({ leaving: true });
+    await expect(
+      h.service.markAwaitingExternalBuild('app-1', 'u1', params()),
+    ).resolves.toEqual({});
+    expect(h.updates).toEqual([]);
+    expect(h.savedBuilds).toEqual([]);
   });
 
   it('records the configuration and starts no clock when no build was started', async () => {

@@ -35,6 +35,11 @@ import {
   toRunDto,
   withHealth,
 } from './scheduled-job-mapping.util';
+import {
+  assertMayStart,
+  assertNotStoppedForCopy,
+  holdsSchedules,
+} from '../../stacks/release-hold';
 
 export { FAILING_AFTER } from './scheduled-job-mapping.util';
 import {
@@ -93,6 +98,8 @@ export class ScheduledJobsService {
     dto: CreateScheduledJobDto,
   ): Promise<ScheduledJobDto> {
     const { app, kubeconfig } = await this.resolveAppAndKubeconfig(appId);
+    await assertMayStart(this.records.manager, app);
+    await assertNotStoppedForCopy(this.records.manager, app);
     const displayName = dto.name;
     const resourceName = cronJobName(app, displayName);
 
@@ -135,6 +142,8 @@ export class ScheduledJobsService {
     dto: UpdateScheduledJobDto,
   ): Promise<ScheduledJobDto> {
     const { app, kubeconfig } = await this.resolveAppAndKubeconfig(appId);
+    await assertMayStart(this.records.manager, app);
+    await assertNotStoppedForCopy(this.records.manager, app);
     const record = await this.recordOf(app, kubeconfig, name);
     this.assertEditable(record);
 
@@ -199,6 +208,8 @@ export class ScheduledJobsService {
 
   async trigger(appId: string, name: string): Promise<{ jobName: string }> {
     const { app, kubeconfig } = await this.resolveAppAndKubeconfig(appId);
+    await assertMayStart(this.records.manager, app);
+    await assertNotStoppedForCopy(this.records.manager, app);
     const record = await this.recordOf(app, kubeconfig, name);
     if (!(await this.cronOf(app, kubeconfig, record))) {
       await this.applyRecord(app, kubeconfig, record);
@@ -469,7 +480,7 @@ export class ScheduledJobsService {
     }
   }
 
-  private applyRecord(
+  private async applyRecord(
     app: ApplicationEntity,
     kubeconfig: string,
     record: ScheduledJobEntity,
@@ -485,7 +496,8 @@ export class ScheduledJobsService {
         command: record.command,
         timezone: record.timezone ?? undefined,
         concurrencyPolicy: record.concurrencyPolicy as CronConcurrencyPolicy,
-        suspend: !record.enabled,
+        suspend:
+          !record.enabled || (await holdsSchedules(this.records.manager, app)),
       },
       imageRefOverride,
     );

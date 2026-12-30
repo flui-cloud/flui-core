@@ -9,10 +9,26 @@ export enum ApplicationGroupType {
   COMPOSED = 'composed',
 }
 
+export class ApplicationGroupInstallDto {
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  id: string;
+
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  name: string;
+
+  @ApiPropertyOptional({
+    description: 'Its public address, once something answers there.',
+  })
+  @Sensitivity(Sensitivity.NETWORK_IDENTIFIER)
+  url?: string;
+}
+
 export class ApplicationGroupDto {
   @ApiProperty({
     description:
-      'Group identity: the CatalogInstall id for composed groups, the application id for standalone.',
+      'Group identity: the CatalogInstall id for composed groups, the stack id for a saved stack (only with `stacks=true`), the application id for standalone.',
   })
   id: string;
 
@@ -21,7 +37,7 @@ export class ApplicationGroupDto {
 
   @ApiProperty({
     description:
-      'Bundle display name (e.g. "Nextcloud") for composed groups, or the app name for standalone.',
+      'Stack display name (e.g. "Nextcloud") for composed groups, or the app name for standalone.',
   })
   name: string;
 
@@ -43,7 +59,7 @@ export class ApplicationGroupDto {
 
   @ApiPropertyOptional({
     description:
-      'Public URL of the primary component, when the bundle exposes one.',
+      'Public URL of the primary component, when the stack exposes one.',
   })
   url?: string;
 
@@ -60,6 +76,21 @@ export class ApplicationGroupDto {
 
   @ApiPropertyOptional()
   catalogInstallId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Set when the group is a saved stack, which is only shown with `stacks=true`. It then has no `catalogInstallId`: its applications can come from several places, and removing them is done one component at a time.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  stackId?: string;
+
+  @ApiPropertyOptional({
+    type: [ApplicationGroupInstallDto],
+    description:
+      'The installs from the catalog among the components of a saved stack, by the `catalogInstallId` of the component. Only with `stackId`.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  installs?: ApplicationGroupInstallDto[];
 
   @ApiPropertyOptional({
     description: 'Id of the primary component within a composed group.',

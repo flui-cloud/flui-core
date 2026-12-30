@@ -1,8 +1,10 @@
 import {
   All,
   Body,
+  ConflictException,
   Controller,
   ForbiddenException,
+  Get,
   Headers,
   HttpCode,
   HttpException,
@@ -13,6 +15,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
   Res,
   UnauthorizedException,
@@ -36,7 +39,13 @@ import {
   GATEWAY_SSO_CALLBACK,
   GatewaySsoService,
 } from '../services/gateway-sso.service';
+import {
+  InstanceVisitsService,
+  VisitAnswer,
+} from '../../stacks/sleep/instance-visits.service';
+import { wakingPage, wakingUrl } from '../waking-page';
 import { OptionalAuth } from '../../auth/decorators/optional-auth.decorator';
+import { keyIdOf } from '../../auth/utils/actor.util';
 import { GatewaySsoCodeDto } from '../dto/gateway-sso-code.dto';
 import {
   ForwardAuthDecideDto,
@@ -64,6 +73,14 @@ interface CheckedRequest {
 type Verdict =
   | { status: 200; headers: Record<string, string>; cacheSeconds: number }
   | { status: 302; location: string; setCookie?: string };
+
+/** Not a 5xx, which would count as a failure of the application. */
+const NOT_AWAKE: Record<Exclude<VisitAnswer, 'open'>, string> = {
+  starting: 'This temporary instance is waking up. Try again in a minute.',
+  asleep: 'This temporary instance is asleep. Open its page to wake it.',
+  no_room:
+    'This temporary instance is asleep, and there is no room to start it now. Try again later.',
+};
 
 /** A relay may reuse an allow this long, and never past the cookie. */
 const RELAY_CACHE_SECONDS = 5;
@@ -103,6 +120,7 @@ export class AuthzController {
     private readonly gatewayAuthzService: GatewayAuthzService,
     private readonly auditService: InternalAppAuditService,
     private readonly gatewaySso: GatewaySsoService,
+    private readonly visits: InstanceVisitsService,
   ) {}
 
   @All('gateway')
@@ -191,6 +209,28 @@ export class AuthzController {
     res.status(HttpStatus.OK).end();
   }
 
+  @Get('gateway/:endpointId/waking')
+  @OptionalAuth()
+  @ApiOperation({
+    summary: 'The page shown while a temporary instance wakes up',
+    description:
+      'Where a browser is sent when it opens an address of a temporary instance that sleeps. It goes back to that address by itself, which says again whether it may be opened. It wakes nothing and says nothing about the instance.',
+  })
+  @ApiResponse({ status: 200, description: 'An HTML page.' })
+  async waking(
+    @Res() res: Response,
+    @Param('endpointId', ParseUUIDPipe) endpointId: string,
+    @Query('to') to?: string,
+    @Query('why') why?: string,
+  ): Promise<void> {
+    const fqdn = await this.gatewaySso.endpointFqdn(endpointId);
+    const back =
+      (typeof to === 'string' && GatewaySsoService.originalUrl(fqdn, to)) ||
+      `https://${fqdn}/`;
+    const { html, headers } = wakingPage(back, why === 'room');
+    res.set(headers).status(HttpStatus.OK).send(html);
+  }
+
   @Post('gateway/:endpointId/decide')
   @OptionalAuth()
   @HttpCode(HttpStatus.OK)
@@ -252,10 +292,22 @@ export class AuthzController {
       };
     }
 
-    const { appSlug } = await this.gatewayAuthzService.authorizeRoute(
+    const { appSlug, endpoint } = await this.gatewayAuthzService.authorizeRoute(
       user,
       endpointId,
     );
+
+    const opensPage = this.isBrowserNavigation(checked);
+    const visit = await this.visits.visited(endpoint.application, {
+      wakes: opensPage || !!bearerUser,
+    });
+    if (visit !== 'open') {
+      if (!opensPage) throw new ConflictException(NOT_AWAKE[visit]);
+      return {
+        status: 302,
+        location: wakingUrl(endpointId, checked.uri, visit === 'no_room'),
+      };
+    }
 
     const headers: Record<string, string> = {
       'X-Auth-User': user.userId,
@@ -294,7 +346,12 @@ export class AuthzController {
     @Body() body: GatewaySsoCodeDto,
   ): Promise<{ redirect: string }> {
     if (!req.user) throw new UnauthorizedException();
-    return this.gatewaySso.issueCode(req.user, endpointId, body.returnUrl);
+    return this.gatewaySso.issueCode(
+      req.user,
+      endpointId,
+      body.returnUrl,
+      keyIdOf(req),
+    );
   }
 
   /**

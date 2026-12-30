@@ -9,9 +9,9 @@ import {
   dumpLabelToIso,
   dumpObjectKey,
   dumpScript,
-  loadScript,
   renderDumpJob,
 } from './logical-dump.util';
+import { loadScript } from './logical-load.util';
 
 const engine = (name: string, tooling: () => Promise<void>) =>
   ({ engine: name, requireTooling: jest.fn(tooling) }) as any;

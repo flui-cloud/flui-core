@@ -40,7 +40,7 @@ export class OvhObjectStorageProvisioner implements IObjectStorageProvisioner {
         ready: false,
         reason: 'CONNECT_OVH_REQUIRED',
         message:
-          'OVH non collegato. Aggiungi credenziali OVH nelle impostazioni provider.',
+          'OVH is not connected. Add its credentials in the provider settings.',
       };
     }
     return { ready: true };

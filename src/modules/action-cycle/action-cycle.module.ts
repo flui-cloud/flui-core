@@ -4,6 +4,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { ActionCycleController } from './action-cycle.controller';
 import { ActionCycleService } from './action-cycle.service';
 import { ActionSubjectNames } from './action-subject-names';
+import { StackStateReader } from './stack-state.reader';
+import { StackCopyReader } from '../stacks/services/stack-copy-reader.service';
 import { ActionProposalEntity } from './entities/action-proposal.entity';
 import { AgentConcessionEntity } from './entities/agent-concession.entity';
 import { AgentCommandEntity } from './entities/agent-command.entity';
@@ -52,6 +54,8 @@ import { InfrastructureOperationEntity } from '../infrastructure/servers/entitie
   providers: [
     ActionCycleService,
     ActionSubjectNames,
+    StackStateReader,
+    StackCopyReader,
     ActionCycleEvents,
     CommandAuditListener,
     CommandCatalogService,

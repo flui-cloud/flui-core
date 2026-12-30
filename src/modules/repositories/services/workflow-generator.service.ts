@@ -1,17 +1,18 @@
 import { Injectable } from '@nestjs/common';
-
-/**
- * Name of the repository secret that carries the per-application webhook
- * credential. One constant, read by the generator that writes the reference
- * into the workflow and by the service that writes the value into the
- * repository, so the two cannot drift into naming different secrets.
- */
-export const FLUI_WEBHOOK_SECRET = 'FLUI_WEBHOOK_TOKEN';
+import {
+  assertDockerfileValues,
+  assertImageName,
+  assertToolVersion,
+  assertWorkflowValues,
+  workflowScalar,
+} from '../utils/workflow-values';
+import { FLUI_WEBHOOK_SECRET, webhookSecretName } from './webhook-secret';
 
 export interface WorkflowParams {
   branchName: string;
   githubUsername: string;
   repoName: string;
+  appSlug: string;
   fluiAppId: string;
   fluiWebhookUrl: string;
   framework: string;
@@ -195,30 +196,35 @@ export class WorkflowGeneratorService {
    */
   private notifyFluiSteps(
     webhookUrl: string,
+    secretName: string,
     labels: { success: string; failure: string },
   ): string {
     const guard = `if [ -z "$${FLUI_WEBHOOK_SECRET}" ]; then
-            echo "::error::${FLUI_WEBHOOK_SECRET} is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
+            echo "::error::${secretName} is not set on this repository. Flui writes it as a repository secret just before it commits this workflow, so it was removed or never arrived. Re-generate the workflow from Flui to restore it. Not calling the webhook without a credential."
             exit 1
           fi`;
+    // Whoever can push picks the ref's name, so it reaches the script as a
+    // variable and never as part of its text. Git allows quotes in it.
+    const jsonRef = String.raw`JSON_REF=$(printf '%s' "$REF_NAME" | sed 's/"/\\"/g')`;
 
     return `
       - name: ${labels.success}
         if: success()
         continue-on-error: true
         env:
-          ${FLUI_WEBHOOK_SECRET}: \${{ secrets.${FLUI_WEBHOOK_SECRET} }}
+          ${FLUI_WEBHOOK_SECRET}: \${{ secrets.${secretName} }}
+          REF_NAME: \${{ github.ref_name }}
         run: |
           ${guard}
           SHORT_SHA=$(echo "\${{ github.sha }}" | cut -c1-7)
+          ${jsonRef}
           if [[ "\${{ github.ref_type }}" == "tag" ]]; then
-            VERSION=$(echo "\${{ github.ref_name }}" | sed 's/^v//')
-            IMAGE_REF="\${{ env.IMAGE_NAME }}:$VERSION"
+            IMAGE_REF="\${{ env.IMAGE_NAME }}:\${JSON_REF#v}"
           else
             IMAGE_REF="\${{ env.IMAGE_NAME }}:$SHORT_SHA"
           fi
-          PAYLOAD=$(printf '{"appId":"%s","imageRef":"%s","commitSha":"%s","branch":"%s","status":"success"}' \\
-            "\${{ env.FLUI_APP_ID }}" "$IMAGE_REF" "\${{ github.sha }}" "\${{ github.ref_name }}")
+          PAYLOAD=$(printf '{"appId":"%s","imageRef":"%s","imageDigest":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"success"}' \\
+            "\${{ env.FLUI_APP_ID }}" "$IMAGE_REF" "\${{ steps.build.outputs.digest }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
           curl --fail -X POST ${webhookUrl} \\
             -H "Content-Type: application/json" \\
             -H "X-Flui-Token: $${FLUI_WEBHOOK_SECRET}" \\
@@ -228,21 +234,26 @@ export class WorkflowGeneratorService {
         if: failure()
         continue-on-error: true
         env:
-          ${FLUI_WEBHOOK_SECRET}: \${{ secrets.${FLUI_WEBHOOK_SECRET} }}
+          ${FLUI_WEBHOOK_SECRET}: \${{ secrets.${secretName} }}
+          REF_NAME: \${{ github.ref_name }}
         run: |
           ${guard}
+          ${jsonRef}
+          PAYLOAD=$(printf '{"appId":"%s","commitSha":"%s","branch":"%s","refType":"%s","runId":"%s","status":"failed"}' \\
+            "\${{ env.FLUI_APP_ID }}" "\${{ github.sha }}" "$JSON_REF" "\${{ github.ref_type }}" "\${{ github.run_id }}")
           curl --fail -X POST ${webhookUrl} \\
             -H "Content-Type: application/json" \\
             -H "X-Flui-Token: $${FLUI_WEBHOOK_SECRET}" \\
-            -d '{
-              "appId": "\${{ env.FLUI_APP_ID }}",
-              "commitSha": "\${{ github.sha }}",
-              "branch": "\${{ github.ref_name }}",
-              "status": "failed"
-            }'`;
+            -d "$PAYLOAD"`;
   }
 
   generateWorkflow(params: WorkflowParams): string {
+    assertWorkflowValues({ branch: params.branchName });
+    assertToolVersion('The Node.js version', params.nodeVersion);
+    assertToolVersion('The Java version', params.javaVersion);
+    assertToolVersion('The .NET version', params.dotnetVersion);
+    const branch = workflowScalar(params.branchName);
+    const quotedBranch = params.branchName.replaceAll("'", "''");
     const fw = params.framework.toLowerCase().replaceAll('_', '-');
     const runtimeSetup = this.getRuntimeSetupStep(fw, params);
     const imageName = `ghcr.io/${params.githubUsername}/${params.repoName}`;
@@ -251,16 +262,20 @@ export class WorkflowGeneratorService {
     // notify steps and relies on the backend build watcher instead.
     const notifySteps = params.backendPollingOnly
       ? ''
-      : this.notifyFluiSteps(params.fluiWebhookUrl, {
-          success: 'Notify Flui on success',
-          failure: 'Notify Flui on failure',
-        });
+      : this.notifyFluiSteps(
+          params.fluiWebhookUrl,
+          webhookSecretName(params.appSlug),
+          {
+            success: 'Notify Flui on success',
+            failure: 'Notify Flui on failure',
+          },
+        );
 
     return `name: Flui Deploy
 
 on:
   push:
-    branches: [${params.branchName}]
+    branches: [${branch}]
     tags: ['v*']
   workflow_dispatch:
 
@@ -302,9 +317,10 @@ ${runtimeSetup}
           tags: |
             type=semver,pattern={{version}}
             type=sha,prefix=,format=short
-            type=raw,value=latest,enable=\${{ github.ref == 'refs/heads/${params.branchName}' || startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=latest,enable=\${{ github.ref == 'refs/heads/${quotedBranch}' || startsWith(github.ref, 'refs/tags/v') }}
 
       - name: Build and push Docker image
+        id: build
         uses: docker/build-push-action@v5
         with:
           context: .
@@ -319,6 +335,7 @@ ${notifySteps}
   }
 
   generateDockerfile(params: DockerfileParams): string {
+    assertDockerfileValues(params);
     const fw = params.framework.toLowerCase().replaceAll('_', '-');
     const nodeVersion = params.nodeVersion ?? '20';
     const javaVersion = params.javaVersion ?? '21';
@@ -616,16 +633,24 @@ ENTRYPOINT ["dotnet", "${p.appName}.dll"]
    * the original app slug.
    */
   generateWorkflowV3(params: WorkflowParamsV3): string {
+    assertWorkflowValues({
+      branch: params.branchName,
+      dockerfile: params.dockerfilePath,
+      context: params.buildContext,
+      subPath: params.subPath,
+      buildArgs: params.buildArgs,
+    });
     const repoSegment = params.repoName.toLowerCase();
     const subSegment = params.subPath ? `/${params.subPath.toLowerCase()}` : '';
     const imageName =
       params.registry?.imageName ??
       `ghcr.io/${params.githubOwner.toLowerCase()}/${repoSegment}${subSegment}`;
+    assertImageName(imageName);
     const registryHost = params.registry?.host ?? 'ghcr.io';
 
-    const buildContext = params.buildContext ?? '.';
+    const buildContext = workflowScalar(params.buildContext ?? '.');
     const dockerfileLine = params.dockerfilePath
-      ? `\n          file: ${params.dockerfilePath}`
+      ? `\n          file: ${workflowScalar(params.dockerfilePath)}`
       : '';
     // `build.args` is a build-time value baked into the image — resolved
     // server-side from the manifest, the same way dockerfilePath/buildContext
@@ -656,7 +681,7 @@ ENTRYPOINT ["dotnet", "${p.appName}.dll"]
           ]
         : null;
     const pathsBlock = pathsFilter
-      ? `\n    paths:\n${pathsFilter.map((p) => `      - '${p}'`).join('\n')}`
+      ? `\n    paths:\n${pathsFilter.map((p) => `      - '${p.replaceAll("'", "''")}'`).join('\n')}`
       : '';
 
     // Keep the "Flui Deploy" prefix: webhook + watcher identify Flui runs by it.
@@ -670,16 +695,20 @@ ENTRYPOINT ["dotnet", "${p.appName}.dll"]
     // failure mode.
     const notifySteps = params.backendPollingOnly
       ? ''
-      : this.notifyFluiSteps(params.fluiWebhookUrl, {
-          success: 'Notify Flui — success',
-          failure: 'Notify Flui — failure',
-        });
+      : this.notifyFluiSteps(
+          params.fluiWebhookUrl,
+          webhookSecretName(params.appSlug),
+          {
+            success: 'Notify Flui — success',
+            failure: 'Notify Flui — failure',
+          },
+        );
 
     return `name: ${workflowName}
 
 on:
   push:
-    branches: [${params.branchName}]
+    branches: [${workflowScalar(params.branchName)}]
     tags: ['v*']${pathsBlock}
   workflow_dispatch:
 
@@ -719,6 +748,7 @@ ${this.registryLoginStep(params.registry)}
             org.opencontainers.image.revision=\${{ github.sha }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@v5
         with:
           context: ${buildContext}${dockerfileLine}

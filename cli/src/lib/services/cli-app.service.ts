@@ -1,9 +1,18 @@
+import type {
+  BuildReportingRepair,
+  BuildReportingView,
+} from '../build-reporting';
+import type { PromotionPreview } from '../promotion-view';
+import type { SupersededBuild } from '../superseded-builds';
 import { ApiClient } from '../api-client';
+import { appByName, severalCalled } from '../app-by-name';
 import { ConfigStorage } from '../config-storage';
 import { FollowedOperation, followOperation } from '../follow-operation';
 import type { EndpointSyncOutcome } from 'src/modules/dns/utils/endpoint-sync.core';
 import type { CertificatePhase } from 'src/modules/dns/utils/certificate-phase.core';
 import type { UdpPortsView } from '../udp-ports';
+import { stackIsNoApplication } from '../stack-groups';
+import type { ImageVersionDeleted } from '../lost-releases';
 import type { NodeMaintenanceView } from 'src/modules/node-maintenance/node-status.core';
 
 export interface AppSummary {
@@ -22,10 +31,15 @@ export interface AppSummary {
   imageRef?: string;
   /** Continuous auto-deploy: the app follows its branch on its own. */
   deployOnPush?: boolean;
+  /** The temporary instance of a stack it was made for. */
+  stackInstanceId?: string | null;
+  projectId?: string | null;
 }
 
 export interface AppGroupComponent extends AppSummary {
   isPrimary?: boolean;
+  /** Its name inside a saved stack. */
+  componentName?: string;
 }
 
 export interface AppGroup {
@@ -39,6 +53,10 @@ export interface AppGroup {
   url?: string;
   catalogSlug?: string;
   catalogInstallId?: string;
+  /** Set when the group is a saved stack; its id is then not an install's. */
+  stackId?: string;
+  /** Set when it is an application of a temporary instance. */
+  stackInstanceId?: string;
   primaryComponentId?: string;
   componentCount: number;
   replicas?: number | null;
@@ -332,7 +350,17 @@ export interface RemovalPreview {
   volumesKnown: boolean;
   dataWarning: string | null;
   note?: string;
+  snapshotOffer?: RemovalPreviewService[];
+  keptNote?: string | null;
   backupNote?: string | null;
+}
+
+/** A database or service that goes with the app. */
+export interface RemovalPreviewService {
+  serviceName: string;
+  block: string;
+  applicationName: string;
+  installId?: string | null;
 }
 
 export interface UninstallResult {
@@ -380,6 +408,9 @@ export interface ApplicationRelease {
   operationId: string;
   status: 'IN_PROGRESS' | 'SUCCEEDED' | 'FAILED' | 'ROLLED_BACK';
   imageRef?: string | null;
+  /** Digest of the image it ran. Null: not known; absent: the API is older. */
+  digest?: string | null;
+  commitSha?: string | null;
   previousImageRef?: string | null;
   buildId?: string | null;
   failureReason?: string | null;
@@ -436,6 +467,12 @@ export interface AppAutoscaling {
 /** A copy, a restore or a swap waits for the volume work on the cluster. */
 const VOLUME_COPY_TIMEOUT_MS = 35 * 60 * 1000;
 
+function shownServices(services: string[] | undefined): string {
+  return services
+    ? `?services=${services.map(encodeURIComponent).join(',')}`
+    : '';
+}
+
 export class CliAppService {
   private readonly apiClient: ApiClient;
   private readonly clusterId: string;
@@ -460,21 +497,39 @@ export class CliAppService {
     );
   }
 
-  async listAppGroups(): Promise<AppGroup[]> {
-    return this.apiClient.get<AppGroup[]>(
-      `/clusters/${this.clusterId}/applications/grouped`,
+  /** Those made for temporary instances, which no other listing shows. */
+  async listInstanceApps(): Promise<AppSummary[]> {
+    const all = await this.apiClient.get<AppSummary[]>(
+      `/clusters/${this.clusterId}/applications?instances=true`,
     );
+    return all.filter((app) => app.stackInstanceId);
+  }
+
+  /** By install, unless `stacks` asks for each saved stack as one group. */
+  async listAppGroups(show: { stacks?: boolean } = {}): Promise<AppGroup[]> {
+    return this.apiClient.get<AppGroup[]>(
+      `/clusters/${this.clusterId}/applications/grouped${show.stacks ? '?stacks=true' : ''}`,
+    );
+  }
+
+  private projects(): Promise<Array<{ id: string; slug: string }>> {
+    return this.apiClient.get('/projects');
   }
 
   async getAppByName(name: string): Promise<AppSummary> {
     const apps = await this.listApps();
-    const app = apps.find(
-      (a) =>
-        a.name.toLowerCase() === name.toLowerCase() ||
-        a.slug.toLowerCase() === name.toLowerCase(),
-    );
+    const app = await appByName(apps, name, () => this.projects());
     if (app) return app;
-    return appOfInstall(apps, name);
+    try {
+      return appOfInstall(apps, name);
+    } catch (error) {
+      // By its short name only: it shares its name with the original.
+      const inInstance = (await this.listInstanceApps()).find(
+        (a) => a.slug.toLowerCase() === name.toLowerCase(),
+      );
+      if (inInstance) return inInstance;
+      throw error;
+    }
   }
 
   // Group-aware: a composed catalog install matches by its bundle name/slug (or
@@ -505,17 +560,27 @@ export class CliAppService {
     const groups = await this.listAppGroups();
     const q = name.toLowerCase();
 
-    const group = groups.find(
-      (g) => g.name.toLowerCase() === q || g.slug.toLowerCase() === q,
-    );
-    if (group) return this.toDeleteTarget(group);
-
-    for (const g of groups) {
-      const hit = g.components.some(
-        (c) => c.name.toLowerCase() === q || c.slug.toLowerCase() === q,
+    const having = (key: 'slug' | 'name') =>
+      groups.filter((g) =>
+        [g, ...g.components].some((x) => x[key].toLowerCase() === q),
       );
-      if (hit) return this.toDeleteTarget(g);
+    const [short] = having('slug');
+    if (short) return this.toDeleteTarget(short);
+    const called = having('name');
+    if (called.length > 1) {
+      throw await severalCalled(
+        name,
+        called.map((g) => ({ ...g, projectId: g.components[0]?.projectId })),
+        () => this.projects(),
+      );
     }
+    if (called.length) return this.toDeleteTarget(called[0]);
+
+    const stack = (await this.listAppGroups({ stacks: true })).find(
+      (g) =>
+        g.stackId && (g.name.toLowerCase() === q || g.slug.toLowerCase() === q),
+    );
+    if (stack) throw new Error(stackIsNoApplication(stack));
 
     throw new Error(`App "${name}" not found in cluster.`);
   }
@@ -891,9 +956,13 @@ export class CliAppService {
     return this.apiClient.get<AppDetail>(`/applications/${appId}`);
   }
 
-  async uninstall(catalogInstallId: string): Promise<UninstallResult> {
+  /** `services` are the installs the person was shown as going with it. */
+  async uninstall(
+    catalogInstallId: string,
+    services?: string[],
+  ): Promise<UninstallResult> {
     return this.apiClient.delete<UninstallResult>(
-      `/catalog/installs/${catalogInstallId}`,
+      `/catalog/installs/${catalogInstallId}${shownServices(services)}`,
     );
   }
 
@@ -904,8 +973,13 @@ export class CliAppService {
     );
   }
 
-  async deleteApp(appId: string): Promise<DeleteAppResult> {
-    return this.apiClient.delete<DeleteAppResult>(`/applications/${appId}`);
+  async deleteApp(
+    appId: string,
+    services?: string[],
+  ): Promise<DeleteAppResult> {
+    return this.apiClient.delete<DeleteAppResult>(
+      `/applications/${appId}${shownServices(services)}`,
+    );
   }
 
   async getInstallStatus(
@@ -918,6 +992,28 @@ export class CliAppService {
 
   async listBuilds(appId: string): Promise<AppBuild[]> {
     return this.apiClient.get<AppBuild[]>(`/applications/${appId}/builds`);
+  }
+
+  async getSupersededBuilds(): Promise<SupersededBuild[]> {
+    return this.apiClient.get<SupersededBuild[]>(
+      `/applications/superseded-builds?clusterId=${encodeURIComponent(this.clusterId)}`,
+    );
+  }
+
+  async getBuildReporting(appId: string): Promise<BuildReportingView> {
+    return this.apiClient.get<BuildReportingView>(
+      `/applications/${appId}/build-reporting`,
+    );
+  }
+
+  async repairBuildReporting(
+    appId: string,
+    force = false,
+  ): Promise<BuildReportingRepair> {
+    return this.apiClient.post<BuildReportingRepair>(
+      `/applications/${appId}/build-reporting/repair`,
+      { force },
+    );
   }
 
   async getLatestBuild(appId: string): Promise<AppBuild | null> {
@@ -948,6 +1044,34 @@ export class CliAppService {
   async deployFromBuild(appId: string, buildId: string): Promise<unknown> {
     return this.apiClient.post(
       `/applications/${appId}/builds/${buildId}/deploy`,
+    );
+  }
+
+  // ── Promotion ───────────────────────────────────────────────────────────
+
+  async getPromotionPreview(
+    targetId: string,
+    sourceId: string,
+    revisionNumber?: number,
+  ): Promise<PromotionPreview> {
+    const query = revisionNumber ? `?revisionNumber=${revisionNumber}` : '';
+    return this.apiClient.get<PromotionPreview>(
+      `/applications/${targetId}/promote/${sourceId}${query}`,
+    );
+  }
+
+  async promote(
+    targetId: string,
+    sourceId: string,
+    version: {
+      revisionNumber: number;
+      digest: string;
+      acceptUnknownBuildValues?: boolean;
+    },
+  ): Promise<{ id: string }> {
+    return this.apiClient.post(
+      `/applications/${targetId}/promote/${sourceId}`,
+      version,
     );
   }
 
@@ -998,9 +1122,9 @@ export class CliAppService {
     appId: string,
     versionId: number,
     options?: { force?: boolean },
-  ): Promise<{ deleted: boolean }> {
+  ): Promise<ImageVersionDeleted> {
     const qs = options?.force ? '?force=true' : '';
-    return this.apiClient.delete<{ deleted: boolean }>(
+    return this.apiClient.delete<ImageVersionDeleted>(
       `/image-registry/apps/${appId}/ghcr/${versionId}${qs}`,
     );
   }

@@ -95,6 +95,7 @@ export class GithubAppManifestStateService {
         workflows: 'write',
         secrets: 'write',
         pull_requests: 'write',
+        statuses: 'write',
       },
     };
     // GitHub rejects a manifest with a blank hook url or with event subscriptions

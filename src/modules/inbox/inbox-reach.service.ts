@@ -5,6 +5,7 @@ import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interfa
 import {
   carriesAdminReach,
   ceilingWithholds,
+  hasApplicationLimits,
 } from '../auth/utils/credential-ceiling.util';
 import { IAM_PERMISSION } from '../iam/constants/iam-permissions';
 import {
@@ -35,7 +36,7 @@ export class InboxReachService {
       this.installationWide(user, items),
       this.applicationsOf(user, items),
     ]);
-    const limited = !!(user.applicationIds?.length || user.projectIds?.length);
+    const limited = hasApplicationLimits(user);
     return items.filter(
       (i) =>
         holds(i.needs) &&

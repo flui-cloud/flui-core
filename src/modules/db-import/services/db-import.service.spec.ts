@@ -67,8 +67,15 @@ function build(
     findOne: jest.fn(async () => stored),
     findOneByOrFail: jest.fn(async () => stored),
   };
-  const app = { id: 'app-1', env };
-  const applications = { findById: jest.fn(async () => app) };
+  const app: Record<string, unknown> & { env: typeof env } = {
+    id: 'app-1',
+    name: 'Shop database',
+    env,
+  };
+  const applications = {
+    findById: jest.fn(async () => ({ ...app, stack: undefined })),
+    findWithStack: jest.fn(async () => app),
+  };
   const access = { assertCan: jest.fn(async () => undefined) };
   const exec = {
     envValue: (a: typeof app, n: string) =>
@@ -92,8 +99,75 @@ function build(
     pg as never,
     mariadb as never,
   );
-  return { service, queue, pg, mariadb, current: () => stored! };
+  return { service, app, queue, pg, mariadb, current: () => stored! };
 }
+
+describe('an import into the database of a copy', () => {
+  const ask = { source, password: 'p' };
+  const filling = { cloning: { realData: { generation: 1 } } };
+
+  it('waits until the copy is done, then goes as into any other', async () => {
+    const { service, app, queue, current } = build();
+    app.stack = filling;
+    await expect(service.start(user, 'app-1', ask)).rejects.toMatchObject({
+      status: 409,
+      response: {
+        message: expect.stringContaining(
+          'can be filled from another database once the copy is done',
+        ),
+      },
+    });
+    expect([current(), queue.add.mock.calls]).toEqual([null, []]);
+
+    for (const stack of [{ cloning: { data: null } }, { cloning: null }]) {
+      const ready = build();
+      ready.app.stack = stack;
+      await ready.service.start(user, 'app-1', ask);
+      expect(ready.queue.add).toHaveBeenCalledTimes(1);
+      await ready.service.runCopy('imp-1');
+      expect(ready.current().status).toBe(DbImportStatus.COPYING);
+    }
+  });
+
+  it('is refused in a temporary instance, which takes nothing away from the source', async () => {
+    const { service, app, queue } = build();
+    app.stackInstanceId = 'i1';
+    await expect(service.start(user, 'app-1', ask)).rejects.toMatchObject({
+      status: 409,
+      response: { message: expect.stringContaining('temporary instance') },
+    });
+    expect(queue.add).not.toHaveBeenCalled();
+  });
+
+  it.each([{ stack: filling }, { stackInstanceId: 'i1' }])(
+    'reaches neither side when it was queued already: %j',
+    async (more) => {
+      const { service, app, pg, current } = build({
+        status: DbImportStatus.CHECKING,
+      });
+      Object.assign(app, more);
+      await service.runCopy('imp-1');
+      expect(current()).toMatchObject({
+        status: DbImportStatus.FAILED,
+        detail: expect.stringContaining('filled from another database'),
+        sourcePasswordEncrypted: null,
+      });
+      expect(pg.copy).not.toHaveBeenCalled();
+      expect(pg.cleanUp).not.toHaveBeenCalled();
+    },
+  );
+
+  it('can still be cancelled', async () => {
+    const { service, app, pg, current } = build({
+      status: DbImportStatus.COPYING,
+    });
+    app.stack = filling;
+    await service.abort(user, 'app-1');
+    await service.runAbort('imp-1');
+    expect(pg.cleanUp).toHaveBeenCalled();
+    expect(current().status).toBe(DbImportStatus.ABORTED);
+  });
+});
 
 describe('DbImportService', () => {
   it('tells the two catalog engines apart, and refuses anything else', async () => {

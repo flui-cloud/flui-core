@@ -84,9 +84,46 @@ and point to the page that explains it.
 - **Installing the platform:** about five minutes, depending on the
   machine and its network.
   <!-- docs: concepts/00-what-is-flui.mdx:111; flui-core README.md:68 -->
+- **Creating a cluster on a cloud provider:** usually 3 to 5 minutes, up
+  to about three servers. More servers, or a slow provider, take longer.
+  <!-- measured on 2026-12-29 on recent creations of one to three servers: 2.4 to 4.7 minutes -->
+  <!-- code: flui-core src/modules/infrastructure/clusters/clusters.controller.ts (estimated_duration) -->
 - No other timing is promised on this page. For a specific operation,
   say it runs in the background and can be followed (operation status,
   dashboard progress), rather than quoting a duration.
+
+## Workspaces, Operators and Agents: which is which
+
+- **A Workspace** is a remote environment of your own on one of your
+  servers: a terminal, your files, and the coding agent you choose
+  (Claude Code, Codex, OpenCode, Pi or Vibe). It is similar to GitHub
+  Codespaces, on a server you already have. Sizes: Small (1 CPU,
+  1.25 GB), Medium (2 CPU, 3 GB), Large (4 CPU, 6 GB). When it turns
+  off, its files stay.
+  <!-- docs: tasks/work-in-a-workspace.mdx (Make one, Install a coding agent and sign in) -->
+- **An Operator** runs inside Flui, on the AI model connected to Flui. A
+  crash or an alert starts it; it reads logs, metrics and recent changes,
+  and proposes one fix. It changes nothing until you allow it.
+  <!-- docs: tasks/put-an-operator-on-watch.mdx -->
+- **Agents** are AI tools outside Flui that call it over MCP with a key
+  you issue. The key has a level for each area: None, See, Change or
+  Delete. Some areas offer fewer: Backups stops at Change, Mail at See.
+  An agent never has more permissions than the person who issued its key.
+  Keys can be issued only where people sign in with OIDC.
+  <!-- code: flui-dashboard src/app/features/components/agents/agents.component.ts; flui-core src/modules/auth/constants/api-key-groups.ts, src/modules/auth/controllers/api-keys.controller.ts (501 in local mode) -->
+- Applications, Data stores, Clusters, Workspaces, Operators and Agents
+  each have a short introduction in the dashboard. It fills the page
+  while the section is empty; later, **What is this?** next to the title
+  opens it again.
+  <!-- code: flui-dashboard src/app/features/introductions/intro-stage.ts, intro-help.ts -->
+
+## What Flui's data stores replace
+
+- PostgreSQL and MariaDB do the job of Amazon RDS, Redis and Valkey of
+  ElastiCache, Garage of Amazon S3, FerretDB of DocumentDB, Kafka of
+  Amazon MSK. They run on your own servers, with no price per database.
+  Point-in-time recovery is for PostgreSQL and MariaDB.
+  <!-- code: flui-dashboard src/app/features/introductions/introductions.ts -->
 
 ## Clusters
 
@@ -185,7 +222,7 @@ and point to the page that explains it.
 
 <!--
 Left out on purpose (not verified well enough, or contradictory sources):
-- Exact durations for cluster creation, deploys, migrations: no verified source.
+- Exact durations for deploys and migrations: no verified source.
 - Docs say the precheck "stops on an architecture it does not support"
   (tasks/get-flui-running.mdx:240-241). The CLI precheck checks only memory and
   an existing install (create.ts:261-263); the architecture is refused by the

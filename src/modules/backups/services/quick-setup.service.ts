@@ -14,6 +14,7 @@ import {
   OperationStatus,
   OperationType,
 } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
+import { ProvisionerReadiness } from '../../storage/interfaces/object-storage-provisioner.interface';
 import { ObjectStorageProvisionerFactory } from '../../storage/factories/object-storage-provisioner.factory';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
 import { cloudFamilyOfStorage } from '../../storage/utils/storage-cloud-family';
@@ -76,6 +77,7 @@ export class QuickSetupService {
           needsConnection: !r.ready && needsConnection(r.reason),
           reason: r.reason,
           message: r.message,
+          warning: r.warning,
         };
       }),
     );
@@ -98,6 +100,7 @@ export class QuickSetupService {
           !primaryReady.ready && needsConnection(primaryReady.reason),
         reason: primaryReady.reason,
         message: primaryReady.message,
+        warning: primaryReady.warning,
       },
       eligible,
       recommendedReplicas: [],
@@ -195,7 +198,7 @@ export class QuickSetupService {
     requested?: StorageBackendProvider,
   ): Promise<{
     storage: StorageBackendProvider;
-    readiness: { ready: boolean; reason?: string; message?: string };
+    readiness: ProvisionerReadiness;
   }> {
     const clusterFamily = (clusterProvider ?? '').toLowerCase();
     const eligible = this.eligibleFor(clusterProvider);
@@ -230,7 +233,7 @@ export class QuickSetupService {
 
     let firstUnready: {
       storage: StorageBackendProvider;
-      readiness: { ready: boolean; reason?: string; message?: string };
+      readiness: ProvisionerReadiness;
     } | null = null;
 
     for (const storage of eligible) {
@@ -244,7 +247,7 @@ export class QuickSetupService {
   private async checkReady(
     storage: StorageBackendProvider,
     userId: string,
-  ): Promise<{ ready: boolean; reason?: string; message?: string }> {
+  ): Promise<ProvisionerReadiness> {
     const provisioner = this.provisionerFactory.forProvider(storage);
     if (!provisioner) {
       return { ready: false, reason: 'NO_PROVISIONER_REGISTERED' };

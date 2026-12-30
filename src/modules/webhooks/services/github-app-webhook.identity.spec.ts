@@ -1,7 +1,10 @@
-// The import graph reaches the ESM-only Octokit packages; nothing here builds a
-// real client.
+// The import graph reaches ESM-only packages; nothing here builds a real client.
 jest.mock('@octokit/rest', () => ({ Octokit: class {} }));
 jest.mock('@octokit/auth-app', () => ({ createAppAuth: jest.fn() }));
+jest.mock('@kubernetes/client-node', () => ({}));
+jest.mock('jwks-rsa', () => ({ JwksClient: jest.fn() }));
+jest.mock('jose', () => ({}));
+jest.mock('libsodium-wrappers', () => ({ ready: Promise.resolve() }));
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -26,6 +29,7 @@ const build = () => {
         return {} as never;
       },
     } as never,
+    {} as never,
   );
   return { service, calls };
 };
@@ -76,6 +80,7 @@ describe('installation.created records no invented identity', () => {
  * what an event names: an installation, never a Flui user or an application. A
  * push or a finished run in guest A's repository must start nothing anywhere —
  * builds are reported by the workflow itself, on the per-application token.
+ * A pull request only names a place to look at: see github-app-webhook.previews.spec.ts.
  */
 describe('a signed App event deploys nothing', () => {
   const recordingApp = () => {
@@ -93,6 +98,11 @@ describe('a signed App event deploys nothing', () => {
       service: new GitHubAppWebhookService(
         {} as never,
         githubAppService as never,
+        {
+          heard: async () => {
+            touched.push('previews');
+          },
+        } as never,
       ),
       touched,
     };

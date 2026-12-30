@@ -93,6 +93,9 @@ function build(
     decrypt: (v: string) => v.replace(/^enc:/, ''),
     encrypt: (v: string) => `enc:${v}`,
   };
+  const clusters = {
+    findOne: jest.fn(async (): Promise<object | null> => null),
+  };
   const resolver = new IdentityPoolResolver(
     applications as never,
     endpoints as never,
@@ -101,6 +104,7 @@ function build(
       made.push({ issuer, key });
       return pool;
     },
+    clusters as never,
   );
   const service = new AppIdentityService(
     links as never,
@@ -138,7 +142,18 @@ function build(
     resolver,
     mail as never,
   );
-  return { service, pool, made, applications, deploy, links, access, mail };
+  return {
+    service,
+    pool,
+    made,
+    applications,
+    deploy,
+    links,
+    access,
+    mail,
+    stored,
+    clusters,
+  };
 }
 
 describe('sign-in for the users of a customer’s apps', () => {
@@ -229,6 +244,15 @@ describe('sign-in for the users of a customer’s apps', () => {
     expect(made).toEqual([
       { issuer: 'https://id.example.com', key: 'PRIVATE' },
     ]);
+  });
+
+  it('keeps the people of a permanent install from a key limited to instances', async () => {
+    const { service } = build();
+    const key = { ...(USER as object), temporaryInstancesOnly: true };
+    await expect(service.users(key as never, 'inst-1')).rejects.toMatchObject({
+      response: { code: 'CREDENTIAL_INSTANCE_CEILING' },
+    });
+    await expect(service.users(USER, 'inst-1')).resolves.toBeDefined();
   });
 
   it('exports users only for someone who may change the install', async () => {
@@ -362,4 +386,71 @@ describe('sign-in for the users of a customer’s apps', () => {
     };
     expect(env.map((e) => e.name)).toEqual(['KEEP']);
   });
+});
+
+describe('the sign-in client of an application that is going for good', () => {
+  const LINK = {
+    id: 'l1',
+    applicationId: 'app1',
+    identityInstallId: 'inst-1',
+    projectId: 'p1',
+    clientAppId: 'a1',
+  };
+
+  it('is taken back without touching the application', async () => {
+    const { service, pool, stored, applications, deploy } = build();
+    stored.link = LINK;
+    await service.forget('app1');
+    expect(pool.deleteClient).toHaveBeenCalledWith('p1', 'a1');
+    expect(stored.link).toBeUndefined();
+    expect(applications.update).not.toHaveBeenCalled();
+    expect(deploy.deploy).not.toHaveBeenCalled();
+    await service.forget('app1');
+    expect(pool.deleteClient).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays on record while the identity install refuses', async () => {
+    const { service, pool, stored } = build();
+    stored.link = LINK;
+    pool.deleteClient.mockRejectedValue(new Error('unavailable'));
+    await expect(service.forget('app1')).rejects.toThrow('unavailable');
+    expect(stored.link).toBe(LINK);
+  });
+
+  it('went with an identity install that is gone', async () => {
+    const { service, pool, stored, applications } = build();
+    stored.link = LINK;
+    applications.findByCatalogInstall.mockResolvedValue([]);
+    await service.forget('app1');
+    expect(pool.deleteClient).not.toHaveBeenCalled();
+    expect(stored.link).toBeUndefined();
+  });
+
+  it.each([
+    ['deleted', { status: 'deleted', deletedAt: new Date() }, true],
+    ['lost', { status: 'lost' }, false],
+  ])(
+    'leaves only the link to remove when the cluster of the identity install was %s',
+    async (_how, cluster, nothingLeft) => {
+      const { service, pool, stored, clusters } = build();
+      stored.link = LINK;
+      clusters.findOne.mockResolvedValue(cluster);
+      pool.deleteClient.mockRejectedValue(new Error('fetch failed'));
+      await expect(service.forget('app1')).resolves.toBe(nothingLeft);
+      expect(pool.deleteClient).not.toHaveBeenCalled();
+      expect(stored.link).toBeUndefined();
+    },
+  );
+
+  it.each(['ready', 'stopped', 'deleting', 'deletion_failed'])(
+    'waits for an identity install whose cluster is %s',
+    async (status) => {
+      const { service, pool, stored, clusters } = build();
+      stored.link = LINK;
+      clusters.findOne.mockResolvedValue({ status });
+      pool.deleteClient.mockRejectedValue(new Error('fetch failed'));
+      await expect(service.forget('app1')).rejects.toThrow('fetch failed');
+      expect(stored.link).toBe(LINK);
+    },
+  );
 });

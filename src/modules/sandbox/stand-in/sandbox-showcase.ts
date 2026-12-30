@@ -33,11 +33,17 @@ import {
   exampleRuntime,
   exampleCrashDiagnoses,
   exampleCrashDiagnosis,
+  exampleProblems,
 } from './sandbox-world-app-events';
 import {
   exampleApplicationLogs,
   exampleApplicationLogVolume,
 } from './sandbox-world-logs';
+import {
+  exampleLogEvents,
+  exampleLogOverview,
+  exampleLogs,
+} from './sandbox-world-journal';
 import {
   exampleAcmeResolvers,
   exampleAdvice,
@@ -130,9 +136,13 @@ export const SHOWCASE_STAND_INS: SandboxStandInRule[] = [
   read('/applications/:id/backup-protection', exampleBackupProtection),
   read('/applications/:id/release', exampleRelease),
   read('/variables/applications/:appId', exampleAppVariables),
+  read('/applications/:id/problems', exampleProblems),
   read('/applications/:id/crash-diagnoses', exampleCrashDiagnoses),
   read('/applications/:id/crash-diagnoses/:diagnosisId', exampleCrashDiagnosis),
 
+  read('/logs', exampleLogs),
+  read('/logs/overview', exampleLogOverview),
+  read('/logs/events', exampleLogEvents),
   read(`${OBSERVED_APP}/logs`, exampleApplicationLogs),
   read(`${OBSERVED_APP}/logs/volume`, exampleApplicationLogVolume),
   read(`${OBSERVED_APP}/metrics`, exampleApplicationMetrics),

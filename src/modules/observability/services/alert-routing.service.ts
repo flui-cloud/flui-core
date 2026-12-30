@@ -15,11 +15,18 @@ import { EncryptionService } from '../../shared/encryption/services/encryption.s
 import { AlertDestinationEntity } from '../entities/alert-destination.entity';
 import { AlertEventEntity } from '../entities/alert-event.entity';
 import { InboxBellService } from '../../inbox/inbox-bell.service';
+import type { BellNews } from '../../inbox/sources/bell.note';
+import { NotificationChoicesService } from '../../push/notification-choices.service';
+import { emailAddressPath, topicOf } from '../emails/email-topics';
 import {
   AlertAudienceService,
   permissionsToHear,
 } from './alert-audience.service';
 import { AlertMailService } from './alert-mail.service';
+import {
+  APP_TRAFFIC_ALERTS,
+  APP_TRAFFIC_TOLD_AS,
+} from './app-traffic-watch.core';
 import { alertInWords } from '../utils/alert-words';
 import { alertDashboardLink, alertDashboardPath } from './alert-mail.template';
 import { meetsFloor, signAlertWebhook } from './alert-routing.util';
@@ -150,24 +157,54 @@ export class AlertRoutingService {
       const recipients = ownerUserId
         ? [ownerUserId]
         : await this.hearers(event.alertname);
+      const followers = await this.followers(event, ownerUserId);
       const { headline, more } = alertInWords(event);
       const page = alertDashboardPath(event);
-      await bell.ring(recipients, {
+      const news: BellNews = {
         id: event.id,
         kind,
         title: headline,
-        severity: event.severity,
+        severity: APP_TRAFFIC_TOLD_AS[event.alertname] ?? event.severity,
         summary: kind === 'resolved' ? null : more,
         link: event.applicationId || page === '/' ? undefined : page,
         applicationId: event.applicationId ?? null,
         applicationSlug: event.applicationSlug ?? null,
+        clusterId: event.clusterId ?? null,
+        rings: APP_TRAFFIC_ALERTS.has(event.alertname) ? 'problem' : undefined,
+        foldKey:
+          !event.applicationId && event.clusterId
+            ? `alert:${event.alertname}:${event.clusterId}`
+            : null,
+        about: topicOf(event),
         startsAt: event.startsAt,
         needs: ownerUserId ? null : permissionsToHear(event.alertname),
-      });
+      };
+      await bell.ring(recipients, news, followers);
     } catch (error) {
       this.logger.warn(
         `Bell for ${event.alertname} not rung: ${(error as Error).message}`,
       );
+    }
+  }
+
+  /** Whoever shares the application and asked to hear about it. */
+  private async followers(
+    event: AlertEventEntity,
+    ownerUserId: string | null,
+  ): Promise<string[]> {
+    if (!event.applicationId) return [];
+    try {
+      const choices = this.moduleRef?.get(NotificationChoicesService, {
+        strict: false,
+      });
+      return (
+        (await choices?.followersOf(event.applicationId, ownerUserId)) ?? []
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Who follows ${event.applicationId} is not known: ${(error as Error).message}`,
+      );
+      return [];
     }
   }
 
@@ -189,9 +226,13 @@ export class AlertRoutingService {
     kind: AlertDeliveryKind,
     event: AlertEventEntity,
   ): Promise<AlertDeliveryOutcome> {
-    const result = await this.mail.sendTo(kind, event, [
-      destination.target ?? '',
-    ]);
+    const result = await this.mail.sendTo(
+      kind,
+      event,
+      [destination.target ?? ''],
+      'destination',
+      emailAddressPath(destination.id),
+    );
     return result.sent
       ? { ok: true, status: 'sent', error: null }
       : { ok: false, status: 'failed', error: result.error ?? 'not sent' };

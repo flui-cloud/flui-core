@@ -12,6 +12,7 @@ import { ApiOperation, ApiResponse } from '@nestjs/swagger';
 import { IamService } from '../services/iam.service';
 import { AccessPolicyService } from '../services/access-policy.service';
 import { AccessDeltaService } from '../services/access-delta.service';
+import { OpenToLimitedKey } from '../decorators/open-to-limited-key.decorator';
 import { RequirePermission } from '../decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../constants/iam-permissions';
 import { CreateGrantDto } from '../dto/create-grant.dto';
@@ -136,6 +137,7 @@ export class IamController {
    * halves of a change as two losses.
    */
   @Post('access-preview')
+  @OpenToLimitedKey()
   @RequirePermission(IAM_PERMISSION.IAM_READ_ACCESS)
   @ApiOperation({
     summary: 'What a hypothetical access change would take away',

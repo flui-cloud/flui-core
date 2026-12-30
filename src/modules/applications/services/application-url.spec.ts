@@ -83,6 +83,35 @@ describe('ApplicationService.toResponseDtosWithUrls', () => {
     expect(dto.url).toBe('https://jupyter-xy.nip.io/lab');
   });
 
+  it.each([
+    ['@elsewhere.example/'],
+    ['.elsewhere.example/'],
+    [':8443/'],
+    ['//elsewhere.example/'],
+    [7],
+  ])(
+    'keeps the link on the application whatever is stored (%p)',
+    async (path) => {
+      const metadata = { entrypointPath: path } as never;
+      const { service } = makeService(
+        new Map([['a2', serving('jupyter-xy.nip.io')]]),
+        'acme.com',
+      );
+      const [open, internal] = await service.toResponseDtosWithUrls([
+        app({ id: 'a2', metadata }),
+        app({
+          id: 'i1',
+          slug: 'web',
+          clusterId: 'c1',
+          exposure: ApplicationExposure.INTERNAL,
+          metadata,
+        }),
+      ]);
+      expect(open.url).toBe('https://jupyter-xy.nip.io/');
+      expect(internal.internalUrl).toBe('https://web.internal.acme.com/');
+    },
+  );
+
   it('never invents a URL when the endpoint is not provisioned yet', async () => {
     const { service } = makeService(new Map());
     const [dto] = await service.toResponseDtosWithUrls([app({ id: 'a3' })]);

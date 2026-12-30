@@ -15,6 +15,7 @@ function repositoryWith(observed: unknown[], orphaned: unknown[]) {
   };
   return {
     repo: new ApplicationsRepository(typeorm as never),
+    builder,
     clauses,
   };
 }
@@ -41,5 +42,16 @@ describe('the apps the periodic check looks at', () => {
     expect(sql).toContain('NOT EXISTS');
     expect(sql).toContain('make_interval');
     expect(sql).toContain('app.clusterId = :clusterId');
+  });
+
+  it('counts a rollback left half-way as well', async () => {
+    const { repo, builder } = repositoryWith([], []);
+    await repo.findOrphanedUpdates('c-1');
+    expect(builder.where.mock.calls[0]).toEqual([
+      'app.status IN (:...moving)',
+      {
+        moving: [ApplicationStatus.UPDATING, ApplicationStatus.ROLLING_BACK],
+      },
+    ]);
   });
 });

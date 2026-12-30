@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { nodeBaselineScript } from './node-maintenance.scripts';
 import { clusterIsolation, nodeMaintenanceRows } from './node-status.core';
 import {
@@ -60,6 +61,13 @@ describe('keeping the pods of a server apart over IPv6', () => {
     expect(serverIsolationEnv(undefined)).toEqual({
       FLUI_SERVER_ISOLATION: '',
     });
+  });
+
+  /** What this writes is a file of flui-cloud/bootstrap-scripts, copied there by hand. */
+  it('has not changed without the file of new servers', () => {
+    expect(
+      createHash('sha256').update(serverIsolationModule()).digest('hex'),
+    ).toBe('3a4bb0a80b4c41975ae319de53b0130f05cce70d5b181b2f637819aad68a1af5');
   });
 
   it('reads a choice, or none', () => {

@@ -7,7 +7,7 @@ import {
 import { reachesActionCycle } from './action-cycle-reach';
 
 /**
- * Every action shape the API has put inside the cycle, read off the routes.
+ * Every action shape the cycle stops whatever its body, read off the routes.
  *
  * Collected from the decorations at boot rather than written down anywhere: the
  * one thing this answer must never do is drift from what the guard actually
@@ -40,7 +40,8 @@ export class ActionCycleRoutes implements OnModuleInit {
         const decl = Reflect.getMetadata(ACTION_CYCLE_KEY, handler) as
           | ActionCycleDecl
           | undefined;
-        if (decl?.action) shapes.add(decl.action);
+        // One that stops only for some bodies would run the others unasked.
+        if (decl?.action && !decl.everyTime?.only) shapes.add(decl.action);
       }
     }
     this.shapes = shapes;

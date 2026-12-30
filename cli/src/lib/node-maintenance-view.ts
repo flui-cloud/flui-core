@@ -48,11 +48,11 @@ export function clusterIsolationLine(view: NodeMaintenanceView): string | null {
       );
     case 'off':
       return chalk.yellow(
-        'applications on the same server can reach each other over IPv6, by choice; this includes guest areas',
+        'applications on the same server can reach each other over IPv6, by choice; this includes guest areas and temporary instances',
       );
     default:
       return chalk.yellow(
-        'applications on the same server can reach each other over IPv6, guest areas included; to stop it: flui env maintenance isolation on',
+        'applications on the same server can reach each other over IPv6, guest areas and temporary instances included; to stop it: flui env maintenance isolation on',
       );
   }
 }

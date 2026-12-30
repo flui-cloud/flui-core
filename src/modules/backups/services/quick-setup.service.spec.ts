@@ -90,6 +90,20 @@ describe('QuickSetupService — choosing where backups go', () => {
     expect(options.primary.provider).toBe(SCW);
   });
 
+  it('passes on what the owner should know about a destination that is ready', async () => {
+    const { service } = build(CloudProvider.HETZNER, {
+      [SCW]: { ready: true, warning: 'account key' },
+      [OVH]: READY,
+    });
+
+    const options = await service.getSetupOptions('u1', 'c1');
+
+    expect(options.primary.warning).toBe('account key');
+    expect(options.eligible.find((e) => e.provider === SCW)?.warning).toBe(
+      'account key',
+    );
+  });
+
   it('falls through to OVH when Scaleway is not connected', async () => {
     const { service } = build(CloudProvider.HETZNER, {
       [SCW]: notConnected('SCALEWAY'),

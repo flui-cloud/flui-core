@@ -1,6 +1,7 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { WEB_SESSION } from '../auth/web-session/web-session.middleware';
 import { PushController } from './push.controller';
+import { NotificationChoicesService } from './notification-choices.service';
 import { PushService } from './push.service';
 
 jest.mock('@kubernetes/client-node', () => ({}));
@@ -28,7 +29,15 @@ describe('PushController', () => {
     turnOff: jest.fn().mockResolvedValue(true),
     test: jest.fn().mockResolvedValue(['sent']),
   };
-  const controller = new PushController(push as unknown as PushService);
+  const choices = {
+    list: jest.fn().mockResolvedValue([]),
+    choose: jest.fn().mockResolvedValue(undefined),
+    forget: jest.fn().mockResolvedValue(undefined),
+  };
+  const controller = new PushController(
+    push as unknown as PushService,
+    choices as unknown as NotificationChoicesService,
+  );
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -37,7 +46,7 @@ describe('PushController', () => {
     expect(push.turnOn).toHaveBeenCalledWith(
       { userId: 'u1', sessionId: 's1' },
       target,
-      true,
+      target,
     );
     expect(await controller.state(person)).toEqual({
       available: true,
@@ -45,7 +54,20 @@ describe('PushController', () => {
       browser: 's1',
       on: true,
       everything: true,
+      names: true,
     });
+  });
+
+  it('takes the choice of a person from a key too, always as their own', async () => {
+    await controller.choose(apiKey, 'project', 'p1', { level: 'nothing' });
+    expect(choices.choose).toHaveBeenCalledWith(
+      apiKey.user,
+      'project',
+      'p1',
+      'nothing',
+    );
+    await controller.forget(apiKey, 'project', 'p1');
+    expect(choices.forget).toHaveBeenCalledWith('u1', 'project', 'p1');
   });
 
   it('has nothing to register without a signed-in browser', async () => {
@@ -77,8 +99,16 @@ describe('PushController', () => {
     ['turn off', () => controller.turnOff(agent)],
     ['turn off elsewhere', () => controller.turnOffOther(agent, 's1')],
     ['test', () => controller.test(agent)],
+    ['read the choices', async () => controller.chosen(agent)],
+    ['read one', () => controller.chosenAbout(agent, 'project', 'p1')],
+    [
+      'choose',
+      () => controller.choose(agent, 'application', 'a1', { level: 'nothing' }),
+    ],
+    ['forget a choice', () => controller.forget(agent, 'application', 'a1')],
   ])('does not let an agent %s', async (_name, call) => {
     await expect(call()).rejects.toBeInstanceOf(ForbiddenException);
     expect(push.turnOff).not.toHaveBeenCalled();
+    expect(choices.choose).not.toHaveBeenCalled();
   });
 });

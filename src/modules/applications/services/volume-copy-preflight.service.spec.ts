@@ -37,7 +37,9 @@ describe('VolumeCopyPreflightService', () => {
       acquire: jest.fn(async () => [
         { kind: 'StatefulSet', name: 'pg', namespace: 'ns', replicas: 1 },
       ]),
-      release: jest.fn(async () => {}),
+      release: jest.fn(async () => 'stayed'),
+      assertNotPaused: jest.fn(async () => {}),
+      waitUntilNotPaused: jest.fn(async () => {}),
     };
     return {
       service: new VolumeCopyPreflightService(
@@ -61,6 +63,30 @@ describe('VolumeCopyPreflightService', () => {
       paused: [],
     });
     expect(volumeExport.probeDataDirectory).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['before it looks for who writes', 0],
+    ['after it found nobody', 1],
+  ])(
+    'refuses while another copy has the application stopped: %s',
+    async (_when, passes) => {
+      const { service, pauseLease, volumeExport } = make({ writers: [] });
+      for (let i = 0; i < passes; i++) {
+        pauseLease.assertNotPaused.mockResolvedValueOnce(undefined);
+      }
+      pauseLease.assertNotPaused.mockRejectedValueOnce(new Error('stopped'));
+      await expect(service.check(input)).rejects.toThrow('stopped');
+      expect(volumeExport.probeDataDirectory).not.toHaveBeenCalled();
+    },
+  );
+
+  it('waits for the application after another volume of it was copied at rest', async () => {
+    const { service, pauseLease } = make({ writers: ['pg-0'] });
+    pauseLease.assertNotPaused.mockRejectedValue(new Error('stopped'));
+    await service.check({ ...input, pause: true, afterPause: true });
+    expect(pauseLease.waitUntilNotPaused).toHaveBeenCalledTimes(1);
+    expect(pauseLease.acquire).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a live copy of a database, naming the way forward', async () => {

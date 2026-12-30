@@ -17,6 +17,11 @@ import { CatalogAppDefinitionRepository } from '../repositories/catalog-app-defi
 import { CatalogInstallStatus } from '../enums/catalog-install-status.enum';
 import { CatalogInstallerService } from './catalog-installer.service';
 import { POOLER_OPTION } from '../utils/catalog-options.util';
+import {
+  InstancePlace,
+  partOf,
+} from '../../stacks/core/stack-instance-names.core';
+import { assertSameSpace } from '../../stacks/stack-errors';
 
 export interface ResolveAllResult {
   resolved: ResolvedDependency[];
@@ -101,6 +106,10 @@ export class CatalogDependencyResolverService {
       projectId?: string | null;
       /** The dependent's own placement decision, which a dedicated block inherits. */
       allowMasterPlacement?: boolean;
+      /** Told of each dedicated install as soon as it exists, before the wait for it. */
+      onInstalled?: (installId: string) => Promise<void>;
+      /** Where the dependent is, when that is a temporary instance. */
+      place?: InstancePlace;
     },
   ): Promise<ResolveAllResult> {
     const result: ResolveAllResult = {
@@ -126,7 +135,7 @@ export class CatalogDependencyResolverService {
 
       const { bbApp, bbSpec } =
         choice.mode === DependencyMode.REUSE_EXISTING
-          ? await this.resolveReuseExisting(dep, choice, clusterId)
+          ? await this.resolveReuseExisting(dep, choice, clusterId, opts?.place)
           : await this.resolveDedicated(
               dep,
               clusterId,
@@ -136,6 +145,8 @@ export class CatalogDependencyResolverService {
                 userEmail,
                 projectId: opts?.projectId,
                 allowMasterPlacement: opts?.allowMasterPlacement ?? false,
+                onInstalled: opts?.onInstalled,
+                place: opts?.place && partOf(opts.place, dep.as),
                 waitTimeoutMs,
                 pollIntervalMs,
               },
@@ -183,6 +194,8 @@ export class CatalogDependencyResolverService {
       userEmail?: string;
       projectId?: string | null;
       allowMasterPlacement: boolean;
+      onInstalled?: (installId: string) => Promise<void>;
+      place?: InstancePlace;
       waitTimeoutMs: number;
       pollIntervalMs: number;
     },
@@ -194,11 +207,12 @@ export class CatalogDependencyResolverService {
       clusterId,
       opts.userId,
       opts.userEmail,
-      opts.projectId,
+      opts.place ?? opts.projectId,
       { [POOLER_OPTION]: false },
       opts.allowMasterPlacement,
     );
     dedicatedInstallIds.push(install.id);
+    await opts.onInstalled?.(install.id);
     const running = await this.waitForRunning(
       install.id,
       opts.waitTimeoutMs,
@@ -233,6 +247,7 @@ export class CatalogDependencyResolverService {
     dep: CatalogDependency,
     choice: DependencyChoice,
     clusterId: string,
+    place?: InstancePlace,
   ): Promise<{ bbApp: ApplicationEntity; bbSpec: CatalogSpecBuildingBlock }> {
     if (!choice.existingApplicationId) {
       throw new BadRequestException(
@@ -252,6 +267,7 @@ export class CatalogDependencyResolverService {
         `Cross-cluster dependency not supported: consumer on ${clusterId}, dep app on ${bbApp.clusterId}`,
       );
     }
+    assertSameSpace(bbApp, place);
     if (
       bbApp.status !== ApplicationStatus.RUNNING &&
       bbApp.status !== ApplicationStatus.DEGRADED

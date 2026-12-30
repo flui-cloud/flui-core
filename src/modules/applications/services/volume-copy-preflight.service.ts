@@ -14,6 +14,7 @@ import { hookForEngine } from './volume-copy-hooks';
 const DB_ENGINE_LABEL = 'flui.cloud/db-engine';
 import {
   PausedWorkload,
+  PauseOutcome,
   VolumePauseLeaseService,
 } from './volume-pause-lease.service';
 
@@ -25,6 +26,8 @@ export interface VolumeCopyPreflightInput {
   allowInconsistent?: boolean;
   /** Stop the writers first, and copy the volume at rest. */
   pause?: boolean;
+  /** Another volume of the application was just copied like that, and it may not run again yet. */
+  afterPause?: boolean;
 }
 
 export interface VolumeCopyPreflight {
@@ -62,7 +65,24 @@ export const VOLUME_COPY_REFUSED = 'VOLUME_COPY_REFUSED';
 export function describeCopyRisk(
   preflight: VolumeCopyPreflight,
   writesObservedDuringCopy?: boolean,
+  /** What became of the application that was stopped for it. */
+  outcome: PauseOutcome = 'stayed',
 ): string | undefined {
+  if (outcome === 'unknown') {
+    return (
+      'The cluster did not answer when this copy was over, so Flui does not ' +
+      'know whether the application stayed stopped until then, nor whether it ' +
+      'runs again. Flui goes on trying to start it: check that it answers, and ' +
+      'take the copy again if it has to be one of an application at rest.'
+    );
+  }
+  if (outcome === 'restarted') {
+    return (
+      'The application was started again before this copy was over, so it may ' +
+      'have written while it was copied. Take the copy again if it has to be ' +
+      'one of an application at rest.'
+    );
+  }
   if (writesObservedDuringCopy) {
     return (
       'The copy tool reported files changing while it read them, so this copy ' +
@@ -79,6 +99,15 @@ export function describeCopyRisk(
   }
   return undefined;
 }
+
+/** What the ledger says of a copy once it is over: at rest only when the application was stopped to its end. */
+export const asItWasTaken = (
+  facts: VolumeCopyPreflight,
+  outcome: PauseOutcome,
+): VolumeCopyPreflight =>
+  outcome === 'stayed'
+    ? facts
+    : { ...facts, quiesce: outcome === 'unknown' ? 'unknown' : 'none' };
 
 /**
  * The one place that decides whether a volume may be copied as it is.
@@ -142,16 +171,17 @@ export class VolumeCopyPreflightService {
   ) {}
 
   async check(input: VolumeCopyPreflightInput): Promise<VolumeCopyPlan> {
-    const writers = await this.k8s.findPodsMountingPvc(
-      input.kubeconfig,
-      input.namespace,
-      input.pvcName,
-    );
+    const at = [input.kubeconfig, input.namespace, input.pvcName] as const;
+    if (input.afterPause) await this.pauseLease.waitUntilNotPaused(...at);
+    else await this.pauseLease.assertNotPaused(...at);
+    const writers = await this.k8s.findPodsMountingPvc(...at);
     const writersAtStart = writers.length;
 
     // No writer, no tear, no reason to spend a pod finding out what is on the
     // disk. This is the common case — an uploads volume, or a stopped app.
     if (writersAtStart === 0) {
+      // Another copy may have stopped it between the two questions.
+      await this.pauseLease.assertNotPaused(...at);
       // `--pause` on a volume nobody holds stopped nothing, and saying
       // `writers-stopped` would claim an action that never happened.
       return { facts: { quiesce: 'none', writersAtStart }, paused: [] };

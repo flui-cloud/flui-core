@@ -25,6 +25,7 @@ import {
   AppLogsResponseDto,
   AppLogVolumeResponseDto,
 } from '../dto/app-logs-response.dto';
+import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { ApplicationService } from '../../applications/services/application.service';
 import { AppAccessGuard } from '../../applications/guards/app-access.guard';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
@@ -33,6 +34,9 @@ import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { SECTION } from '../../iam/constants/iam-sections';
 import { OpenOnShowcase } from '../../iam/decorators/open-on-showcase.decorator';
 import { DataDoor } from '../../iam/decorators/data-door.decorator';
+
+/** How far back a search without a start goes. */
+const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000);
 
 /**
  * Application Logs Controller
@@ -53,6 +57,7 @@ export class ApplicationLogsController {
   constructor(
     private readonly lokiQuery: LokiQueryService,
     private readonly applicationService: ApplicationService,
+    private readonly access: ApplicationAccessService,
   ) {}
 
   /**
@@ -247,6 +252,18 @@ export class ApplicationLogsController {
     @Query() query: ApplicationLogsQueryDto,
   ): Promise<AppLogsResponseDto> {
     const app = await this.applicationService.findById(appId);
+    const from = await this.access.linesFrom(appId);
+    if (from && query.end && new Date(query.end) <= from) {
+      return {
+        cluster_id: app.clusterId,
+        count: 0,
+        logs: [],
+        queried_at: new Date().toISOString(),
+      };
+    }
+    const asked = query.start ? new Date(query.start) : daysAgo(1);
+    // eslint-disable-next-line sonarjs/no-inverted-boolean-check -- also true of what is not a number
+    const start = from && !(asked > from) ? from.toISOString() : query.start;
     return this.lokiQuery.getAppLogs(app.clusterId, {
       namespace: app.k8sNamespace,
       container: app.slug,
@@ -255,7 +272,7 @@ export class ApplicationLogsController {
       level: query.level,
       search: query.search,
       tail: query.tail,
-      start: query.start,
+      start,
       end: query.end,
     });
   }

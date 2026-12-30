@@ -47,6 +47,22 @@ describe('the eviction rank of an application', () => {
     ).toBe(APP_DATA_PRIORITY_CLASS);
   });
 
+  it('leaves the database of a temporary instance at the default rank, below those that stay', () => {
+    for (const kind of ['Deployment', 'StatefulSet']) {
+      expect(
+        priorityOf(
+          {
+            ...app,
+            volumes: [volume],
+            workloadKind: kind,
+            stackInstanceId: 'i1',
+          },
+          kind,
+        ),
+      ).toBeUndefined();
+    }
+  });
+
   it('leaves a component without volumes at the default rank', () => {
     expect(priorityOf(app, 'Deployment')).toBeUndefined();
   });

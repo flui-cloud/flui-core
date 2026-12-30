@@ -4,6 +4,18 @@ export const IN_CLUSTER_API_URL =
 export const IN_CLUSTER_RELAY_URL =
   'http://flui-authz.flui-system.svc.cluster.local';
 
+/**
+ * Traefik drops each of these from the request and sets it again only when the
+ * check answers with it, so the credential that opened the route never reaches
+ * the application behind it.
+ */
+export const FORWARD_AUTH_RESPONSE_HEADERS = [
+  'X-Auth-User',
+  'X-Auth-Email',
+  'X-Auth-App',
+  'Authorization',
+];
+
 export interface ForwardAuthPlacement {
   apiRunsOnThisCluster: boolean;
   relayRunsOnThisCluster: boolean;

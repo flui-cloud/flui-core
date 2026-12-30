@@ -16,6 +16,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { LocalJwtStrategy } from './strategies/local-jwt.strategy';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
+import { LentKeyGuard } from './guards/lent-key.guard';
 import { AdminGuard } from './guards/admin.guard';
 import { WsAuthModule } from './ws-auth.module';
 import { WebSessionController } from './controllers/web-session.controller';
@@ -127,6 +128,7 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
     ApiKeyStrategy,
     ApiKeyService,
     JwtAuthGuard,
+    LentKeyGuard,
     AdminGuard,
     LocalAuthService,
     OidcProfileSyncService,

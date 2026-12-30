@@ -13,7 +13,7 @@ import { CrashDiagnosesRepository } from './repositories/crash-diagnoses.reposit
 import { CrashPatternMatcherService } from './services/crash-pattern-matcher.service';
 import { DiagnosticEngineService } from './services/diagnostic-engine.service';
 import { DeploymentGuardService } from './services/deployment-guard.service';
-import { CrashRecoveryService } from './services/crash-recovery.service';
+import { DiagnosisSweepService } from './services/diagnosis-sweep.service';
 import { EndpointDiagnosisService } from './services/endpoint-diagnosis.service';
 import { PodDebugService } from './services/pod-debug.service';
 import { PodDebugController } from './controllers/pod-debug.controller';
@@ -52,17 +52,12 @@ import { DeferredProposalRunnerService } from './services/deferred-proposal-runn
     CrashPatternMatcherService,
     DiagnosticEngineService,
     DeploymentGuardService,
-    CrashRecoveryService,
+    DiagnosisSweepService,
     EndpointDiagnosisService,
     PodDebugService,
     ResourceProposalService,
     DeferredProposalRunnerService,
   ],
-  exports: [
-    DeploymentGuardService,
-    CrashRecoveryService,
-    EndpointDiagnosisService,
-    PodDebugService,
-  ],
+  exports: [DeploymentGuardService, EndpointDiagnosisService, PodDebugService],
 })
 export class ScalingModule {}

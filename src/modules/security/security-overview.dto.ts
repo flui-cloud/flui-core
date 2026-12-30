@@ -207,6 +207,39 @@ export class RuntimeBlockDto {
   reason: string;
 }
 
+export class BoundaryFindingDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ description: 'Application id' })
+  id: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({ example: 'web' })
+  slug: string;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiProperty({
+    type: [String],
+    description: 'What to look at. Names only, never a value.',
+  })
+  problems: string[];
+}
+
+export class BoundaryReviewDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    type: [BoundaryFindingDto],
+    description: 'Applications that read a secret that is not theirs.',
+  })
+  foreignSecrets: BoundaryFindingDto[];
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    type: [BoundaryFindingDto],
+    description: 'Applications with a label only Flui should write.',
+  })
+  reservedLabels: BoundaryFindingDto[];
+}
+
 export class SecurityOverviewDto {
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({

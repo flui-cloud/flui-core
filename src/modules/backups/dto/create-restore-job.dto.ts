@@ -1,11 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  IsBoolean,
   IsEnum,
   IsISO8601,
   IsOptional,
   IsUUID,
   ValidateNested,
 } from 'class-validator';
+import { FROM_TEMPORARY_INSTANCE } from '../utils/last-backup.util';
 import { Type } from 'class-transformer';
 import { RestoreTargetSelectorDto } from './selector.dto';
 import {
@@ -13,6 +15,7 @@ import {
   RestoreStrategy,
   RestorePlacement,
 } from '../enums/restore-job.enum';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
 export class CreateRestoreJobDto {
   @ApiProperty()
@@ -63,6 +66,12 @@ export class CreateRestoreJobDto {
   @IsOptional()
   @IsISO8601()
   recoveryTargetTime?: string;
+
+  @ApiPropertyOptional({ default: false, description: FROM_TEMPORARY_INSTANCE })
+  @Sensitivity(Sensitivity.PUBLIC)
+  @IsOptional()
+  @IsBoolean()
+  fromTemporaryInstance?: boolean;
 }
 
 export class RestorePreviewDto {

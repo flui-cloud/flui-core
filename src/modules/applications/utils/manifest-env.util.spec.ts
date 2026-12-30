@@ -1,5 +1,6 @@
 import {
   applyEnvironmentProfile,
+  applyPreviewProfile,
   normalizeManifestEnv,
   readServiceRef,
   serviceRefValue,
@@ -360,6 +361,61 @@ describe('applyEnvironmentProfile', () => {
       strategy: 'dockerfile',
       context: 'x',
     });
+  });
+});
+
+describe('applyPreviewProfile', () => {
+  const manifest = (preview?: object) =>
+    ({
+      deploy: {
+        port: 80,
+        env: { NODE_ENV: 'production', PUBLIC_ID: 'base' },
+        domain: 'shop.example.com',
+        resources: { requests: { cpu: '100m' } },
+      },
+      environments: {
+        production: { branch: 'main', env: { PUBLIC_ID: 'prd' } },
+        ...(preview ? { preview } : {}),
+      },
+    }) as any;
+
+  it('overlays the profile that names no branch, and gives no domain at all', () => {
+    const out = applyPreviewProfile(
+      manifest({
+        env: { PUBLIC_ID: 'pr' },
+        deploy: {
+          domain: 'preview.example.com',
+          resources: { requests: { cpu: '50m' } },
+        },
+      }),
+    );
+    expect(normalizeManifestEnv(out.deploy.env)).toEqual([
+      { name: 'NODE_ENV', value: 'production' },
+      { name: 'PUBLIC_ID', value: 'pr' },
+    ]);
+    expect(out.deploy.resources).toEqual({ requests: { cpu: '50m' } });
+    expect(JSON.stringify(out)).not.toContain('example.com');
+    expect(out).not.toHaveProperty('environments');
+  });
+
+  it('leaves one bound to a branch to the pushes on that branch', () => {
+    const m = manifest({ branch: 'preview', env: { PUBLIC_ID: 'branch' } });
+    const out = applyPreviewProfile(m);
+    expect(normalizeManifestEnv(out.deploy.env)).toContainEqual({
+      name: 'PUBLIC_ID',
+      value: 'base',
+    });
+    expect(out.deploy).not.toHaveProperty('domain');
+    expect(
+      normalizeManifestEnv(applyEnvironmentProfile(m, 'preview').deploy.env),
+    ).toContainEqual({ name: 'PUBLIC_ID', value: 'branch' });
+  });
+
+  it('is never applied by a push, and takes only the domain away when there is none', () => {
+    const m = manifest({ env: { PUBLIC_ID: 'pr' } });
+    expect(applyEnvironmentProfile(m, 'preview')).toBe(m);
+    const { domain: _, ...deploy } = manifest().deploy;
+    expect(applyPreviewProfile(manifest())).toEqual({ deploy });
   });
 });
 

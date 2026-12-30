@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
 import { BackupArtifactLocationEntity } from '../entities/backup-artifact-location.entity';
+import { NO_LAST_BACKUP_SQL } from '../utils/last-backup.util';
 
 /** Artifacts whose objects were deleted once an encrypted copy replaced them. */
 const NOT_RETIRED = `a.metadata->>'plaintextRetiredAt' IS NULL`;
@@ -96,6 +97,7 @@ export class BackupArtifactRepository {
       .where('a.engineClass = :engine', { engine: 'database' })
       .andWhere(`a."manifestSummary"->>'applicationId' = :appId`, { appId })
       .andWhere(NOT_RETIRED)
+      .andWhere(NO_LAST_BACKUP_SQL)
       .orderBy('a.createdAt', 'DESC')
       .limit(1)
       .getOne();
@@ -152,6 +154,7 @@ export class BackupArtifactRepository {
         )
         .andWhere('a.createdAt <= :at', { at })
         .andWhere(NOT_RETIRED)
+        .andWhere(NO_LAST_BACKUP_SQL)
         .orderBy('a.createdAt', 'DESC')
         .limit(1)
         .getOne()

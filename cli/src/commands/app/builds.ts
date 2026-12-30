@@ -71,13 +71,30 @@ export default class AppBuilds extends Command {
         console.log(
           `  ${status} ${provider} ${branch} ${commit} ${started} ${chalk.dim(url)}`,
         );
+        if (b.errorMessage) console.log(chalk.dim(`    ${b.errorMessage}`));
       }
       console.log('');
+      await this.warnWhenBuildsCannotReport(service, app.id, args.name);
     } catch (error: any) {
       spinner.fail('Failed to fetch builds');
       console.log(chalk.red(`\n  Error: ${error.message}\n`));
       this.exit(1);
     }
+  }
+
+  /** A courtesy beside the list: an installation too old to know says nothing. */
+  private async warnWhenBuildsCannotReport(
+    service: CliAppService,
+    appId: string,
+    name: string,
+  ): Promise<void> {
+    const view = await service.getBuildReporting(appId).catch(() => null);
+    if (!view?.needsRepair && !view?.connectionProblem) return;
+    console.log(
+      chalk.yellow(
+        `  Builds of this repository may not be able to report back. See: flui app build-reporting ${name}\n`,
+      ),
+    );
   }
 }
 

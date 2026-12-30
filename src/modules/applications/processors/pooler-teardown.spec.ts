@@ -43,7 +43,14 @@ function cluster() {
       deleted.push(`${kind}/${name}`);
     }),
   };
-  return { kubernetes, deleted };
+  return {
+    kubernetes: {
+      ...kubernetes,
+      listResourcesOrThrow: jest.fn(async () => []),
+      getResource: jest.fn(async () => null),
+    },
+    deleted,
+  };
 }
 
 const poolerObjects = [
@@ -66,9 +73,12 @@ describe('the pooler goes with its database', () => {
         emitOperationCompleted: () => {},
       },
       updateOperation: jest.fn(),
+      operationRepository: { update: jest.fn() },
+      volumeClaims: { listForApplication: jest.fn(async () => []) },
       sweepOrphanResources: jest.fn(),
       applicationsRepository: {
-        findById: jest.fn(async () => app),
+        findById: jest.fn(async () => ({ ...app, status: 'deleting' })),
+        isBeingDeleted: jest.fn(async () => true),
         softDelete: jest.fn(),
       },
       clusterRepository: {

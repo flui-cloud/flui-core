@@ -47,7 +47,11 @@ describe('RunDbBackupProcessor engine dispatch', () => {
     };
   }
 
-  function make(policyEngine: string | undefined, chosen: any) {
+  function make(
+    policyEngine: string | undefined,
+    chosen: any,
+    origins?: { read: () => Promise<unknown> },
+  ) {
     const saved: any[] = [];
     const locations: any[] = [];
     const artifactRepo = {
@@ -86,6 +90,9 @@ describe('RunDbBackupProcessor engine dispatch', () => {
       { findById: jest.fn(async () => ({ id: 'dest-1' })) } as any,
       artifactRepo as any,
       registry as any,
+      undefined,
+      undefined,
+      origins as any,
     );
     return { processor, registry, saved, locations };
   }
@@ -101,6 +108,33 @@ describe('RunDbBackupProcessor engine dispatch', () => {
     expect(registry.forEngine).toHaveBeenCalledWith('mariadb');
     expect(mariadb.enable).toHaveBeenCalled();
     expect(mariadb.baseBackup).toHaveBeenCalled();
+  });
+
+  it.each([
+    'postgres',
+    'postgres-ha',
+    'postgres-dump',
+    'mariadb',
+    'mariadb-dump',
+  ])('writes on a backup of %s where its data was', async (name) => {
+    const origin = { image: 'db@sha256:0', volumeBytes: 5 };
+    const read = jest.fn(async () => origin);
+    const { processor, saved } = make(name, engine(name), { read });
+    await processor.handle({
+      data: { backupJobId: 'job-1', operationId: 'op-1' },
+    } as any);
+    expect(read).toHaveBeenCalledWith('app-1');
+    expect(saved[0].manifestSummary.origin).toEqual(origin);
+  });
+
+  it('leaves it out when it could not be read', async () => {
+    const { processor, saved } = make('mariadb', engine('mariadb'), {
+      read: async () => undefined,
+    });
+    await processor.handle({
+      data: { backupJobId: 'job-1', operationId: 'op-1' },
+    } as any);
+    expect(saved[0].manifestSummary).not.toHaveProperty('origin');
   });
 
   it('takes a full when the engine has no opinion about backup types', async () => {

@@ -12,7 +12,7 @@ import {
   shownTrigger,
 } from './operators.core';
 
-type Told = Pick<InboxNote, 'state' | 'tone' | 'body'>;
+type Told = Pick<InboxNote, 'state' | 'tone' | 'body' | 'rings'>;
 
 /** The skips a person has to know about: nobody is looking any more. */
 const STOPPED: Partial<Record<RunReason, string>> = {
@@ -44,6 +44,7 @@ export class OperatorNewsService {
     await this.put(run, `stopped:${run.reason}`, day, {
       state: INBOX_STATE.ATTENTION,
       tone: 'warning',
+      rings: 'problem',
       body,
     });
   }
@@ -88,6 +89,7 @@ function toldBy(run: OperatorRunEntity): Told | null {
       ? {
           state: INBOX_STATE.ATTENTION,
           tone: 'warning',
+          rings: 'problem',
           body: run.conclusion.advice ?? run.conclusion.cause,
         }
       : {

@@ -96,8 +96,26 @@ export class ResourceAvailabilityResponseDto {
     type: WhatIfAnswerDto,
     nullable: true,
     description:
-      'Where it would run when the free total is not enough: on a node already there, on a machine a scaling group would buy or only propose, or nowhere yet — with the reason machine by machine. Null when it fits or when scaling could not be asked.',
+      'Where it would run when the free total is not enough: on a node already there, on a machine a scaling group would buy or only propose, or nowhere yet — with the reason machine by machine. Null when it fits or when scaling could not be asked, and when what is missing is only held for temporary instances (see `heldForInstances`).',
   })
   @Sensitivity(Sensitivity.PUBLIC)
   placement: WhatIfAnswerDto | null;
+
+  @ApiProperty({
+    type: ResourceAmountStringDto,
+    nullable: true,
+    description:
+      'What `available` leaves out because it is held for temporary instances being prepared. Null when nothing is.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  heldForInstances: ResourceAmountStringDto | null;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'Set when the request is accepted, but containers already waiting to start need the room it counts on, so something may have to wait. It changes nothing in the answer.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  warning: string | null;
 }

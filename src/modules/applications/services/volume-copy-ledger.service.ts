@@ -36,7 +36,9 @@ export type QuiesceMode =
   | 'none'
   | 'writers-stopped'
   | 'engine-hook'
-  | 'sqlite-snapshot';
+  | 'sqlite-snapshot'
+  /** The writers were stopped, and nobody could tell whether to the end. */
+  | 'unknown';
 
 export interface RecordedVolumeCopy {
   clusterId: string;

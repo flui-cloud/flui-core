@@ -19,6 +19,9 @@ describe('VolumeSnapshotsService capability gate', () => {
   };
   let snapshotStorageCapability: { forPvc: jest.Mock };
   let runner: { run: jest.Mock };
+  let copyLedger: { record: jest.Mock };
+  let preflight: { check: jest.Mock };
+  let pauseLease: { release: jest.Mock; waitUntilReady: jest.Mock };
 
   beforeEach(() => {
     const clusterRepository = {
@@ -75,14 +78,17 @@ describe('VolumeSnapshotsService capability gate', () => {
     };
     runner = { run: jest.fn() };
 
-    const copyLedger = { record: jest.fn().mockResolvedValue(null) };
-    const preflight = {
+    copyLedger = { record: jest.fn().mockResolvedValue(null) };
+    preflight = {
       check: jest.fn().mockResolvedValue({
         facts: { quiesce: 'none', writersAtStart: 0 },
         paused: [],
       }),
     };
-    const pauseLease = { release: jest.fn().mockResolvedValue(undefined) };
+    pauseLease = {
+      release: jest.fn().mockResolvedValue('stayed'),
+      waitUntilReady: jest.fn().mockResolvedValue(true),
+    };
 
     service = new VolumeSnapshotsService(
       clusterRepository as any,
@@ -119,4 +125,35 @@ describe('VolumeSnapshotsService capability gate', () => {
     );
     expect(runner.run).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['stayed', 'writers-stopped', undefined],
+    ['restarted', 'none', expect.stringContaining('started again before')],
+    ['unknown', 'unknown', expect.stringContaining('did not answer')],
+  ])(
+    'says a copy was at rest only when the application was stopped to its end: %s',
+    async (stayed, quiesce, warning) => {
+      snapshotStorageCapability.forPvc.mockResolvedValue({ supported: true });
+      runner.run.mockImplementation(async (_what, work) => ({
+        result: await work(),
+        operationId: 'op-1',
+      }));
+      Object.assign(volumeExportService, {
+        createExport: jest.fn().mockResolvedValue({ exportId: 'e1' }),
+      });
+      preflight.check.mockResolvedValue({
+        facts: { quiesce: 'writers-stopped', writersAtStart: 1 },
+        paused: [{ kind: 'Deployment', name: 'web' }],
+      });
+      pauseLease.release.mockResolvedValue(stayed);
+      const made = await service.createForApp({
+        applicationId: 'app-1',
+        pause: true,
+      });
+      expect(copyLedger.record).toHaveBeenCalledWith(
+        expect.objectContaining({ quiesce, writersAtStart: 1 }),
+      );
+      expect(made.warning).toEqual(warning);
+    },
+  );
 });

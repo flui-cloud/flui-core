@@ -19,6 +19,18 @@ export interface EgressPolicy {
 
 export const EGRESS_POLICY_NAME = 'flui-egress';
 export const SANDBOX_LABEL = 'flui.cloud/sandbox';
+/** On the space of a temporary instance: the instance it belongs to. */
+export const INSTANCE_LABEL = 'flui.cloud/instance';
+/** On the space of an instance whose code is not trusted: no way out at all, unless whoever made it chose one for it. */
+export const UNTRUSTED_LABEL = 'flui.cloud/untrusted';
+/** On the pods that work on the data of an instance: they reach its own pods and nothing else. */
+export const DATA_JOB_LABEL = 'flui.cloud/instance-data';
+
+/** On the pods that prepare the data of a permanent copy, with its stack: what its project may reach is not for them. */
+export const CLONE_DATA_LABEL = 'flui.cloud/clone-data';
+
+/** On a space made for one load of a backup, with its run: it goes when the load is over. */
+export const COPY_SPACE_LABEL = 'flui.cloud/copy-space';
 export const WORKSPACE_LABEL = 'flui.cloud/workspace';
 
 /** Platform namespaces carry this label from the installer and are never fenced. */
@@ -28,7 +40,7 @@ export function isSystemNamespace(
   return labels?.['flui.cloud/scope'] === 'system';
 }
 
-const PRIVATE_RANGES = [
+export const PRIVATE_RANGES = [
   '10.0.0.0/8',
   '172.16.0.0/12',
   '192.168.0.0/16',
@@ -114,6 +126,21 @@ export function describeEgress(
   return `Outbound traffic leaving the cluster is allowed on ports ${formatEgressPorts(policy.ports)}; for any other port ask your administrator.`;
 }
 
+/** The same, for a temporary instance that does not reach the internet. */
+export function describeInstanceEgress(
+  mode: 'listed' | 'closed',
+  ports: EgressPort[],
+): string {
+  if (mode === 'closed') {
+    return 'The network of this temporary instance is closed: it reaches nothing outside of its own applications and of what its stack shares with it.';
+  }
+  const only =
+    'This temporary instance reaches only the addresses listed for it';
+  return ports.length
+    ? `${only}, each on its own ports, which are among ${formatEgressPorts(ports)}. The list is on the instance.`
+    : `${only}, and none of them is open now: the cluster does not let applications out on their ports, or they are its own servers.`;
+}
+
 /**
  * The traffic that never counts as leaving: the cluster's pods and services,
  * and the private network between its nodes.
@@ -144,6 +171,10 @@ function portLines(ports: EgressPort[]): string {
     .join('\n');
 }
 
+/** Every pod, or every one without this label. */
+export const allBut = (label?: string): Record<string, unknown> =>
+  label ? { matchExpressions: [{ key: label, operator: 'DoesNotExist' }] } : {};
+
 /**
  * Egress only, never Ingress: a policy that names Ingress closes whatever it
  * does not list, and would cut off every application on the namespace.
@@ -161,6 +192,10 @@ export function buildEgressNetworkPolicy(
     isolated: boolean;
     internalCidrs: string[];
     exceptions?: string[];
+    /** Pods with this label are left out: what is opened here is not for them. */
+    notFor?: string;
+    /** In an isolated space, the only places outside it that are opened. */
+    only?: Array<{ cidr: string; except: string[]; ports: EgressPort[] }>;
   },
 ): string | null {
   if (!policy && !options.isolated) return null;
@@ -186,7 +221,16 @@ ${excepted}`
         .join('\n')}`,
     );
   }
-  if (!policy) {
+  if (options.only) {
+    for (const { cidr, except, ports } of options.only) {
+      const but = except.length
+        ? `\n            except:\n${except.map((r) => '              - ' + r).join('\n')}`
+        : '';
+      rules.push(
+        `    - to:\n        - ipBlock:\n            cidr: ${cidr}${but}\n      ports:\n${portLines(ports)}`,
+      );
+    }
+  } else if (!policy) {
     rules.push(`${internet}\n      ports:\n${GUEST_DEFAULT_PORTS}`);
   } else if (policy.ports.length > 0) {
     rules.push(`${internet}\n      ports:\n${portLines(policy.ports)}`);
@@ -200,7 +244,7 @@ metadata:
   labels:
     app.kubernetes.io/managed-by: flui
 spec:
-  podSelector: {}
+  podSelector: ${JSON.stringify(allBut(options.notFor))}
   policyTypes:
     - Egress
   egress:${rules.length ? `\n${rules.join('\n')}` : ' []'}

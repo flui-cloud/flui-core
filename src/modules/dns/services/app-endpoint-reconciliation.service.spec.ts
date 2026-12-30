@@ -343,6 +343,82 @@ describe('AppEndpointReconciliationService.deleteEndpointResources', () => {
     expect(appEndpoints.clearDnsRecord).not.toHaveBeenCalled();
   });
 
+  describe('asked to leave what is not of the cluster', () => {
+    const ours = {
+      recordId: 'ours',
+      name: 'guest',
+      type: 'A',
+      value: '192.0.2.10',
+    };
+    const theirs = { ...ours, recordId: 'theirs', value: '198.51.100.9' };
+    const labelled = {
+      ...theirs,
+      recordId: 'labelled',
+      labels: { 'managed-by': 'flui-cloud', 'flui-cluster-id': 'cluster-1' },
+    };
+    const withRecords = (records: object[]) => {
+      const deleteRecord = jest.fn().mockResolvedValue(undefined);
+      const built = build(deleteRecord);
+      const { service } = built as { service: any };
+      service.clusterRepository.findOne.mockResolvedValue({
+        id: 'cluster-1',
+        kubeconfigEncrypted: 'enc',
+        masterIpAddress: '192.0.2.10',
+      });
+      const listRecords = jest.fn().mockResolvedValue(records);
+      service.dnsProviderFactory.forZoneOrFail.mockReturnValue({
+        deleteRecord,
+        listRecords,
+      });
+      const { fanOutDeleteToReplicas } = service.dnsZoneReconciliationService;
+      const run = () =>
+        built.service.deleteEndpointResources('endpoint-1', {
+          onlyOwnDns: true,
+        });
+      const gone = () => deleteRecord.mock.calls.map(([, id]) => id);
+      return { ...built, run, gone, listRecords, fanOutDeleteToReplicas };
+    };
+
+    it.each([
+      ['its own value', [ours], ['ours']],
+      ['one that says it made it', [labelled], ['labelled']],
+      ['only its own of two', [ours, theirs], ['ours']],
+      ['nothing when none is there', [], []],
+    ])('removes %s', async (_what, records, removed) => {
+      const { run, gone, fanOutDeleteToReplicas, appEndpoints } =
+        withRecords(records);
+      await run();
+      expect(gone()).toEqual(removed);
+      const only = fanOutDeleteToReplicas.mock.calls[0][3];
+      expect([only(ours), only(theirs)]).toEqual([true, false]);
+      expect(appEndpoints.clearDnsRecord).toHaveBeenCalled();
+    });
+
+    it('touches neither the zone nor its copies once the name leads elsewhere', async () => {
+      const { run, gone, fanOutDeleteToReplicas } = withRecords([theirs]);
+      await run();
+      expect(gone()).toEqual([]);
+      expect(fanOutDeleteToReplicas).not.toHaveBeenCalled();
+    });
+
+    it('fails when the zone cannot be read, and keeps the handle', async () => {
+      const { run, listRecords, appEndpoints } = withRecords([]);
+      listRecords.mockRejectedValue(new Error('provider down'));
+      await expect(run()).rejects.toThrow('provider down');
+      expect(appEndpoints.clearDnsRecord).not.toHaveBeenCalled();
+    });
+
+    it('still removes every value for anybody else', async () => {
+      const { service, gone, fanOutDeleteToReplicas } = withRecords([
+        ours,
+        theirs,
+      ]);
+      await service.deleteEndpointResources('endpoint-1');
+      expect(gone()).toEqual(['ours', 'theirs']);
+      expect(fanOutDeleteToReplicas.mock.calls[0]).toHaveLength(3);
+    });
+  });
+
   /**
    * The application's Service and the endpoint's Service can be the same name —
    * that is the whole of the bug. Removing one gateway route used to delete it,

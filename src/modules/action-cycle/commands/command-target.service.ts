@@ -1,5 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  HttpException,
+  Injectable,
+  Logger,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
+import { ActionSubjectNames } from '../action-subject-names';
 import { CommandArguments, CommandTarget, isUuid } from './command.core';
 
 interface Kind {
@@ -61,6 +68,42 @@ const KINDS: readonly [RegExp, Kind][] = [
     { type: 'application', id: ['id', 'appId'], sql: APPLICATION },
   ],
   [
+    /\/stack-instances\/:instanceId(\/|$)/,
+    {
+      type: 'temporary instance',
+      id: ['instanceId'],
+      sql: `SELECT i.id, COALESCE(s.name || ' (' || i.code || ')', i.code) AS name,
+                   i."clusterId", c.name AS "clusterName", i."projectId", p.name AS "projectName"
+              FROM stack_instances i
+              LEFT JOIN stacks s ON s.id = i."stackId"
+              LEFT JOIN infrastructure_clusters c ON c.id = i."clusterId"
+              LEFT JOIN projects p ON p.id = i."projectId"
+             WHERE i.id = $1`,
+    },
+  ],
+  [
+    /\/stacks\/:stackId(\/|$)/,
+    {
+      type: 'stack',
+      id: ['stackId'],
+      sql: `SELECT s.id, s.name, s."clusterId", c.name AS "clusterName",
+                   s."projectId", p.name AS "projectName"
+              FROM stacks s
+              LEFT JOIN infrastructure_clusters c ON c.id = s."clusterId"
+              LEFT JOIN projects p ON p.id = s."projectId"
+             WHERE s.id = $1`,
+    },
+  ],
+  [
+    /^\w+ \/projects\/:(id|projectId)(\/|$)/,
+    {
+      type: 'project',
+      id: ['projectId', 'id'],
+      sql: `SELECT p.id, p.name, p.id AS "projectId", p.name AS "projectName"
+              FROM projects p WHERE p.id = $1`,
+    },
+  ],
+  [
     /^\w+ \/app-migrations\/:id/,
     {
       type: 'migration',
@@ -115,7 +158,8 @@ const KINDS: readonly [RegExp, Kind][] = [
       type: 'key',
       id: ['id'],
       sql: `SELECT k.id, k.name, k.scopes AS "v_scopes",
-                   k."applicationIds" AS "v_applications", k."projectIds" AS "v_projects"
+                   k."applicationIds" AS "v_applications", k."projectIds" AS "v_projects",
+                   k."temporaryInstancesOnly" AS "v_temporary instances only"
               FROM api_keys k WHERE k.id = $1 AND k.revoked = false`,
     },
   ],
@@ -188,6 +232,9 @@ export function targetStatements(): string[] {
   return KINDS.map(([, kind]) => kind.sql);
 }
 
+const NOT_READ =
+  'Flui could not read what this would act on. Nobody was asked. Try again.';
+
 const ROLLBACK = 'POST /applications/:id/rollback';
 
 /** Reads what a request is about: its stable id, where it runs, and the state the person is agreeing to. */
@@ -195,9 +242,23 @@ const ROLLBACK = 'POST /applications/:id/rollback';
 export class CommandTargetService {
   private readonly logger = new Logger(CommandTargetService.name);
 
-  constructor(private readonly db: DataSource) {}
+  constructor(
+    private readonly db: DataSource,
+    @Optional() private readonly names?: ActionSubjectNames,
+  ) {}
 
   async read(
+    action: string,
+    args: CommandArguments,
+  ): Promise<CommandTarget | null> {
+    const taken = await this.names?.covered(action, args.params, args.body);
+    const target = await this.about(action, args);
+    if (!taken?.length) return target;
+    if (!target) throw new ServiceUnavailableException(NOT_READ);
+    return { ...target, taken };
+  }
+
+  private async about(
     action: string,
     args: CommandArguments,
   ): Promise<CommandTarget | null> {
@@ -218,7 +279,10 @@ export class CommandTargetService {
     return target;
   }
 
-  /** The same, where not being able to read it must not stop a request from being raised. */
+  /**
+   * The same, where not being able to read it must not stop a request from
+   * being raised, unless what is there decides what a yes to it covers.
+   */
   async describe(
     action: string,
     args: CommandArguments,
@@ -226,6 +290,11 @@ export class CommandTargetService {
     try {
       return await this.read(action, args);
     } catch (error) {
+      if (error instanceof HttpException) throw error;
+      if (this.names?.dependsOnWhatIsThere(action)) {
+        this.logger.error(`${action} not read: ${String(error)}`);
+        throw new ServiceUnavailableException(NOT_READ);
+      }
       this.logger.warn(
         `Could not read what ${action} is about: ${String(error)}`,
       );

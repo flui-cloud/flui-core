@@ -102,7 +102,7 @@ describe('ClusterCreationService.createCluster — provider policies', () => {
         }),
       } as never,
     );
-    return { service, firewallIntegration, byosVNet, clusterRepo };
+    return { service, firewallIntegration, byosVNet, clusterRepo, encryption };
   }
 
   const baseDto = {
@@ -138,6 +138,26 @@ describe('ClusterCreationService.createCluster — provider policies', () => {
     await service.createCluster(baseDto as never);
 
     expect(firewallIntegration.createAndReconcileFirewall).toHaveBeenCalled();
+  });
+
+  it('gives a new cluster a token for workers that is not the one that adds servers', async () => {
+    const { service, clusterRepo, encryption } = build({
+      capabilities: { vnetRequired: true, crossClusterAllowed: false },
+      observabilityCluster: { provider: CloudProvider.HETZNER },
+    });
+    encryption.generateK3sToken
+      .mockReturnValueOnce('first')
+      .mockReturnValueOnce('second');
+    encryption.encrypt.mockImplementation((v: string) => `sealed:${v}`);
+
+    await service.createCluster(baseDto as never);
+
+    expect(clusterRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        k3sTokenEncrypted: 'sealed:first',
+        k3sAgentTokenEncrypted: 'sealed:second',
+      }),
+    );
   });
 
   it('keeps the size by the name the catalogue gives it, not by the provider id a client sent', async () => {

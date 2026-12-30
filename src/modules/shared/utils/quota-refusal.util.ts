@@ -1,3 +1,5 @@
+import { parseStorageQuantityToBytes } from '../../../common/utils/storage-quantity.util';
+
 /**
  * Reading a Kubernetes admission refusal as a sentence a person can act on.
  *
@@ -18,6 +20,19 @@
 /** Recognised in the quota's name, so a guest's ceiling reads as their trial. */
 export const SANDBOX_QUOTA_NAME = 'sandbox-quota';
 export const SANDBOX_LIMIT_RANGE_NAME = 'sandbox-limits';
+
+/** The ones that hold a temporary instance of a stack to its ceiling. */
+export const INSTANCE_QUOTA_NAME = 'flui-instance-quota';
+export const INSTANCE_LIMIT_RANGE_NAME = 'flui-instance-limits';
+/**
+ * What the quota of a temporary instance allows above the limit a person set,
+ * for what Flui starts beside its components and cannot know of when the
+ * instance is made: the largest one-off job, which is a backup (1000m, 1Gi), a
+ * connection pooler turned on later (500m, 128Mi), and the certificate checks
+ * of a few domains or a container of a job without limits (500m, 384Mi).
+ * Without it an instance as large as its limit could not get a certificate.
+ */
+export const INSTANCE_QUOTA_MARGIN = { cpuMillicores: 2000, memoryMi: 1536 };
 
 /**
  * `SANDBOX_`-prefixed on purpose: the dashboard's `isSandboxRefusal()` reads that
@@ -137,6 +152,21 @@ const SCOPE_NOUN: Record<string, string> = {
   pod: 'pod',
 };
 
+/** As the person set it: what is used may be above it, and that is Flui's own part. */
+function limitOfInstance(key: string, limited = '?'): string {
+  if (key === 'limits.cpu') {
+    const millis = limited.endsWith('m')
+      ? Number.parseFloat(limited)
+      : Number.parseFloat(limited) * 1000;
+    return `${millis - INSTANCE_QUOTA_MARGIN.cpuMillicores}m of CPU`;
+  }
+  if (key === 'limits.memory') {
+    const mi = parseStorageQuantityToBytes(limited) / 1024 ** 2;
+    return `${mi - INSTANCE_QUOTA_MARGIN.memoryMi}Mi of memory`;
+  }
+  return `${limited} of ${noun(key)}`;
+}
+
 function describeResourceQuota(text: string): QuotaRefusal | null {
   const head = QUOTA_HEAD_RE.exec(text);
   if (!head) return null;
@@ -172,10 +202,14 @@ function describeResourceQuota(text: string): QuotaRefusal | null {
   );
   const sandbox = limitName === SANDBOX_QUOTA_NAME;
   const where = sandbox ? 'your trial allows' : 'this namespace allows';
+  const what =
+    limitName === INSTANCE_QUOTA_NAME
+      ? `This temporary instance has reached its limit: ${keys.map((key) => limitOfInstance(key, limited.get(key))).join(' and ')}`
+      : `You have used ${clauses.join(' and ')} ${where}`;
 
   return {
     code: QUOTA_EXCEEDED_CODE,
-    message: `You have used ${clauses.join(' and ')} ${where}. Remove something you no longer need, or ask for less.`,
+    message: `${what}. Remove something you no longer need, or ask for less.`,
     limitName,
     sandbox,
   };

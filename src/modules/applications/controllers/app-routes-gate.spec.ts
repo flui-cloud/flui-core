@@ -75,6 +75,7 @@ describe('ApplicationsController fills in what it used to drop', () => {
       assertCanCreate: jest.fn().mockResolvedValue({ isSandbox: false }),
     };
     const deploys = {
+      rollback: jest.fn().mockResolvedValue({ id: 'op-2' }),
       deploy: jest.fn((...args: unknown[]) => {
         calls.deploy.push(args);
         return Promise.resolve({
@@ -143,6 +144,34 @@ describe('ApplicationsController fills in what it used to drop', () => {
     ]);
   });
 
+  it('leaves out what was made for a temporary instance', async () => {
+    const { controller, apps } = build();
+    await controller.listByCluster(req, 'cluster-1');
+    expect(apps.findByClusterId).toHaveBeenCalledWith(
+      'cluster-1',
+      expect.objectContaining({ permanent: true }),
+    );
+  });
+
+  it('shows those too when asked, still only what the caller may read', async () => {
+    const { controller, apps, access, calls } = build();
+    access.filterReadable.mockResolvedValue([]);
+    await controller.listByCluster(
+      req,
+      'cluster-1',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'true',
+    );
+    expect(apps.findByClusterId).toHaveBeenCalledWith(
+      'cluster-1',
+      expect.objectContaining({ permanent: false }),
+    );
+    expect(calls.toResponseDtosWithUrls).toEqual([[]]);
+  });
+
   it('enriches only what the caller may read', async () => {
     const { controller, access, calls } = build();
     access.filterReadable.mockResolvedValue([]);
@@ -154,6 +183,16 @@ describe('ApplicationsController fills in what it used to drop', () => {
     const { controller, calls } = build();
     await controller.deploy(req, 'app-1', {} as never);
     expect(calls.deploy).toEqual([['app-1', {}, 'user-a']]);
+  });
+
+  it('passes the caller to a rollback', async () => {
+    const { controller, deploys } = build();
+    await controller.rollback(req, 'app-1', { revisionNumber: 2 });
+    expect(deploys.rollback).toHaveBeenCalledWith(
+      'app-1',
+      { revisionNumber: 2 },
+      'user-a',
+    );
   });
 
   /**

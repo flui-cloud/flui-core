@@ -212,9 +212,9 @@ export class AppBuildsController {
         `Build ${buildId} has no imageRef — cannot deploy`,
       );
     }
-    return this.applicationDeployService.triggerDeployWithImage(
+    return this.applicationDeployService.releaseFinishedBuild(
       applicationId,
-      build.imageRef,
+      build,
       user?.userId,
     );
   }

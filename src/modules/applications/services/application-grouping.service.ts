@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, IsNull } from 'typeorm';
+import { In, Repository, IsNull } from 'typeorm';
 import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.entity';
+import { StackEntity } from '../../stacks/entities/stack.entity';
 import { ApplicationEntity } from '../entities/application.entity';
 import { installIdOf, pickPrimaryComponent } from './application-grouping.core';
 import { ApplicationStatus } from '../enums/application-status.enum';
@@ -40,13 +41,18 @@ export class ApplicationGroupingService {
     @InjectRepository(CatalogInstallEntity)
     private readonly installRepo: Repository<CatalogInstallEntity>,
     private readonly access: ApplicationAccessService,
+    @InjectRepository(StackEntity)
+    private readonly stackRepo?: Repository<StackEntity>,
   ) {}
 
   async listGroupedByCluster(
     clusterId: string,
     user?: AuthenticatedUser,
+    show: { stacks?: boolean } = {},
   ): Promise<ApplicationGroupDto[]> {
-    const all = await this.applicationService.findByClusterId(clusterId);
+    const all = await this.applicationService.findByClusterId(clusterId, {
+      permanent: true,
+    });
     // Resource-aware: a non-admin only sees groups whose components they may read.
     // Composed installs whose components are all filtered out simply don't appear.
     const apps = user ? await this.access.filterReadable(user, all) : all;
@@ -56,9 +62,18 @@ export class ApplicationGroupingService {
     });
     const installById = new Map(installs.map((i) => [i.id, i]));
 
+    const stackById = show.stacks
+      ? await this.stacksOf(clusterId, apps, user)
+      : new Map<string, StackEntity>();
+
+    const byStack = new Map<string, ApplicationEntity[]>();
     const byInstall = new Map<string, ApplicationEntity[]>();
     const standalone: ApplicationEntity[] = [];
     for (const app of apps) {
+      if (app.stackId && stackById.has(app.stackId)) {
+        byStack.set(app.stackId, [...(byStack.get(app.stackId) ?? []), app]);
+        continue;
+      }
       const installId = installIdOf(app);
       if (installId && installById.has(installId)) {
         const bucket = byInstall.get(installId) ?? [];
@@ -93,6 +108,16 @@ export class ApplicationGroupingService {
     const dtoById = new Map(dtos.map((d) => [d.id, d]));
 
     const groups: ApplicationGroupDto[] = [];
+    for (const [stackId, components] of byStack) {
+      groups.push(
+        this.toStackGroup(
+          stackById.get(stackId)!,
+          components,
+          dtoById,
+          installById,
+        ),
+      );
+    }
     for (const [installId, components] of byInstall) {
       groups.push(
         this.toComposedGroup(installById.get(installId)!, components, dtoById),
@@ -103,6 +128,68 @@ export class ApplicationGroupingService {
     }
 
     return groups.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  }
+
+  /** A sandbox guest cannot reach stacks, so their list stays by install. */
+  private async stacksOf(
+    clusterId: string,
+    apps: ApplicationEntity[],
+    user?: AuthenticatedUser,
+  ): Promise<Map<string, StackEntity>> {
+    const ids = [
+      ...new Set(apps.map((a) => a.stackId).filter((id): id is string => !!id)),
+    ];
+    if (!this.stackRepo || ids.length === 0) return new Map();
+    if (user && (await this.access.isSandboxGuest(user))) return new Map();
+    const stacks = await this.stackRepo.find({
+      where: { id: In(ids), clusterId, deletedAt: IsNull() },
+    });
+    return new Map(stacks.map((s) => [s.id, s]));
+  }
+
+  private toStackGroup(
+    stack: StackEntity,
+    components: ApplicationEntity[],
+    dtoById: Map<string, ApplicationResponseDto>,
+    installById: Map<string, CatalogInstallEntity>,
+  ): ApplicationGroupDto {
+    const primary = pickPrimaryComponent(undefined, components);
+    const dtos = components.map((c) => {
+      const dto = dtoById.get(c.id) ?? this.applicationService.toResponseDto(c);
+      dto.composedAppName = stack.name;
+      dto.componentName = c.componentName ?? undefined;
+      dto.isPrimary = c.id === primary?.id;
+      return dto;
+    });
+    const primaryDto = dtos.find((d) => d.isPrimary);
+    return {
+      id: stack.id,
+      type: ApplicationGroupType.COMPOSED,
+      name: stack.name,
+      slug: stack.slug,
+      status: this.aggregateStatus(components.map((c) => c.status)),
+      category: (primary ?? components[0]).category,
+      clusterId: stack.clusterId,
+      url: primaryDto?.url,
+      internalUrl: primaryDto?.internalUrl,
+      stackId: stack.id,
+      installs: [...new Set(components.map(installIdOf))].flatMap((id) => {
+        const install = installById.get(id ?? '');
+        if (!install) return [];
+        const own = components.filter((c) => installIdOf(c) === id);
+        const url = this.urlOf(install, own, dtoById);
+        return [{ id: install.id, name: install.displayName, url }];
+      }),
+      primaryComponentId: primary?.id,
+      componentCount: components.length,
+      replicas: totalReplicas(dtos),
+      components: dtos,
+      createdAt: stack.createdAt,
+      updatedAt: components.reduce(
+        (max, c) => (c.updatedAt > max ? c.updatedAt : max),
+        stack.updatedAt,
+      ),
+    };
   }
 
   private toComposedGroup(
@@ -117,11 +204,7 @@ export class ApplicationGroupingService {
       dto.isPrimary = c.id === primary?.id;
       return dto;
     });
-    // resolvedFqdn is stamped on the install as soon as the endpoint row exists,
-    // well before anything serves that name — so the group's link follows the
-    // primary component's endpoint, not the stored hostname.
     const primaryDto = primary ? dtoById.get(primary.id) : undefined;
-    const serving = primaryDto?.endpointStatus === ReconciliationStatus.IN_SYNC;
     return {
       id: install.id,
       type: ApplicationGroupType.COMPOSED,
@@ -130,10 +213,7 @@ export class ApplicationGroupingService {
       status: this.aggregateStatus(components.map((c) => c.status)),
       category: (primary ?? components[0]).category,
       clusterId: install.clusterId,
-      url:
-        serving && install.resolvedFqdn
-          ? `https://${install.resolvedFqdn}`
-          : undefined,
+      url: this.urlOf(install, components, dtoById),
       internalUrl: primaryDto?.internalUrl,
       catalogSlug: install.definition?.slug,
       catalogInstallId: install.id,
@@ -172,6 +252,25 @@ export class ApplicationGroupingService {
       createdAt: app.createdAt,
       updatedAt: app.updatedAt,
     };
+  }
+
+  /**
+   * resolvedFqdn is stamped on the install as soon as the endpoint row exists,
+   * well before anything serves that name — so the link follows the primary
+   * component's endpoint, not the stored hostname.
+   */
+  private urlOf(
+    install: CatalogInstallEntity,
+    components: ApplicationEntity[],
+    dtoById: Map<string, ApplicationResponseDto>,
+  ): string | undefined {
+    const primary = this.pickPrimary(install, components);
+    const serving =
+      !!primary &&
+      dtoById.get(primary.id)?.endpointStatus === ReconciliationStatus.IN_SYNC;
+    return serving && install.resolvedFqdn
+      ? `https://${install.resolvedFqdn}`
+      : undefined;
   }
 
   private pickPrimary(

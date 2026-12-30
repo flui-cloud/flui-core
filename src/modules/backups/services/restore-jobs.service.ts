@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -34,6 +35,12 @@ import { BackupDestinationsService } from './backup-destinations.service';
 import { StorageBackendFactory } from '../../storage/factories/storage-backend.factory';
 import { ArtifactLocationState } from '../enums/artifact-location-state.enum';
 import { ContinuousBackupEngineRegistry } from './continuous-backup-engine.registry';
+import {
+  FROM_TEMPORARY_INSTANCE_CODE,
+  isUnfinishedLastBackup,
+  whereLastBackupIsFrom,
+} from '../utils/last-backup.util';
+import { placeOfDestination } from '../utils/destination-layout.util';
 
 @Injectable()
 export class RestoreJobsService {
@@ -82,6 +89,7 @@ export class RestoreJobsService {
   async create(
     userId: string,
     dto: CreateRestoreJobDto,
+    landing: { projectId?: string } = {},
   ): Promise<RestoreJobEntity> {
     const artifact = await this.artifactRepo.findArtifact(dto.artifactId);
     if (!artifact)
@@ -108,6 +116,33 @@ export class RestoreJobsService {
           : 'Only a database backup is restored here (targetKind=database). ' +
             'Restore a volume backup from its application: `flui app backup restore`.',
       );
+    }
+    if (
+      !(await this.isStoredOn(
+        dto.sourceDestinationId,
+        artifact.locations?.map((location) => location.destinationId) ?? [],
+      ))
+    ) {
+      throw new NotFoundException(
+        `Backup ${dto.artifactId} is not stored on destination ${dto.sourceDestinationId}`,
+      );
+    }
+    if (
+      isUnfinishedLastBackup(artifact) ||
+      artifact.metadata?.deletionAskedAt
+    ) {
+      throw new BadRequestException(
+        artifact.metadata?.deletionAskedAt
+          ? 'This backup is being deleted, so it cannot be restored.'
+          : 'This backup is not complete, so it cannot be restored.',
+      );
+    }
+    const from = whereLastBackupIsFrom(artifact);
+    if (from && !dto.fromTemporaryInstance) {
+      throw new ConflictException({
+        code: FROM_TEMPORARY_INSTANCE_CODE,
+        message: `${from} To go on, ask again with \`fromTemporaryInstance\`.`,
+      });
     }
     const placement = RestorePlacement.NEW;
     const newInstall = dto.targetSelector?.newInstall;
@@ -144,7 +179,15 @@ export class RestoreJobsService {
       targetClusterId: dto.targetClusterId,
       targetKind: dto.targetKind,
       placement,
-      targetSelector: dto.targetSelector ?? {},
+      targetSelector: {
+        ...dto.targetSelector,
+        // The project is never read from the request, which was not checked for it.
+        newInstall: {
+          name: newInstall.name,
+          clusterId: newInstall.clusterId,
+          ...(landing.projectId && { projectId: landing.projectId }),
+        },
+      },
       // What the row will say was done. Read from the artifact's own engine,
       // because that is the tool the recovery will actually run — a fixed
       // `pg_pitr` was right only while `database` had one implementation.
@@ -164,9 +207,28 @@ export class RestoreJobsService {
     return saved;
   }
 
+  /** Two destinations may be the same place, registered twice with other keys. */
+  private async isStoredOn(asked: string, stored: string[]): Promise<boolean> {
+    if (stored.includes(asked)) return true;
+    const [there, ...places] = await Promise.all(
+      [asked, ...stored].map((id) =>
+        this.destinationsService.findById(id).then(placeOfDestination),
+      ),
+    );
+    return places.includes(there);
+  }
+
   async findById(id: string): Promise<RestoreJobEntity> {
     const job = await this.repo.findById(id);
     if (!job) throw new NotFoundException(`RestoreJob ${id} not found`);
+    return job;
+  }
+
+  async findOwn(userId: string, id: string): Promise<RestoreJobEntity> {
+    const job = await this.findById(id);
+    if (job.userId !== userId) {
+      throw new NotFoundException(`RestoreJob ${id} not found`);
+    }
     return job;
   }
 

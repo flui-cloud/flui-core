@@ -49,3 +49,21 @@ export function kopiaBucketPrefix(
 ): string {
   return `${join(trimSlashes(pathPrefix), kopiaRepositoryPrefix(appId).slice(0, -1))}/`;
 }
+
+/** The same for two destinations whose files are in the same place. */
+export const placeOfDestination = ({
+  endpoint,
+  bucket,
+  pathPrefix,
+}: {
+  endpoint: string;
+  bucket: string;
+  pathPrefix?: string | null;
+}): string =>
+  [
+    endpoint.replace(/^https?:\/\//i, '').toLowerCase(),
+    bucket,
+    trimSlashes(pathPrefix),
+  ]
+    .map((part) => trimSlashes(part))
+    .join('|');

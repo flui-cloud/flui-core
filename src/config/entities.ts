@@ -7,6 +7,12 @@ import { WorkspaceProjectEntity } from '../modules/workspaces/entities/workspace
 import { WorkspaceUseEntity } from '../modules/workspaces/entities/workspace-use.entity';
 import { OperatorRunEntity } from '../modules/operators/entities/operator-run.entity';
 import { OperatorEntity } from '../modules/operators/entities/operator.entity';
+import { EmailDailyEntity } from '../modules/observability/emails/email-daily.entity';
+import { EmailDigestEntity } from '../modules/observability/emails/email-digest.entity';
+import { EmailMuteEntity } from '../modules/observability/emails/email-mute.entity';
+import { NotificationSettingEntity } from '../modules/observability/emails/notification-setting.entity';
+import { NotificationChoiceEntity } from '../modules/push/notification-choice.entity';
+import { NotificationTopicEntity } from '../modules/push/notification-topic.entity';
 import { ProviderOperationEntity } from '../modules/providers/module-host/provider-operation.entity';
 import { ProviderInstallationEntity } from '../modules/providers/module-host/provider-installation.entity';
 import { PushDeviceEntity } from '../modules/push/push-device.entity';
@@ -27,6 +33,7 @@ import { ApiTokenEntity } from '../modules/access/entities/api-token.entity';
 import { ProviderConfigurationEntity } from '../modules/management/entities/provider-configuration.entity';
 import { InfrastructureOperationEntity } from '../modules/infrastructure/servers/entities/infrastructure-operations.entity';
 import { InfrastructureOperationLogEntity } from '../modules/infrastructure/operations/entities/infrastructure-operation-log.entity';
+import { ServerNameEntity } from '../modules/infrastructure/egress/entities/server-name.entity';
 import { ServerEntity } from '../modules/infrastructure/servers/entities/server.entity';
 import { ClusterEntity } from '../modules/infrastructure/clusters/entities/cluster.entity';
 import { ClusterNodeEntity } from '../modules/infrastructure/clusters/entities/cluster-node.entity';
@@ -87,6 +94,12 @@ import { StatusReportDestinationEntity } from '../modules/status-report/status-r
 import { NodeAccessAddressEntity } from '../modules/security/node-access/node-access-address.entity';
 import { IamGroupEntity } from '../modules/iam/entities/iam-group.entity';
 import { ProjectEntity } from '../modules/projects/entities/project.entity';
+import { PreviewBuildEntity } from '../modules/preview-builds/entities/preview-build.entity';
+import { PreviewWorkflowEntity } from '../modules/preview-builds/entities/preview-workflow.entity';
+import { StackEntity } from '../modules/stacks/entities/stack.entity';
+import { StackInstanceEntity } from '../modules/stacks/entities/stack-instance.entity';
+import { StackPullRequestEntity } from '../modules/stacks/entities/stack-pull-request.entity';
+import { StackInstanceSettingsEntity } from '../modules/stacks/entities/stack-instance-settings.entity';
 import { DbReplicationLinkEntity } from '../modules/db-lifecycle/entities/db-replication-link.entity';
 import { DbMigrationEntity } from '../modules/db-lifecycle/entities/db-migration.entity';
 import { AppMigrationEntity } from '../modules/app-migration/entities/app-migration.entity';
@@ -195,6 +208,13 @@ export const entities = [
   NodeAccessAddressEntity,
   IamGroupEntity,
   ProjectEntity,
+  PreviewBuildEntity,
+  PreviewWorkflowEntity,
+  StackEntity,
+  StackInstanceEntity,
+  StackInstanceSettingsEntity,
+  StackPullRequestEntity,
+  ServerNameEntity,
   DbReplicationLinkEntity,
   DbMigrationEntity,
   AppMigrationEntity,
@@ -232,6 +252,12 @@ export const entities = [
   AssistantConversationEntity,
   InboxItemEntity,
   PushDeviceEntity,
+  EmailDailyEntity,
+  EmailDigestEntity,
+  EmailMuteEntity,
+  NotificationChoiceEntity,
+  NotificationSettingEntity,
+  NotificationTopicEntity,
   ProviderOperationEntity,
   ProviderInstallationEntity,
   OperatorEntity,

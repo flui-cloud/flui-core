@@ -16,6 +16,7 @@ import { ApplicationAccessService } from '../applications/services/application-a
 import { ApiKeyEntity } from '../auth/entities/api-key.entity';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { ApiKeyService } from '../auth/services/api-key.service';
+import { hasApplicationLimits } from '../auth/utils/credential-ceiling.util';
 import { IAM_PERMISSION } from '../iam/constants/iam-permissions';
 import { InferenceUsageService } from '../inference/services/inference-usage.service';
 import { ProjectEntity } from '../projects/entities/project.entity';
@@ -33,6 +34,7 @@ import { OperatorRunEntity } from './entities/operator-run.entity';
 import { OperatorEntity } from './entities/operator.entity';
 import { OperatorControlService } from './operator-control.service';
 import { OperatorQueueService } from './operator-queue.service';
+import { MCP_SCOPE } from '../mcp/constants/mcp-scopes';
 import { OPERATOR_ACTIONS, scopesFor } from './operator-tools';
 import {
   DAY_MS,
@@ -57,6 +59,17 @@ const WATCH_LABELS: Record<Watch, string> = {
   crash: 'An application stops',
   alert: 'An alert starts',
 };
+
+/** Never an empty list, which would be a key without limits. */
+function scopesKept(
+  actions: readonly string[],
+  before?: string[] | null,
+): string[] {
+  const wanted = scopesFor(actions);
+  if (!before?.length) return wanted;
+  const kept = wanted.filter((scope) => before.includes(scope));
+  return kept.length ? kept : [MCP_SCOPE.ONBOARDING_READ];
+}
 
 interface Reach {
   applicationIds: string[];
@@ -111,7 +124,7 @@ export class OperatorsService {
     });
     const shown = await Promise.all(mine.map((o) => this.show(user, o)));
     // A credential kept to some applications is not told about the others.
-    return isLimited(user)
+    return hasApplicationLimits(user)
       ? shown.filter((o) => o.applications.length || o.projects.length)
       : shown;
   }
@@ -232,6 +245,7 @@ export class OperatorsService {
         owner.userId,
         reach,
         operator.actions,
+        key,
       );
       operator.keyId = fresh.id;
       await this.operators.update({ id: operator.id }, { keyId: fresh.id });
@@ -394,7 +408,8 @@ export class OperatorsService {
     }
     for (const id of projectIds) {
       for (const permission of needed) {
-        if (await this.access.canInProject(owner, permission, id)) continue;
+        if (await this.access.canInWholeProject(owner, permission, id))
+          continue;
         throw outOfReach(
           permission === IAM_PERMISSION.APP_READ
             ? 'One of these projects does not exist, or you may not see everything in it. Choose its applications one by one instead.'
@@ -409,14 +424,16 @@ export class OperatorsService {
     userId: string,
     reach: Reach,
     actions: readonly string[],
+    before?: ApiKeyEntity | null,
   ): Promise<ApiKeyEntity> {
     const { entity } = await this.keys.generateApiKey(
       name,
       userId,
-      undefined,
-      scopesFor(actions),
+      before?.expiresAt ?? undefined,
+      scopesKept(actions, before?.scopes),
       reach.applicationIds,
       reach.projectIds,
+      before?.temporaryInstancesOnly ?? undefined,
     );
     await this.keys.disarm(entity.id);
     return entity;
@@ -487,7 +504,7 @@ export class OperatorsService {
   }
 
   private async namedProjects(user: AuthenticatedUser, ids: string[]) {
-    const told = isLimited(user)
+    const told = hasApplicationLimits(user)
       ? ids.filter((id) => user.projectIds?.includes(id))
       : ids;
     if (!told.length) return [];
@@ -564,10 +581,6 @@ export class OperatorsService {
 
 function named(row: { id: string; name: string }) {
   return { id: row.id, name: row.name };
-}
-
-function isLimited(user: AuthenticatedUser): boolean {
-  return !!(user.applicationIds?.length || user.projectIds?.length);
 }
 
 function reachOf(dto: CreateOperatorDto): Reach {

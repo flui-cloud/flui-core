@@ -4,6 +4,7 @@ import { AuditService } from './audit.service';
 import {
   AUDIT_DATA_ACCESS,
   AUDIT_PERMISSION,
+  AUDIT_READ,
   AuditableRequest,
 } from './audit-request';
 import { AuditOutcome } from './entities/audit-event.entity';
@@ -56,9 +57,15 @@ export function auditEntryFor(
   }
 
   const actor = actorFromRequest(req as never);
-  const target = Object.fromEntries(
-    paramEntries(req).map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v]),
-  );
+  const target: Record<string, string> = {
+    ...Object.fromEntries(
+      paramEntries(req).map(([k, v]) => [
+        k,
+        Array.isArray(v) ? v.join(',') : v,
+      ]),
+    ),
+    ...notes[AUDIT_READ],
+  };
   return {
     userId: user.userId ?? null,
     email: user.email ?? null,

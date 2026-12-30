@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ReleaseStatus } from '../enums/release-status.enum';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
 export class ApplicationReleaseDto {
   @ApiProperty()
@@ -16,9 +17,17 @@ export class ApplicationReleaseDto {
 
   @ApiPropertyOptional({
     description:
-      'Canonical digest (sha256:...) of the image being deployed, when known. Preferred identifier for client-side matching.',
+      'Digest (sha256:...) of the image this release ran, or was asked to run. Null when it is not known. Preferred identifier for client-side matching.',
   })
   digest?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'Commit the image was built from. Null when it did not come from a build Flui has on record.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  commitSha?: string | null;
 
   @ApiPropertyOptional({
     description:

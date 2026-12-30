@@ -12,8 +12,8 @@ const STORAGE =
 
 /**
  * Routes under a guest's own application that `/applications/:id/**` would
- * otherwise admit, and that must not be: each reads, writes or deletes in the
- * installation's backup storage, or arms a backup that would write there. The
+ * otherwise admit, and that must not be: most read, write or delete in the
+ * installation's backup storage, or arm a backup that would write there. The
  * guest's own copies stay open: a dump streamed to them, a restore from one,
  * and volume copies kept in their space.
  */
@@ -58,6 +58,11 @@ export const SANDBOX_REFUSED: SandboxRefusedRule[] = [
     verbs: ['POST'],
     pattern: '/applications/:id/db-pitr/restore',
     why: STORAGE,
+  },
+  {
+    verbs: ['GET', 'POST'],
+    pattern: '/applications/:id/promote/:sourceId',
+    why: 'A guest may look at applications the trial only shows, and this would hand over their image.',
   },
 ];
 

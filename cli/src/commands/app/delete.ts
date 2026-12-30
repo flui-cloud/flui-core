@@ -6,6 +6,12 @@ import {
   DeleteTarget,
   RemovalPreview,
 } from '../../lib/services/cli-app.service';
+import {
+  ImpactTone,
+  removalImpact,
+  removalServices,
+} from '../../lib/removal-impact';
+import { SeveralAppsError } from '../../lib/app-by-name';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
 import { confirmByTypingPrompt } from '../../lib/prompts';
 
@@ -66,7 +72,11 @@ export default class AppDelete extends Command {
     try {
       target = await service.resolveDeleteTarget(args.name);
     } catch (error: any) {
-      spinner.fail('App not found');
+      spinner.fail(
+        error instanceof SeveralAppsError
+          ? 'More than one app has this name'
+          : 'App not found',
+      );
       console.log(chalk.red(`\n  Error: ${error.message}\n`));
       this.exit(1);
     }
@@ -103,9 +113,12 @@ export default class AppDelete extends Command {
     ).start();
     try {
       if (isCatalog) {
-        await service.uninstall(target.catalogInstallId);
+        await service.uninstall(
+          target.catalogInstallId,
+          removalServices(preview),
+        );
       } else {
-        await service.deleteApp(target.appId);
+        await service.deleteApp(target.appId, removalServices(preview));
       }
       queueSpinner.succeed(isCatalog ? 'Uninstall queued' : 'Delete queued');
       console.log('');
@@ -131,8 +144,6 @@ export default class AppDelete extends Command {
   /**
    * The volumes this removal takes with it, read from the API so the CLI, the
    * dashboard and the MCP tool all say the same number.
-   * A preview that cannot be read is reported as unknown and never as "none":
-   * silence is safer than a reassuring lie about someone's data.
    */
   private async loadPreview(
     service: CliAppService,
@@ -153,37 +164,14 @@ export default class AppDelete extends Command {
   }
 
   private printDataImpact(preview: RemovalPreview | null): void {
-    if (!preview?.volumesKnown) {
-      console.log(
-        chalk.yellow(
-          '  The volumes this would delete could not be read from the cluster.',
-        ),
-      );
-      console.log(
-        chalk.yellow(
-          '  Assume data will be lost — it is not known to be none.\n',
-        ),
-      );
-      return;
-    }
-
-    if (preview.backupNote) {
-      console.log(chalk.dim(`  ${preview.backupNote}\n`));
-    }
-
-    if (preview.volumes.length === 0) {
-      console.log(
-        chalk.dim('  No persistent volume is attached to this app.\n'),
-      );
-      return;
-    }
-
-    console.log(chalk.red(`  ${preview.dataWarning}\n`));
-    for (const volume of preview.volumes) {
-      console.log(
-        `    ${chalk.bold(volume.sizeLabel.padEnd(9))} ${volume.namespace}/${volume.name}` +
-          chalk.dim(`  (${volume.applicationName})`),
-      );
+    const print: Record<ImpactTone, (text: string) => string> = {
+      danger: (text) => chalk.red(`  ${text}`),
+      warning: (text) => chalk.yellow(`  ${text}`),
+      quiet: (text) => chalk.dim(`  ${text}`),
+      item: (text) => `    ${text}`,
+    };
+    for (const { tone, text } of removalImpact(preview)) {
+      console.log(print[tone](text));
     }
     console.log('');
   }
@@ -272,7 +260,7 @@ export default class AppDelete extends Command {
         );
         console.log('');
         console.log(
-          chalk.dim('  All resources and volumes have been removed.\n'),
+          chalk.dim('  The app is gone, with everything listed above.\n'),
         );
         return true;
       }

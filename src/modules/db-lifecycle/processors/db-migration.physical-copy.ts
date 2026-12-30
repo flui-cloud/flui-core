@@ -1,11 +1,7 @@
-import { In } from 'typeorm';
 import { OperationStep } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
 import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.entity';
 import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
-import {
-  NodeStatus,
-  NodeType,
-} from '../../infrastructure/clusters/entities/cluster-node.entity';
+import { hasNoWorker } from '../../infrastructure/clusters/utils/no-worker.util';
 import { mirrorPoolerOptions } from '../../catalog/utils/catalog-options.util';
 import { describeError } from '../../shared/utils/error.util';
 import { DbMigrationEntity } from '../entities/db-migration.entity';
@@ -68,12 +64,16 @@ export class DbPhysicalCopy {
       {
         clusterId: mig.targetClusterId,
         displayName: mig.displayName,
+        projectId: srcApp?.projectId ?? undefined,
         envOverrides: {
           POSTGRES_USER: src.pgUser,
           POSTGRES_DB: src.pgDb,
           FLUI_PG_STANDBY: '1',
         },
-        allowMasterPlacement: await this.hasNoWorker(mig.targetClusterId),
+        allowMasterPlacement: await hasNoWorker(
+          this.ctx.nodeRepo,
+          mig.targetClusterId,
+        ),
         resourceOverrides: resourcesOf(srcApp),
         // The copy carries the source's pooler role; the destination's pooler
         // adopts its password before the standby starts.
@@ -254,16 +254,5 @@ export class DbPhysicalCopy {
     this.ctx.logger.log(
       `[db-migration] ${mig.id}: install ${install.id} timed out during the copy; the standby is up, marked running`,
     );
-  }
-
-  private async hasNoWorker(clusterId: string): Promise<boolean> {
-    const workers = await this.ctx.nodeRepo.count({
-      where: {
-        clusterId,
-        nodeType: NodeType.WORKER,
-        status: In([NodeStatus.READY, NodeStatus.JOINING, NodeStatus.CREATING]),
-      },
-    });
-    return workers === 0;
   }
 }

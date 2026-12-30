@@ -20,6 +20,9 @@ import {
   ContinuousBackupEngine,
   EngineEnableOptions,
   RestorePointMark,
+  RestoreRefusal,
+  StoredBase,
+  StoredChanges,
 } from './continuous-backup-engine.interface';
 import {
   PGBACKREST_STANZA,
@@ -61,6 +64,7 @@ import {
   haRestorePointScript,
   REPOSITORY_ANNOTATION,
 } from './pgbackrest-ha.util';
+import { assertArchiveMayEnter } from '../../stacks/stack-errors';
 
 const ARCHIVING_TIMEOUT_MS = 15 * 60_000;
 const BACKUP_TIMEOUT_MS = 2 * 60 * 60_000;
@@ -195,6 +199,7 @@ export class PgBackrestHaService implements ContinuousBackupEngine {
     opts?: EngineEnableOptions,
   ): Promise<void> {
     const t = await this.target(appId);
+    assertArchiveMayEnter(t.namespace);
     await this.plugin.ensureInstalled(t.kubeconfig);
     const prefix = this.artifactObjectPrefix(appId, opts?.generation);
     const secret = renderPgbackrestSecret({
@@ -498,11 +503,28 @@ export class PgBackrestHaService implements ContinuousBackupEngine {
     return this.single.endedBeforeTarget(restoredAppId);
   }
 
+  restoreRefused(
+    restoredAppId: string,
+  ): Promise<RestoreRefusal | 'laid' | null> {
+    return this.single.restoreRefused(restoredAppId);
+  }
+
   restoreFailure(restoredAppId: string): Promise<string | null> {
     return this.single.restoreFailure(restoredAppId);
   }
 
-  reconcileAfterRestore(newAppId: string): Promise<void> {
-    return this.single.reconcileAfterRestore(newAppId);
+  changesInStorage(appId: string, base: StoredBase): Promise<StoredChanges> {
+    return this.single.changesInStorage(appId, base);
+  }
+
+  besideOriginalEnv(): Record<string, string> {
+    return this.single.besideOriginalEnv();
+  }
+
+  reconcileAfterRestore(
+    newAppId: string,
+    stopped?: () => Promise<string | null>,
+  ): Promise<string | null> {
+    return this.single.reconcileAfterRestore(newAppId, stopped);
   }
 }

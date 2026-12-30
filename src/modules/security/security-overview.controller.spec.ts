@@ -96,4 +96,33 @@ describe('SecurityOverviewController', () => {
     );
     expect(markKnown).not.toHaveBeenCalled();
   });
+
+  it('lists what was stored before the checks to an administrator only', async () => {
+    const boundaries = jest.fn().mockResolvedValue({
+      foreignSecrets: [],
+      reservedLabels: [],
+    });
+    const review = new SecurityOverviewController(
+      { boundaries } as unknown as SecurityOverviewService,
+      {} as unknown as NodeAccessService,
+      {} as unknown as PolicyEngine,
+    );
+    const admin = { userId: 'u1', email: 'a@b.c', isAdmin: true };
+    const as = (user: object) => ({ user }) as unknown as Request;
+    for (const refused of [
+      { ...admin, isAdmin: false },
+      { ...admin, scopes: [MCP_SCOPE.APP_READ] },
+      { ...admin, projectIds: ['p1'] },
+      { ...admin, applicationIds: ['app-1'] },
+    ]) {
+      await expect(review.boundaryReview(as(refused))).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+    }
+    expect(boundaries).not.toHaveBeenCalled();
+    await expect(review.boundaryReview(as(admin))).resolves.toEqual({
+      foreignSecrets: [],
+      reservedLabels: [],
+    });
+  });
 });

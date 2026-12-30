@@ -77,7 +77,7 @@ describe('which Secrets an application may read', () => {
       },
     });
     expect(
-      secretReferenceProblems(app(companions('{{SLUG}}-kopia')), neighbours),
+      secretReferenceProblems(app(companions('{{SLUG}}-secret')), neighbours),
     ).toEqual([]);
     expect(
       secretReferenceProblems(
@@ -98,6 +98,32 @@ describe('which Secrets an application may read', () => {
       ),
     ).toHaveLength(2);
   });
+
+  it.each([
+    ['wildcard', 'wildcard-example-com-tls'],
+    ['wildcard', '{{app.slug}}-example-com-tls'],
+    ['san', 'san-0a1b2c3d-tls'],
+    ['api', 'api-worker-secret'],
+    ['api', 'api-ghcr-pull'],
+    ['api', 'api-ha-superuser'],
+  ])(
+    'refuses to an application named %s the Secret %s, which only starts like its own',
+    (slug, secretName) => {
+      const companions = {
+        sidecars: [
+          {
+            name: 'reader',
+            image: 'x',
+            env: [{ name: 'K', secretRef: { name: secretName, key: 'k' } }],
+          },
+        ],
+        volumes: [{ name: 'creds', secret: { secretName } }],
+      };
+      expect(
+        secretReferenceProblems(app({ slug, companions }), neighbours),
+      ).toHaveLength(2);
+    },
+  );
 
   it('keeps people from naming an application the way platform objects are named', () => {
     const errors = validateSync(

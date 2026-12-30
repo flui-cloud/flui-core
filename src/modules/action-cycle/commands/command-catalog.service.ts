@@ -20,6 +20,9 @@ import {
 } from '@nestjs/core';
 import { RouteParamsFactory } from '@nestjs/core/router/route-params-factory';
 import { STATIC_CONTEXT } from '@nestjs/core/injector/constants';
+import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
+import { DATA_DOOR_KEY } from '../../iam/decorators/data-door.decorator';
+import { REQUIRED_PERMISSION_KEY } from '../../iam/decorators/require-permission.decorator';
 import { ACTION_CYCLE_KEY, ActionCycleDecl } from '../action-cycle.decorator';
 import { renderRoute, splitShape } from '../action-cycle.core';
 import { CommandArguments } from './command.core';
@@ -129,8 +132,27 @@ export class CommandCatalogService implements OnApplicationBootstrap {
     return this.operations.get(action);
   }
 
-  actions(): string[] {
-    return [...this.operations.keys()];
+  /** What the audit of an operation says of it: what it takes, and whether it reads people's data. */
+  auditOf(action: string): { permission?: string; dataAccess: boolean } {
+    const handler = this.operations.get(action)?.handler;
+    if (!handler) return { dataAccess: false };
+    const permission = Reflect.getMetadata(REQUIRED_PERMISSION_KEY, handler) as
+      | string
+      | undefined;
+    return {
+      permission,
+      dataAccess:
+        !!Reflect.getMetadata(DATA_DOOR_KEY, handler) ||
+        permission === IAM_PERMISSION.DATA_COPY ||
+        permission === IAM_PERMISSION.DATA_ACCESS,
+    };
+  }
+
+  /** What always waits for a person. A route that waits only for some bodies reads no operation key for the others. */
+  actionsThatAlwaysWait(): string[] {
+    return [...this.operations]
+      .filter(([, { decl }]) => !decl.everyTime?.only)
+      .map(([action]) => action);
   }
 
   /**

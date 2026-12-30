@@ -14,7 +14,7 @@ import {
   applicationAvailability,
 } from '../utils/app-availability.util';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { validate as uuidValidate } from 'uuid';
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { RepositoriesRepository } from '../../repositories/repositories/repositories.repository';
@@ -38,6 +38,7 @@ import {
 import { ReconciliationStatus } from '../../infrastructure/shared/enums/reconciliation-status.enum';
 import { CertificateStatus } from '../../providers/interfaces/certificate-provider.interface';
 import { internalHostingNotAvailableException } from '../../dns/constants/internal-hosting-error';
+import { PromotedFrom } from '../interfaces/promoted-from.interface';
 import {
   ApplicationSourceConfig,
   ApplicationScaling,
@@ -48,6 +49,7 @@ import { AppEventType } from '../enums/app-event-type.enum';
 import {
   ApplicationResponseDto,
   AppRevisionResponseDto,
+  UNKNOWN_IMAGE_NOTE,
   AppResourceResponseDto,
   AppAuditEventSummaryDto,
   ContainerDetailDto,
@@ -63,9 +65,20 @@ import {
   PodMetrics,
 } from '../../infrastructure/shared/services/kubernetes.service';
 import { ResourceProfilesService } from '../../images/services/resource-profiles.service';
+import { instanceUdpPorts } from '../../stacks/stack-errors';
+import {
+  InstancePlace,
+  instanceSlug,
+} from '../../stacks/core/stack-instance-names.core';
 import { ProjectsService } from '../../projects/projects.service';
-import { withGuestStorage } from '../utils/guest-runtime';
+import { digestIn } from '../utils/image-digest.util';
+import { withHeldStorage, withGuestStorage } from '../utils/guest-runtime';
 import { ownerUserIdFor } from '../utils/application-owner.util';
+import {
+  keepPlatformLabels,
+  keepPlatformMetadata,
+} from '../utils/platform-keys.util';
+import { entrypointPathOf } from '../utils/entrypoint-path.util';
 import {
   assertNoClientNamespace,
   assertPlaceableNamespace,
@@ -155,6 +168,7 @@ export class ApplicationService {
     clusterId: string,
     dto: CreateApplicationDto,
     userId: string | undefined,
+    place?: InstancePlace,
   ): Promise<ApplicationEntity> {
     await this.validateSourceConfig(dto.sourceConfig, userId);
 
@@ -165,6 +179,7 @@ export class ApplicationService {
     const placement = await this.projects.placementFor({
       projectId: dto.projectId,
       userId,
+      ...(place && { stackInstanceId: place.stackInstanceId, clusterId }),
     });
     const k8sNamespace = placement.namespace;
     assertPlaceableNamespace(k8sNamespace);
@@ -173,7 +188,9 @@ export class ApplicationService {
       await this.assertInternalHostingReady(clusterId);
     }
 
-    const slug = dto.slug ?? (await this.generateUniqueSlug(dto.name));
+    const slug = placement.instance
+      ? instanceSlug(place.componentName, placement.instance.code)
+      : (dto.slug ?? (await this.generateUniqueSlug(dto.name)));
 
     const envWithEncryptedSecrets = dto.env
       ? dto.env.map((e) => ({
@@ -191,6 +208,7 @@ export class ApplicationService {
     // 3. Default profile ("small") from JSON
     const resolvedResources = this.resolveResources(dto);
 
+    if (place && dto.udpPorts?.length) throw instanceUdpPorts(dto.name);
     await this.assertUdpPortsFree(clusterId, dto.udpPorts);
 
     const entity = await this.applicationsRepository.create({
@@ -207,6 +225,7 @@ export class ApplicationService {
       clusterId,
       k8sNamespace,
       projectId: placement.project.id,
+      ...place,
       // Not the principal as authenticated: a service credential's principal is
       // a declared name, not a `users` row, and the column is a foreign key.
       userId: ownerUserIdFor(userId),
@@ -224,7 +243,9 @@ export class ApplicationService {
       configFiles: dto.configFiles ?? null,
       companions: dto.companions ?? null,
       healthProbe: dto.healthProbe ?? null,
-      volumes: withGuestStorage(dto.volumes ?? [], clusterId),
+      volumes: placement.instance?.ceiling?.diskMustHold
+        ? withHeldStorage(dto.volumes ?? [])
+        : withGuestStorage(dto.volumes ?? [], clusterId),
       workloadKind: dto.workloadKind ?? 'Deployment',
       persistenceScope: dto.persistenceScope ?? 'shared',
       dedicatedNodeName: dto.dedicatedNodeName ?? null,
@@ -385,6 +406,7 @@ export class ApplicationService {
       category?: ApplicationCategory;
       kind?: ApplicationKind;
       status?: ApplicationStatus;
+      permanent?: boolean;
     },
   ): Promise<ApplicationEntity[]> {
     return this.applicationsRepository.findByClusterId(clusterId, filters);
@@ -433,8 +455,14 @@ export class ApplicationService {
     if (prev?.externalSecretRef && !incoming.externalSecretRef && masked) {
       return prev;
     }
+    // Worked out by Flui, so never the client's to send: it stays for as long
+    // as the value it gave comes back as it was.
+    const { serviceRef: _, ...sent } = incoming;
+    if (prev?.serviceRef && incoming.value === prev.value) {
+      return { ...prev, ...sent, source: sent.source ?? prev.source };
+    }
     const tagged: ApplicationEnvVar = {
-      ...incoming,
+      ...sent,
       source: incoming.source ?? 'user',
     };
     if (tagged.externalSecretRef) return tagged;
@@ -467,7 +495,7 @@ export class ApplicationService {
       await this.assertInternalHostingReady(app.clusterId);
     }
 
-    const updateData = this.plainUpdateFields(dto);
+    const updateData = this.plainUpdateFields(dto, app);
 
     if (dto.sourceConfig !== undefined) {
       await this.validateSourceConfig(dto.sourceConfig, app.userId);
@@ -496,6 +524,7 @@ export class ApplicationService {
 
   private plainUpdateFields(
     dto: UpdateApplicationDto,
+    app: ApplicationEntity,
   ): Partial<ApplicationEntity> {
     const updateData: Partial<ApplicationEntity> = {};
     if (dto.name !== undefined) updateData.name = dto.name;
@@ -507,9 +536,11 @@ export class ApplicationService {
     if (dto.port !== undefined) updateData.port = dto.port;
     if (dto.startCommand !== undefined)
       updateData.startCommand = dto.startCommand ?? null;
-    if (dto.labels !== undefined) updateData.labels = dto.labels;
+    if (dto.labels !== undefined)
+      updateData.labels = keepPlatformLabels(app.labels, dto.labels);
     if (dto.tags !== undefined) updateData.tags = dto.tags;
-    if (dto.metadata !== undefined) updateData.metadata = dto.metadata;
+    if (dto.metadata !== undefined)
+      updateData.metadata = keepPlatformMetadata(app.metadata, dto.metadata);
     if (dto.exposure !== undefined) updateData.exposure = dto.exposure;
     if (dto.deployOnPush !== undefined)
       updateData.deployOnPush = dto.deployOnPush;
@@ -553,6 +584,14 @@ export class ApplicationService {
 
   async updateStatus(id: string, status: ApplicationStatus): Promise<void> {
     await this.applicationsRepository.updateStatus(id, status);
+  }
+
+  async beginDeletion(id: string, manager?: EntityManager): Promise<boolean> {
+    return this.applicationsRepository.beginDeletion(id, manager);
+  }
+
+  async abandonDeletion(id: string): Promise<void> {
+    await this.applicationsRepository.abandonDeletion(id);
   }
 
   async getRevisions(applicationId: string): Promise<AppRevisionEntity[]> {
@@ -839,6 +878,7 @@ export class ApplicationService {
     dto.sourceType = entity.sourceType;
     dto.clusterId = entity.clusterId;
     dto.projectId = entity.projectId ?? null;
+    if (entity.stackInstanceId) dto.stackInstanceId = entity.stackInstanceId;
     dto.k8sNamespace = entity.k8sNamespace;
     dto.status = entity.status;
     dto.reconciliationStatus = entity.reconciliationStatus;
@@ -950,7 +990,7 @@ export class ApplicationService {
    * dashboard and catalog compose "Open app" links — callers must never guess it.
    */
   private publicUrlFromFqdn(entity: ApplicationEntity, fqdn: string): string {
-    return `https://${fqdn}${entity.metadata?.entrypointPath ?? '/'}`;
+    return `https://${fqdn}${entrypointPathOf(entity.metadata)}`;
   }
 
   /** Of the candidate hostnames, those that are a real app endpoint fqdn. */
@@ -1045,7 +1085,7 @@ export class ApplicationService {
     entity: ApplicationEntity,
     zoneName: string,
   ): string {
-    return `https://${entity.slug}.internal.${zoneName}${entity.metadata?.entrypointPath ?? '/'}`;
+    return `https://${entity.slug}.internal.${zoneName}${entrypointPathOf(entity.metadata)}`;
   }
 
   /**
@@ -1070,6 +1110,9 @@ export class ApplicationService {
     dto.changeMetadata = entity.changeMetadata ?? {};
     dto.revisionNumber = entity.revisionNumber ?? undefined;
     dto.imageRef = entity.imageRef;
+    dto.imageDigest = entity.imageDigest ?? digestIn(entity.imageRef);
+    if (!dto.imageDigest) dto.imageDigestNote = UNKNOWN_IMAGE_NOTE;
+    dto.containerImages = entity.containerImages ?? undefined;
     dto.commitSha = entity.commitSha;
     dto.chartVersion = entity.chartVersion;
     dto.resourcesSnapshot = entity.resourcesSnapshot ?? undefined;
@@ -1081,6 +1124,10 @@ export class ApplicationService {
     dto.operationId = entity.operationId;
     dto.buildId = entity.buildId ?? null;
     dto.rollbackReason = entity.rollbackReason;
+    const promotedFrom = entity.changeMetadata?.promotedFrom as
+      | PromotedFrom
+      | undefined;
+    if (promotedFrom) dto.promotedFrom = { ...promotedFrom };
     dto.createdAt = entity.createdAt;
     return dto;
   }
@@ -1093,6 +1140,10 @@ export class ApplicationService {
     dto.changeMetadata = entity.changeMetadata ?? {};
     dto.revisionNumber = entity.revisionNumber ?? undefined;
     dto.imageRef = entity.imageRef;
+    if (entity.revisionNumber) {
+      dto.imageDigest = entity.imageDigest ?? digestIn(entity.imageRef);
+      dto.commitSha = entity.commitSha ?? null;
+    }
     dto.createdAt = entity.createdAt;
     return dto;
   }

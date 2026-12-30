@@ -227,6 +227,15 @@ export class BackupClient {
     return this.api.get(`/backup-artifacts?${params.toString()}`);
   }
 
+  /** Only the last backup of a temporary instance. */
+  async deleteArtifact(
+    id: string,
+  ): Promise<{ deleted: boolean; reason: string | null }> {
+    return this.api.delete(`/backup-artifacts/${encodeURIComponent(id)}`, {
+      timeout: 5 * 60_000,
+    });
+  }
+
   async createPolicy(input: CreatePolicyInput): Promise<BackupPolicy> {
     return this.api.post('/backup-policies', input);
   }

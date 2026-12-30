@@ -6,6 +6,7 @@ interface AppLike {
   imageRef?: string | null;
   sourceConfig?: unknown;
   databaseHa?: DatabaseHaSpec | null;
+  stackInstanceId?: string | null;
   pooler?: { enabled?: boolean; upstream?: { mode?: string } } | null;
 }
 
@@ -27,6 +28,13 @@ export function postgresHaEligibility(
     return {
       eligible: false,
       reason: 'Only a PostgreSQL database can be made highly available.',
+    };
+  }
+  if (app.stackInstanceId) {
+    return {
+      eligible: false,
+      reason:
+        'This database is part of a temporary instance and goes away with it, so it stays as it is.',
     };
   }
   const image =

@@ -16,17 +16,29 @@ const ELSEWHERE = 'd4000000-0000-4000-8000-000000000004';
 const ada = { userId: 'ada', email: 'a@x.test' } as never;
 
 function bench(
-  over: { mine?: number; may?: (p: string, id: string) => boolean } = {},
+  over: {
+    mine?: number;
+    may?: (p: string, id: string) => boolean;
+    operator?: object;
+    key?: object;
+  } = {},
 ) {
   const may = over.may ?? (() => true);
   const rows: Record<string, unknown>[] = [];
   const minted: unknown[][] = [];
   const revoked: string[] = [];
   const disarmed: string[] = [];
-  const keyRow = { id: 'key', applicationIds: [SHOP], projectIds: null };
+  const keyRow = {
+    id: 'key',
+    applicationIds: [SHOP],
+    projectIds: null,
+    ...over.key,
+  };
   const service = new OperatorsService(
     {
       count: () => Promise.resolve(over.mine ?? 0),
+      findOne: async () => over.operator ?? null,
+      update: async () => undefined,
       create: (row: object) => row,
       save: (row: Record<string, unknown>) => {
         rows.push(row);
@@ -68,13 +80,13 @@ function bench(
     {
       can: (_: unknown, permission: string, app: { id: string }) =>
         Promise.resolve(may(permission, app.id)),
-      canInProject: (_: unknown, permission: string, id: string) =>
+      canInWholeProject: (_: unknown, permission: string, id: string) =>
         Promise.resolve(may(permission, id)),
       filterReadable: (_: unknown, apps: { id: string }[]) =>
         Promise.resolve(apps.filter((a) => a.id === SHOP)),
     } as never,
     { tokensOn: () => Promise.resolve(0) } as never,
-    {} as never,
+    { resume: async () => undefined } as never,
     {} as never,
     {} as never,
   );
@@ -97,6 +109,7 @@ describe('setting up an Operator', () => {
         [MCP_SCOPE.APP_READ, MCP_SCOPE.OBS_READ, MCP_SCOPE.APP_WRITE],
         [SHOP],
         [],
+        undefined,
       ],
     ]);
     expect(b.disarmed).toEqual(['key']);
@@ -105,6 +118,48 @@ describe('setting up an Operator', () => {
       limits: { runsPerDay: 20, triesPerProblem: 2 },
     });
     expect(JSON.stringify(made)).not.toContain('secret"');
+  });
+
+  it('makes its revoked key again with every limit the old one had', async () => {
+    const until = new Date('2030-01-01T00:00:00Z');
+    const b = bench({
+      operator: {
+        id: 'op',
+        name: 'On call',
+        ownerUserId: 'ada',
+        keyId: 'key',
+        actions: ['restart'],
+        watches: [],
+        suspendedAt: new Date(),
+      },
+      key: {
+        revoked: true,
+        expiresAt: until,
+        temporaryInstancesOnly: true,
+        scopes: [MCP_SCOPE.APP_READ, MCP_SCOPE.ONBOARDING_READ],
+      },
+    });
+    await b.service.resume(ada, 'op');
+    expect(b.minted).toEqual([
+      ['On call', 'ada', until, [MCP_SCOPE.APP_READ], [SHOP], [], true],
+    ]);
+  });
+
+  it('never takes a key that lost every scope for one without limits', async () => {
+    const b = bench({
+      operator: {
+        id: 'op',
+        name: 'On call',
+        ownerUserId: 'ada',
+        keyId: 'key',
+        actions: [],
+        watches: [],
+        suspendedAt: new Date(),
+      },
+      key: { revoked: true, scopes: [MCP_SCOPE.ONBOARDING_READ] },
+    });
+    await b.service.resume(ada, 'op');
+    expect(b.minted[0][3]).toEqual([MCP_SCOPE.ONBOARDING_READ]);
   });
 
   it('gives one that only looks no right to change', async () => {

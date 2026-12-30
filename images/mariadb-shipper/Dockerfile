@@ -1,16 +1,13 @@
 # The companion that ships a MariaDB's binary logs off the cluster.
 #
-# Built FROM the server's own image, and pinned to the same major, because
-# `mariadb-backup` must match the server it reads: a base backup taken with one
-# major does not open under another, and that mismatch surfaces during a
-# recovery. Taking the tools from the same image the database runs makes the
-# match a property of the tag rather than something to keep in step by hand.
-# The same holds for `mariadb-binlog`, which has to understand the log format
-# it is reading.
+# Built FROM the server's own image, so `mariadb-backup` and `mariadb-binlog`
+# are the ones released with the server they read.
 #
-# Rebuild this per MariaDB major the catalog offers: `mariadb-shipper:11`
-# follows `mariadb:11-jammy`. Forgetting to is a shipper that will not start —
-# loud — rather than a backup that quietly stops being taken.
+# Rebuild this for every MariaDB the catalog offers. A shipper older than its
+# server starts, takes base backups that restore, and ships no binary log:
+# `mariadb-binlog` refuses a server version it does not know. Measured: 11.3
+# reads 11.3 and 11.8 but not 12.3; 12.3 reads both 11.8 and 12.3. Flui asks
+# before turning continuous backup on, and falls back to scheduled dumps.
 ARG MARIADB_MAJOR=11
 ARG BASE_IMAGE=docker.io/library/mariadb:${MARIADB_MAJOR}-jammy
 FROM ${BASE_IMAGE}
@@ -29,6 +26,7 @@ RUN set -eux; \
     apt-get install -y --no-install-recommends zstd; \
     rm -rf /var/lib/apt/lists/*
 COPY ship.sh /usr/local/bin/ship.sh
+COPY server-tls.sh /usr/local/bin/flui-server-tls
 # The restore half: run as an init container before a fresh server starts, so
 # the volume already holds the recovered state by the time MariaDB boots.
 COPY restore.sh /usr/local/bin/restore.sh
@@ -39,7 +37,7 @@ COPY restore.sh /usr/local/bin/restore.sh
 RUN set -eux; \
     mkdir -p /usr/local/share/flui; \
     printf 'rclone-crypt\nzstd\n' > /usr/local/share/flui/shipper-features; \
-    chmod 0755 /usr/local/bin/ship.sh /usr/local/bin/restore.sh /usr/local/bin/rclone; \
+    chmod 0755 /usr/local/bin/ship.sh /usr/local/bin/flui-server-tls /usr/local/bin/restore.sh /usr/local/bin/rclone; \
     rclone version; \
     mariadb-backup --version; \
     mariadb-binlog --version; \

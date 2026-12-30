@@ -26,9 +26,8 @@
  * see `strandedFailure` for why that is the rule and not a shortcut.
  *
  * **The identity keeps the two apart.** A manifest deploy is identified by
- * (cluster, repository, branch, name) — `findExistingApp` in
- * `application-source-deploy.service.ts` compares exactly those four. The
- * branch here is `flui/…`, so an apply can never upsert onto the production
+ * (cluster, project, repository, branch, name) — `resolveDeployTarget` in
+ * `deploy-identity.util.ts` compares exactly those. The branch here is `flui/…`, so an apply can never upsert onto the production
  * application of the same repository. That property is the whole reason this
  * is safe, and it is a property of that comparison, not of this file.
  */
@@ -45,13 +44,14 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { v4 as uuidv4 } from 'uuid';
+import { webhookTokenFor } from './webhook-secret';
 import {
   ApplicationSourceDeployService,
   type PreparedApplicationFromYaml,
 } from '../../applications/services/application-source-deploy.service';
 import { ApplicationWorkflowService } from '../../applications/services/application-workflow.service';
 import { ApplicationsRepository } from '../../applications/repositories/applications.repository';
+import { resolveDeployTarget } from '../../applications/utils/deploy-identity.util';
 import {
   ATTACHED_SERVICES_PORT,
   type AttachedServicesPort,
@@ -64,6 +64,8 @@ import {
 } from './github-workflow.service';
 import { WorkflowGeneratorService } from './workflow-generator.service';
 import { RepoMapService } from './repo-map.service';
+import { ownerUserIdFor } from '../../applications/utils/application-owner.util';
+import { StackMembershipService } from '../../stacks/services/stack-membership.service';
 import type { RepositoryMapResponseDto } from '../dto/repository-map.dto';
 import { EFFECT } from '../../action-cycle/commands/command.core';
 import {
@@ -129,6 +131,7 @@ export interface RepoApplyRequest {
   branch: string;
   clusterId: string;
   unitIds?: string[];
+  allowMasterPlacement?: boolean;
   isSandboxGuest: boolean;
 }
 
@@ -148,6 +151,7 @@ export class RepoApplyService {
     private readonly applicationsRepository: ApplicationsRepository,
     @Inject(ATTACHED_SERVICES_PORT)
     private readonly attachedServices?: AttachedServicesPort,
+    private readonly stacks?: StackMembershipService,
   ) {}
 
   async apply(
@@ -292,54 +296,63 @@ export class RepoApplyService {
     await this.prepareUnits(ctx);
 
     const registryHost = await this.applicationWorkflow.currentRegistryHost();
-    const webhookToken = await this.ensureRepositorySecrets(
-      userId,
-      request,
-      backendPollingOnly,
-      prepared,
-      registryHost,
-    );
+    // Held until the last token is stored: a repair of the repository's shared
+    // secret in between would leave GitHub and an application apart.
+    const { commit, applied } =
+      await this.applicationsRepository.withRepositorySecrets(
+        ctx.repoFullName,
+        async () => {
+          const webhookTokens = await this.ensureRepositorySecrets(
+            userId,
+            request,
+            backendPollingOnly,
+            prepared,
+            registryHost,
+          );
 
-    const files = this.buildCommitFiles(
-      prepared,
-      head,
-      request,
-      backendPollingOnly,
-      registryHost,
-    );
+          const files = this.buildCommitFiles(
+            prepared,
+            head,
+            request,
+            backendPollingOnly,
+            registryHost,
+          );
 
-    const commit = await this.githubWorkflowService.commitFilesOnBranch(
-      userId,
-      request.owner,
-      request.repo,
-      head,
-      files,
-      {
-        message:
-          prepared.length === 1
-            ? `chore(flui): deploy ${prepared[0].result.app.name}`
-            : `chore(flui): deploy ${prepared.length} applications`,
-      },
-    );
-    ctx.landed.committed = true;
+          const commit = await this.githubWorkflowService.commitFilesOnBranch(
+            userId,
+            request.owner,
+            request.repo,
+            head,
+            files,
+            {
+              message:
+                prepared.length === 1
+                  ? `chore(flui): deploy ${prepared[0].result.app.name}`
+                  : `chore(flui): deploy ${prepared.length} applications`,
+            },
+          );
+          ctx.landed.committed = true;
 
-    // Only now. An application marked AWAITING_BUILD next to a commit that
-    // failed to land is a spinner for a build that will never start, and the
-    // watchdog turns it into a FAILED half an hour later; an application still
-    // PENDING next to no commit is visibly unfinished and recoverable.
-    //
-    // Per unit, and per unit it may fail. Past the commit there is no failure
-    // left worth throwing on: the builds of every unit are already running, so
-    // an exception here would hide the branch, the commit and the units that
-    // ARE armed behind a 500 — and the caller would have no way to learn that
-    // unit 4 is the one that answers its webhook with a 401.
-    const applied = await this.markAppliedUnits(
-      ctx,
-      prepared,
-      commit,
-      webhookToken,
-      registryHost,
-    );
+          // Only now. An application marked AWAITING_BUILD next to a commit that
+          // failed to land is a spinner for a build that will never start, and the
+          // watchdog turns it into a FAILED half an hour later; an application still
+          // PENDING next to no commit is visibly unfinished and recoverable.
+          //
+          // Per unit, and per unit it may fail. Past the commit there is no failure
+          // left worth throwing on: the builds of every unit are already running, so
+          // an exception here would hide the branch, the commit and the units that
+          // ARE armed behind a 500 — and the caller would have no way to learn that
+          // unit 4 is the one that answers its webhook with a 401.
+          const applied = await this.markAppliedUnits(
+            ctx,
+            prepared,
+            commit,
+            webhookTokens,
+            registryHost,
+          );
+          return { commit, applied };
+        },
+      );
 
     const unarmed = applied.filter((u) => !u.armed);
     this.logger.log(
@@ -349,8 +362,11 @@ export class RepoApplyService {
           : ''),
     );
 
+    const stackId = await this.registerStack(ctx, prepared);
+
     return {
       partial: unarmed.length > 0,
+      ...(stackId ? { stackId } : {}),
       repositoryId: request.repositoryId,
       repoFullName: ctx.repoFullName,
       baseBranch: request.branch,
@@ -365,6 +381,34 @@ export class RepoApplyService {
       verdict: ctx.map.verdict.outcome,
       verdictReason: ctx.map.verdict.reason,
     };
+  }
+
+  /** The commit has landed and the builds are running: failing to group them is no reason to fail. */
+  private async registerStack(
+    ctx: {
+      userId: string;
+      request: RepoApplyRequest;
+      repoFullName: string;
+      baseSha: string;
+    },
+    prepared: PreparedEntry[],
+  ): Promise<string | null> {
+    if (!this.stacks) return null;
+    const { repo, clusterId } = ctx.request;
+    return this.stacks
+      .registerCreatedTogether({
+        clusterId,
+        name: repo,
+        otherwise: `${repo} ${ctx.baseSha.slice(0, 7)}`,
+        createdBy: ownerUserIdFor(ctx.userId),
+        applicationIds: prepared.map((p) => p.result.app.id),
+      })
+      .catch((error: Error) => {
+        this.logger.warn(
+          `The applications of ${ctx.repoFullName} were created but not grouped into a stack: ${error.message}`,
+        );
+        return null;
+      });
   }
 
   /**
@@ -396,6 +440,7 @@ export class RepoApplyService {
             // The branch Flui cut — this is what makes the applied application a
             // distinct one rather than an upsert onto production.
             branch: ctx.head,
+            allowMasterPlacement: ctx.request.allowMasterPlacement,
           },
           ctx.userEmail,
           reuse ? { adoptApplicationId: reuse.id } : undefined,
@@ -431,14 +476,10 @@ export class RepoApplyService {
   }
 
   /**
-   * One credential for the whole repository, and it must be the one the repository ALREADY has.
-   *
-   * `FLUI_WEBHOOK_TOKEN` is a *repository* secret, and every application of that repository is
-   * checked against it. Minting a fresh one here and storing it on only the N new applications
-   * rotated the secret out from under any application already deploying from this repository —
-   * its next push would carry the new token, the webhook would answer 401, and its auto-deploy
-   * would stop without saying anything, because the build watcher only reconciles applications
-   * that are AWAITING_BUILD. So: reuse what is there, and mint only when nothing holds one.
+   * Everything the workflows of this apply read from the repository's secrets,
+   * written before the commit that adds them. Each application gets a webhook
+   * credential of its own, so the ones already deploying from this repository
+   * keep the one they have.
    */
   private async ensureRepositorySecrets(
     userId: string,
@@ -446,18 +487,18 @@ export class RepoApplyService {
     backendPollingOnly: boolean,
     prepared: PreparedEntry[],
     registryHost: string | null,
-  ): Promise<string> {
-    const existingToken =
-      await this.applicationsRepository.findWebhookTokenForRepository(
-        request.repositoryId,
-      );
-    const webhookToken = existingToken ?? uuidv4();
-    if (!backendPollingOnly && !existingToken) {
+  ): Promise<Map<string, string>> {
+    const webhookTokens = new Map<string, string>();
+    for (const { result } of prepared) {
+      const token = webhookTokenFor(result.app.webhookToken);
+      webhookTokens.set(result.app.id, token);
+      if (backendPollingOnly) continue;
       await this.applicationWorkflow.saveWebhookSecret(
         userId,
         request.owner,
         request.repo,
-        webhookToken,
+        result.app.slug,
+        token,
       );
     }
     const targets = prepared.flatMap((entry) => {
@@ -483,7 +524,7 @@ export class RepoApplyService {
         target,
       );
     }
-    return webhookToken;
+    return webhookTokens;
   }
 
   private buildCommitFiles(
@@ -538,7 +579,7 @@ export class RepoApplyService {
     },
     prepared: PreparedEntry[],
     commit: { sha: string },
-    webhookToken: string,
+    webhookTokens: ReadonlyMap<string, string>,
     registryHost: string | null,
   ): Promise<AppliedUnitDto[]> {
     const applied: AppliedUnitDto[] = [];
@@ -569,7 +610,7 @@ export class RepoApplyService {
             workflowFileName: entry.workflowFileName,
             commitSha: commit.sha,
             workflowUrl: `https://github.com/${ctx.repoFullName}/blob/${ctx.head}/.github/workflows/${entry.workflowFileName}`,
-            webhookToken,
+            webhookToken: webhookTokens.get(entry.result.app.id)!,
             subPath: entry.result.buildPaths.subPath,
             dockerfilePath: entry.result.buildPaths.dockerfile,
             isFluiManaged: true,
@@ -735,10 +776,16 @@ export class RepoApplyService {
         ? error.getStatus()
         : HttpStatus.INTERNAL_SERVER_ERROR;
 
+    const code =
+      error instanceof HttpException
+        ? (error.getResponse() as { code?: string }).code
+        : undefined;
+
     return new HttpException(
       {
         statusCode: status,
         error: 'ApplyLeftApplicationsBehind',
+        ...(code ? { code } : {}),
         effect: EFFECT.PARTLY,
         message,
         branch: ctx.head,
@@ -845,16 +892,10 @@ export class RepoApplyService {
       const candidates = await this.applicationsRepository.findByClusterId(
         request.clusterId,
       );
-      const found = candidates.find((app) => {
-        const cfg = app.sourceConfig as {
-          repositoryId?: string;
-          branch?: string;
-        } | null;
-        return (
-          cfg?.repositoryId === request.repositoryId &&
-          cfg?.branch === head &&
-          app.name === unitName
-        );
+      const { app: found } = resolveDeployTarget(candidates, {
+        repositoryId: request.repositoryId,
+        branch: head,
+        name: unitName,
       });
       if (!found) return null;
       let attached: string[] = [];
@@ -913,7 +954,7 @@ export class RepoApplyService {
       for (const app of candidates) {
         const cfg = app.sourceConfig as { repositoryId?: string } | null;
         if (cfg?.repositoryId !== request.repositoryId) continue;
-        if (app.webhookToken) continue;
+        if (app.webhookToken || app.stackInstanceId) continue;
         if (!app.metadata?.[STRANDED_APPLY_KEY]) continue;
         // `findByClusterId` orders newest first, so the first match for a name
         // is the most recent attempt — the one whose services are current.

@@ -17,6 +17,7 @@ import {
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { RequestWithApiKey } from '../auth/strategies/api-key.strategy';
 import { actorFromRequest } from '../auth/utils/actor.util';
+import { hasApplicationLimits } from '../auth/utils/credential-ceiling.util';
 import { EndedSessionsDto, WebSessionDto } from '../auth/dto/web-session.dto';
 import {
   RequestWithWebSession,
@@ -89,7 +90,7 @@ export class AccountSessionsController {
   }
 }
 
-/** The person asking, about their own account; an agent credential is refused. */
+/** The person asking, about their own account; an agent or a limited key is refused. */
 export function personOf(req: RequestWithWebSession): string {
   const user = req.user as AuthenticatedUser | undefined;
   if (!user) throw new ForbiddenException('Unauthenticated');
@@ -97,12 +98,12 @@ export function personOf(req: RequestWithWebSession): string {
     req as unknown as Parameters<typeof actorFromRequest>[0] &
       RequestWithApiKey,
   );
-  if (actor.kind === 'agent') {
+  if (actor.kind === 'agent' || hasApplicationLimits(user)) {
     throw new ForbiddenException({
       statusCode: 403,
       code: AGENT_MAY_NOT_MANAGE_ACCOUNT_CODE,
       message:
-        'An agent credential cannot read or end the sessions of the account it acts for. Ask the person to do it themselves.',
+        'An agent credential or a limited key cannot read or end the sessions of the account it acts for. Ask the person to do it themselves.',
     });
   }
   return user.userId;

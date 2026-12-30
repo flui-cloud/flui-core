@@ -154,7 +154,9 @@ function setup(over: Record<string, any> = {}) {
     adoptSourceIdentity: jest.fn(async () => calls.push('adopt-identity')),
   };
   const queue = { add: jest.fn(async () => undefined) };
-  const nodeRepo = { count: jest.fn(async () => over.workers ?? 0) };
+  const nodeRepo = {
+    find: jest.fn(async () => Array(over.workers ?? 0).fill({ metadata: {} })),
+  };
   const appRepo = {
     findOne: jest.fn(async () => ({
       id: 'src',
@@ -346,6 +348,21 @@ describe('DbMigrationProcessor, physical path', () => {
       'a@b.c',
     );
   });
+
+  it.each([[DbReplicationKind.PHYSICAL], [DbReplicationKind.LOGICAL]])(
+    'keeps the database in the project it belongs to (%s)',
+    async (kind) => {
+      const { proc, installer } = setup({
+        mig: { kind, cutoverMode: DbCutoverMode.MANUAL },
+        install: { status: CatalogInstallStatus.FAILED },
+        srcApp: { projectId: 'p-shop' },
+      });
+      await proc.run(job).catch(() => undefined);
+      expect(installer.install.mock.calls[0]).toContainEqual(
+        expect.objectContaining({ projectId: 'p-shop' }),
+      );
+    },
+  );
 
   it('installs the standby without a pooler when the source has none', async () => {
     const { proc, installer, calls } = setup({

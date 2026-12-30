@@ -69,6 +69,12 @@ export const CREDENTIAL_HANDOVER_TOOLS: ToolDef[] = [
         .describe(
           'The mcp:* scopes you need, e.g. ["mcp:app:read"]. Ask for the least that does the job — a scope the issuer does not hold is refused, not trimmed.',
         ),
+      temporaryInstancesOnly: z
+        .boolean()
+        .optional()
+        .describe(
+          'True when the job is only to create, update and remove temporary instances: the key then cannot change anything permanent.',
+        ),
     },
     run: async (args, ctx) => {
       const existing = await ctx.api.get<
@@ -77,11 +83,16 @@ export const CREDENTIAL_HANDOVER_TOOLS: ToolDef[] = [
           name?: string;
           scopes?: string[] | null;
           revoked?: boolean;
+          temporaryInstancesOnly?: boolean;
         }>
       >('/auth/api-keys');
       const keys = (Array.isArray(existing) ? existing : [])
         .filter((k) => !k.revoked)
-        .map((k) => ({ name: k.name, scopes: k.scopes ?? 'no ceiling' }));
+        .map((k) => ({
+          name: k.name,
+          scopes: k.scopes ?? 'no ceiling',
+          ...(k.temporaryInstancesOnly ? { temporaryInstancesOnly: true } : {}),
+        }));
 
       // Named scopes go into the command; `--unscoped` never does. Putting the
       // widest credential the instance can issue into a line an agent relays
@@ -91,6 +102,7 @@ export const CREDENTIAL_HANDOVER_TOOLS: ToolDef[] = [
         'flui auth generate-api-key',
         '--name <name>',
         ...(asked ?? []).map((s) => `--scope ${s}`),
+        ...(args.temporaryInstancesOnly ? ['--temporary-instances-only'] : []),
       ].join(' ');
 
       return {

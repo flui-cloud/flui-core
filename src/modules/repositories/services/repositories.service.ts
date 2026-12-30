@@ -50,7 +50,7 @@ import {
   RepositoryManifestEntryDto,
 } from '../dto/repository-manifest.dto';
 import { validateApplicationManifest } from '../../applications/utils/application-manifest.util';
-import * as yaml from 'js-yaml';
+import { readUntrustedYaml } from '../../../common/utils/untrusted-yaml.util';
 
 @Injectable()
 export class RepositoriesService {
@@ -935,7 +935,7 @@ export class RepositoriesService {
   ): RepositoryManifestEntryDto {
     let kind: string | undefined;
     try {
-      const doc = yaml.load(content) as Record<string, unknown> | null;
+      const doc = readUntrustedYaml(content) as Record<string, unknown> | null;
       kind = typeof doc?.['kind'] === 'string' ? doc['kind'] : undefined;
     } catch {
       // Invalid YAML — kind stays undefined; the validator below reports it.

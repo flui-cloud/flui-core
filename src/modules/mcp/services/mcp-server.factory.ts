@@ -161,7 +161,7 @@ export class McpServerFactory {
       apiUrl,
     };
 
-    const approved = new Set(this.catalog.actions());
+    const approved = new Set(this.catalog.actionsThatAlwaysWait());
     for (const def of ALL_TOOLS) {
       // A tool this principal can never execute is not advertised at all: listing it
       // costs the agent context, invites a plan built around it, and pays back only a

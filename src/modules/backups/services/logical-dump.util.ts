@@ -1,7 +1,13 @@
 import { cryptSetupScript } from '../utils/rclone-crypt.util';
+import { DEFINERS_OF_DATABASE, KEEP_RIGHTS } from './logical-dump-mariadb.util';
+import { FERRETDB_DUMP } from './logical-dump-ferretdb.util';
+import { POSTGRES_DUMP } from './logical-dump-postgres.util';
+import { DOCUMENTS, isBehindFerretDb } from '../utils/restore-entry.util';
 
 export interface DumpFamilySpec {
-  name: 'postgres' | 'mariadb';
+  name: 'postgres' | 'mariadb' | 'ferretdb';
+  /** Written on its backups, when they are not as the tool writes any other. */
+  format?: string;
   tool: string;
   extension: string;
   defaultPort: number;
@@ -17,7 +23,7 @@ export const DumpFamily = {
     tool: 'pg_dump',
     extension: 'pgdump',
     defaultPort: 5432,
-    requiredTools: ['bash', 'pg_dump', 'pg_restore'],
+    requiredTools: ['bash', 'pg_dump', 'pg_restore', 'psql'],
     identityScript:
       'printf "%s\\t%s\\n" "${POSTGRES_USER:-postgres}" "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}"',
     versionScript: `postgres --version | awk '{print $3}'`,
@@ -38,6 +44,17 @@ export const DumpFamily = {
 
 export type DumpFamily = (typeof DumpFamily)[keyof typeof DumpFamily];
 
+/** A PostgreSQL that is dumped as the documents in it, under the same name. */
+export const FERRETDB: DumpFamilySpec = {
+  ...DumpFamily.POSTGRES,
+  name: 'ferretdb',
+  format: DOCUMENTS,
+  requiredTools: ['bash', 'gzip', 'perl', 'psql'],
+};
+
+export const familyOf = (family: DumpFamily, image?: string): DumpFamilySpec =>
+  family.name === 'postgres' && isBehindFerretDb(image) ? FERRETDB : family;
+
 /** Where one database's dumps live, relative to the destination prefix. */
 export function dumpPrefix(appId: string): string {
   return `dumps/${appId}/`;
@@ -49,6 +66,11 @@ export function dumpObjectKey(
   family: DumpFamilySpec,
 ): string {
   return `${dumpPrefix(appId)}${label}/dump.${family.extension}`;
+}
+
+/** What recreates the dumped database's roles, or who its things run as, beside a dump that needs them. */
+export function dumpDatabaseKey(appId: string, label: string): string {
+  return `${dumpPrefix(appId)}${label}/database.sql`;
 }
 
 /** Sortable and safe in an object key: `20260927T134500Z`. */
@@ -78,7 +100,7 @@ export function toolingProbe(family: DumpFamilySpec): string {
     .join('\n');
 }
 
-const MARIADB_CREDENTIALS = [
+export const MARIADB_CREDENTIALS = [
   'ROOT_PW="${MARIADB_ROOT_PASSWORD:-${MYSQL_ROOT_PASSWORD:-}}"',
   'if [ -n "$ROOT_PW" ]; then U=root; export MYSQL_PWD="$ROOT_PW"; EXTRA="--routines --triggers --events"',
   'else U="${MARIADB_USER:-${MYSQL_USER:-}}"; export MYSQL_PWD="${MARIADB_PASSWORD:-${MYSQL_PASSWORD:-}}"; EXTRA="--triggers"; fi',
@@ -86,23 +108,59 @@ const MARIADB_CREDENTIALS = [
   '[ -n "$DB" ] || { echo "no database name in the environment" >&2; exit 1; }',
 ].join('\n');
 
-const POSTGRES_CREDENTIALS = [
+export const POSTGRES_CREDENTIALS = [
   'U="${POSTGRES_USER:-postgres}"',
   'D="${POSTGRES_DB:-$U}"',
   'export PGPASSWORD="${POSTGRES_PASSWORD:-}"',
+].join('\n');
+
+/**
+ * The rules of the network know a new pod a moment after it starts, and until
+ * then a database they protect refuses it. A database that refuses only the
+ * password has answered. What comes next says why one never does.
+ */
+const onceItAnswers = (ask: string): string =>
+  `for _ in $(seq 1 60); do if ${ask} > /dev/null 2>&1; then break; fi; sleep 1; done`;
+export const POSTGRES_ANSWERS = onceItAnswers(
+  'pg_isready -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -t 5',
+);
+export const MARIADB_ANSWERS = [
+  'ADMIN=$(command -v mariadb-admin || command -v mysqladmin || true)',
+  onceItAnswers(
+    '"$ADMIN" --connect-timeout=5 -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" ping',
+  ),
+].join('\n');
+
+/** Reported after the dump and never able to fail it. */
+export const MARIADB_CONTENTS = [
+  'CLIENT=$(command -v mariadb || command -v mysql)',
+  `if HELD=$("$CLIENT" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" -N -B -e "SELECT table_schema, COUNT(*) FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys') GROUP BY table_schema"); then`,
+  '  echo "FLUI_DUMP_DATABASE=$DB"',
+  String.raw`  echo "FLUI_DUMP_TABLES=$(printf '%s\n' "$HELD" | awk -F'\t' -v d="$DB" '$1 == d { n = $2 } END { print n + 0 }')"`,
+  String.raw`  LEFT_OUT=$(printf '%s\n' "$HELD" | awk -F'\t' -v d="$DB" '$1 != "" && $1 != d { printf "%s%s", s, $1; s = ", " }')`,
+  '  if [ -n "$LEFT_OUT" ]; then echo "FLUI_DUMP_LEFT_OUT=$LEFT_OUT"; fi',
+  'fi',
+  `if HELD=$("$CLIENT" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" -N -B -e "SELECT CAST(COALESCE(SUM(data_length + index_length), 0) AS UNSIGNED) FROM information_schema.tables WHERE table_schema = DATABASE()" "$DB"); then echo "FLUI_DUMP_HELD=$HELD"; fi`,
 ].join('\n');
 
 const CRYPT_SETUP = cryptSetupScript({ rclone: '/flui/rclone' });
 
 const REPORT_SIZE = String.raw`echo "FLUI_DUMP_BYTES=$(/flui/rclone size --json "$FLUI_REMOTE" | sed -E 's/.*"bytes":([0-9]+).*/\1/')"`;
 
+/** Over the network, which the server only opens once its first start is over. */
+export const answersScript = (family: DumpFamilySpec): string =>
+  family.name !== 'mariadb'
+    ? `${POSTGRES_CREDENTIALS}\npsql -h 127.0.0.1 -p ${family.defaultPort} -U "$U" -d "$D" -tAc 'SELECT 1' && echo FLUI_ANSWERS`
+    : `${MARIADB_CREDENTIALS}\n"$(command -v mariadb || command -v mysql)" -h 127.0.0.1 -P ${family.defaultPort} -u "$U" -e 'SELECT 1' && echo FLUI_ANSWERS`;
+
 export function dumpScript(family: DumpFamilySpec): string {
-  if (family.name === 'postgres') {
+  if (family.name !== 'mariadb') {
     return [
       'set -euo pipefail',
       CRYPT_SETUP,
       POSTGRES_CREDENTIALS,
-      `pg_dump -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -d "$D" -Fc --no-owner --no-acl | /flui/rclone rcat "$FLUI_REMOTE" --s3-no-check-bucket`,
+      POSTGRES_ANSWERS,
+      family.name === 'ferretdb' ? FERRETDB_DUMP : POSTGRES_DUMP,
       REPORT_SIZE,
     ].join('\n');
   }
@@ -110,44 +168,20 @@ export function dumpScript(family: DumpFamilySpec): string {
     'set -euo pipefail',
     CRYPT_SETUP,
     MARIADB_CREDENTIALS,
+    MARIADB_ANSWERS,
     'DUMP=$(command -v mariadb-dump || command -v mysqldump)',
     `"$DUMP" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" --single-transaction --skip-lock-tables $EXTRA "$DB" | gzip | /flui/rclone rcat "$FLUI_REMOTE" --s3-no-check-bucket`,
+    MARIADB_CONTENTS,
+    DEFINERS_OF_DATABASE,
+    KEEP_RIGHTS,
+    `ask_rights() { "$CLIENT" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" -N -B -e "$1" "$DB"; }`,
+    'if [ -n "${FLUI_REMOTE_DATABASE-}" ]; then keep_rights /flui/rclone rcat "$FLUI_REMOTE_DATABASE" --s3-no-check-bucket; fi',
     REPORT_SIZE,
   ].join('\n');
 }
 
-/**
- * Loads a dump into a running database, safe to run twice.
- *
- * Postgres: one transaction, and every object of the dump dropped first when
- * it exists. A load that fails leaves the database as it was; a second one —
- * a retried rebuild, or one that loaded and died before recording it — drops
- * what the first put there instead of stopping at the first existing table,
- * or appending the rows a second time. An object the dump does not own that
- * depends on one it drops fails the load, loudly, rather than being cascaded
- * away. MariaDB's dump already drops each table before creating it.
- */
-export function loadScript(family: DumpFamilySpec): string {
-  if (family.name === 'postgres') {
-    return [
-      'set -euo pipefail',
-      CRYPT_SETUP,
-      POSTGRES_CREDENTIALS,
-      `/flui/rclone cat "$FLUI_REMOTE" | pg_restore -h "$FLUI_DB_HOST" -p "$FLUI_DB_PORT" -U "$U" -d "$D" --no-owner --no-acl --clean --if-exists --single-transaction --exit-on-error`,
-      'echo FLUI_LOAD_DONE',
-    ].join('\n');
-  }
-  return [
-    'set -euo pipefail',
-    CRYPT_SETUP,
-    MARIADB_CREDENTIALS,
-    'CLIENT=$(command -v mariadb || command -v mysql)',
-    // mariadb-dump 11 opens with a "sandbox mode" command that older clients
-    // reject as an unknown command; it only guards against a malicious dump.
-    `/flui/rclone cat "$FLUI_REMOTE" | gunzip | sed '1{/enable the sandbox mode/d}' | "$CLIENT" -h "$FLUI_DB_HOST" -P "$FLUI_DB_PORT" -u "$U" "$DB"`,
-    'echo FLUI_LOAD_DONE',
-  ].join('\n');
-}
+/** Not `flui-app-id`: every exec into the database finds its pod by that one. */
+export const DUMP_OF = 'flui.cloud/dump-of';
 
 export function renderDumpJob(args: {
   jobName: string;
@@ -163,9 +197,7 @@ export function renderDumpJob(args: {
   tolerations: unknown[];
   timeoutSeconds: number;
 }): Record<string, unknown> {
-  // Not `flui-app-id`: every exec into the database finds its pod by that
-  // label, and a dump pod carrying it would be picked instead.
-  const labels = { 'flui.cloud/dump-of': args.appId };
+  const labels = { [DUMP_OF]: args.appId };
   return {
     apiVersion: 'batch/v1',
     kind: 'Job',

@@ -18,6 +18,9 @@ export interface ResolvedApp {
   pgUser: string;
   pgDb: string;
   slug: string;
+  name: string;
+  stackInstanceId?: string | null;
+  stack?: ApplicationEntity['stack'];
   svcHost: string;
   pvcRoot: string;
 }
@@ -43,7 +46,10 @@ export class DbPodExecService {
   }
 
   async resolve(appId: string): Promise<ResolvedApp> {
-    const app = await this.appRepo.findOne({ where: { id: appId } });
+    const app = await this.appRepo.findOne({
+      where: { id: appId },
+      relations: { stack: true },
+    });
     if (!app) throw new NotFoundException(`Application ${appId} not found`);
     const cluster = await this.clusterRepo.findOne({
       where: { id: app.clusterId },
@@ -64,6 +70,9 @@ export class DbPodExecService {
       pgUser,
       pgDb,
       slug: app.slug,
+      name: app.name,
+      stackInstanceId: app.stackInstanceId,
+      stack: app.stack,
       svcHost: `${app.slug}-svc.${app.k8sNamespace}.svc`,
       pvcRoot: slash > 0 ? pgdata.slice(0, slash) : '/var/lib/postgresql/data',
     };

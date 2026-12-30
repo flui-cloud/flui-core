@@ -1,6 +1,9 @@
+import { AGENT_TOKEN_SETUP } from './join-tokens.util';
+
 export interface JoinDetails {
   masterIp: string;
   k3sToken: string;
+  k3sAgentToken?: string;
   sharedStorageMasterIp?: string | null;
   secretsEncryption?: boolean;
 }
@@ -37,6 +40,12 @@ export function joinDetailsScript(details: JoinDetails): string {
     'umask 077',
     'mkdir -p /var/lib/flui',
     `if [ -e /etc/systemd/system/k3s.service ]; then echo ${JOIN_DETAILS_ALREADY_JOINED}; exit 0; fi`,
+    ...(details.k3sAgentToken
+      ? [
+          `export K3S_AGENT_TOKEN=${quoted(details.k3sAgentToken)}`,
+          AGENT_TOKEN_SETUP,
+        ]
+      : []),
     "cat > /var/lib/flui/k3s-join.env.tmp <<'FLUI_JOIN_DETAILS'",
     ...lines,
     'FLUI_JOIN_DETAILS',

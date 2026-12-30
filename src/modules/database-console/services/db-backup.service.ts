@@ -8,12 +8,14 @@ import { join } from 'node:path';
 import { ClustersService } from '../../infrastructure/clusters/clusters.service';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { BackupDestinationsService } from '../../backups/services/backup-destinations.service';
+import { MARIADB_ONLY_SQL } from '../../backups/services/logical-load.util';
 import { StorageBackendFactory } from '../../storage/factories/storage-backend.factory';
 import {
   DB_CONNECTION_RESOLVER,
   DbConnectionResolveInput,
   DbConnectionResolver,
 } from '../interfaces/db-connection';
+import { assertArchiveMayEnter } from '../../stacks/stack-errors';
 
 interface Creds {
   user?: string;
@@ -109,7 +111,7 @@ const STRATEGIES: Record<string, EngineStrategy> = {
     restore: (c) => {
       const { user, database, password } = requireSql(c);
       const r = (bin: string) =>
-        `MYSQL_PWD=${shq(password)} ${bin} -u${shq(user)} ${shq(database)}`;
+        `MYSQL_PWD=${shq(password)} ${bin} ${MARIADB_ONLY_SQL} -u${shq(user)} ${shq(database)}`;
       return [
         'sh',
         '-c',
@@ -210,6 +212,9 @@ export class DbBackupService {
         info.reason ?? 'Logical backup not supported for this engine.',
       );
     }
+    assertArchiveMayEnter(
+      (await this.resolver.resolve(input)).target.namespace,
+    );
     const dest = await this.destinations.findById(destinationId);
     const creds = this.destinations.toCredentials(dest);
     const backend = this.storageFactory.forProvider(dest.provider);

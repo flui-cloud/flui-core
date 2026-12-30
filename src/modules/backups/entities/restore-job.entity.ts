@@ -20,7 +20,7 @@ export interface RestoreTargetSelector {
   namespaceMapping?: Record<string, string>;
   labelSelector?: string;
   /** database PITR target: create a fresh catalog install to restore into. */
-  newInstall?: { name: string; clusterId: string };
+  newInstall?: { name: string; clusterId: string; projectId?: string };
 }
 
 @Entity('restore_jobs')
@@ -77,6 +77,10 @@ export class RestoreJobEntity {
     default: RestoreJobStatus.PENDING,
   })
   status: RestoreJobStatus;
+
+  /** Whoever took the restore up last: a worker that finds another here stops. */
+  @Column({ type: 'uuid', nullable: true })
+  turn?: string;
 
   @Column({ type: 'jsonb', nullable: true })
   previewResult?: Record<string, any>;

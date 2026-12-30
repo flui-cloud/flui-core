@@ -1,10 +1,16 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  Optional,
+} from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThanOrEqual, Repository, IsNull, Not } from 'typeorm';
 import { CronExpressionParser } from 'cron-parser';
 import { BackupPolicyEntity } from '../entities/backup-policy.entity';
 import { BackupPolicyStatus } from '../enums/backup-policy-status.enum';
+import { BackupAlertService } from '../services/backup-alert.service';
 import { BackupJobsService } from '../services/backup-jobs.service';
 import { BackupJobTriggerType } from '../enums/backup-job.enum';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
@@ -12,6 +18,7 @@ import { ApplicationEntity } from '../../applications/entities/application.entit
 import {
   DeletedSource,
   PolicySourceApplication,
+  SOURCE_DELETED,
   deletedSourceOf,
   markSourceDeleted,
 } from '../utils/deleted-application-backups.util';
@@ -40,6 +47,7 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
     private readonly clusterRepo: Repository<ClusterEntity>,
     @InjectRepository(ApplicationEntity)
     private readonly appRepo: Repository<ApplicationEntity>,
+    @Optional() private readonly alerts?: BackupAlertService,
   ) {}
 
   @Cron(CronExpression.EVERY_MINUTE)
@@ -291,6 +299,7 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
     this.logger.warn(
       `[backup-scheduler] paused policy=${policy.id}: application ${source.name} (${source.id}) was deleted`,
     );
+    await this.alerts?.policyStopped(policy, SOURCE_DELETED);
   }
 
   /**
@@ -309,6 +318,10 @@ export class BackupPolicyScheduler implements OnApplicationBootstrap {
     await this.policyRepo.save(policy);
     this.logger.warn(
       `[backup-scheduler] paused policy=${policy.id}: cluster ${policy.clusterId} no longer exists`,
+    );
+    await this.alerts?.policyStopped(
+      policy,
+      'stopped: its cluster no longer exists',
     );
   }
 

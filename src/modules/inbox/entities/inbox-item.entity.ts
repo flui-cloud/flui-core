@@ -6,7 +6,12 @@ import {
   PrimaryGeneratedColumn,
   Unique,
 } from 'typeorm';
-import type { InboxKind, InboxState, InboxTone } from '../inbox.core';
+import type {
+  InboxKind,
+  InboxRing,
+  InboxState,
+  InboxTone,
+} from '../inbox.core';
 
 /**
  * One thing one person has to know or answer. It says where to look; the
@@ -73,6 +78,25 @@ export class InboxItemEntity {
   /** Installation-wide permissions, any of which lets it be read; empty means administrators only. */
   @Column({ type: 'jsonb', nullable: true })
   needs: string[] | null;
+
+  /** The kind of alert it is, as a person turns kinds on and off; empty on all the rest. */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  about: string | null;
+
+  /** How much it matters on a phone. Empty on what was written before 0.17.0-rc.10. */
+  @Column({ type: 'varchar', length: 8, nullable: true })
+  rings: InboxRing | null;
+
+  /** One fault often fails in several places: these share a key, and ring once. */
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  foldKey: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  rangAt: Date | null;
+
+  /** How grave it was when it rang: only what is no graver is folded into it. */
+  @Column({ type: 'smallint', nullable: true })
+  rangAs: number | null;
 
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt: Date;

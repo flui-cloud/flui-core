@@ -9,10 +9,11 @@ import {
 } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 
-export type RegistryCredentialKind = 'push' | 'pull';
+export type RegistryCredentialKind = 'push' | 'pull' | 'preview';
 
 /**
- * What a build pushes with, or a cluster pulls with, for one application. The
+ * What a build pushes with, or a cluster pulls with, for one application. A
+ * `preview` one pushes only the images of its previews. The
  * id is the username; only a hash of the secret is kept, so a read of this
  * table hands nobody a working credential.
  */

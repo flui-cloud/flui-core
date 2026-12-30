@@ -2,6 +2,8 @@ import {
   ESTIMATE_WITHHELD_NOTE,
   ProposalRefusal,
 } from '../../action-cycle/action-cycle.core';
+import type { ToldOfRequest } from '../../action-cycle/action-risks.core';
+import type { ShownParameter } from '../../action-cycle/commands/command.core';
 
 /**
  * Which of the chat's tool calls the action cycle is going to stop — asked
@@ -69,11 +71,17 @@ export function reachesActionCycle(
  * arguments, and "close enough to what the guard wrote" is exactly the class of
  * defect this round is closing.
  */
-export interface ChatActionRequest {
+export interface ChatActionRequest extends ToldOfRequest {
   /** The request this call raised, so the answer lands on the one that was read. */
   proposalId: string;
+  /** The route it is about, for a surface that words some of them itself. */
+  action?: string;
   /** Verbatim, as stored on the proposal. Never re-rendered. */
   sentence: string;
+  /** What happens on a yes, carried like the sentence. */
+  consequence?: string;
+  /** What it was asked with, one line each, as stored on the proposal. */
+  parameters?: ShownParameter[];
   /**
    * Said when a price is attached and this card is not showing it.
    *
@@ -92,7 +100,13 @@ export interface ChatActionRequest {
 export function chatActionRequest(refusal: ProposalRefusal): ChatActionRequest {
   return {
     proposalId: refusal.proposalId,
+    action: refusal.action || undefined,
     sentence: refusal.sentence,
+    consequence: refusal.consequence,
+    parameters: refusal.parameters,
+    clause: refusal.clause,
+    risks: refusal.risks,
+    destination: refusal.destination,
     estimateNote: refusal.estimateWithheld ? ESTIMATE_WITHHELD_NOTE : undefined,
     nameToType: refusal.nameToType,
     decideUrl: refusal.decideUrl,

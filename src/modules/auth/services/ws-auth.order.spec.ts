@@ -24,7 +24,12 @@ describe('which sign-in of a browser a socket goes by', () => {
     return new WsAuthService(
       { get: () => undefined } as never,
       { verifyAsync } as never,
-      { validate: async (key: string) => ({ userId: key }) } as never,
+      {
+        validateWithRecord: async (key: string) => ({
+          user: { userId: key },
+          keyId: 'k-1',
+        }),
+      } as never,
       { findOne: async () => null } as never,
       {
         credentialFor: async () =>
@@ -38,6 +43,7 @@ describe('which sign-in of a browser a socket goes by', () => {
   const socket = (cookie: string) =>
     ({
       data: {},
+      join: jest.fn(),
       handshake: { headers: { cookie, origin: 'https://dash.example' } },
     }) as unknown as Socket;
 
@@ -69,8 +75,11 @@ describe('which sign-in of a browser a socket goes by', () => {
 
   it('never takes a key in that cookie for a person who signed in', async () => {
     const s = socket('flui_session=flui_key');
-    await build('ended').authenticate(s);
+    expect(await build('ended').authenticate(s)).toMatchObject({
+      userId: 'flui_key',
+    });
     expect(s.data).toEqual({});
+    expect(s.join).toHaveBeenCalledTimes(2);
   });
 
   it('tells a session that is over when there is nothing else', async () => {

@@ -1,9 +1,21 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { In, IsNull, Repository } from 'typeorm';
 import * as crypto from 'node:crypto';
 import { ApiKeyEntity } from '../entities/api-key.entity';
-import { API_KEY_PREFIX, hashApiKey } from '../utils/api-key-hash.util';
+import {
+  API_KEY_PREFIX,
+  hasNoSecret,
+  hashApiKey,
+  storedForm,
+  storedForms,
+  withoutSecret,
+} from '../utils/api-key-hash.util';
+import { outreachesLimits } from '../utils/credential-ceiling.util';
+import {
+  closeSocketsOfKey,
+  closeSocketsOfOwner,
+} from '../utils/key-sockets.util';
 import { MCP_SCOPE } from '../../mcp/constants/mcp-scopes';
 
 /**
@@ -19,6 +31,11 @@ const TOUCH_INTERVAL_MS = 60_000;
 
 /** Keeps the in-process gate from growing without bound on a busy instance. */
 const TOUCH_MEMORY_LIMIT = 5_000;
+
+export type KeyLimits = Pick<
+  ApiKeyEntity,
+  'applicationIds' | 'projectIds' | 'temporaryInstancesOnly'
+>;
 
 @Injectable()
 export class ApiKeyService {
@@ -72,13 +89,14 @@ export class ApiKeyService {
     scopes?: string[],
     applicationIds?: string[],
     projectIds?: string[],
+    temporaryInstancesOnly?: boolean,
   ): Promise<{ entity: ApiKeyEntity; plaintext: string }> {
     const key = `${API_KEY_PREFIX}${crypto.randomUUID()}`;
     // The only moment the credential exists outside the caller's hands. It is
     // returned and forgotten; the row keeps the digest, so nothing on this
     // installation can ever hand it back.
     const entity = await this.apiKeyRepo.save({
-      keyHash: hashApiKey(key),
+      keyHash: storedForm(hashApiKey(key), !!temporaryInstancesOnly),
       name,
       revoked: false,
       userId,
@@ -95,25 +113,52 @@ export class ApiKeyService {
         : null,
       applicationIds: applicationIds?.length ? applicationIds : null,
       projectIds: projectIds?.length ? projectIds : null,
+      temporaryInstancesOnly: temporaryInstancesOnly || null,
     });
     return { entity, plaintext: key };
   }
 
   /**
-   * Widen or narrow which applications a key may act on, in place — the same
-   * credential, so nothing holding it has to reconnect. Owner-checked the same
-   * way `revokeById` is: a key belongs to the user who minted it, and only
-   * they may change what it can reach.
+   * Widen or narrow what a key may act on, in place — the same credential, so
+   * nothing holding it has to reconnect. A key belongs to the user who minted
+   * it, and only they may change what it can reach.
+   *
+   * `check` sees every limit as it will be stored, with the row held: two
+   * changes sent together, one for each limit, must not each find the other
+   * still there and leave the key without either.
    */
-  async updateApplicationIds(
+  async updateLimits(
     id: string,
     userId: string,
-    applicationIds: string[] | null,
+    change: Partial<KeyLimits>,
+    check?: (next: KeyLimits) => void,
   ): Promise<ApiKeyEntity | null> {
-    const key = await this.apiKeyRepo.findOne({ where: { id, userId } });
-    if (!key || key.revoked) return null;
-    key.applicationIds = applicationIds?.length ? applicationIds : null;
-    return this.apiKeyRepo.save(key);
+    let narrowed = false;
+    const saved = await this.apiKeyRepo.manager.transaction(async (manager) => {
+      const keys = manager.getRepository(ApiKeyEntity);
+      const key = await keys.findOne({
+        where: { id, userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!key || key.revoked) return null;
+      const next = {
+        applicationIds: key.applicationIds,
+        projectIds: key.projectIds,
+        temporaryInstancesOnly: key.temporaryInstancesOnly,
+        ...change,
+      };
+      check?.(next);
+      narrowed = outreachesLimits(next, key);
+      key.applicationIds = next.applicationIds?.length
+        ? next.applicationIds
+        : null;
+      key.projectIds = next.projectIds?.length ? next.projectIds : null;
+      key.temporaryInstancesOnly = next.temporaryInstancesOnly || null;
+      key.keyHash = storedForm(key.keyHash, !!key.temporaryInstancesOnly);
+      return keys.save(key);
+    });
+    if (saved && narrowed) closeSocketsOfKey(id);
+    return saved;
   }
 
   /** The live, owned key, or null. */
@@ -134,32 +179,42 @@ export class ApiKeyService {
   ): Promise<ApiKeyEntity | null> {
     const key = await this.findOwned(id, userId);
     if (!key) return null;
+    const before = key.scopes;
     key.scopes = [...new Set([...scopes, MCP_SCOPE.ONBOARDING_READ])];
-    return this.apiKeyRepo.save(key);
-  }
-
-  /** Same as {@link updateApplicationIds}, for the project ceiling instead. */
-  async updateProjectIds(
-    id: string,
-    userId: string,
-    projectIds: string[] | null,
-  ): Promise<ApiKeyEntity | null> {
-    const key = await this.apiKeyRepo.findOne({ where: { id, userId } });
-    if (!key || key.revoked) return null;
-    key.projectIds = projectIds?.length ? projectIds : null;
-    return this.apiKeyRepo.save(key);
+    // This column alone: saving the row would undo a limit or a revocation
+    // written since it was read.
+    const written = await this.apiKeyRepo.update(
+      { id, userId, revoked: false },
+      { scopes: key.scopes },
+    );
+    if (!written.affected) return null;
+    if (!before?.length || before.some((s) => !key.scopes.includes(s))) {
+      closeSocketsOfKey(id);
+    }
+    return key;
   }
 
   /** The row of a key whatever its state, revoked or expired included. */
   findAny(key: string): Promise<ApiKeyEntity | null> {
-    return this.apiKeyRepo.findOne({ where: { keyHash: hashApiKey(key) } });
+    return this.apiKeyRepo.findOne({
+      where: { keyHash: In(storedForms(key)) },
+    });
   }
 
   async findValid(key: string): Promise<ApiKeyEntity | null> {
-    const record = await this.apiKeyRepo.findOne({
-      where: { keyHash: hashApiKey(key) },
-    });
+    return this.ifValid(await this.findAny(key));
+  }
+
+  /** The same for a key known by its row, when what was presented only names it. */
+  async findValidById(id: string): Promise<ApiKeyEntity | null> {
+    return this.ifValid(await this.findById(id));
+  }
+
+  private ifValid(record: ApiKeyEntity | null): ApiKeyEntity | null {
     if (!record || record.revoked || record.pausedAt) return null;
+    const { keyHash, temporaryInstancesOnly } = record;
+    if (hasNoSecret(keyHash)) return null;
+    if (keyHash !== storedForm(keyHash, !!temporaryInstancesOnly)) return null;
     if (record.expiresAt && record.expiresAt < new Date()) return null;
     return record;
   }
@@ -180,6 +235,7 @@ export class ApiKeyService {
         'skillVersion',
         'applicationIds',
         'projectIds',
+        'temporaryInstancesOnly',
       ],
     });
   }
@@ -212,10 +268,12 @@ export class ApiKeyService {
    */
   async arm(id: string): Promise<string | null> {
     const key = `${API_KEY_PREFIX}${crypto.randomUUID()}`;
-    const { affected } = await this.apiKeyRepo.update(
-      { id, revoked: false, pausedAt: IsNull() },
-      { keyHash: hashApiKey(key) },
-    );
+    const opens = { id, revoked: false, pausedAt: IsNull() };
+    const row = await this.apiKeyRepo.findOne({ where: opens });
+    if (!row) return null;
+    const { affected } = await this.apiKeyRepo.update(opens, {
+      keyHash: storedForm(hashApiKey(key), !!row.temporaryInstancesOnly),
+    });
     return affected ? key : null;
   }
 
@@ -224,10 +282,21 @@ export class ApiKeyService {
    * secret it was armed with, only if that is still the one it has.
    */
   async disarm(id: string, secret?: string): Promise<void> {
-    await this.apiKeyRepo.update(
-      { id, ...(secret ? { keyHash: hashApiKey(secret) } : {}) },
-      { keyHash: `none:${crypto.randomUUID()}` },
+    const { affected } = await this.apiKeyRepo.update(
+      { id, ...(secret ? { keyHash: In(storedForms(secret)) } : {}) },
+      { keyHash: withoutSecret() },
     );
+    if (affected) closeSocketsOfKey(id);
+  }
+
+  /** Whether it is the key of a Workspace or of an Operator, which stops with it. */
+  async isLent(id: string): Promise<boolean> {
+    const [{ lent }] = await this.apiKeyRepo.query(
+      `SELECT EXISTS (SELECT 1 FROM "agent_operators" WHERE "keyId" = $1)
+           OR EXISTS (SELECT 1 FROM "workspaces" WHERE "keyId" = $1) AS lent`,
+      [id],
+    );
+    return lent;
   }
 
   async revokeById(id: string, userId: string): Promise<boolean> {
@@ -235,7 +304,9 @@ export class ApiKeyService {
       { id, userId, revoked: false },
       { revoked: true },
     );
-    return (result.affected ?? 0) > 0;
+    if (!result.affected) return false;
+    closeSocketsOfKey(id);
+    return true;
   }
 
   /**
@@ -254,6 +325,7 @@ export class ApiKeyService {
       { userId, revoked: false },
       { revoked: true },
     );
+    closeSocketsOfOwner(userId);
     return result.affected ?? 0;
   }
 
@@ -274,9 +346,8 @@ export class ApiKeyService {
     name: string,
     userId: string,
   ): Promise<'seeded' | 'already-present'> {
+    if (await this.findAny(plaintext)) return 'already-present';
     const keyHash = hashApiKey(plaintext);
-    const exists = await this.apiKeyRepo.findOne({ where: { keyHash } });
-    if (exists) return 'already-present';
     await this.apiKeyRepo.save({ keyHash, name, revoked: false, userId });
     return 'seeded';
   }

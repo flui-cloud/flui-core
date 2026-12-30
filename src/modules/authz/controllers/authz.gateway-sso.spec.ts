@@ -1,5 +1,7 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
+jest.mock('@octokit/rest', () => ({ Octokit: class {} }));
+jest.mock('@octokit/auth-app', () => ({ createAppAuth: () => undefined }));
 
 import { AuthzController } from './authz.controller';
 
@@ -30,13 +32,17 @@ describe('gateway forwardAuth without a Flui credential', () => {
       ),
     };
     const authz = {
-      authorizeRoute: jest.fn(async () => ({ appSlug: 'app' })),
+      authorizeRoute: jest.fn(async () => ({
+        appSlug: 'app',
+        endpoint: { application: { id: 'app-1' } },
+      })),
     };
     const controller = new AuthzController(
       {} as any,
       authz as any,
       {} as any,
       sso as any,
+      { visited: async () => 'open' } as any,
     );
     return { controller, sso, authz };
   };
@@ -91,6 +97,21 @@ describe('gateway forwardAuth without a Flui credential', () => {
     );
     expect(r.statusCode).toBe(200);
     expect(r.headers['X-Auth-User']).toBe('u1');
+  });
+
+  it('never hands the application the Flui credential that opened the page', async () => {
+    const { controller } = make();
+    const r = res();
+    await controller.gatewayRoute(
+      {
+        headers: { authorization: 'Bearer flui_key' },
+        user: { userId: 'u1' },
+      } as any,
+      r,
+      'route-a',
+    );
+    expect(r.statusCode).toBe(200);
+    expect(r.headers).not.toHaveProperty('Authorization');
   });
 
   describe('asked by a cluster relay', () => {
@@ -157,6 +178,16 @@ describe('gateway forwardAuth without a Flui credential', () => {
         {},
       );
       expect(verdict).toMatchObject({ status: 200, cacheSeconds: 0 });
+    });
+
+    it('takes no Authorization from the fields of the body', async () => {
+      const { controller } = make();
+      const verdict = await controller.decideForRelay(
+        relayReq({ authorization: 'Bearer flui_key' }, { userId: 'u1' }),
+        'route-a',
+        { authorization: 'Bearer forged' } as any,
+      );
+      expect(verdict.headers).not.toHaveProperty('Authorization');
     });
 
     it('does not send a script to the sign-in page', async () => {

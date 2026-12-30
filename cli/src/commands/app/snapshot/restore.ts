@@ -1,6 +1,7 @@
 import { Args, Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import ora from 'ora';
+import { afterFailedSwap } from '../../../lib/failed-swap';
 import { CliAppService } from '../../../lib/services/cli-app.service';
 import { resolveClusterRef } from '../../../lib/resolve-cluster';
 
@@ -64,24 +65,12 @@ export default class AppSnapshotRestore extends Command {
           await service.swapAppVolume(app.id, volumeName, result.newPvcName);
         } catch (swapError: any) {
           swapSpinner.fail('Swap failed');
-          // Created by this command a moment ago and never used: leaving it
-          // would be a full volume paid for that nobody asked to keep.
-          await service
-            .deleteSpareVolume(app.id, result.newPvcName)
-            .then(() =>
-              console.log(
-                chalk.dim(
-                  `  Removed the restored volume ${result.newPvcName}.`,
-                ),
-              ),
-            )
-            .catch(() =>
-              console.log(
-                chalk.yellow(
-                  `  The restored volume ${result.newPvcName} is still there: flui app snapshot discard ${app.name} ${result.newPvcName}`,
-                ),
-              ),
-            );
+          await afterFailedSwap(
+            service,
+            app,
+            { claim: result.newPvcName, volume: volumeName },
+            swapError,
+          );
           throw swapError;
         }
         swapSpinner.succeed(

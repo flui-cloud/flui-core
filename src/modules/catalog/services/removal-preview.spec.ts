@@ -40,6 +40,10 @@ describe('what a removal says it will take away', () => {
     claims?: Record<string, string>;
     trackedSets?: string[];
     kubeconfig?: boolean;
+    /** The cluster does not answer. */
+    silent?: boolean;
+    services?: Record<string, unknown>[];
+    dependencies?: Record<string, unknown>[];
   }) => {
     const kubernetes = {
       listResourcesByLabel: jest.fn(
@@ -62,6 +66,12 @@ describe('what a removal says it will take away', () => {
             }));
           }
           return [];
+        },
+      ),
+      listResourcesOrThrow: jest.fn(
+        async (kc: string, kind: string, selector: string, ns: string) => {
+          if (opts.silent) throw new Error('connect ETIMEDOUT');
+          return kubernetes.listResourcesByLabel(kc, kind, ns, selector);
         },
       ),
     };
@@ -89,6 +99,12 @@ describe('what a removal says it will take away', () => {
           .fn()
           .mockResolvedValue(opts.install ?? null),
       } as never,
+      {
+        servicesRemovedWith: jest.fn(async () => opts.services ?? []),
+      } as never,
+      undefined,
+      undefined,
+      { dependenciesOf: jest.fn(async () => opts.dependencies ?? []) } as never,
     );
     return { service, kubernetes };
   };
@@ -154,6 +170,13 @@ describe('what a removal says it will take away', () => {
     expect(preview.note).toContain('not known to be none');
   });
 
+  it('does not take a cluster that stays silent for one without data', async () => {
+    const { service } = build({ silent: true });
+    const preview = await service.preview('app-1');
+    expect(preview.volumesKnown).toBe(false);
+    expect(preview.note).toContain('not known to be none');
+  });
+
   it('adds the sizes up across several volumes', async () => {
     const { service } = build({
       trackedSets: ['uptime-kuma'],
@@ -167,5 +190,84 @@ describe('what a removal says it will take away', () => {
     expect(preview.dataWarning).toBe(
       'This also deletes 12 GiB of data in 2 volumes. It cannot be undone.',
     );
+  });
+
+  const db = {
+    name: 'db',
+    block: 'postgresql',
+    bbApplicationId: 'app-2',
+    keptFor: [],
+  };
+
+  it('names the database that goes with the application', async () => {
+    const { service } = build({
+      trackedSets: ['uptime-kuma'],
+      claims: { 'data-uptime-kuma-0': '10Gi' },
+      services: [db],
+    });
+    const preview = await service.preview('app-1');
+    expect(preview.dataWarning).toBe(
+      'This also deletes 10 GiB of data in 1 volume, including "db" (postgresql). It cannot be undone. ' +
+        'Flui does not see a connection to them made by number address, or set up inside another application or in its code.',
+    );
+    expect(preview.applications.map((a) => a.id)).toEqual(['app-1', 'app-2']);
+  });
+
+  it('names it also when the cluster could not be read', async () => {
+    const { service } = build({ kubeconfig: false, services: [db] });
+    const preview = await service.preview('app-1');
+    expect(preview.volumesKnown).toBe(false);
+    expect(preview.dataWarning).toContain('"db" (postgresql)');
+  });
+
+  it('counts the database installed only for a catalog app', async () => {
+    const { service } = build({
+      install: { displayName: 'Umami', applicationIds: ['app-1'] },
+      dependencies: [
+        {
+          name: 'Umami database',
+          block: 'postgresql',
+          catalogInstallId: 'i-2',
+          bbApplicationId: 'app-2',
+          keptFor: [],
+        },
+      ],
+    });
+    const preview = await service.preview('app-1');
+    expect(preview.applications.map((a) => a.id)).toEqual(['app-1', 'app-2']);
+    expect(preview.dataWarning).toContain('"Umami database" (postgresql)');
+  });
+
+  it('says a shared database stays, and does not count it', async () => {
+    const { service } = build({
+      services: [{ ...db, keptFor: ['reports'] }],
+    });
+    const preview = await service.preview('app-1');
+    expect(preview.applications.map((a) => a.id)).toEqual(['app-1']);
+    expect(preview.snapshotOffer).toEqual([]);
+    expect(preview.dataWarning).toBeNull();
+    expect(preview.keptNote).toContain('reports uses it too');
+  });
+
+  it('says why one stays when it cannot tell whether it is used', async () => {
+    const { service } = build({
+      services: [
+        { ...db, unsure: ['a secret value of reports could not be read'] },
+      ],
+    });
+    const preview = await service.preview('app-1');
+    expect(preview.snapshotOffer).toEqual([]);
+    expect(preview.keptNote).toContain(
+      'cannot tell whether it is still used: a secret value of reports could not be read',
+    );
+  });
+
+  it('names one it holds no application of, with the id to confirm it by', async () => {
+    const { service } = build({
+      services: [{ ...db, bbApplicationId: null, catalogInstallId: 'i-9' }],
+    });
+    const preview = await service.preview('app-1');
+    expect(preview.dataWarning).toContain('"db" (postgresql)');
+    expect(preview.snapshotOffer[0].installId).toBe('i-9');
   });
 });

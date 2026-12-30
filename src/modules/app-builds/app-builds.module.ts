@@ -6,6 +6,7 @@ import { AppBuildEntity } from './entities/app-build.entity';
 import { AppBuildsRepository } from './repositories/app-builds.repository';
 import { AppBuildService } from './services/app-build.service';
 import { BuildJobService } from './services/build-job.service';
+import { BuiltReleaseService } from './services/built-release.service';
 import { AppBuildProcessor } from './processors/app-build.processor';
 import { BuildCacheService } from './services/build-cache.service';
 import { BuildCacheInspectionService } from './services/build-cache-inspection.service';
@@ -70,6 +71,7 @@ import { BuildAgentConfigModule } from './build-agent-config.module';
     BuildJobService,
     AppBuildService,
     AppBuildProcessor,
+    BuiltReleaseService,
     BuildCacheService,
     BuildCacheInspectionService,
     BuildAccessService,

@@ -24,10 +24,13 @@ const event = (over: Partial<AlertEventEntity> = {}): AlertEventEntity =>
 const build = (
   over: {
     from?: string;
-    admins?: { email: string }[];
+    admins?: { id?: string; email: string }[];
     owner?: { email: string } | null;
     dashboard?: string;
     cluster?: { name: string } | null;
+    muted?: Record<string, string[]>;
+    daily?: Record<string, string[]>;
+    quietWhenSolved?: string[];
   } = {},
 ) => {
   const sent: Record<string, unknown>[] = [];
@@ -49,20 +52,35 @@ const build = (
   };
   const users = {
     findOne: async () => over.owner ?? null,
-    find: async () => over.admins ?? [{ email: 'admin@example.test' }],
+    find: async () =>
+      over.admins ?? [{ id: 'admin', email: 'admin@example.test' }],
   };
   const clusters = { findOne: async () => over.cluster ?? null };
   const audience = {
-    mailRecipients: async () => (await users.find()).map((a) => a.email),
+    mailRecipients: async () =>
+      (await users.find()).map((a) => ({ id: a.id ?? '', email: a.email })),
   };
+  const kept: unknown[][] = [];
   return {
     sent,
+    kept,
     service: new AlertMailService(
       config as never,
       sender as never,
       users as never,
       clusters as never,
       audience as never,
+      {
+        heldBack: async (topic: string, kind: string) =>
+          new Map([
+            ...(over.muted?.[topic] ?? []).map((id) => [id, 'never'] as const),
+            ...(over.daily?.[topic] ?? []).map((id) => [id, 'daily'] as const),
+            ...(kind === 'resolved' ? (over.quietWhenSolved ?? []) : []).map(
+              (id) => [id, 'never'] as const,
+            ),
+          ]),
+      } as never,
+      { keep: async (...args: unknown[]) => kept.push(args) } as never,
     ),
   };
 };
@@ -194,6 +212,74 @@ describe('AlertMailService', () => {
     expect(sent[0].text).toContain('flui app volume resize shop');
   });
 
+  it('leaves out who turned that kind off, and only for that kind', async () => {
+    const { service, sent } = build({
+      admins: [
+        { id: 'a', email: 'a@example.test' },
+        { id: 'b', email: 'b@example.test' },
+      ],
+      muted: { servers: ['a'] },
+    });
+
+    await service.deliver('fired', event());
+    await service.deliver('fired', event({ fluiKind: 'node' }));
+    expect(sent.map((m) => m.to)).toEqual([
+      [{ email: 'a@example.test' }, { email: 'b@example.test' }],
+      [{ email: 'b@example.test' }],
+    ]);
+  });
+
+  it('does not write to the administrators when an owner turned it off', async () => {
+    const { service, sent } = build({
+      owner: { email: 'owner@example.test' },
+      muted: { applications: ['owner-1'] },
+    });
+
+    const about = event({ applicationId: 'app-1', fluiKind: 'application' });
+    expect(
+      await service.deliver('resolved', about, { ownerUserId: 'owner-1' }),
+    ).toBe(false);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('keeps for the daily email what started, and writes to the others now', async () => {
+    const { service, sent, kept } = build({
+      admins: [
+        { id: 'a', email: 'a@example.test' },
+        { id: 'b', email: 'b@example.test' },
+      ],
+      daily: { servers: ['a'] },
+    });
+    const down = event({ fluiKind: 'node' });
+    await service.deliver('fired', down);
+    await service.deliver('resolved', down);
+    expect(kept).toEqual([['e1', 'servers', ['a'], false]]);
+    expect(sent.map((m) => m.to)).toEqual([
+      [{ email: 'b@example.test' }],
+      [{ email: 'b@example.test' }],
+    ]);
+  });
+
+  it('does not say it is over to who wants that only in the Inbox', async () => {
+    const { service, sent } = build({ quietWhenSolved: ['admin'] });
+    await service.deliver('fired', event());
+    await service.deliver('resolved', event());
+    expect(sent).toHaveLength(1);
+  });
+
+  it('links to where emails like it are turned off', async () => {
+    const { service, sent } = build({ dashboard: 'https://app.example.test' });
+    const link =
+      'https://app.example.test/account/notifications?about=sign-in-attempts';
+
+    await service.deliver(
+      'resolved',
+      event({ alertname: 'FluiNodeLoginAttempts', severity: 'critical' }),
+    );
+    expect(sent[0].text).toContain(`Turn off emails like this: ${link}`);
+    expect(sent[0].html).toContain(`href="${link}"`);
+  });
+
   it('says nothing about fixing it when the rule offers no command', async () => {
     const { service, sent } = build();
 
@@ -218,7 +304,9 @@ describe('AlertMailService', () => {
         find: async () => [{ email: 'a@b.test' }],
       } as never,
       { findOne: async () => null } as never,
-      { mailRecipients: async () => ['a@b.test'] } as never,
+      { mailRecipients: async () => [{ id: 'a', email: 'a@b.test' }] } as never,
+      { heldBack: async () => new Map() } as never,
+      {} as never,
     );
 
     await expect(failing.deliver('fired', event())).resolves.toBe(false);
@@ -283,7 +371,7 @@ describe('AlertMailService', () => {
 
     expect(sent[0].text).toContain('because you own shop');
     expect(sent[0].text).toContain(
-      'https://app.flui.example.test/apps/applications/a1/monitoring',
+      'https://app.flui.example.test/apps/applications/a1/problems',
     );
   });
 

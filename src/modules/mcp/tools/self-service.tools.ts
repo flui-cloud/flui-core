@@ -4,6 +4,7 @@ import { MCP_SCOPE, McpScope } from '../constants/mcp-scopes';
 import { ASSISTANT_AGENT_KEY_ID } from '../../auth/utils/actor-surface';
 import { enc } from './application-views.util';
 import {
+  coerceBoolean,
   coerceNumber,
   defineTool,
   startedOutcome,
@@ -120,6 +121,12 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
         // credential this very call arrived on, and nothing over the wire knows
         // them better than the context does.
         yourAgentCredential: {
+          ...(me.temporaryInstancesOnly
+            ? {
+                limit:
+                  'Temporary instances only: you create, update and remove temporary instances and what they run, and read the rest without its data or secrets. Changing anything permanent is refused; a person can lift the limit on the key.',
+              }
+            : {}),
           toolScopes: [...ctx.scopes].sort((a, b) => a.localeCompare(b)),
           missingScopes: Object.values(MCP_SCOPE)
             .filter((scope) => !ctx.scopes.has(scope))
@@ -138,7 +145,7 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
     name: 'app_rollback',
     routes: ['POST /applications/:id/rollback'],
     description:
-      'Put an application back on a previous revision. Call it with just the application id to undo the most recent deploy — the last revision below the current one that did not fail is chosen and named in the answer. Pass revisionNumber (from app_events, which records every deploy and rollback) or buildId (from app_releases) to go somewhere specific. This starts a background operation: follow it with operation_status, passing applicationId, and do not tell anyone it is back until that says done. When the application follows its branch (deployOnPush in app_get), the next push builds and releases a newer version over it.',
+      'Put an application back on a previous revision. Call it with just the application id to undo the most recent deploy — the last revision below the current one that did not fail is chosen and named in the answer. Pass revisionNumber (from app_events, which records every deploy and rollback) or buildId (from app_releases) to go somewhere specific. It brings back the image, variables, resources and number of copies of that revision; configuration files, the start command, volumes, ports, automatic scaling and the health check stay as they are now. The answer says it in rollback: restores, keeps, and changedSince, the kept settings that have changed since that revision (null when it did not record them): tell the person when it is not empty. image says exact when the very image that ran comes back, tag when only its tag is known and may mean something else today. A person has to allow it first. This starts a background operation: follow it with operation_status, passing applicationId, and do not tell anyone it is back until that says done. When the application follows its branch (deployOnPush in app_get), the next push builds and releases a newer version over it.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       id: z.string(),
@@ -168,13 +175,21 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
         chosen = revisionLine(target);
       }
 
-      const operation = await ctx.api.post<{ id?: string; status?: string }>(
-        `/applications/${enc(args.id)}/rollback`,
-        { revisionNumber, buildId: args.buildId, reason: args.reason },
-      );
+      const operation = await ctx.api.post<{
+        id?: string;
+        status?: string;
+        metadata?: { rollback?: unknown };
+      }>(`/applications/${enc(args.id)}/rollback`, {
+        revisionNumber,
+        buildId: args.buildId,
+        reason: args.reason,
+      });
       return {
         applicationId: args.id,
         rollingBackTo: chosen ?? `revision ${revisionNumber ?? args.buildId}`,
+        ...(operation.metadata?.rollback
+          ? { rollback: operation.metadata.rollback }
+          : {}),
         // Said whenever the tool picked, because the model did not: an agent
         // that reports "rolled back" without naming the target has told the
         // person nothing they can check.
@@ -189,6 +204,61 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
           operation.id ?? '',
           operation.status ?? 'PENDING',
           'Rollback',
+        ),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'app_promotion_preview',
+    routes: ['GET /applications/:id/promote/:sourceId'],
+    description:
+      'See what it would do to release on one application (id) the exact image another one (sourceId) ran, without building it again: typically staging to production, also in another project, or a component tried in a temporary instance to the permanent application of the same stack. Changes nothing. Leave revisionNumber out for the version the source runs now, or take one from app_events of the source. refusals say why it cannot be done, in words to repeat as they are; do not look for a way around them. confirmation, when it is not null, is something Flui does not know and only a person can accept: read it to them and wait for their answer. warnings, keeps and differences say what else to expect: only the image goes over, never variables, secrets, settings, volumes or data. alsoToRelease names the other components tried together with it in the temporary instance and not released yet: preview all of them before releasing the first, and tell the person if only some can go. Then call app_promote with the revisionNumber and digest of from.version.',
+    scope: MCP_SCOPE.APP_READ,
+    inputSchema: {
+      id: z.string().describe('Application that would receive the version.'),
+      sourceId: z.string().describe('Application the version comes from.'),
+      revisionNumber: coerceNumber(z.number().int().positive()).optional(),
+    },
+    run: (args, ctx) =>
+      ctx.api.get(
+        `/applications/${enc(args.id)}/promote/${enc(args.sourceId)}${
+          args.revisionNumber ? `?revisionNumber=${args.revisionNumber}` : ''
+        }`,
+      ),
+    forModel: warningsOnce,
+  }),
+
+  defineTool({
+    name: 'app_promote',
+    routes: ['POST /applications/:id/promote/:sourceId'],
+    description:
+      'Release on one application (id) the exact image another one (sourceId) ran, without building it again. Call app_promotion_preview first, tell the person which version of which application goes where and what it warns about, and pass the revisionNumber and digest it showed: if the version is another image by then, this is refused. Only the image goes over. Pass acceptUnknownBuildValues only when the preview had a confirmation and the person, having read it, said yes; never decide that yourself. A person has to allow the call first. It is an ordinary release: app_rollback undoes it. This starts a background operation: follow it with operation_status, passing applicationId, and do not tell anyone it is live until that says done.',
+    scope: MCP_SCOPE.APP_WRITE,
+    inputSchema: {
+      id: z.string().describe('Application that receives the version.'),
+      sourceId: z.string().describe('Application the version comes from.'),
+      revisionNumber: coerceNumber(z.number().int().positive()),
+      digest: z.string().describe('from.version.digest of the preview.'),
+      acceptUnknownBuildValues: coerceBoolean().optional(),
+    },
+    run: async ({ id, sourceId, ...body }, ctx) => {
+      const operation = await ctx.api.post<{ id?: string; status?: string }>(
+        `/applications/${enc(id)}/promote/${enc(sourceId)}`,
+        body,
+      );
+      return {
+        applicationId: id,
+        promotedFrom: {
+          applicationId: sourceId,
+          revisionNumber: body.revisionNumber,
+          digest: body.digest,
+        },
+        ...startedOutcome(
+          ctx,
+          operation.id ?? '',
+          operation.status ?? 'PENDING',
+          'Promotion',
         ),
       };
     },
@@ -581,3 +651,10 @@ export const SELF_SERVICE_TOOLS: ToolDef[] = [
     },
   }),
 ];
+
+/** `noted` says in codes what `warnings` says in words. */
+function warningsOnce(data: unknown): unknown {
+  return data && typeof data === 'object'
+    ? { ...data, noted: undefined }
+    : data;
+}

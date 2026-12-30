@@ -53,6 +53,17 @@ describe('whether a node can be emptied', () => {
     expect(check.blockers[0].kind).toBe('no-controller');
   });
 
+  it('refuses the machine a sleeping temporary instance keeps its data on, though nothing of it runs', () => {
+    const check = checkDrain(
+      subject({ pods: [], asleepVolumes: ['i-shop-1/data'] }),
+    );
+    expect(check.ok).toBe(false);
+    expect(check.blockers).toEqual([
+      expect.objectContaining({ kind: 'bound-volume', what: 'i-shop-1/data' }),
+    ]);
+    expect(check.cleared.join()).not.toContain('holds a volume');
+  });
+
   it('refuses a pod holding a volume that lives on this machine', () => {
     const check = checkDrain(
       subject({ pods: [pod({ boundVolumes: ['data-checkout-0'] })] }),

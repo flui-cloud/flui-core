@@ -95,9 +95,11 @@ export function exampleIamRoles() {
       key: 'maintainer',
       name: 'Maintainer',
       description:
-        'Operator + the installation itself: clusters, access, integrations, the showcase and the demo.',
+        'Operator + the installation itself: clusters, access, integrations, the showcase and the demo. Can copy the real data of an app into another one.',
       permissions: [
         'app:read',
+        'data:access',
+        'data:copy',
         'app:write',
         'app:deploy',
         'app:create',
@@ -123,6 +125,8 @@ export function exampleIamRoles() {
         'Everything, everywhere, including who else may run this installation.',
       permissions: [
         'app:read',
+        'data:access',
+        'data:copy',
         'app:write',
         'app:deploy',
         'app:create',

@@ -2,6 +2,10 @@ import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.inte
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { PolicyEngine } from '../../iam/interfaces/policy-engine.interface';
 import { mayReadOperation } from '../../infrastructure/operations/helpers/operation-ownership.helper';
+import {
+  hasApplicationLimits,
+  instanceCeilingWithholds,
+} from '../../auth/utils/credential-ceiling.util';
 
 /** The two columns that say whose a build is. */
 export interface BuildOwnership {
@@ -50,7 +54,7 @@ export async function mayActOnBuild(
   lookups: BuildOwnershipLookups,
 ): Promise<boolean> {
   if (!build || !user) return false;
-  if (user.isAdmin) return true;
+  if (user.isAdmin && !hasApplicationLimits(user)) return true;
 
   if (build.applicationId) {
     const app = await lookups.application(build.applicationId);
@@ -58,6 +62,7 @@ export async function mayActOnBuild(
     return lookups.canOnApplication(user, action, app);
   }
 
+  if (instanceCeilingWithholds(user, action)) return false;
   const operation = build.operationId
     ? await lookups.operation(build.operationId)
     : null;

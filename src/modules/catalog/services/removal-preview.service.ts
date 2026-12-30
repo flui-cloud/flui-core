@@ -11,6 +11,8 @@ import {
   ApplicationVolumeClaimsService,
 } from '../../applications/services/application-volume-claims.service';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
+import { CatalogInstallEntity } from '../entities/catalog-install.entity';
+import { BlockUsageService } from './block-usage.service';
 import { CatalogInstallerService } from './catalog-installer.service';
 import { formatStorageBytes } from '../../../common/utils/storage-quantity.util';
 import {
@@ -20,12 +22,22 @@ import {
 } from '../dto/removal-preview.dto';
 import {
   ATTACHED_SERVICES_PORT,
+  AttachedServiceRemoval,
   AttachedServicesPort,
 } from '../../applications/interfaces/attached-services.port';
+import {
+  limitedTo,
+  stays,
+  whyItStays,
+} from '../../applications/utils/services-taken.util';
 import { DB_ENGINE_LABEL } from '../../database-console/engine/engine-profile';
 import { BackupPolicyEntity } from '../../backups/entities/backup-policy.entity';
 import { BackupArtifactEntity } from '../../backups/entities/backup-artifact.entity';
 import { describeBackupsAfterRemoval } from '../../backups/utils/deleted-application-backups.util';
+
+const NOT_SEEN =
+  'Flui does not see a connection to them made by number address, or set up ' +
+  'inside another application or in its code.';
 
 /**
  * What `DELETE /applications/:id/install` is about to take away.
@@ -40,6 +52,10 @@ import { describeBackupsAfterRemoval } from '../../backups/utils/deleted-applica
  * it asks `ApplicationVolumeClaimsService` the same question the teardown sweep
  * asks, so what a person is warned about is what actually goes.
  */
+const UNREACHABLE =
+  'The cluster is not reachable from here, so the storage this removal ' +
+  'takes with it could not be listed. It is not known to be none.';
+
 @Injectable()
 export class RemovalPreviewService {
   private readonly logger = new Logger(RemovalPreviewService.name);
@@ -63,9 +79,15 @@ export class RemovalPreviewService {
     @Optional()
     @InjectRepository(BackupArtifactEntity)
     private readonly backupArtifacts?: Repository<BackupArtifactEntity>,
+    @Optional()
+    private readonly blockUsage?: BlockUsageService,
   ) {}
 
-  async preview(applicationId: string): Promise<RemovalPreviewDto> {
+  /** `confirmed` narrows it to a removal already asked for. */
+  async preview(
+    applicationId: string,
+    confirmed?: string[],
+  ): Promise<RemovalPreviewDto> {
     const app = await this.applications.findById(applicationId);
     const install = await this.installer.findInstallByApplicationId(
       applicationId,
@@ -76,10 +98,17 @@ export class RemovalPreviewService {
     // the removal — which is what makes `claimsOf` count their volumes. Without
     // them a preview of an application with a 10Gi Postgres says "0 volumes",
     // and the one sentence all three surfaces share would be a lie.
-    const attached = await this.attachedMembers(applicationId);
-    const members = install
-      ? await this.resolveMembers(install.applicationIds ?? [], app)
-      : [app, ...attached.apps];
+    const attached = await this.serviceMembers(
+      applicationId,
+      install,
+      confirmed,
+    );
+    const members = [
+      ...(install
+        ? await this.resolveMembers(install.applicationIds ?? [], app)
+        : [app]),
+      ...attached.apps,
+    ];
     const removes = install ? 'catalog-install' : 'application';
     const label = install
       ? `Uninstall ${install.displayName}`
@@ -97,8 +126,9 @@ export class RemovalPreviewService {
       totalBytes: 0,
       totalLabel: formatStorageBytes(0),
       volumesKnown: false,
-      dataWarning: null,
+      dataWarning: this.warn(0, 0, attached.offer),
       snapshotOffer: attached.offer,
+      keptNote: attached.keptNote,
       backupNote: await this.backupNote(members.map((m) => m.id)),
     };
 
@@ -106,9 +136,7 @@ export class RemovalPreviewService {
       where: { id: app.clusterId },
     });
     if (!cluster?.kubeconfigEncrypted) {
-      base.note =
-        'The cluster is not reachable from here, so the storage this removal ' +
-        'takes with it could not be listed. It is not known to be none.';
+      base.note = UNREACHABLE;
       return base;
     }
 
@@ -126,11 +154,19 @@ export class RemovalPreviewService {
     }
 
     const volumes: RemovalPreviewVolumeDto[] = [];
-    for (const member of members) {
-      const claims = await this.claimsOf(kubeconfig, member);
-      for (const claim of claims) {
-        volumes.push(this.toDto(claim, member));
+    try {
+      for (const member of members) {
+        const claims = await this.claimsOf(kubeconfig, member);
+        for (const claim of claims) {
+          volumes.push(this.toDto(claim, member));
+        }
       }
+    } catch (err) {
+      this.logger.warn(
+        `removal preview could not list the storage on cluster ${cluster.id}: ${(err as Error).message}`,
+      );
+      base.note = UNREACHABLE;
+      return base;
     }
 
     // The same claim can be reached through two members of one install when
@@ -146,7 +182,7 @@ export class RemovalPreviewService {
       totalBytes,
       totalLabel: formatStorageBytes(totalBytes),
       volumesKnown: true,
-      dataWarning: this.warn(deduped.length, totalBytes),
+      dataWarning: this.warn(deduped.length, totalBytes, attached.offer),
     };
   }
 
@@ -167,63 +203,101 @@ export class RemovalPreviewService {
   }
 
   /**
-   * The blocks an application attached to itself, and the offer to keep their
-   * data first.
-   *
-   * Only for a standalone application: an application that is part of a catalog
-   * install already previews the whole install, and a building block does not
-   * attach services of its own.
+   * The services that go with this removal, the offer to keep their data
+   * first, and the ones that stay because somebody else uses them. For an
+   * application, what it attached; for a catalog install, what was installed
+   * only for it.
    */
-  private async attachedMembers(applicationId: string): Promise<{
+  private async serviceMembers(
+    applicationId: string,
+    install: CatalogInstallEntity | null,
+    confirmed: string[] | undefined,
+  ): Promise<{
     apps: ApplicationEntity[];
     offer: RemovalSnapshotOfferDto[];
+    keptNote: string | null;
   }> {
-    if (!this.attachedServices) return { apps: [], offer: [] };
-
-    const attachments =
-      await this.attachedServices.attachmentsOf(applicationId);
     const apps: ApplicationEntity[] = [];
     const offer: RemovalSnapshotOfferDto[] = [];
+    const kept: string[] = [];
 
-    for (const attachment of attachments) {
-      if (!attachment.bbApplicationId) continue;
-      const blockApp = await this.applicationsRepository.findById(
-        attachment.bbApplicationId,
-      );
-      if (!blockApp || blockApp.deletedAt) continue;
-      apps.push(blockApp);
+    for (const service of limitedTo(
+      await this.servicesRemoved(applicationId, install),
+      confirmed,
+    )) {
+      if (stays(service)) {
+        kept.push(whyItStays(service));
+        continue;
+      }
+      const blockApp = service.bbApplicationId
+        ? await this.applicationsRepository.findById(service.bbApplicationId)
+        : null;
+      const running = blockApp && !blockApp.deletedAt ? blockApp : null;
+      if (running) apps.push(running);
 
       const engine =
-        (blockApp.labels as Record<string, string> | undefined)?.[
+        (running?.labels as Record<string, string> | undefined)?.[
           DB_ENGINE_LABEL
         ] ?? null;
       offer.push({
-        serviceName: attachment.name,
-        block: attachment.block,
-        applicationId: blockApp.id,
-        applicationName: blockApp.name,
+        serviceName: service.name,
+        block: service.block,
+        installId: service.catalogInstallId,
+        applicationId: running?.id ?? '',
+        applicationName: running?.name ?? service.name,
         engine,
         snapshotEndpoint: engine
-          ? `POST /applications/${blockApp.id}/snapshots`
+          ? `POST /applications/${running.id}/snapshots`
           : null,
         sentence: engine
-          ? `Snapshot "${attachment.name}" (${attachment.block}) before removing it — ` +
+          ? `Snapshot "${service.name}" (${service.block}) before removing it — ` +
             `its data goes with it and cannot be recovered afterwards.`
-          : `"${attachment.name}" (${attachment.block}) is removed with this application. ` +
+          : `"${service.name}" (${service.block}) is removed with this application. ` +
             `Flui cannot snapshot it — copy anything you need out of it first.`,
       });
     }
 
-    return { apps, offer };
+    return {
+      apps,
+      offer,
+      keptNote: kept.length
+        ? `${kept.join(' ')} Remove it on its own when nothing needs it.`
+        : null,
+    };
   }
 
-  /** The one sentence. Null only when there provably is no storage to lose. */
-  private warn(count: number, totalBytes: number): string | null {
-    if (count === 0) return null;
+  private async servicesRemoved(
+    applicationId: string,
+    install: CatalogInstallEntity | null,
+  ): Promise<AttachedServiceRemoval[]> {
+    return (
+      (install
+        ? await this.blockUsage?.dependenciesOf(install)
+        : await this.attachedServices?.servicesRemovedWith(applicationId)) ?? []
+    );
+  }
+
+  /**
+   * The one sentence. It names every service that goes, known sizes or not.
+   * Null only when there is nothing of the kind to lose.
+   */
+  private warn(
+    count: number,
+    totalBytes: number,
+    services: RemovalSnapshotOfferDto[],
+  ): string | null {
+    const names = services
+      .map((s) => `"${s.serviceName}" (${s.block})`)
+      .join(', ');
+    if (count === 0) {
+      return names
+        ? `This also removes ${names}, with everything stored in it. It cannot be undone. ${NOT_SEEN}`
+        : null;
+    }
     const volumes = count === 1 ? '1 volume' : `${count} volumes`;
     return (
       `This also deletes ${formatStorageBytes(totalBytes)} of data in ` +
-      `${volumes}. It cannot be undone.`
+      `${volumes}${names ? `, including ${names}` : ''}. It cannot be undone.${names ? ` ${NOT_SEEN}` : ''}`
     );
   }
 
@@ -234,7 +308,9 @@ export class RemovalPreviewService {
     const tracked = await this.appResources
       .findByApplicationId(app.id)
       .catch(() => []);
-    return this.volumeClaims.resolveForApplication(kubeconfig, app, tracked);
+    return this.volumeClaims.resolveForApplication(kubeconfig, app, tracked, {
+      mustAnswer: true,
+    });
   }
 
   private toDto(

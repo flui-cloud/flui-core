@@ -57,4 +57,11 @@ export class AppRemovalResponseDto {
       'removal started. Null only when the removal provably took no storage.',
   })
   dataWarning?: string | null;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiPropertyOptional({
+    description:
+      'The services left running, and why. Null when there are none.',
+  })
+  keptNote?: string | null;
 }

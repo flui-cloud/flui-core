@@ -20,7 +20,7 @@ function make() {
   const recorded: any[] = [];
   r.logger = { log: jest.fn(), warn: jest.fn() };
   r.applicationsRepository = {
-    findById: async () => ({
+    findWithStack: async () => ({
       id: 'app-1',
       slug: 'web',
       clusterId: 'cl-1',

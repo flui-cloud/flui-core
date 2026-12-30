@@ -2,6 +2,7 @@ import { Args, Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import ora from 'ora';
 import { CliAppService } from '../../../lib/services/cli-app.service';
+import { lostReleasesLine } from '../../../lib/lost-releases';
 import { resolveClusterRef } from '../../../lib/resolve-cluster';
 import { confirmPrompt } from '../../../lib/prompts';
 
@@ -58,20 +59,21 @@ export default class AppImageDelete extends Command {
       const { id: clusterId } = await resolveClusterRef(flags.cluster);
       const service = await CliAppService.create(clusterId);
       const app = await service.getAppByName(args.name);
-      await service.deleteImageVersion(app.id, args.versionId, {
-        force: flags.force,
-      });
+      const { cannotRestore } = await service.deleteImageVersion(
+        app.id,
+        args.versionId,
+        { force: flags.force },
+      );
       spinner.succeed(`Deleted GHCR version ${args.versionId}`);
+      if (cannotRestore?.length) {
+        console.log(chalk.yellow(`\n  ${lostReleasesLine(cannotRestore)}\n`));
+      }
     } catch (error: any) {
       spinner.fail('Delete failed');
       const msg: string = error.message ?? '';
       console.log(chalk.red(`\n  Error: ${msg}\n`));
       if (/latest release/i.test(msg) && !flags.force) {
-        console.log(
-          chalk.dim(
-            '  Re-run with --force to override the latest-release guard.\n',
-          ),
-        );
+        console.log(chalk.dim('  Re-run with --force to delete it anyway.\n'));
       }
       if (/delete:packages/i.test(msg)) {
         console.log(

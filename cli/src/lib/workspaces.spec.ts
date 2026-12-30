@@ -41,6 +41,7 @@ const shop: WorkspaceView = {
   idleMinutes: 30,
   keepOn: false,
   running: [],
+  terminals: [],
   jobsPaused: false,
   blocked: false,
 };

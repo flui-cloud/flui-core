@@ -19,9 +19,13 @@ import {
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import {
   VolumeCopyPreflightService,
+  asItWasTaken,
   describeCopyRisk,
 } from './volume-copy-preflight.service';
-import { VolumePauseLeaseService } from './volume-pause-lease.service';
+import {
+  PauseOutcome,
+  VolumePauseLeaseService,
+} from './volume-pause-lease.service';
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { AppResourcesRepository } from '../repositories/app-resources.repository';
 import { ApplicationVolumeClaimsService } from './application-volume-claims.service';
@@ -104,7 +108,7 @@ export class VolumeSnapshotsService {
       },
       async (): Promise<SnapshotResponse> => {
         const pausedAt = Date.now();
-        const { facts, paused } = await this.preflight.check({
+        const { facts: before, paused } = await this.preflight.check({
           kubeconfig,
           namespace: app.k8sNamespace,
           pvcName,
@@ -122,6 +126,7 @@ export class VolumeSnapshotsService {
           'flui.cloud/snapshot-trigger': 'manual',
         };
         let exp: ExportResult;
+        let stopped: PauseOutcome = 'stayed';
         try {
           exp = await ops.createExport({
             sink: 'pvc-clone',
@@ -130,13 +135,14 @@ export class VolumeSnapshotsService {
             sourcePvcName: pvcName,
             exportName: snapshotName,
             labels: baseLabels,
-            consistentSqlite: facts.quiesce === 'sqlite-snapshot',
+            consistentSqlite: before.quiesce === 'sqlite-snapshot',
           });
         } finally {
           // Before the ledger write on purpose: bookkeeping must never extend
           // the outage, and a failed copy must still give the app back.
-          await this.pauseLease.release(kubeconfig, paused);
+          stopped = await this.pauseLease.release(kubeconfig, paused);
         }
+        const facts = asItWasTaken(before, stopped);
         const backReady = paused.length
           ? await this.pauseLease.waitUntilReady(kubeconfig, paused)
           : undefined;
@@ -171,7 +177,11 @@ export class VolumeSnapshotsService {
           labels: baseLabels,
           provider,
           providerCapabilities: ops.capabilities,
-          warning: describeCopyRisk(facts, exp.writesObservedDuringCopy),
+          warning: describeCopyRisk(
+            facts,
+            exp.writesObservedDuringCopy,
+            stopped,
+          ),
           ...(interruptionSeconds !== undefined
             ? { interruptionSeconds, applicationBack: backReady }
             : {}),

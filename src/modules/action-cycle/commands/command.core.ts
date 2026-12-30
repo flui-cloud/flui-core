@@ -1,4 +1,6 @@
 import type { ActorKind } from '../../auth/utils/actor-context';
+import type { ToldOfRequest } from '../action-risks.core';
+import { shownChoices } from './shown-choices.core';
 
 export const COMMAND_STATUS = {
   AUTHORIZED: 'AUTHORIZED',
@@ -94,6 +96,8 @@ export interface CommandRequester {
   /** The provider's roles and scopes the credential carried: a ceiling, applied again when the command runs. */
   roles: Record<string, Record<string, string>>;
   scopes?: string[];
+  /** Beside who asked because every request has this, and nobody is given it whole. */
+  told?: ToldOfRequest;
 }
 
 export interface CommandTarget {
@@ -106,6 +110,8 @@ export interface CommandTarget {
   projectName?: string;
   /** What must still be true when the command starts, by a name a person can read. */
   version?: Record<string, string | number | boolean | null>;
+  /** What else goes with it, by id: a yes to this much is not one to more, nor to less. */
+  taken?: string[];
 }
 
 /** Where a resource is counts as much as which one it is. */
@@ -123,6 +129,14 @@ export function movedSince(
   return undefined;
 }
 
+export function sameTaken(
+  a: CommandTarget | null | undefined,
+  b: CommandTarget | null | undefined,
+): boolean {
+  const [one, other] = [a?.taken ?? [], b?.taken ?? []];
+  return one.length === other.length && one.every((id, i) => id === other[i]);
+}
+
 /** The first thing about the target that is not as it was when the person was asked. */
 export function changedSince(
   asked: CommandTarget | null | undefined,
@@ -133,6 +147,7 @@ export function changedSince(
   if (asked.id !== now.id) return 'the resource was replaced by another one';
   const moved = movedSince(asked, now);
   if (moved) return moved;
+  if (!sameTaken(asked, now)) return 'what goes with it is not the same';
   for (const [field, value] of Object.entries(asked.version ?? {})) {
     const current = now.version?.[field] ?? null;
     if ((value ?? null) !== current) {
@@ -145,6 +160,10 @@ export function changedSince(
 export interface ShownParameter {
   name: string;
   value: string;
+  /** Where it was sent. Left out on the line that counts what is not shown, and on a request stored before this was. */
+  in?: 'query' | 'body';
+  /** Written by Flui for one item of a list the route reads. No name whoever asks picks looks like one. */
+  choice?: true;
 }
 
 const SECRET_NAME = new RegExp(
@@ -164,7 +183,7 @@ const SECRET_NAME = new RegExp(
   'i',
 );
 const NAMES_ONLY =
-  /^(env|envoverrides|environment|userinputs|inputs|secrets|variables|configfiles|sourceconfig|yaml|manifest|spec|command|startcommand|args|labels|metadata)$/i;
+  /^(env|envoverrides|environment|userinputs|inputs|values|secrets|variables|configfiles|sourceconfig|yaml|manifest|spec|command|startcommand|args|labels|metadata)$/i;
 /** The parts of a source that say what will run, and hold nothing private. */
 const SOURCE_SHOWN = [
   'imageRef',
@@ -174,6 +193,7 @@ const SOURCE_SHOWN = [
   'chartVersion',
 ];
 const MAX_SHOWN = 160;
+const MAX_CHOICE = 400;
 const MAX_PARAMETERS = 24;
 
 /**
@@ -185,14 +205,16 @@ export function shownParameters(args: {
   body?: unknown;
 }): ShownParameter[] {
   const out: ShownParameter[] = [];
+  const choices: ShownParameter[] = [];
+  let from: ShownParameter['in'];
   const add = (name: string, value: string): void => {
-    if (out.length < MAX_PARAMETERS) {
-      out.push({
-        name,
-        value:
-          value.length > MAX_SHOWN ? `${value.slice(0, MAX_SHOWN)}…` : value,
-      });
-    }
+    out.push({ name, value: cut(value), in: from });
+  };
+  const fieldOf = (name: string, value: unknown): string => {
+    if (SECRET_NAME.test(name)) return 'hidden';
+    return NAMES_ONLY.test(name) || (value && typeof value === 'object')
+      ? namesIn(value)
+      : scalar(value);
   };
   const walk = (name: string, value: unknown, depth: number): void => {
     if (value === undefined) return;
@@ -221,11 +243,47 @@ export function shownParameters(args: {
       walk(`${name}.${key}`, inner, depth + 1);
     }
   };
-  for (const source of [args.query, args.body]) {
+  for (const where of ['query', 'body'] as const) {
+    const source = args[where];
     if (!source || typeof source !== 'object') continue;
-    for (const [key, value] of Object.entries(source)) walk(key, value, 0);
+    from = where;
+    for (const [key, value] of Object.entries(source)) {
+      const each =
+        where === 'body' && shownChoices(key, value, fieldOf, source);
+      if (each) {
+        choices.push(
+          ...each.map(({ name, value: said }) => ({
+            name: cut(name.replace(/\s+/g, ' ')),
+            value: cut(said, MAX_CHOICE),
+            in: where,
+            choice: true as const,
+          })),
+        );
+      } else {
+        walk(key, value, 0);
+      }
+    }
   }
-  return out;
+  return [...upToMost(out), ...choices];
+}
+
+function cut(value: string, most = MAX_SHOWN): string {
+  const left = value.length - most;
+  return left > 0
+    ? `${value.slice(0, most)}… (${left} more characters)`
+    : value;
+}
+
+function upToMost(all: ShownParameter[]): ShownParameter[] {
+  if (all.length <= MAX_PARAMETERS) return all;
+  const shown = all.slice(0, MAX_PARAMETERS - 1);
+  return [
+    ...shown,
+    {
+      name: 'more',
+      value: `${all.length - shown.length} more, not shown here`,
+    },
+  ];
 }
 
 function scalar(value: unknown): string {

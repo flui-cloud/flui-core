@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ICredentialProvider } from 'src/modules/providers/interfaces/credential-provider.interface';
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
+import { NoSavedKeyException } from 'src/modules/providers/utils/no-saved-key.exception';
 import { BearerTokenDto } from 'src/modules/access/dto/bearer-token.dto';
 import { ConfigStorage } from './config-storage';
 
@@ -34,7 +35,7 @@ export class CliCredentialProviderService implements ICredentialProvider {
         secretKey?: string;
       } | null;
       if (!creds?.secretKey) {
-        throw new NotFoundException(
+        throw new NoSavedKeyException(
           `No credentials configured for ${providerName}. ` +
             `Run: flui config set ${providerName}`,
         );
@@ -45,7 +46,7 @@ export class CliCredentialProviderService implements ICredentialProvider {
     const token = this.configStorage.getToken(providerName);
 
     if (!token) {
-      throw new NotFoundException(
+      throw new NoSavedKeyException(
         `No API token configured for ${providerName}. ` +
           `Run: flui config set ${providerName}  (it asks for the key)`,
       );
@@ -68,7 +69,7 @@ export class CliCredentialProviderService implements ICredentialProvider {
     } | null;
 
     if (!creds?.accessKey || !creds?.secretKey) {
-      throw new NotFoundException(
+      throw new NoSavedKeyException(
         `No credentials configured for ${providerName}. ` +
           `Run: flui config set ${providerName}`,
       );

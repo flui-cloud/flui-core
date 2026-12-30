@@ -17,6 +17,7 @@ const config = (mode: 'ghcr' | 'flui') => ({
   cacheImage: 'redis',
   keepTags: 3,
   appQuotaMb: 0,
+  forkQuotaMb: 5120,
   maxRequestMb: 0,
   rateAverage: 0,
   rateBurst: 0,
@@ -92,20 +93,46 @@ describe('the instance registry, seen from the rest of Flui', () => {
     expect(revoked).toEqual(['a1']);
   });
 
-  it('leaves GHCR applications’ images alone', async () => {
-    const deleted: string[] = [];
-    const publisher = new FluiRegistryPublisherService(
-      config('flui'),
-      { revokeForApplication: async () => undefined } as never,
-      {
-        deleteRepository: async (id: string) => {
-          deleted.push(id);
-          return 0;
-        },
-      } as never,
-      {} as never,
-    );
-    await publisher.forgetApplication({ id: 'a1', imageRegistryHost: null });
-    expect(deleted).toEqual([]);
+  describe('when an application goes', () => {
+    const forgetting = async (
+      app: { id: string; imageRegistryHost: string | null },
+      mode: 'ghcr' | 'flui' = 'flui',
+      failing?: string,
+    ) => {
+      const deleted: string[] = [];
+      const publisher = new FluiRegistryPublisherService(
+        config('ghcr'),
+        { revokeForApplication: async () => undefined } as never,
+        {
+          deleteRepository: async (id: string) => {
+            if (id === failing) throw new Error('down');
+            deleted.push(id);
+            return 1;
+          },
+        } as never,
+        { current: async () => config(mode) } as never,
+      );
+      await publisher.forgetApplication(app);
+      return deleted;
+    };
+
+    it('removes the images of its previews with its own', async () => {
+      const app = { id: 'a1', imageRegistryHost: 'h' };
+      expect(await forgetting(app)).toEqual(['a1', 'a1-previews', 'a1-forks']);
+      expect(await forgetting(app, 'flui', 'a1')).toEqual([
+        'a1-previews',
+        'a1-forks',
+      ]);
+      expect(await forgetting(app, 'flui', 'a1-previews')).toEqual([
+        'a1',
+        'a1-forks',
+      ]);
+    });
+
+    it('leaves its images on GitHub alone, and removes its previews from here', async () => {
+      const app = { id: 'a1', imageRegistryHost: null as string | null };
+      expect(await forgetting(app)).toEqual(['a1-previews', 'a1-forks']);
+      expect(await forgetting(app, 'ghcr')).toEqual([]);
+    });
   });
 });

@@ -18,6 +18,10 @@ import {
 import { Request } from 'express';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { RequestWithApiKey } from '../auth/strategies/api-key.strategy';
+import {
+  carriesAdminReach,
+  hasApplicationLimits,
+} from '../auth/utils/credential-ceiling.util';
 import { actorFromRequest } from '../auth/utils/actor.util';
 import { RequireSection } from '../iam/decorators/require-section.decorator';
 import { principalFromUser } from '../iam/interfaces/iam.types';
@@ -25,7 +29,11 @@ import {
   POLICY_ENGINE,
   PolicyEngine,
 } from '../iam/interfaces/policy-engine.interface';
-import { MarkedKnownDto, SecurityOverviewDto } from './security-overview.dto';
+import {
+  BoundaryReviewDto,
+  MarkedKnownDto,
+  SecurityOverviewDto,
+} from './security-overview.dto';
 import {
   FULL_SIGHT,
   OverviewSight,
@@ -73,6 +81,21 @@ export class SecurityOverviewController {
   async check(@Req() req: Request): Promise<SecurityOverview> {
     const { userId, sight } = await this.caller(req);
     return this.overview.overview(userId, sight, true);
+  }
+
+  @Get('boundary-review')
+  @ApiOperation({
+    summary: 'Applications stored before Flui checked what they may name',
+    description:
+      'Lists the applications that read a secret that is not theirs, and those with a label only Flui should write. They were saved by an earlier version: Flui now refuses both on a new save, and leaves these for a person to look at. Names only, never a value, and nothing is changed. For administrators; a key with limits is refused.',
+  })
+  @ApiOkResponse({ type: BoundaryReviewDto })
+  async boundaryReview(@Req() req: Request): Promise<BoundaryReviewDto> {
+    const user = req.user as AuthenticatedUser | undefined;
+    if (hasApplicationLimits(user) || !carriesAdminReach(user)) {
+      throw new ForbiddenException('Admin access required');
+    }
+    return this.overview.boundaries();
   }
 
   @Post('access/addresses/:id/known')

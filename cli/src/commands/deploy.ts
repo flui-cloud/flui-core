@@ -1,4 +1,5 @@
 import { Command, Args, Flags } from '@oclif/core';
+import { isLeavingStatus } from '../lib/release-refusal';
 import chalk from 'chalk';
 import { deployWarningLines } from '../lib/server-architecture-view';
 import ora from 'ora';
@@ -7,8 +8,10 @@ import { judgeMissingConnection } from '../lib/repo-connection';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
-import { ApiClient } from '../lib/api-client';
+import { ApiClient, ApiError } from '../lib/api-client';
+import { errorCodeOf } from '../lib/visitor-session';
 import { ProjectClient } from '../lib/project-client';
+import { InstanceDeployFlags, deployToInstance } from '../lib/deploy-instance';
 
 interface LocalValidation {
   valid: boolean;
@@ -38,7 +41,8 @@ import {
 } from '../lib/repo-link/deploy-link-io';
 import { detectFrameworkFromProject } from '../lib/framework-detector';
 import { runFrameworkPostChecks } from '../lib/framework-postchecks';
-import { validate, parseYaml } from '@flui-cloud/spec';
+import { parseYaml } from '@flui-cloud/spec';
+import { validateManifest } from '../lib/validate-manifest';
 import { DeployOverrides } from '../../../src/modules/applications/utils/deploy-overrides.util';
 
 const POLL_INTERVAL_MS = 5000;
@@ -99,6 +103,7 @@ export default class Deploy extends Command {
     '<%= config.bin %> <%= command.id %> --env-file .env --secret DATABASE_URL --secret API_KEY',
     '<%= config.bin %> <%= command.id %> --validate-only',
     '<%= config.bin %> <%= command.id %> --cluster my-cluster',
+    '<%= config.bin %> <%= command.id %> --instance k3x9q2',
   ];
 
   static readonly args = {
@@ -116,7 +121,16 @@ export default class Deploy extends Command {
     project: Flags.string({
       char: 'p',
       description:
-        'Project a new application goes to (slug, name or id, see flui project list). Default: your personal project. An existing application stays where it is.',
+        'Project a new application goes to (slug, name or id, see flui project list). Default: the application already deployed from this repository and branch, or your personal project for a new one. The same repository and branch in two projects are two applications.',
+    }),
+    instance: Flags.string({
+      description:
+        'Deploy into this temporary instance of a stack (its code, key, name or id, see flui stack instance list), and into nothing else. It brings the component to the commit checked out here, to --branch or to --image, which has to be built already. The configuration in flui.yaml is not applied: the instance keeps the one it was copied with. Without this flag a deploy never touches an instance.',
+    }),
+    component: Flags.string({
+      dependsOn: ['instance'],
+      description:
+        'With --instance, which component this is, as the stack calls it (default: metadata.name of the manifest)',
     }),
     repo: Flags.string({
       char: 'r',
@@ -138,7 +152,8 @@ export default class Deploy extends Command {
         'Release name override (default: metadata.name from the manifest). ' +
         'Part of the app identity, so passing a new one installs the same repo ' +
         'and branch a second time instead of updating the first install. ' +
-        'Pass it on every deploy that targets that install.',
+        'Pass it on every deploy that targets that install. When several applications ' +
+        'share the name in one project, give the slug of the one to update.',
     }),
     exposure: Flags.string({
       description:
@@ -178,7 +193,7 @@ export default class Deploy extends Command {
       description:
         'Skip the GitHub Actions build and re-deploy the current image. ' +
         'Useful for fast iterations on flui.yaml config (env, ports, healthcheck, endpoint) without rebuilding. ' +
-        'If the app was deleted, falls back to the GHCR latest tag for {owner}/{repoName}.',
+        'If the app was deleted, uses the last image Flui built from the same branch.',
       default: false,
     }),
     image: Flags.string({
@@ -233,8 +248,8 @@ export default class Deploy extends Command {
     }),
     'allow-master': Flags.boolean({
       description:
-        'Allow dedicated (node-local) storage to be placed on the control-plane node ' +
-        'when the cluster has no worker. Escape hatch for single-node clusters (kind:CatalogApp).',
+        'Let databases and other services that keep their data on one server run on the ' +
+        'server that runs Flui. Needed when the cluster has no other. Remembered by the application.',
       default: false,
     }),
     'api-url': Flags.string({
@@ -284,6 +299,16 @@ export default class Deploy extends Command {
     const apiKey = configStorage.getApiKeyOrThrow();
 
     const apiClient = new ApiClient({ baseUrl: apiUrl, apiKey: apiKey });
+    if (flags.instance) {
+      const ok = await deployToInstance(
+        apiClient,
+        flags as InstanceDeployFlags,
+        { name: this.manifestName(raw), directory: path.dirname(filePath) },
+        (line) => console.log(line),
+      ).catch((error: Error) => this.error(error.message, { exit: 1 }));
+      if (!ok) this.exit(1);
+      return;
+    }
     if (flags.project) {
       try {
         flags.projectId = await new ProjectClient(apiClient).resolveId(
@@ -425,6 +450,7 @@ export default class Deploy extends Command {
           ...(secretEnvKeys.length > 0 ? { secretEnvKeys } : {}),
           ...(overrides ? { overrides } : {}),
           ...(flags.projectId ? { projectId: flags.projectId as string } : {}),
+          ...(flags['allow-master'] ? { allowMasterPlacement: true } : {}),
         },
         { timeoutMs: 0 },
       );
@@ -472,12 +498,14 @@ export default class Deploy extends Command {
           } catch (error2: unknown) {
             again.fail('Failed to trigger deploy');
             console.log(chalk.red(`\n  Error: ${(error2 as Error).message}\n`));
+            this.hintAllowMaster(error2);
             this.exit(1);
           }
         } else {
           this.exit(1);
         }
       } else {
+        this.hintAllowMaster(error);
         this.exit(1);
       }
     }
@@ -508,6 +536,18 @@ export default class Deploy extends Command {
     }
 
     await this.pollSourceDeploy(apiClient, deploy);
+  }
+
+  private hintAllowMaster(error: unknown): void {
+    if (
+      errorCodeOf((error as ApiError).details) === 'NO_WORKER_FOR_DEDICATED_APP'
+    ) {
+      console.log(
+        chalk.yellow(
+          '  Hint: to run it on the server that runs Flui, deploy again with --allow-master.\n',
+        ),
+      );
+    }
   }
 
   /**
@@ -636,6 +676,13 @@ export default class Deploy extends Command {
         if (app.workflowRunUrl) {
           console.log(chalk.dim(`  Build logs: ${app.workflowRunUrl}\n`));
         }
+        return { finished: true, lastPhase: phase, failed: true };
+      }
+
+      if (isLeavingStatus(app.status)) {
+        spinner.fail(
+          `"${deploy.name}" is being deleted, so nothing was released`,
+        );
         return { finished: true, lastPhase: phase, failed: true };
       }
 
@@ -856,7 +903,7 @@ export default class Deploy extends Command {
       typeof (parsed as { kind?: unknown })?.kind === 'string'
         ? (parsed as { kind: string }).kind
         : 'unknown';
-    const result = validate(parsed);
+    const result = validateManifest(parsed);
     return {
       valid: result.valid,
       kind,
@@ -1053,6 +1100,13 @@ export default class Deploy extends Command {
     );
     this.exit(1);
     return true;
+  }
+
+  private manifestName(raw: string): string | undefined {
+    const { metadata } = (parseYaml(raw) ?? {}) as {
+      metadata?: { name?: string };
+    };
+    return metadata?.name;
   }
 
   private detectKind(raw: string): string {

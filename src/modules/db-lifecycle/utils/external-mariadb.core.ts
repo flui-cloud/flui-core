@@ -1,3 +1,4 @@
+import { MARIADB_ONLY_SQL } from '../../backups/services/logical-load.util';
 import { ExternalPgSource, sqlLiteral } from './external-pg.core';
 
 /** The same coordinates as a PostgreSQL source; only the client flags differ. */
@@ -38,7 +39,7 @@ export function mariadbCopyIntoTarget(
 ): string {
   const dump = `mariadb-dump ${sourceFlags(s)} --single-transaction --master-data=2 --routines --triggers --events --skip-add-locks --no-tablespaces '${s.database}'`;
   const keepCoordinates = `awk -v out="$coords" '/^-- CHANGE MASTER TO/ && !seen { print > out; seen = 1 } { print }'`;
-  const load = `env -u MYSQL_PWD mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" '${targetDatabase}'`;
+  const load = `env -u MYSQL_PWD mariadb ${MARIADB_ONLY_SQL} -uroot -p"$MARIADB_ROOT_PASSWORD" '${targetDatabase}'`;
   return withSourcePassword(
     [
       'set -o pipefail; coords=$(mktemp) && trap \'rm -f "$coords"\' EXIT &&',

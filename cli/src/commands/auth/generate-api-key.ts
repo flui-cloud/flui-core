@@ -1,6 +1,12 @@
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { ConfigStorage } from '../../lib/config-storage';
+import {
+  KeyLimits,
+  askedLimits,
+  limitWords,
+  missingLimit,
+} from '../../lib/key-limits';
 import { ProfileManager } from '../../lib/profile-manager';
 
 export default class AuthGenerateApiKey extends Command {
@@ -15,6 +21,7 @@ export default class AuthGenerateApiKey extends Command {
     '<%= config.bin %> <%= command.id %> --token <zitadel-jwt> --unscoped',
     '<%= config.bin %> <%= command.id %> --name ci-pipeline --expires 365 --unscoped',
     '<%= config.bin %> <%= command.id %> --name agent --scope mcp:app:read --scope mcp:obs:read',
+    '<%= config.bin %> <%= command.id %> --name previews --unscoped --temporary-instances-only --project <project-id>',
     'FLUI_SESSION_TOKEN=<jwt> <%= config.bin %> <%= command.id %> --unscoped',
   ];
 
@@ -41,6 +48,18 @@ export default class AuthGenerateApiKey extends Command {
         'on purpose: it used to be what omitting --scope did quietly.',
       default: false,
       exclusive: ['scope'],
+    }),
+    project: Flags.string({
+      description:
+        'Limit the key to this project, by id (repeatable). Omit for every ' +
+        'project you can reach.',
+      multiple: true,
+    }),
+    'temporary-instances-only': Flags.boolean({
+      description:
+        'Limit the key to temporary instances: it creates, updates and removes ' +
+        'them, and only reads everything else, without data or secrets.',
+      default: false,
     }),
     profile: Flags.string({
       description: 'Profile to save the key into (default: active profile)',
@@ -87,7 +106,8 @@ export default class AuthGenerateApiKey extends Command {
     this.log(chalk.dim(`API URL: ${baseUrl}`));
     this.log(chalk.dim(`Profile: ${profile}`));
 
-    let result: {
+    const limits = askedLimits(flags);
+    let result: KeyLimits & {
       id: string;
       name: string;
       key: string;
@@ -107,6 +127,7 @@ export default class AuthGenerateApiKey extends Command {
           ...(flags.scope?.length
             ? { scopes: flags.scope }
             : { unscoped: true }),
+          ...limits,
         }),
       });
 
@@ -116,9 +137,18 @@ export default class AuthGenerateApiKey extends Command {
           (body as { message?: string }).message ?? `HTTP ${res.status}`;
         this.error(`API error: ${msg}`, { exit: 1 });
       }
-      result = body as typeof result;
+      result = body as unknown as typeof result;
     } catch (e) {
       this.error(`Request failed: ${(e as Error).message}`, { exit: 1 });
+    }
+
+    const missing = missingLimit(limits, result);
+    if (missing) {
+      this.error(
+        `This Flui does not support the limit you asked for (${missing}), so the key it made reaches further. It was not saved.\n` +
+          `Revoke it with \`flui auth revoke-api-key ${result.id}\`, then update Flui and try again.`,
+        { exit: 1 },
+      );
     }
 
     storage.setApiKey(result.key);
@@ -138,6 +168,8 @@ export default class AuthGenerateApiKey extends Command {
           : chalk.dim('(unscoped — your full weight)')
       }`,
     );
+    const limitedTo = limitWords(result);
+    if (limitedTo) this.log(`  ${chalk.bold('Limited:')}  ${limitedTo}`);
     this.log('');
     this.log(
       chalk.yellow(

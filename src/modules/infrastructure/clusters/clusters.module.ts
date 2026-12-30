@@ -29,6 +29,8 @@ import { ApplicationsModule } from 'src/modules/applications/applications.module
 
 // Entities
 import { ClusterEntity } from './entities/cluster.entity';
+import { StackInstanceEntity } from '../../stacks/entities/stack-instance.entity';
+import { InstanceReservationsService } from './services/instance-reservations.service';
 import { ClusterNodeEntity } from './entities/cluster-node.entity';
 import { NodeBillableIntervalEntity } from './entities/node-billable-interval.entity';
 import { VolumeBillableIntervalEntity } from './entities/volume-billable-interval.entity';
@@ -184,6 +186,8 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
       ApplicationEntity,
       // Read by a rebuild to bring an attached building block back first.
       ApplicationServiceEntity,
+      // The room promised to temporary instances and not taken yet.
+      StackInstanceEntity,
       // Who hears the scaling bell: the instance's administrators.
       UserEntity,
     ]),
@@ -211,6 +215,7 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
     ClusterRebuildService,
     ControlRestoreSourceService,
     ClusterRebuildProcessor,
+    InstanceReservationsService,
     // Main orchestrator service
     ClustersService,
 
@@ -280,9 +285,10 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
   ],
   exports: [
     ClustersService,
+    InstanceReservationsService,
     ScalingBellService,
-    // The sandbox is the only caller: it is the only place with tenancies that
-    // are told they have a storage ceiling.
+    // For the spaces that are told they have a storage ceiling: the guests' and
+    // those of temporary instances.
     NodeStorageQuotaService,
     AutoscaleReconcilerRegistry,
     ClusterBoundsRegistry,

@@ -7,6 +7,7 @@ import { MCP_SCOPE } from '../constants/mcp-scopes';
 import {
   defineTool,
   McpToolContext,
+  REMOVAL_INPUT,
   removeApplication,
   resolveClusterId,
   startedOutcome,
@@ -203,7 +204,7 @@ export const CATALOG_TOOLS: ToolDef[] = [
     name: 'catalog_udp_ports',
     routes: ['POST /catalog/:slug/udp-ports'],
     description:
-      'Before installing a catalog app that publishes UDP ports (video calls, for example): whether the chosen cluster firewall opens each one, and which app already holds it. A held port refuses the install. A closed one does not, but the app will not be reachable on it until someone who manages the cluster adds an inbound UDP rule in Cluster Firewalls; say so before installing.',
+      'Before installing a catalog app that publishes UDP ports (video calls, for example): whether the chosen cluster firewall opens each one, and which app already holds it. A held port refuses the install. A closed one does not, but the app will not be reachable on it until someone who manages the cluster adds an inbound UDP rule in Cluster Firewalls; say so before installing. Temporary instances cannot have public UDP ports, so a key limited to them is refused here.',
     scope: MCP_SCOPE.APP_READ,
     inputSchema: { slug: z.string(), clusterId: z.string() },
     run: (args, ctx) =>
@@ -308,9 +309,9 @@ export const CATALOG_TOOLS: ToolDef[] = [
     name: 'app_uninstall',
     routes: ['DELETE /applications/:id/install'],
     description:
-      'Remove an INSTALLED app by its application id, INCLUDING its persistent volumes — the data goes with it and cannot be recovered. Call app_removal_preview first and repeat its `dataWarning` to the person before doing this. Find the id with app_list first — the catalog only lists installable definitions, not what is installed. Removes catalog-installed apps (the entire multi-component install) as well as custom apps; you do NOT need to know which it is. Returns immediately with an operationId; removal then runs in the background. Follow the `note` in the result for what to do next — it is surface-specific. Destructive.',
+      'Remove an INSTALLED app by its application id, INCLUDING its persistent volumes — the data goes with it and cannot be recovered. Call app_removal_preview first and repeat its `dataWarning`, and the databases in `servicesRemoved` and `keptNote`, to the person before doing this. Its databases go only when you pass the `services` ids of the preview; without them they stay and `keptNote` says so. Find the id with app_list first — the catalog only lists installable definitions, not what is installed. Removes catalog-installed apps (the entire multi-component install) as well as custom apps; you do NOT need to know which it is. Returns immediately with an operationId; removal then runs in the background. Follow the `note` in the result for what to do next — it is surface-specific. Destructive.',
     scope: MCP_SCOPE.APP_DESTRUCTIVE,
-    inputSchema: { id: z.string() },
-    run: (args, ctx) => removeApplication(ctx, args.id),
+    inputSchema: REMOVAL_INPUT,
+    run: (args, ctx) => removeApplication(ctx, args.id, args.services),
   }),
 ];

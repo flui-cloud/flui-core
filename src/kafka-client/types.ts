@@ -51,6 +51,8 @@ export interface CreateTopicSpec {
   topic: string;
   numPartitions?: number;
   replicationFactor?: number;
+  /** Settings of its own, besides those of the broker. */
+  configs?: Record<string, string>;
 }
 
 export interface ProduceSpec {

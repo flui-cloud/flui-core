@@ -13,7 +13,7 @@ import {
 export class TopologyStackDto {
   @ApiProperty({
     description:
-      'The catalog install id, or `app:<appId>` for a standalone app',
+      'The catalog install id, the saved stack id (only with `stacks=true`), or `app:<appId>` for a standalone app',
   })
   @Sensitivity(Sensitivity.PUBLIC)
   id: string;
@@ -29,6 +29,14 @@ export class TopologyStackDto {
   @ApiProperty({ enum: TopologyStackType })
   @Sensitivity(Sensitivity.PUBLIC)
   type: TopologyStackType;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Set when somebody saved this group as a stack, only with `stacks=true`. Absent for a catalog install or an app on its own.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  savedStackId?: string;
 
   @ApiProperty({ format: 'uuid' })
   @Sensitivity(Sensitivity.PUBLIC)
@@ -68,6 +76,14 @@ export class TopologyAppDto {
   @ApiProperty()
   @Sensitivity(Sensitivity.PUBLIC)
   stackId: string;
+
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'The temporary instance of a stack it was made for. Undefined for a permanent application.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  stackInstanceId?: string;
 
   @ApiProperty({
     description:

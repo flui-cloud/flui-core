@@ -1,3 +1,4 @@
+import { instanceDataNotReady } from '../../stacks/stack-errors';
 import {
   ExecutionContext,
   ForbiddenException,
@@ -28,12 +29,15 @@ type Caller = {
   isAdmin?: boolean;
   scopes?: string[];
   roles?: Record<string, unknown>;
+  applicationIds?: string[];
+  projectIds?: string[];
 };
 
 type Row = {
   id?: string;
   slug?: string;
   tags?: string[];
+  projectId?: string | null;
   userId: string | null;
   ownerKind?: string | null;
   ownerRef?: string | null;
@@ -63,6 +67,9 @@ function guardOver(
     can: jest.fn(async (user: Caller, action: string, app: Row) =>
       canOverride ? canOverride(user, app, action) : user.userId === app.userId,
     ),
+    assertDataOpen: jest.fn(async () => {
+      throw instanceDataNotReady();
+    }),
   };
   const reflector = { getAllAndOverride: () => openOnShowcase };
   return new AppOwnershipGuard(
@@ -391,5 +398,58 @@ describe('a reader on the showcase', () => {
         contextFor('s', { userId: 'guest', scopes: [MCP_SCOPE.MAIL_READ] }),
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+});
+
+describe('a key limited to some applications or projects', () => {
+  const shop = { id: 'a', slug: 'db', userId: 'u1', projectId: 'p-shop' };
+
+  it.each([
+    ['its owner', { userId: 'u1' }],
+    ['an administrator', { userId: 'root', isAdmin: true }],
+  ])('does not open a console outside them for %s', async (_who, user) => {
+    const guard = guardOver({ a: shop }, [], () => true);
+    for (const limits of [
+      { projectIds: ['p-other'] },
+      { applicationIds: ['b'] },
+    ]) {
+      await expect(
+        guard.canActivate(contextFor('a', { ...user, ...limits })),
+      ).rejects.toMatchObject({
+        response: { code: 'CREDENTIAL_APPLICATION_CEILING' },
+      });
+    }
+    await expect(
+      guard.canActivate(contextFor('a', { ...user, projectIds: ['p-shop'] })),
+    ).resolves.toBe(true);
+  });
+
+  it('is not told more than anyone else about an application that is not there', async () => {
+    const guard = guardOver({});
+    await expect(
+      guard.canActivate(
+        contextFor('a', { userId: 'u1', projectIds: ['p-other'] }),
+      ),
+    ).rejects.toThrow(CONSOLE_TARGET_ABSENT);
+  });
+});
+
+describe('data of the original that is not prepared yet', () => {
+  const ID = '7d0b1f0e-3c0a-4a52-8a5c-0f2b6a1f9c11';
+
+  it.each([
+    ['its owner', { userId: 'u1' }],
+    ['an administrator', { userId: 'root', isAdmin: true }],
+  ])('is not opened in a console by %s', async (_who, user) => {
+    const guard = guardOver(
+      { [ID]: { id: ID, userId: 'u1' } as Row },
+      [],
+      () => true,
+    );
+    await expect(guard.canActivate(contextFor(ID, user))).rejects.toMatchObject(
+      {
+        response: { code: 'STACK_INSTANCE_REAL_DATA_NOT_READY' },
+      },
+    );
   });
 });

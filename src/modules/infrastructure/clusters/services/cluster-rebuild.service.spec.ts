@@ -176,6 +176,30 @@ describe('ClusterRebuildService.plan', () => {
     expect(plan.refusals.join(' ')).toMatch(/onto itself/);
   });
 
+  it('leaves temporary instances out of the plan and of its capacity, and names them', async () => {
+    const copy = {
+      stackInstanceId: 'i1',
+      resources: { cpu: { request: '1' }, memory: { limit: '64Gi' } },
+    };
+    const plan = await make({
+      from: lostSource,
+      apps: [
+        { id: 'a' },
+        { id: 'b', name: 'web', slug: 'web-k3x9q2', ...copy },
+        { id: 'c', name: 'gone', status: ApplicationStatus.DELETED, ...copy },
+      ],
+    }).plan('from-1', 'to-1');
+
+    expect(plan.apps.map((a) => a.applicationId)).toEqual(['a']);
+    expect(plan.refusals).toEqual([]);
+    expect(plan.capacity?.requiredMemoryMi).toBe(512);
+    expect(plan.warnings).toEqual([
+      expect.stringMatching(
+        /^1 application\(s\) of temporary instances are not rebuilt: web-k3x9q2\./,
+      ),
+    ]);
+  });
+
   it('checks capacity for the whole set, not one application at a time', async () => {
     // Each of these fits alone; together they do not. Discovering that halfway
     // through leaves half a cluster moved.

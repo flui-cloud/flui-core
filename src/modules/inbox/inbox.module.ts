@@ -47,6 +47,9 @@ export class InboxModule implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.bell.connect((note) => this.inbox.put(note));
+    this.bell.connect(
+      (note) => this.inbox.put(note),
+      (topicKey) => this.inbox.holdersOf(topicKey),
+    );
   }
 }

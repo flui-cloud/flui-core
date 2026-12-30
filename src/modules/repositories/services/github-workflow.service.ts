@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import * as sodium from 'libsodium-wrappers';
 import { GitHubOAuthService } from './github-oauth.service';
+import { PREVIEW_WORKFLOW_PREFIX } from '../utils/preview-workflow-prefix';
 import { GitHubTokenResolverService } from './github-token-resolver.service';
 
 export interface CommitResult {
@@ -26,6 +27,13 @@ export interface CommitResult {
  * their default branch is an intrusion however loudly it was announced.
  */
 export type WorkflowDelivery = 'push' | 'pull-request';
+
+/** What a pull request of Flui is called, when it is not the one that adds the deployment workflow. */
+export interface WorkflowProposal {
+  branch: string;
+  title: string;
+  body: string;
+}
 
 /** Legacy shared workflow path (single-app repos, pre multi-app). */
 export const LEGACY_WORKFLOW_PATH = '.github/workflows/flui.yml';
@@ -55,6 +63,17 @@ export function isFluiWorkflowRun(run: {
   );
 }
 
+interface GithubRun {
+  head_sha?: string;
+  head_branch?: string | null;
+  event?: string;
+  path?: string | null;
+}
+
+function isPullRequestRun(run: GithubRun): boolean {
+  return run.event?.startsWith('pull_request') ?? false;
+}
+
 export interface WorkflowRunStatus {
   runId: string;
   status: 'queued' | 'in_progress' | 'completed';
@@ -68,6 +87,21 @@ export interface WorkflowRunStatus {
   headSha: string;
   runStartedAt: Date | null;
   updatedAt: Date | null;
+  /** Position within its own workflow file. */
+  runNumber?: number | null;
+  /** What started it: push, workflow_dispatch, … */
+  event?: string | null;
+  /** The branch it ran on, or the tag's name when a tag started it. */
+  headBranch?: string | null;
+}
+
+/** A finished build as its workflow describes it, before GitHub confirmed any of it. */
+export interface ReportedRun {
+  /** Absent from workflows generated before builds sent it. */
+  runId?: string;
+  commitSha: string;
+  branch: string;
+  workflowFileName: string;
 }
 
 /**
@@ -201,9 +235,10 @@ export class GitHubWorkflowService {
     commitSha: string,
     workflowPath: string,
     delivery: WorkflowDelivery,
+    proposal?: WorkflowProposal,
   ): Promise<CommitResult> {
     if (delivery === 'pull-request') {
-      const head = `flui/deploy-workflow-${commitSha.slice(0, 7)}`;
+      const head = `${proposal?.branch ?? 'flui/deploy-workflow'}-${commitSha.slice(0, 7)}`;
       await octokit.git.createRef({
         owner,
         repo,
@@ -215,12 +250,13 @@ export class GitHubWorkflowService {
         repo,
         base: branch,
         head,
-        title: 'Add the Flui deployment workflow',
+        title: proposal?.title ?? 'Add the Flui deployment workflow',
         body:
+          proposal?.body ??
           'Flui opened this instead of pushing to your branch.\n\n' +
-          `It adds \`${workflowPath}\`. Merging it lets GitHub Actions build this repository on GitHub-hosted runners and publish the image to your own ghcr.io. ` +
-          'Your code is never built on Flui machines — Flui only runs the resulting image.\n\n' +
-          '**The build uses your Actions minutes.** Close this pull request and nothing happens.',
+            `It adds \`${workflowPath}\`. Merging it lets GitHub Actions build this repository on GitHub-hosted runners and publish the image to your own ghcr.io. ` +
+            'Your code is never built on Flui machines — Flui only runs the resulting image.\n\n' +
+            '**The build uses your Actions minutes.** Close this pull request and nothing happens.',
       });
 
       this.logger.log(
@@ -248,6 +284,7 @@ export class GitHubWorkflowService {
 
   /**
    * V3: Commits only the workflow file (no Dockerfile).
+   * Null takes it away: only for one that is there, or GitHub refuses.
    *
    * The commit message must NOT contain `[skip ci]`: in V3 the workflow trigger
    * is `on: push: branches: [main]`, so the very commit that adds the workflow
@@ -264,11 +301,17 @@ export class GitHubWorkflowService {
     owner: string,
     repo: string,
     branch: string,
-    workflowYaml: string,
+    workflowYaml: string | null,
     opts?: {
       workflowFileName?: string;
       cleanupLegacyForAppId?: string;
       delivery?: WorkflowDelivery;
+      message?: string;
+      proposal?: WorkflowProposal;
+      /** Other workflow files of the same commit, by name; null takes one away. */
+      others?: Record<string, string | null>;
+      /** No commit when the files are there as they are. A release wants one: it starts the build. */
+      onlyIfChanged?: boolean;
     },
   ): Promise<CommitResult> {
     await this.tokenResolver.assertCapability(userId, ['repo', 'workflow']);
@@ -303,8 +346,14 @@ export class GitHubWorkflowService {
         path: workflowPath,
         mode: '100644',
         type: 'blob',
-        content: workflowYaml,
+        ...(workflowYaml === null ? { sha: null } : { content: workflowYaml }),
       },
+      ...Object.entries(opts?.others ?? {}).map(([name, content]) => ({
+        path: `.github/workflows/${name}`,
+        mode: '100644' as const,
+        type: 'blob' as const,
+        ...(content === null ? { sha: null } : { content }),
+      })),
     ];
 
     if (
@@ -336,10 +385,17 @@ export class GitHubWorkflowService {
       tree: tree as any,
     });
 
+    if (opts?.onlyIfChanged && treeData.sha === baseTreeSha) {
+      return {
+        workflowUrl: `https://github.com/${owner}/${repo}/blob/${branch}/${workflowPath}`,
+        sha: latestCommitSha,
+      };
+    }
+
     const { data: newCommit } = await octokit.git.createCommit({
       owner,
       repo,
-      message: 'chore: add Flui deployment workflow',
+      message: opts?.message ?? 'chore: add Flui deployment workflow',
       tree: treeData.sha,
       parents: [latestCommitSha],
     });
@@ -356,6 +412,7 @@ export class GitHubWorkflowService {
       newCommit.sha,
       workflowPath,
       opts?.delivery ?? 'push',
+      opts?.proposal,
     );
   }
 
@@ -564,6 +621,41 @@ export class GitHubWorkflowService {
   }
 
   /**
+   * The workflow that builds an application, or null when the branch has none.
+   * Throws when GitHub does not answer.
+   */
+  async readWorkflow(
+    userId: string,
+    owner: string,
+    repo: string,
+    branch: string,
+    app: { appId: string; workflowFileName: string },
+  ): Promise<string | null> {
+    const octokit = await this.tokenResolver.getOctokit(userId, owner);
+    const read = async (path: string): Promise<string | null> => {
+      try {
+        const { data } = await octokit.repos.getContent({
+          owner,
+          repo,
+          path,
+          ref: branch,
+        });
+        const { content } = data as { content?: string };
+        return content
+          ? Buffer.from(content, 'base64').toString('utf-8')
+          : null;
+      } catch (error) {
+        if ((error as { status?: number })?.status === 404) return null;
+        throw error;
+      }
+    };
+    const own = await read(`.github/workflows/${app.workflowFileName}`);
+    if (own) return own;
+    const legacy = await read(LEGACY_WORKFLOW_PATH);
+    return legacy?.includes(`FLUI_APP_ID: ${app.appId}`) ? legacy : null;
+  }
+
+  /**
    * Get the latest Flui workflow run on a given branch.
    *
    * When `workflowFileName` is given (per-app workflow), the run for that exact
@@ -591,7 +683,16 @@ export class GitHubWorkflowService {
         ...(headSha ? { head_sha: headSha } : {}),
       });
 
-      const runs = data.workflow_runs;
+      // A pull request opened from a fork's own `main` is listed under `main`
+      // as well, and none of its builds may stand for the branch.
+      const runs = (
+        await this.withThoseBehindPreviews(
+          octokit,
+          { owner, repo, branch, per_page: 10, head_sha: headSha },
+          data.workflow_runs,
+          workflowFileName,
+        )
+      ).filter((run) => !isPullRequestRun(run));
       const exact = workflowFileName
         ? runs.find((run) => run.path?.endsWith(`/${workflowFileName}`))
         : undefined;
@@ -610,6 +711,128 @@ export class GitHubWorkflowService {
       this.logger.warn(`Could not fetch workflow runs: ${error.message}`);
       return null;
     }
+  }
+
+  /**
+   * GitHub lists the latest runs of a branch, whatever they are of. Where runs
+   * of previews take places among them, those of the application are asked for
+   * by their file, so none is pushed out of sight. Without previews nothing
+   * more is asked.
+   */
+  private async withThoseBehindPreviews<R extends GithubRun>(
+    octokit: Awaited<ReturnType<GitHubTokenResolverService['getOctokit']>>,
+    query: {
+      owner: string;
+      repo: string;
+      branch: string;
+      per_page: number;
+      head_sha?: string;
+    },
+    listed: R[],
+    workflowFileName?: string,
+  ): Promise<R[]> {
+    const of = (file: string) => (run: GithubRun) =>
+      run.path?.split('@')[0].endsWith(`/${file}`);
+    if (
+      !workflowFileName ||
+      !listed.some((run) => run.path?.includes(`/${PREVIEW_WORKFLOW_PREFIX}`))
+    ) {
+      return listed;
+    }
+    const { head_sha, ...where } = query;
+    const found: R[] = [];
+    for (const file of [workflowFileName, 'flui.yml']) {
+      if (listed.some((run) => of(file)(run) && !isPullRequestRun(run))) break;
+      try {
+        const { data } = await octokit.actions.listWorkflowRuns({
+          ...where,
+          workflow_id: file,
+          ...(head_sha ? { head_sha } : {}),
+        });
+        const runs = (data.workflow_runs as unknown as R[]).filter(
+          (run) => !isPullRequestRun(run),
+        );
+        found.push(...runs);
+        if (runs.length) break;
+      } catch (error) {
+        // The repository has no such workflow.
+        if ((error as { status?: number })?.status !== 404) throw error;
+      }
+    }
+    return [...listed, ...found];
+  }
+
+  /** Throws what GitHub answers when the account cannot see the repository. */
+  async assertRepositoryVisible(
+    userId: string,
+    owner: string,
+    repo: string,
+  ): Promise<void> {
+    const octokit = await this.tokenResolver.getOctokit(userId, owner);
+    await octokit.repos.get({ owner, repo });
+  }
+
+  /**
+   * The run behind a reported build, or null when GitHub knows no run of this
+   * application's workflow on that commit and branch. Throws when GitHub does
+   * not answer: "it did not happen" and "nobody could say" are not the same.
+   */
+  async findReportedRun(
+    userId: string,
+    owner: string,
+    repo: string,
+    reported: ReportedRun,
+  ): Promise<WorkflowRunStatus | null> {
+    const octokit = await this.tokenResolver.getOctokit(userId, owner);
+    const matches = (run: GithubRun) =>
+      run.head_sha === reported.commitSha &&
+      run.head_branch === reported.branch &&
+      !isPullRequestRun(run) &&
+      [`/${reported.workflowFileName}`, '/flui.yml'].some((file) =>
+        run.path?.split('@')[0].endsWith(file),
+      );
+
+    if (reported.runId && /^\d+$/.test(reported.runId)) {
+      try {
+        const { data } = await octokit.actions.getWorkflowRun({
+          owner,
+          repo,
+          run_id: Number(reported.runId),
+        });
+        return matches(data) ? this.mapRunStatus(data) : null;
+      } catch (error) {
+        if ((error as { status?: number })?.status !== 404) throw error;
+        // GitHub says the same of a repository it no longer shows us.
+        await octokit.repos.get({ owner, repo });
+        return null;
+      }
+    }
+
+    const { data } = await octokit.actions.listWorkflowRunsForRepo({
+      owner,
+      repo,
+      branch: reported.branch,
+      head_sha: reported.commitSha,
+      per_page: 30,
+    });
+    const runs = await this.withThoseBehindPreviews(
+      octokit,
+      {
+        owner,
+        repo,
+        branch: reported.branch,
+        head_sha: reported.commitSha,
+        per_page: 30,
+      },
+      data.workflow_runs,
+      reported.workflowFileName,
+    );
+    const candidates = runs.filter(matches);
+    const own = candidates.find((run) =>
+      run.path?.split('@')[0].endsWith(`/${reported.workflowFileName}`),
+    );
+    const run = own ?? candidates[0];
+    return run ? this.mapRunStatus(run) : null;
   }
 
   /**
@@ -635,6 +858,25 @@ export class GitHubWorkflowService {
       throw new BadRequestException(
         `Could not fetch workflow run ${runId}: ${error.message}`,
       );
+    }
+  }
+
+  /** Asks GitHub to stop a run. One that is already over is what was wanted. */
+  async cancelWorkflowRun(
+    userId: string,
+    owner: string,
+    repo: string,
+    runId: string,
+  ): Promise<void> {
+    const octokit = await this.tokenResolver.getOctokit(userId, owner);
+    try {
+      await octokit.actions.cancelWorkflowRun({
+        owner,
+        repo,
+        run_id: Number.parseInt(runId, 10),
+      });
+    } catch (error) {
+      if (error.status !== 409 && error.status !== 404) throw error;
     }
   }
 
@@ -720,6 +962,9 @@ export class GitHubWorkflowService {
       headSha: run.head_sha ?? '',
       runStartedAt: parseDate(run.run_started_at) ?? parseDate(run.created_at),
       updatedAt: parseDate(run.updated_at),
+      runNumber: run.run_number ?? null,
+      event: run.event ?? null,
+      headBranch: run.head_branch ?? null,
     };
   }
 }

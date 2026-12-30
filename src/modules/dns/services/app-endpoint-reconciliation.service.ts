@@ -6,7 +6,11 @@ import {
   ClusterEntity,
   isControlClusterType,
 } from '../../infrastructure/clusters/entities/cluster.entity';
-import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
+import {
+  KubernetesService,
+  isKindNotServed,
+} from '../../infrastructure/shared/services/kubernetes.service';
+import { EndpointStillServedError } from '../utils/endpoint-still-served.error';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { DnsProviderFactory } from '../../providers/services/dns-provider.factory';
 import { AcmeCertificateService } from '../../providers/services/acme-certificate.service';
@@ -36,6 +40,7 @@ import {
   ingressRecordTtl,
   sameValues,
 } from '../utils/ingress-addresses.core';
+import { recordsOf } from '../utils/dns-release.core';
 import { resolveRecordName } from '../utils/resolve-record-name.util';
 import { GatewayMiddlewareCompilerService } from './gateway-middleware-compiler.service';
 import { describeError } from '../../shared/utils/error.util';
@@ -47,13 +52,18 @@ import {
   holdingMiddlewareRef,
   sandboxNoticeMiddlewareRef,
 } from '../../sandbox/constants/sandbox-notice.manifest';
-import { ENDPOINT_ID_LABEL } from '../constants/endpoint-labels';
+import {
+  ENDPOINT_ID_LABEL,
+  MIDDLEWARES_ANNOTATION,
+} from '../constants/endpoint-labels';
 import { invalidGatewayCidrs } from '../validators/gateway-cidr.validator';
 import {
+  FORWARD_AUTH_RESPONSE_HEADERS,
   forwardAuthPlacement,
   gatewayForwardAuthAddress,
 } from '../utils/gateway-forward-auth-address.util';
 import { AcmeResolversService } from './acme-resolvers.service';
+import { InstanceSpaceService } from '../../stacks/services/instance-space.service';
 import {
   AuthoritativeAnswer,
   DeferredCertificate,
@@ -72,9 +82,6 @@ import {
 // A full reconcile — including the DNS-propagation gate — stays well under a
 // minute; anything holding the lock for this long is a crashed process, not work.
 const STALE_RECONCILE_LOCK_MS = 10 * 60 * 1000;
-
-const MIDDLEWARES_ANNOTATION =
-  'traefik.ingress.kubernetes.io/router.middlewares';
 
 @Injectable()
 export class AppEndpointReconciliationService {
@@ -98,6 +105,7 @@ export class AppEndpointReconciliationService {
     @InjectRepository(SandboxTenantEntity)
     private readonly sandboxTenants: Repository<SandboxTenantEntity>,
     private readonly acmeResolvers: AcmeResolversService,
+    private readonly instanceSpaces?: InstanceSpaceService,
   ) {}
 
   private resolveCertProvider(
@@ -774,7 +782,14 @@ export class AppEndpointReconciliationService {
    */
   async deleteEndpointResources(
     endpointId: string,
-    options: { clusterId?: string; keepCertificate?: boolean } = {},
+    options: {
+      clusterId?: string;
+      keepCertificate?: boolean;
+      /** Throw instead of going on when the cluster was not cleared. */
+      mustClear?: boolean;
+      /** Leave in the zone every value that is not of this cluster. */
+      onlyOwnDns?: boolean;
+    } = {},
   ): Promise<{ clusterCleaned: boolean }> {
     const endpoint = await this.appEndpointService.getEndpoint(endpointId);
     const leftBehind = options.clusterId !== undefined;
@@ -833,14 +848,24 @@ export class AppEndpointReconciliationService {
       }
 
       await this.deleteServiceIfCreatedByEndpoint(kubeconfig, endpoint);
+      await this.instanceSpaces?.closePublished(kubeconfig, endpoint);
     } catch (error) {
       clusterCleaned = false;
       this.logger.warn(
         `Failed to delete K8s resources for endpoint ${endpointId}: ${error.message}`,
       );
+      if (options.mustClear && !isKindNotServed(error)) {
+        throw new EndpointStillServedError(endpoint.fqdn, error.message);
+      }
     }
 
-    if (!leftBehind) await this.releaseHostDns(endpoint, others.length);
+    if (!leftBehind) {
+      await this.releaseHostDns(
+        endpoint,
+        others.length,
+        options.onlyOwnDns ? recordsOf(cluster) : undefined,
+      );
+    }
     return { clusterCleaned };
   }
 
@@ -950,6 +975,7 @@ export class AppEndpointReconciliationService {
   private async releaseHostDns(
     endpoint: AppEndpointEntity,
     otherRoutes: number,
+    isOurs?: (record: DnsRecordInfo) => boolean,
   ): Promise<void> {
     if (otherRoutes > 0) {
       this.logger.log(
@@ -957,8 +983,39 @@ export class AppEndpointReconciliationService {
       );
       await this.appEndpointService.clearDnsRecord(endpoint.id);
     } else if (endpoint.dnsRecordId && endpoint.clusterDnsZone) {
-      await this.deleteOwnDnsRecord(endpoint);
+      await (isOurs
+        ? this.deleteDnsValues(endpoint, isOurs)
+        : this.deleteOwnDnsRecord(endpoint));
     }
+  }
+
+  /** A name somebody pointed elsewhere since keeps the values they gave it. */
+  private async deleteDnsValues(
+    endpoint: AppEndpointEntity,
+    isOurs: (record: DnsRecordInfo) => boolean,
+  ): Promise<void> {
+    const { dnsZone } = endpoint.clusterDnsZone;
+    const provider = this.dnsProviderFactory.forZoneOrFail(dnsZone);
+    const name = resolveRecordName(endpoint.fqdn, dnsZone.zoneName);
+    const type = endpoint.dnsRecordType;
+    const values = (await provider.listRecords(dnsZone.providerZoneId)).filter(
+      (r) => r.name === name && r.type === type,
+    );
+    const ours = values.filter(isOurs);
+    for (const { recordId } of ours) {
+      await provider.deleteRecord(dnsZone.providerZoneId, recordId);
+    }
+    this.logger.log(
+      `Deleted ${ours.length} of ${values.length} value(s) of DNS record ${name} for ${endpoint.fqdn}`,
+    );
+    await this.appEndpointService.clearDnsRecord(endpoint.id);
+    if (values.length && !ours.length) return;
+    await this.dnsZoneReconciliationService.fanOutDeleteToReplicas(
+      dnsZone,
+      name,
+      type,
+      isOurs,
+    );
   }
 
   /** Whether another Ingress in the namespace still serves the endpoint's per-host secret. */
@@ -1760,6 +1817,7 @@ export class AppEndpointReconciliationService {
       },
     };
 
+    await this.instanceSpaces?.openPublished(kubeconfig, endpoint);
     await this.kubernetesService.applyManifest(
       kubeconfig,
       JSON.stringify(manifest),
@@ -2185,7 +2243,7 @@ export class AppEndpointReconciliationService {
         forwardAuth: {
           address: forwardAuthAddress,
           trustForwardHeader: true,
-          authResponseHeaders: ['X-Auth-User', 'X-Auth-Email', 'X-Auth-App'],
+          authResponseHeaders: FORWARD_AUTH_RESPONSE_HEADERS,
         },
       },
     };

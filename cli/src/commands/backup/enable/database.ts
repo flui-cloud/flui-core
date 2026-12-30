@@ -20,7 +20,7 @@ export default class BackupEnableDatabase extends Command {
     'shipped off-cluster as it happens, so it can be restored to any moment ' +
     'in the retained window rather than to the last nightly copy. Base ' +
     'backups run daily at 02:30 UTC unless --schedule says otherwise. A database ' +
-    'whose image cannot do that — the ones inside catalog bundles — gets ' +
+    'whose image cannot do that — the ones inside catalog stacks — gets ' +
     'scheduled dumps instead (daily at 03:00 UTC unless --schedule says otherwise).';
 
   static readonly examples = [

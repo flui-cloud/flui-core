@@ -1,5 +1,8 @@
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
-import { ceilingWithholds } from '../../auth/utils/credential-ceiling.util';
+import {
+  ceilingWithholds,
+  hasApplicationLimits,
+} from '../../auth/utils/credential-ceiling.util';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { principalFromUser } from '../../iam/interfaces/iam.types';
 import { PolicyEngine } from '../../iam/interfaces/policy-engine.interface';
@@ -39,6 +42,7 @@ export async function activityReach(
   policy: PolicyEngine,
   user: AuthenticatedUser,
 ): Promise<ActivityReach> {
+  if (hasApplicationLimits(user)) return 'own';
   if (ceilingWithholds(user, IAM_PERMISSION.IAM_READ_ACCESS)) return 'own';
   const access = await policy.resolveAccess(principalFromUser(user));
   return policy.can(access, IAM_PERMISSION.IAM_READ_ACCESS)

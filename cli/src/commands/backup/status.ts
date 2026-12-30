@@ -27,6 +27,7 @@ interface DbPitrStatus {
   backupCount?: number;
   cronSchedule: string | null;
   window: { oldest: string | null; newest: string | null } | null;
+  warning?: string | null;
   lastBackup: { engineRef: string | null; at: string } | null;
 }
 
@@ -85,6 +86,7 @@ interface FleetCoverage {
  */
 interface AppProtection {
   protectedOffCluster: boolean;
+  warning?: { message: string; detail: string } | null;
   coverage?: (DecidedApp & { coverage: string }) | null;
   beforeDeploy?: {
     enabled: boolean;
@@ -93,6 +95,8 @@ interface AppProtection {
     warning?: string;
   } | null;
   policies: Array<{
+    policyId: string;
+    engineClass: string;
     name: string;
     enabled: boolean;
     destination: { name: string } | null;
@@ -231,6 +235,7 @@ export default class BackupStatus extends Command {
       const on = pitr?.continuousBackupEnabled;
       this.printContinuous(on, pitr);
       this.printPolicies(protection);
+      this.printWarning(protection);
       this.printCopies(copies);
       this.printVerdict(
         on,
@@ -308,6 +313,18 @@ export default class BackupStatus extends Command {
     this.log('');
   }
 
+  private printWarning(protection: AppProtection | null) {
+    if (!protection?.warning) return;
+    this.log(`  ${chalk.yellow(protection.warning.message)}`);
+    const policy = protection.policies.find(
+      (p) => p.engineClass === 'database' && p.enabled,
+    );
+    if (policy) {
+      this.log(chalk.dim(`  flui backup job run --policy ${policy.policyId}`));
+    }
+    this.log('');
+  }
+
   private printBeforeDeploy(before: AppProtection['beforeDeploy'] | undefined) {
     if (!before?.enabled) return;
     const takes = [
@@ -350,6 +367,9 @@ export default class BackupStatus extends Command {
         on ? chalk.green('on') : chalk.dim('off')
       }`,
     );
+    if (on && pitr?.warning) {
+      this.log(chalk.yellow(`    ${pitr.warning}`));
+    }
     if (!on || !pitr?.window?.oldest) return;
     this.log(
       `    recoverable from    ${pitr.window.oldest.replace('T', ' ').slice(0, 19)}`,
@@ -370,10 +390,10 @@ export default class BackupStatus extends Command {
         copy.manifestSummary?.sink === 's3-archive'
           ? 'object store'
           : 'in-cluster';
-      const taken =
-        copy.manifestSummary?.quiesce === 'writers-stopped'
-          ? chalk.green('at rest')
-          : chalk.yellow('live');
+      const quiesce = copy.manifestSummary?.quiesce;
+      let taken = chalk.yellow('live');
+      if (quiesce === 'writers-stopped') taken = chalk.green('at rest');
+      if (quiesce === 'unknown') taken = chalk.dim('—');
       const size = copy.sizeBytes ? formatBytes(Number(copy.sizeBytes)) : '—';
       this.log(`    ${when}  ${where.padEnd(13)} ${taken.padEnd(18)} ${size}`);
     }

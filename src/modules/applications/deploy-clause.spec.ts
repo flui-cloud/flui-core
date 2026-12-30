@@ -55,6 +55,25 @@ describe('the line inside the sentence a person approves', () => {
     ).toBe('from acme/shop');
   });
 
+  it('says when services may run on the server of the control panel', () => {
+    const consent =
+      'and services that keep their data on one server may run on that of the control panel';
+    expect(
+      deployFromYamlClause({
+        repoFullName: 'acme/shop',
+        branch: 'main',
+        allowMasterPlacement: true,
+      }),
+    ).toBe(`from acme/shop on branch main, ${consent}`);
+    expect(deployFromYamlClause({ allowMasterPlacement: true })).toBe(consent);
+    expect(
+      deployFromYamlClause({
+        repoFullName: 'acme/shop',
+        allowMasterPlacement: false,
+      }),
+    ).toBe('from acme/shop');
+  });
+
   /** The sentence is stored verbatim, so what the body supplies is bounded. */
   it('keeps a body-supplied name to one line and to a readable length', () => {
     const clause = deployFromYamlClause({

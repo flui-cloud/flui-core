@@ -3,10 +3,15 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import {
   BOOTSTRAP_CONFIG,
+  INSTALL_FETCH_OPTIONS,
   installedReleaseOf,
 } from 'src/config/bootstrap.config';
 import { RELEASE } from 'src/config/release.config';
 import { K3S_DEFAULT_VERSION, POD_NETWORK } from '../constants';
+import {
+  AGENT_TOKEN_CLEAR,
+  AGENT_TOKEN_SETUP,
+} from '../utils/join-tokens.util';
 import { k3sArtifactEnv } from 'src/config/k3s-artifacts.config';
 import { FirewallRule } from 'src/modules/providers/interfaces/firewall-provider.interface';
 import { renderHostFirewallPreamble } from 'src/modules/providers/core/firewall/host-firewall-preamble';
@@ -40,6 +45,8 @@ export interface K3sMasterConfig {
   clusterId: string;
   clusterName: string;
   k3sToken: string;
+  /** What workers join this cluster with, when it is not the servers' token. */
+  k3sAgentToken?: string;
   /** The cluster's own choice; a server added later follows it. */
   serverIsolation?: boolean;
   k3sVersion?: string;
@@ -183,6 +190,8 @@ export interface K3sWorkerConfig {
   clusterId: string;
   clusterName: string;
   k3sToken: string;
+  /** What workers join this cluster with, when it is not the servers' token. */
+  k3sAgentToken?: string;
   /** The cluster's own choice; a server added later follows it. */
   serverIsolation?: boolean;
   masterIp: string;
@@ -303,6 +312,11 @@ export function nfsAllowedNetworks(privateNetworks?: string[]): string {
     );
   if (!networks.length) return '';
   return [...new Set(networks)].join(',');
+}
+
+/** Nothing at all when the cluster has no such token: its scripts stay as they were. */
+export function agentTokenEnv(token?: string): Record<string, string> {
+  return token ? { K3S_AGENT_TOKEN: token } : {};
 }
 
 /** Only a control cluster keeps the SSH CA's private key; see `loadCaKeyPair`. */
@@ -433,6 +447,7 @@ export class K3sScriptService {
           CLUSTER_ID: config.clusterId,
           CLUSTER_NAME: config.clusterName,
           K3S_TOKEN: config.k3sToken,
+          ...agentTokenEnv(config.k3sAgentToken),
           K3S_VERSION: config.k3sVersion || K3S_DEFAULT_VERSION,
           ...k3sArtifactEnv(config.k3sVersion || K3S_DEFAULT_VERSION),
           ...installedReleaseEnv(BOOTSTRAP_CONFIG.scriptsBaseUrl),
@@ -542,6 +557,11 @@ export class K3sScriptService {
           CLUSTER_ID: config.clusterId,
           CLUSTER_NAME: config.clusterName,
           ...joinEnv(config),
+          ...agentTokenEnv(
+            config.k3sRole === 'server' && !config.joinLater
+              ? config.k3sAgentToken
+              : undefined,
+          ),
           FLUI_K3S_ROLE: config.k3sRole ?? 'agent',
           FLUI_SECRETS_ENCRYPTION: config.secretsEncryption ? 'true' : 'false',
           K3S_VERSION: config.k3sVersion || K3S_DEFAULT_VERSION,
@@ -674,10 +694,10 @@ fi
 export PRIVATE_IP="\${PRIVATE_IP:-}"
 export FLUI_BOOTSTRAP_NODE_PRIVATE_IP="\${PRIVATE_IP:-}"
 echo "[Bootstrap] PRIVATE_IP=\${PRIVATE_IP:-(unresolved)}"
-
+${vars.K3S_AGENT_TOKEN ? AGENT_TOKEN_SETUP : AGENT_TOKEN_CLEAR}
 # Download and execute K3s initialization script
 echo "[Bootstrap] Downloading ${scriptName} from \${SCRIPTS_BASE_URL}..."
-if ! curl -fsSL "\${SCRIPTS_BASE_URL}/${scriptName}" -o /tmp/${scriptName}; then
+if ! curl -fsSL ${INSTALL_FETCH_OPTIONS} "\${SCRIPTS_BASE_URL}/${scriptName}" -o /tmp/${scriptName}; then
     echo "[Bootstrap] ERROR: Failed to download ${scriptName}"
     exit 1
 fi

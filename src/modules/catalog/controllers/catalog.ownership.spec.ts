@@ -41,7 +41,7 @@ describe('catalog reuse and install reads respect ownership', () => {
     install: jest.fn(async () => ({ install: { id: 'new' } })),
   };
   const controller = new CatalogController(
-    {} as never,
+    { resolveConnectedTarget: jest.fn(async () => null) } as never,
     installer as never,
     resolver as never,
     installs as never,
@@ -129,5 +129,39 @@ describe('catalog reuse and install reads respect ownership', () => {
     await expect(controller.getInstall('i-other', req)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  describe('an administrator’s key limited to some applications', () => {
+    const asked = access.can.getMockImplementation()!;
+    const key = {
+      user: { userId: 'other', isAdmin: true, applicationIds: ['mine'] },
+    } as never;
+    beforeEach(() =>
+      access.can.mockImplementation(async (_u, _p, app) => app === apps.mine),
+    );
+    afterEach(() => access.can.mockImplementation(asked));
+
+    it('is offered only those to reuse', async () => {
+      await expect(
+        controller.listReusableInstances('postgresql', 'c1', key),
+      ).resolves.toEqual([apps.mine]);
+    });
+
+    it('does not read an install made of others, even its own', async () => {
+      await expect(
+        controller.getInstall('i-other', key),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('still follows an install it has just started', async () => {
+      installs.findById.mockResolvedValueOnce({
+        id: 'i-new',
+        userId: 'other',
+        applicationIds: [],
+      });
+      await expect(controller.getInstall('i-new', key)).resolves.toMatchObject({
+        id: 'i-new',
+      });
+    });
   });
 });

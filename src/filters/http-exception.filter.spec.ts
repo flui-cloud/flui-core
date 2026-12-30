@@ -1,5 +1,6 @@
 import {
   ArgumentsHost,
+  ConflictException,
   ForbiddenException,
   HttpException,
   NotFoundException,
@@ -158,6 +159,16 @@ describe('HttpExceptionFilter', () => {
         }),
       ],
     });
+  });
+
+  it('carries the temporary instances a deletion has to name to go on', () => {
+    const instances = [{ id: 'i1', name: 'Shop (k3x9q2)', state: 'ready' }];
+    const { host, sent } = hostFor();
+    filter.catch(
+      new ConflictException({ code: 'HAS_TEMPORARY_INSTANCES', instances }),
+      host,
+    );
+    expect(sent().instances).toEqual(instances);
   });
 
   it('carries nothing a refusal did not name', () => {

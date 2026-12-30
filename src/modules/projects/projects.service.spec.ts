@@ -1,20 +1,29 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
 import { ConflictException, NotFoundException } from '@nestjs/common';
+import { QueryFailedError } from 'typeorm';
 import {
   PROJECT_MOVE_REFUSED_CODE,
   PROJECT_NOT_EMPTY_CODE,
   ProjectsService,
 } from './projects.service';
 import { ProjectEntity } from './entities/project.entity';
+import { MemoryRepository } from '../sandbox/testing/memory-repository';
 import { NAMESPACE_OWNER_UNKNOWN_ERROR_CODE } from '../applications/utils/k8s-namespace.util';
 
 type Row = Partial<ProjectEntity> & { id: string };
 
 const build = (
   seed: Row[] = [],
-  apps: Array<{ id: string; projectId: string | null; deletedAt?: Date }> = [],
+  apps: Array<{
+    id: string;
+    projectId: string | null;
+    deletedAt?: Date;
+    stackInstanceId?: string;
+  }> = [],
   unreachable: string[] = [],
+  instances: object[] = [],
+  instanceSettings: object[] = [],
 ) => {
   const rows: Row[] = [...seed];
   const spaces = {
@@ -55,21 +64,31 @@ const build = (
     count: async ({
       where,
     }: {
-      where: { projectId: string; deletedAt?: unknown };
+      where: {
+        projectId: string;
+        deletedAt?: unknown;
+        stackInstanceId?: unknown;
+      };
     }) =>
       apps.filter(
         (a) =>
           a.projectId === where.projectId &&
-          !('deletedAt' in where && a.deletedAt),
+          !('deletedAt' in where && a.deletedAt) &&
+          !('stackInstanceId' in where && a.stackInstanceId),
       ).length,
     findOne: async ({ where }: { where: { id: string } }) =>
       apps.find((a) => a.id === where.id) ?? null,
   };
+  const instanceRows = new MemoryRepository(instances);
   return {
+    projects,
+    instances: instanceRows,
     service: new ProjectsService(
       projects as never,
       appRepo as never,
       spaces as never,
+      instanceRows as never,
+      new MemoryRepository(instanceSettings) as never,
     ),
     rows,
     spaces,
@@ -267,5 +286,276 @@ describe('ProjectsService keeps an application in its project', () => {
       response: { code: 'PROJECT_SPACE_NOT_REMOVED' },
     });
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe('ProjectsService and temporary instances', () => {
+  const PROJECT = { id: 'a', slug: 'shop', name: 'Shop' };
+  const instance = (more: object = {}) => ({
+    id: 'i1',
+    code: 'k3x9q2',
+    projectId: 'a',
+    clusterId: 'c1',
+    namespace: 'i-shop-k3x9q2',
+    state: 'preparing',
+    remains: [],
+    ...more,
+  });
+  const world = (more: object = {}) => {
+    const row = instance(more);
+    return { row, ...build([PROJECT], [], [], [row]) };
+  };
+  const asked = { stackInstanceId: 'i1', clusterId: 'c1' };
+
+  it('places what is made for one in its own space, under the project it came from', async () => {
+    const { service, row } = world();
+
+    await expect(service.placementFor(asked)).resolves.toEqual({
+      project: PROJECT,
+      namespace: 'i-shop-k3x9q2',
+      instance: row,
+    });
+  });
+
+  it('leaves everything else of the project where it was', async () => {
+    const { service } = world();
+
+    await expect(service.placementFor({ projectId: 'a' })).resolves.toEqual({
+      project: PROJECT,
+      namespace: 'p-shop',
+    });
+  });
+
+  it.each([
+    ['another project', {}, { projectId: 'b' }, 'STACK_INSTANCE_ELSEWHERE'],
+    ['another cluster', {}, { clusterId: 'c2' }, 'STACK_INSTANCE_ELSEWHERE'],
+    ['one on its way out', { state: 'removing' }, {}, 'STACK_INSTANCE_LEAVING'],
+    ['one that is gone', { state: 'removed' }, {}, 'STACK_INSTANCE_LEAVING'],
+  ])('refuses %s', async (_what, row, more, code) => {
+    const { service } = world(row);
+
+    await expect(
+      service.placementFor({ ...asked, ...more }),
+    ).rejects.toMatchObject({ response: { code } });
+  });
+
+  it('refuses one that does not exist rather than using the project', async () => {
+    const { service } = world();
+
+    await expect(
+      service.placementFor({ projectId: 'a', stackInstanceId: 'i2' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it.each(['ready', 'removing', 'abandoned'])(
+    'keeps the project while one is %s',
+    async (state) => {
+      const { service, rows, spaces } = world({ state });
+
+      await expect(service.remove('a')).rejects.toMatchObject({
+        response: { code: PROJECT_NOT_EMPTY_CODE },
+      });
+      expect(rows).toHaveLength(1);
+      expect(spaces.removeAll).not.toHaveBeenCalled();
+    },
+  );
+
+  it('names them when it refuses', async () => {
+    const { service } = world({ stack: { name: 'Shop' } });
+
+    await expect(service.remove('a')).rejects.toMatchObject({
+      response: {
+        code: PROJECT_NOT_EMPTY_CODE,
+        message: expect.stringContaining('Shop (k3x9q2)'),
+        instances: [{ id: 'i1', name: 'Shop (k3x9q2)', state: 'preparing' }],
+      },
+    });
+  });
+
+  it('counts their applications as theirs, not as applications to delete first', async () => {
+    const { service } = build(
+      [PROJECT],
+      [{ id: 'web', projectId: 'a', stackInstanceId: 'i1' }],
+      [],
+      [instance()],
+    );
+
+    await expect(service.remove('a')).rejects.toMatchObject({
+      response: { message: expect.stringContaining('k3x9q2') },
+    });
+  });
+
+  it('says what one that was given up has left and who can deal with it, and asks nothing of the others', async () => {
+    const other = instance({ id: 'i2', code: 'p7w4d8', state: 'ready' });
+    const { service } = build(
+      [PROJECT],
+      [],
+      [],
+      [
+        instance({
+          state: 'abandoned',
+          remains: [
+            { kind: 'volume', name: 'data', where: 'prod' },
+            { kind: 'images', name: 'ghcr.io/x', outside: true },
+          ],
+        }),
+        other,
+      ],
+    );
+    await expect(service.remove('a', ['i1', 'i2'])).rejects.toMatchObject({
+      response: {
+        code: PROJECT_NOT_EMPTY_CODE,
+        message: expect.stringMatching(
+          /k3x9q2 left volume "data" \(prod\)\. An administrator/,
+        ),
+        instances: [
+          { id: 'i1', state: 'abandoned', remains: [{ name: 'data' }] },
+        ],
+      },
+    });
+    expect(other.state).toBe('ready');
+  });
+
+  it('asks the ones named to go, and deletes nothing until they have', async () => {
+    const { service, rows, row, spaces } = world({ generation: 1 });
+
+    await expect(service.remove('a', ['i1'])).resolves.toEqual([
+      expect.objectContaining({ id: 'i1' }),
+    ]);
+    expect(row).toMatchObject({
+      state: 'removing',
+      cleaningSince: expect.any(Date),
+    });
+    expect(rows).toHaveLength(1);
+    expect(spaces.removeAll).not.toHaveBeenCalled();
+  });
+
+  it('asks none to go when one was not named, or an application is still there', async () => {
+    const first = instance();
+    const second = instance({ id: 'i2', code: 'zz9zz9' });
+    const two = build([PROJECT], [], [], [first, second]);
+    await expect(two.service.remove('a', ['i1'])).rejects.toMatchObject({
+      response: { instances: [{ id: 'i2' }] },
+    });
+    const full = build([PROJECT], [{ id: 'web', projectId: 'a' }], [], [first]);
+    await expect(full.service.remove('a', ['i1'])).rejects.toMatchObject({
+      response: { code: PROJECT_NOT_EMPTY_CODE },
+    });
+    expect([first.state, second.state]).toEqual(['preparing', 'preparing']);
+  });
+
+  it('says so when one was made while the project was being deleted', async () => {
+    const { service, projects, instances } = build([PROJECT]);
+    projects.delete = async () => {
+      instances.rows.push(instance());
+      throw Object.assign(new QueryFailedError('', [], new Error()), {
+        driverError: { constraint: 'CHK_stack_instances_project' },
+      });
+    };
+
+    await expect(service.remove('a')).rejects.toMatchObject({
+      response: { instances: [{ id: 'i1' }] },
+    });
+  });
+
+  it('keeps a personal project while one stands, and touches the instance in no way', async () => {
+    const row = instance();
+    const { service, rows } = build(
+      [{ ...PROJECT, ownerUserId: 'u1' }],
+      [],
+      [],
+      [row],
+    );
+
+    await service.removePersonal('u1');
+
+    expect(rows).toHaveLength(1);
+    expect(row.state).toBe('preparing');
+  });
+
+  it('lets the project go once they are all removed', async () => {
+    const { service, rows } = world({ state: 'removed' });
+
+    await service.remove('a');
+
+    expect(rows).toHaveLength(0);
+  });
+});
+
+describe('the limits a project sets on its temporary instances', () => {
+  const settings = [{ id: 1, limits: { perProject: 4 } }];
+  const shop = { id: 'p', slug: 'shop', name: 'Shop' };
+
+  it('are kept when they are within those of the installation, and cleared by null', async () => {
+    const { service } = build([shop], [], [], [], settings);
+    const instanceLimits = { perProject: 4 };
+    const project = await service.update('p', { instanceLimits });
+    expect(project.instanceLimits).toEqual(instanceLimits);
+    expect((await service.update('p', { name: 'S' })).instanceLimits).toEqual(
+      instanceLimits,
+    );
+    const cleared = await service.update('p', { instanceLimits: null });
+    expect(cleared.instanceLimits).toBeNull();
+  });
+
+  it('are refused above them, naming the limit', async () => {
+    const { service } = build([shop], [], [], [], settings);
+    await expect(
+      service.update('p', { instanceLimits: { perProject: 5 } }),
+    ).rejects.toThrow('perProject cannot be above 4');
+  });
+
+  it('cannot open addresses the installation keeps closed, only close them', async () => {
+    const { service } = build([shop], [], [], [], settings);
+    const set = (openAddresses: boolean) =>
+      service.update('p', { instanceLimits: { openAddresses } });
+    await expect(set(true)).rejects.toThrow('A project can only turn it off');
+    expect((await set(false)).instanceLimits).toEqual({ openAddresses: false });
+    const allowed = build(
+      [shop],
+      [],
+      [],
+      [],
+      [{ id: 1, limits: { openAddresses: true } }],
+    );
+    const project = await allowed.service.update('p', {
+      instanceLimits: { openAddresses: true },
+    });
+    expect(project.instanceLimits).toEqual({ openAddresses: true });
+  });
+
+  it('keep what was set before the installation lowered them, and refuse only more', async () => {
+    const before = { openAddresses: true, perProject: 9 };
+    const { service } = build(
+      [{ ...shop, instanceLimits: before }],
+      [],
+      [],
+      [],
+      settings,
+    );
+    const set = (instanceLimits: object) =>
+      service.update('p', { instanceLimits });
+    expect((await set({ ...before, perStack: 1 })).instanceLimits).toEqual({
+      ...before,
+      perStack: 1,
+    });
+    await expect(set({ ...before, perProject: 10 })).rejects.toThrow(
+      'perProject cannot be above 4',
+    );
+    expect((await set({ perProject: 8 })).instanceLimits).toEqual({
+      perProject: 8,
+    });
+    await expect(set({ openAddresses: true })).rejects.toThrow(
+      'A project can only turn it off',
+    );
+  });
+
+  it('are only those a project can have', async () => {
+    const { service } = build([shop], [], [], [], settings);
+    const asked = { perStack: 2, perInstallation: 'abc', extra: 1 };
+    const project = await service.update('p', {
+      instanceLimits: asked as never,
+    });
+    expect(project.instanceLimits).toEqual({ perStack: 2 });
   });
 });

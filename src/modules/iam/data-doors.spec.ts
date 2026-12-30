@@ -65,7 +65,10 @@ import { GatewayController } from '../applications/controllers/gateway.controlle
 import { ClusterDnsZoneController } from '../dns/controllers/cluster-dns-zone.controller';
 import { DnsZoneController } from '../dns/controllers/dns-zone.controller';
 import { HetznerObjectStorageConnectionController } from '../providers/implementations/hetzner/object-storage/hetzner-object-storage-connection.controller';
+import { ScalewayObjectStorageConnectionController } from '../providers/implementations/scaleway/object-storage/scaleway-object-storage-connection.controller';
+import { DnsKeyController } from '../dns/controllers/dns-key.controller';
 import { ManagementController } from '../management/controllers/management.controller';
+import { StackInstanceController } from '../stacks/controllers/stack-instance.controller';
 import { MailConnectionsController } from '../mail/controllers/mail-connections.controller';
 import { REQUIRED_PERMISSION_KEY } from './decorators/require-permission.decorator';
 import { IAM_PERMISSION } from './constants/iam-permissions';
@@ -200,6 +203,11 @@ const INSTALLATION_KEY_ROUTES: [Controller, string][] = [
   [ClusterDnsZoneController, 'syncApiDomain'],
   [ClusterDnsZoneController, 'syncWebDomain'],
   [HetznerObjectStorageConnectionController, 'connect'],
+  [HetznerObjectStorageConnectionController, 'updateDestinations'],
+  [ScalewayObjectStorageConnectionController, 'connect'],
+  [ScalewayObjectStorageConnectionController, 'updateDestinations'],
+  [DnsKeyController, 'connect'],
+  [DnsKeyController, 'remove'],
   [ManagementController, 'configureProvider'],
   [ManagementController, 'rotateProviderCredentials'],
   [ManagementController, 'enableProvider'],
@@ -228,6 +236,10 @@ const NOT_DOORS: [Controller, string][] = [
   [ManagementController, 'updateProviderRegions'],
   [ManagementController, 'updateProviderCredentialsExpiry'],
   [HetznerObjectStorageConnectionController, 'status'],
+  [ScalewayObjectStorageConnectionController, 'status'],
+  [DnsKeyController, 'status'],
+  // Leaves out what its steps printed for whoever has no data access, and is recorded when it does not.
+  [StackInstanceController, 'get'],
 ];
 
 /** Builds name no application in their path; `BuildAccessService` resolves it from the build. */
@@ -374,10 +386,20 @@ const EXEMPT: Record<string, string> = {
     'How many lines per level over time, with no search and no line: a platform operator reads it without data access.',
   'GET /observability/applications/:id/logs/volume':
     'How many lines per level over time, with no search and no line: a platform operator reads it without data access.',
+  'GET /logs':
+    "LogReachService asks for data:access on each application, and for data:access everywhere before Flui's own parts; the lines of a server carry no application data.",
+  'GET /logs/overview':
+    'How many lines per source over time, counted over what GET /logs would show the same person.',
+  'GET /logs/events':
+    'Problems and changes by name, as GET /problems tells them; nothing an application wrote is read.',
+  'GET /logs/sign-ins':
+    "What the SSH of a server wrote; gated on cluster:manage, and it carries no application's data.",
   'GET /observability/clusters/:clusterId/host-logs':
     "The nodes' own sources only (journal, bootstrap, Flui's files on the host); application output never reaches this query.",
   'GET /infrastructure/clusters/control-restore/plan':
     'Lists what a restore of the control cluster would bring back, by name, without any content.',
+  'POST /projects/:projectId/stack-instances/:instanceId/data/restore':
+    'Puts what a temporary instance had saved of its own back into it; gives no data to whoever asks.',
   'GET /infrastructure/servers/:id/console-output':
     "The server's boot console: the bootstrap prints no secret value, and it carries no application data.",
   'GET /infrastructure/operations/:operationId/log':

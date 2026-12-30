@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
-import * as yaml from 'js-yaml';
+import { readUntrustedYaml } from '../../../../common/utils/untrusted-yaml.util';
 import { Octokit } from '@octokit/rest';
 import { FrameworkRegistryService } from './framework-registry.service';
 import { ConfidenceScorerService } from './confidence-scorer.service';
@@ -386,7 +386,7 @@ export class DetectionOrchestratorService {
     try {
       const fluiConfigPath = path.join(dir, '.flui.yaml');
       const raw = await fs.readFile(fluiConfigPath, 'utf-8');
-      return yaml.load(raw) as IFluiConfig;
+      return readUntrustedYaml(raw) as IFluiConfig;
     } catch {
       return undefined;
     }
@@ -735,7 +735,7 @@ export class DetectionOrchestratorService {
         '.flui.yaml',
       );
       if (fluiYamlRaw) {
-        const fluiConfig = yaml.load(fluiYamlRaw) as IFluiConfig;
+        const fluiConfig = readUntrustedYaml(fluiYamlRaw) as IFluiConfig;
         if (fluiConfig?.build?.strategy) {
           this.logger.log(
             '[detectFromGitHub] .flui.yaml with build.strategy found — bypassing detection',
@@ -801,7 +801,7 @@ export class DetectionOrchestratorService {
 
       // Parse .flui.yaml if present (even if no build.strategy)
       const fluiConfig = fluiYamlRaw
-        ? (yaml.load(fluiYamlRaw) as IFluiConfig)
+        ? (readUntrustedYaml(fluiYamlRaw) as IFluiConfig)
         : undefined;
 
       // Step 3 — Build detection context (no filesystem path)

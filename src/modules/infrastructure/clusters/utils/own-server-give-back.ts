@@ -6,6 +6,7 @@ import {
   ISOLATION_RULE_REMOVAL,
   ISOLATION_UNITS,
 } from '../../../node-maintenance/server-isolation.core';
+import { FLUI_K3S_SETTINGS_REMOVAL } from './join-tokens.util';
 
 export const GIVE_BACK_MARK = {
   notRoot: 'FLUI_GIVE_BACK_NOT_ROOT',
@@ -54,6 +55,7 @@ else
   rm -rf /etc/rancher/node
   rmdir /var/lib/rancher >/dev/null 2>&1
 fi
+${FLUI_K3S_SETTINGS_REMOVAL.join('\n')}
 
 say "Stopping Flui's services and the Flui network"
 for u in ${FLUI_UNITS.join(' ')}; do

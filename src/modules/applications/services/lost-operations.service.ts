@@ -12,14 +12,24 @@ import {
   LOST_OPERATION_MESSAGE,
   lostOperations,
 } from '../utils/lost-operations.core';
+import {
+  STOPPED_REMOVAL_MESSAGE,
+  resumesByItself,
+} from '../utils/removal-pass';
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { ApplicationReconciliationService } from './application-reconciliation.service';
 import { ApplicationStatus } from '../enums/application-status.enum';
 
 const QUEUED_TYPES = [
   OperationType.DEPLOY_APPLICATION,
+  OperationType.ROLLBACK_APPLICATION,
   OperationType.DELETE_APPLICATION,
 ];
+
+const MOVING = new Set([
+  ApplicationStatus.UPDATING,
+  ApplicationStatus.ROLLING_BACK,
+]);
 
 @Injectable()
 export class LostOperationsService {
@@ -35,7 +45,7 @@ export class LostOperationsService {
   ) {}
 
   /**
-   * `updating` is only true while a deploy is running. Read on an app that says
+   * `updating` and `rolling_back` are only true while a deploy is running. Read on an app that says
    * it with nothing behind it, the word is replaced by what the cluster reports
    * before anyone sees it.
    */
@@ -43,7 +53,7 @@ export class LostOperationsService {
     applicationId: string,
     status: ApplicationStatus,
   ): Promise<void> {
-    if (status !== ApplicationStatus.UPDATING) return;
+    if (!MOVING.has(status)) return;
     try {
       await this.closeLost();
       if (await this.applications.isOrphanedUpdate(applicationId)) {
@@ -63,7 +73,14 @@ export class LostOperationsService {
         operationType: In(QUEUED_TYPES),
         status: In([OperationStatus.PENDING, OperationStatus.IN_PROGRESS]),
       },
-      select: { id: true, createdAt: true, updatedAt: true },
+      select: {
+        id: true,
+        operationType: true,
+        resourceId: true,
+        createdAt: true,
+        updatedAt: true,
+        metadata: true,
+      },
     });
     if (!inFlight.length) return 0;
 
@@ -82,11 +99,17 @@ export class LostOperationsService {
         .filter((id): id is string => typeof id === 'string'),
     );
 
-    const lost = lostOperations(inFlight, live, new Date());
+    const lost = await this.withoutOpenDeletions(
+      lostOperations(inFlight, live, new Date()),
+    );
     for (const op of lost) {
       await this.operations.update(op.id, {
         status: OperationStatus.FAILED,
-        errorMessage: LOST_OPERATION_MESSAGE,
+        errorMessage:
+          op.operationType === OperationType.DELETE_APPLICATION &&
+          !resumesByItself(op)
+            ? STOPPED_REMOVAL_MESSAGE
+            : LOST_OPERATION_MESSAGE,
         completedAt: new Date(),
       });
     }
@@ -96,5 +119,30 @@ export class LostOperationsService {
       );
     }
     return lost.length;
+  }
+
+  /**
+   * A deletion without a job is not lost: the periodic check carries it on
+   * until the app is gone. One an earlier version started is not carried on.
+   */
+  private async withoutOpenDeletions(
+    operations: InfrastructureOperationEntity[],
+  ): Promise<InfrastructureOperationEntity[]> {
+    const deletions = operations
+      .filter(
+        (op) =>
+          op.operationType === OperationType.DELETE_APPLICATION &&
+          resumesByItself(op),
+      )
+      .map((op) => op.resourceId);
+    if (!deletions.length) return operations;
+    const open = new Set(
+      (await this.applications.findByIdsLite(deletions))
+        .filter((app) => app.status === ApplicationStatus.DELETING)
+        .map((app) => app.id),
+    );
+    return operations.filter(
+      (op) => !(resumesByItself(op) && open.has(op.resourceId)),
+    );
   }
 }

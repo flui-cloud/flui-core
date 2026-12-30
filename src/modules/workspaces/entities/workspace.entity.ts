@@ -13,6 +13,7 @@ import { BackupDestinationEntity } from '../../backups/entities/backup-destinati
 import { UserEntity } from '../../auth/entities/user.entity';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import type { WorkspaceSize } from '../workspace-manifests';
+import type { SeenChat } from '../workspace-chat.core';
 import type {
   SeenTerminal,
   WorkspaceReason,
@@ -23,6 +24,8 @@ import type {
 export interface WorkspaceActivity {
   busy: string[];
   terminals: SeenTerminal[];
+  /** Which conversations there are and how they are, never what they say. */
+  chats?: SeenChat[];
   /** Which machine answered: another one means the programs of the first are gone. */
   machine?: string;
   at: string;

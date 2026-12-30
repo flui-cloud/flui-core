@@ -128,7 +128,7 @@ const declaredOf = (resources?: ApplicationResources): Declared => ({
 });
 
 /** A pod counts its containers together, or its largest init container when that is more. */
-function podOf(member: StackMember, quota: AreaQuota): Footprint {
+export function podOf(member: StackMember, quota: AreaQuota): Footprint {
   const companions = member.companions ?? {};
   const running = sum(
     [declaredOf(member.resources), ...(companions.sidecars ?? [])].map((c) =>
@@ -141,7 +141,7 @@ function podOf(member: StackMember, quota: AreaQuota): Footprint {
   );
 }
 
-function copiesOf(member: StackMember): number {
+export function copiesOf(member: StackMember): number {
   const scaling = member.scaling;
   const most = scaling?.enabled
     ? (scaling.queue?.max ??
@@ -152,7 +152,7 @@ function copiesOf(member: StackMember): number {
   return Math.max(1, member.replicas ?? 1, most);
 }
 
-function poolerOf(member: StackMember): Footprint {
+export function poolerOf(member: StackMember): Footprint {
   const pooler = member.pooler;
   if (!pooler?.enabled || pooler.suspended) return NOTHING;
   return times(

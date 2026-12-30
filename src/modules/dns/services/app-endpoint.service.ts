@@ -54,6 +54,8 @@ import {
   mayShareHost,
   normalizeRoutePath,
 } from '../utils/route-host-sharing.util';
+import { sameSpace } from '../../stacks/core/stack-instance-names.core';
+import { assertMayChangeAddresses } from '../../stacks/stack-errors';
 
 /** An application's primary endpoint, hostname together with whether it serves. */
 export interface PrimaryEndpointState {
@@ -112,6 +114,7 @@ export class AppEndpointService {
   async createInternalEndpoint(
     application: ApplicationEntity,
   ): Promise<AppEndpointEntity> {
+    assertMayChangeAddresses(application);
     const cluster = await this.clusterRepository.findOne({
       where: { id: application.clusterId },
     });
@@ -170,9 +173,11 @@ export class AppEndpointService {
     return this.endpointRepository.save(endpoint);
   }
 
+  /** `gatewayConfig` is on the row from the first moment: added later, the address could be served without it. */
   async createEndpoint(
     clusterId: string,
     dto: CreateAppEndpointDto,
+    gatewayConfig?: EndpointGatewayConfig | null,
   ): Promise<AppEndpointEntity> {
     this.logger.log(
       `Creating endpoint for application ${dto.applicationId} on cluster ${clusterId}`,
@@ -182,6 +187,7 @@ export class AppEndpointService {
       clusterId,
       dto.applicationId,
     );
+    assertMayChangeAddresses(application);
     await this.assertNoSecondPlatformEndpoint(application);
 
     if (
@@ -221,7 +227,7 @@ export class AppEndpointService {
     // Named or derived: a derived name is built from a slug the caller chose,
     // so it can spell a host already served from another namespace just as
     // well as a name typed in full.
-    const routePath = normalizeRoutePath(dto.routePath);
+    const routePath = normalizeRoutePath(gatewayConfig?.path ?? dto.routePath);
     await this.assertHostAvailable(cluster, application, fqdn, routePath);
 
     const sanCertificateId = dto.sanCertificateId
@@ -254,6 +260,7 @@ export class AppEndpointService {
       certChallenge: resolved.certChallenge,
       hostnameMode: resolved.hostnameMode,
       sanCertificateId,
+      ...(gatewayConfig ? { gatewayConfig } : {}),
       reconciliationStatus: ReconciliationStatus.PENDING,
     });
 
@@ -520,6 +527,7 @@ export class AppEndpointService {
     fqdn: string,
     routePath: string,
   ): void {
+    assertOneSpace(siblings, application, fqdn);
     const foreign = siblings.some(
       (s) => !s.application || !mayShareHost(s.application, application),
     );
@@ -543,6 +551,23 @@ export class AppEndpointService {
         routePath,
       });
     }
+  }
+
+  /** A new name for an address asks what creating one asks, and shares nothing. */
+  async assertMayRename(id: string, fqdn: string): Promise<void> {
+    if (!(await this.isFqdnAvailable(fqdn))) {
+      throw new ConflictException(
+        `${fqdn} is already used by another endpoint.`,
+      );
+    }
+    const endpoint = await this.getEndpoint(id);
+    const cluster = await this.clusterRepository.findOne({
+      where: { id: endpoint.clusterId },
+    });
+    if (!cluster) {
+      throw new NotFoundException(`Cluster ${endpoint.clusterId} not found`);
+    }
+    await this.hostGuard.assertClaimable(cluster, endpoint.k8sNamespace, fqdn);
   }
 
   /** The other endpoints answering on the same host, on other paths. */
@@ -745,6 +770,11 @@ export class AppEndpointService {
     });
   }
 
+  /** Whether a route that was taken down for answering strangers may be put back. */
+  async markClosed(id: string, closedAt: Date | null): Promise<void> {
+    await this.endpointRepository.update(id, { closedAt });
+  }
+
   async clearDnsRecord(id: string): Promise<void> {
     await this.endpointRepository.update(id, {
       dnsRecordId: null,
@@ -762,8 +792,12 @@ export class AppEndpointService {
     gatewayConfig: EndpointGatewayConfig | null,
   ): Promise<AppEndpointEntity> {
     const endpoint = await this.getEndpoint(id);
+    const routePath = normalizeRoutePath(gatewayConfig?.path);
+    if (routePath !== normalizeRoutePath(endpoint.routePath)) {
+      await this.assertPathInSpace(endpoint);
+    }
     endpoint.gatewayConfig = gatewayConfig;
-    endpoint.routePath = normalizeRoutePath(gatewayConfig?.path);
+    endpoint.routePath = routePath;
     endpoint.reconciliationStatus = ReconciliationStatus.DRIFT;
     try {
       return await this.endpointRepository.save(endpoint);
@@ -777,6 +811,19 @@ export class AppEndpointService {
       }
       throw err;
     }
+  }
+
+  private async assertPathInSpace(endpoint: AppEndpointEntity): Promise<void> {
+    const onHost = await this.endpointRepository.find({
+      where: { fqdn: endpoint.fqdn },
+      relations: ['application'],
+    });
+    const own = onHost.find((e) => e.id === endpoint.id)?.application;
+    assertOneSpace(
+      onHost.filter((e) => e.id !== endpoint.id),
+      own,
+      endpoint.fqdn,
+    );
   }
 
   async setWildcardBinding(
@@ -948,5 +995,19 @@ export function phaseOf(endpoint: AppEndpointEntity) {
     certificateDeferredSince: endpoint.certificateDeferredSince ?? null,
     sharedCertificate:
       !!endpoint.wildcardCertificateId || !!endpoint.sanCertificateId,
+  });
+}
+
+function assertOneSpace(
+  siblings: AppEndpointEntity[],
+  application: ApplicationEntity | undefined,
+  fqdn: string,
+): void {
+  if (siblings.every((s) => sameSpace(s.application, application))) return;
+  throw new ConflictException({
+    statusCode: 409,
+    error: 'endpoint_fqdn_conflict',
+    message: `${fqdn} is already in use, and a temporary instance shares an address only between its own applications.`,
+    fqdn,
   });
 }

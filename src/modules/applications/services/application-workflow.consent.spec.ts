@@ -8,7 +8,10 @@ jest.mock('libsodium-wrappers', () => ({ ready: Promise.resolve() }));
 
 import { ApplicationWorkflowService } from './application-workflow.service';
 import { WorkflowGeneratorService } from '../../repositories/services/workflow-generator.service';
-import { FLUI_WEBHOOK_SECRET } from '../../repositories/services/workflow-generator.service';
+import {
+  FLUI_WEBHOOK_SECRET,
+  webhookSecretName,
+} from '../../repositories/services/webhook-secret';
 import { ApplicationStatus } from '../enums/application-status.enum';
 import { FluiRegistryPublisherService } from '../../flui-registry/services/flui-registry-publisher.service';
 import { FluiRegistryConfig } from '../../flui-registry/flui-registry.config';
@@ -21,6 +24,7 @@ const publisherOn = (config: FluiRegistryConfig, credentials: unknown) =>
     { current: async () => config } as never,
   );
 
+const SECRET = webhookSecretName('their-app');
 const REPO_ID = '11111111-1111-4111-8111-111111111111';
 
 interface Harness {
@@ -51,6 +55,7 @@ const build = (opts?: {
   const harness = { runsLookedUp: 0, buildsRecorded: 0 };
 
   const applicationsRepository = {
+    withRepositorySecrets: (_repo: string, work: () => unknown) => work(),
     findById: async () => ({
       id: 'app-1',
       slug: 'their-app',
@@ -59,6 +64,13 @@ const build = (opts?: {
     }),
     update: async (_id: string, patch: Record<string, unknown>) => {
       updates.push(patch);
+    },
+    updateUnlessDeleting: async (
+      _id: string,
+      patch: Record<string, unknown>,
+    ) => {
+      updates.push(patch);
+      return true;
     },
   };
 
@@ -168,6 +180,7 @@ const build = (opts?: {
         cacheImage: 'redis',
         keepTags: 3,
         appQuotaMb: 0,
+        forkQuotaMb: 5120,
         maxRequestMb: 0,
         rateAverage: 0,
         rateBurst: 0,
@@ -241,12 +254,10 @@ describe('the workflow a person is asked to consent to', () => {
     const consent = await service.previewWorkflowV3('app-1', 'u1', {
       branch: 'main',
     });
-    expect(consent.webhookSecretName).toBe(FLUI_WEBHOOK_SECRET);
-    expect(consent.workflowYaml).toContain(
-      `\${{ secrets.${FLUI_WEBHOOK_SECRET} }}`,
-    );
+    expect(consent.webhookSecretName).toBe(SECRET);
+    expect(consent.workflowYaml).toContain(`\${{ secrets.${SECRET} }}`);
     expect(consent.writes.map((w) => w.target)).toContain(
-      `Repository secret ${FLUI_WEBHOOK_SECRET}`,
+      `Repository secret ${SECRET}`,
     );
   });
 
@@ -259,7 +270,7 @@ describe('the workflow a person is asked to consent to', () => {
     expect(consent.webhookSecretName).toBeNull();
     expect(consent.webhookSecretNote).toBeNull();
     expect(consent.writes.map((w) => w.target)).not.toContain(
-      `Repository secret ${FLUI_WEBHOOK_SECRET}`,
+      `Repository secret ${SECRET}`,
     );
   });
 
@@ -403,7 +414,7 @@ describe('the credential the committed file no longer carries', () => {
     expect(committed).not.toMatch(UUID);
     expect(committed).toContain(`X-Flui-Token: $${FLUI_WEBHOOK_SECRET}`);
     expect(committed).toContain(
-      `${FLUI_WEBHOOK_SECRET}: \${{ secrets.${FLUI_WEBHOOK_SECRET} }}`,
+      `${FLUI_WEBHOOK_SECRET}: \${{ secrets.${SECRET} }}`,
     );
   }, 15_000);
 
@@ -413,12 +424,10 @@ describe('the credential the committed file no longer carries', () => {
       branch: 'main',
     });
 
-    expect(
-      harness.events.indexOf(`secret:${FLUI_WEBHOOK_SECRET}`),
-    ).toBeGreaterThan(-1);
-    expect(
-      harness.events.indexOf(`secret:${FLUI_WEBHOOK_SECRET}`),
-    ).toBeLessThan(harness.events.indexOf('commit'));
+    expect(harness.events.indexOf(`secret:${SECRET}`)).toBeGreaterThan(-1);
+    expect(harness.events.indexOf(`secret:${SECRET}`)).toBeLessThan(
+      harness.events.indexOf('commit'),
+    );
   }, 15_000);
 
   it('puts in the secret exactly the value the webhook will be checked against', async () => {
@@ -427,9 +436,7 @@ describe('the credential the committed file no longer carries', () => {
       branch: 'main',
     });
 
-    const written = harness.secrets.find(
-      (s) => s.name === FLUI_WEBHOOK_SECRET,
-    )!;
+    const written = harness.secrets.find((s) => s.name === SECRET)!;
     const stored = harness.updates.find((p) => p.webhookToken)!
       .webhookToken as string;
     expect(written.value).toBe(stored);
@@ -441,13 +448,13 @@ describe('the credential the committed file no longer carries', () => {
    * an error message, because the error at least belongs to us.
    */
   it('commits nothing at all when the secret cannot be written', async () => {
-    const harness = build({ refuseSecret: FLUI_WEBHOOK_SECRET });
+    const harness = build({ refuseSecret: SECRET });
 
     await expect(
       harness.service.generateAndCommitWorkflowV3('app-1', 'u1', {
         branch: 'main',
       }),
-    ).rejects.toThrow(FLUI_WEBHOOK_SECRET);
+    ).rejects.toThrow(SECRET);
 
     expect(harness.commits).toEqual([]);
     expect(harness.updates).toEqual([]);
@@ -469,8 +476,8 @@ describe('the credential the committed file no longer carries', () => {
     expect(committed).toContain(`if [ -z "$${FLUI_WEBHOOK_SECRET}" ]; then`);
     expect(committed).toContain('::error::');
     expect(committed).toContain('exit 1');
-    expect(committed).not.toContain(`secrets.${FLUI_WEBHOOK_SECRET} ||`);
-    expect(committed).not.toContain(`|| secrets.${FLUI_WEBHOOK_SECRET}`);
+    expect(committed).not.toContain(`secrets.${SECRET} ||`);
+    expect(committed).not.toContain(`|| secrets.${SECRET}`);
   }, 15_000);
 
   it('writes no webhook secret when the file makes no webhook call', async () => {
@@ -480,9 +487,7 @@ describe('the credential the committed file no longer carries', () => {
     });
 
     expect(harness.commits[0].workflowYaml).not.toContain('X-Flui-Token');
-    expect(harness.secrets.map((s) => s.name)).not.toContain(
-      FLUI_WEBHOOK_SECRET,
-    );
+    expect(harness.secrets.map((s) => s.name)).not.toContain(SECRET);
   }, 15_000);
 });
 

@@ -5,6 +5,7 @@ import {
   FLUI_REGISTRY_NAMESPACE,
   FluiRegistryConfig,
 } from './flui-registry.config';
+import { HELD_TAG_PREFIX } from './registry-image';
 
 const PORT = 5000;
 const CACHE_PORT = 6379;
@@ -40,6 +41,9 @@ export interface RegistryObjectStorage {
  */
 export type RegistryRole = 'serve' | 'maintain';
 
+/** Every tag but those Flui holds images with, which would otherwise use up the count. */
+const NAMED_TAGS = ['^([^_]|_[^_]|_$)'];
+
 const retention = (config: FluiRegistryConfig) => ({
   gc: true,
   gcDelay: '1h',
@@ -52,8 +56,9 @@ const retention = (config: FluiRegistryConfig) => ({
         deleteReferrers: true,
         deleteUntagged: true,
         keepTags: [
-          { mostRecentlyPushedCount: config.keepTags },
-          { mostRecentlyPulledCount: config.keepTags },
+          { patterns: NAMED_TAGS, mostRecentlyPushedCount: config.keepTags },
+          { patterns: NAMED_TAGS, mostRecentlyPulledCount: config.keepTags },
+          { patterns: [`^${HELD_TAG_PREFIX}`] },
         ],
       },
     ],

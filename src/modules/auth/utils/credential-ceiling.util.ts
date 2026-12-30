@@ -1,5 +1,6 @@
 import { SCOPE_AUTHORITY } from '../constants/api-key-scopes';
 import { MCP_SCOPE } from '../../mcp/constants/mcp-scopes';
+import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 
 /**
  * The ceiling a credential declares, read off the principal and applied on the
@@ -51,8 +52,9 @@ export interface ScopedCredential {
 
 /** A principal as far as the application ceiling is concerned. */
 export interface AppScopedCredential {
-  applicationIds?: string[];
-  projectIds?: string[];
+  applicationIds?: string[] | null;
+  projectIds?: string[] | null;
+  temporaryInstancesOnly?: boolean | null;
 }
 
 /**
@@ -231,12 +233,19 @@ export function projectRolesOf(
  * call the API over HTTP — and every subscriber to these gateways is the
  * dashboard, i.e. a browser session. So there is no legitimate agent path this
  * takes away; there is only the escalation one.
+ *
+ * A key limited to some projects, applications or temporary instances is not
+ * the whole person either.
  */
 export function carriesAdminReach(
-  credential: (ScopedCredential & { isAdmin?: boolean }) | undefined,
+  credential:
+    | (ScopedCredential & AppScopedCredential & { isAdmin?: boolean })
+    | undefined,
 ): boolean {
   if (!credential?.isAdmin) return false;
-  return credentialCeiling(credential) === null;
+  return (
+    credentialCeiling(credential) === null && !hasApplicationLimits(credential)
+  );
 }
 
 /**
@@ -273,6 +282,83 @@ export function applicationCeilingWithholds(
   const ids = credential?.applicationIds;
   if (!ids?.length) return false;
   return !ids.includes(applicationId);
+}
+
+/**
+ * A key limited to some applications or projects, or to temporary instances,
+ * which an administrator does not outgrow.
+ */
+export function hasApplicationLimits(
+  credential: AppScopedCredential | undefined,
+): boolean {
+  return (
+    !!credential?.applicationIds?.length ||
+    !!credential?.projectIds?.length ||
+    !!credential?.temporaryInstancesOnly
+  );
+}
+
+/** Error code on a refusal of what a key limited to temporary instances leaves alone. */
+export const INSTANCE_CEILING_CODE = 'CREDENTIAL_INSTANCE_CEILING';
+
+/** All such a key does outside an instance. The data and the secrets there are not part of it. */
+const READS_OUTSIDE_INSTANCES: ReadonlySet<string> = new Set<string>([
+  IAM_PERMISSION.APP_READ,
+  IAM_PERMISSION.CLUSTER_READ,
+]);
+
+/**
+ * True when a key limited to temporary instances asks for more than reading on
+ * something that is not in one. `target` is whatever says which instance it
+ * belongs to; without it the question is about the installation or a project.
+ */
+export function instanceCeilingWithholds(
+  credential: AppScopedCredential | undefined,
+  permission: string,
+  target?: { stackInstanceId?: string | null } | null,
+): boolean {
+  if (!credential?.temporaryInstancesOnly) return false;
+  return !target?.stackInstanceId && !READS_OUTSIDE_INSTANCES.has(permission);
+}
+
+export function instanceCeilingRefusal(what?: string): {
+  statusCode: number;
+  code: string;
+  message: string;
+} {
+  return {
+    statusCode: 403,
+    code: INSTANCE_CEILING_CODE,
+    message:
+      'This key works only on temporary instances, so it cannot do this' +
+      (what ? ` on "${what}", which is permanent` : '') +
+      '. It is limited on purpose: do not retry, and ask the person who made ' +
+      'the key to do it or to change the limit in Settings → Agent keys.',
+  };
+}
+
+/**
+ * Whether a key with these limits would reach further than `credential` does.
+ * The two lists of a key add up, so each has to stay inside the same list of
+ * the credential, and at least one has to be there.
+ */
+export function outreachesLimits(
+  credential: AppScopedCredential,
+  key: AppScopedCredential,
+): boolean {
+  if (credential.temporaryInstancesOnly && !key.temporaryInstancesOnly) {
+    return true;
+  }
+  if (!credential.applicationIds?.length && !credential.projectIds?.length) {
+    return false;
+  }
+  const applicationIds = key.applicationIds ?? [];
+  const projectIds = key.projectIds ?? [];
+  if (!applicationIds.length && !projectIds.length) return true;
+  return (
+    applicationIds.some((id) => !credential.applicationIds?.includes(id)) ||
+    projectIds.some((id) => !credential.projectIds?.includes(id))
+  );
 }
 
 /**
@@ -329,5 +415,23 @@ export function applicationCeilingRefusal(applicationName: string): {
       'It is limited to specific applications on purpose — ask the person who ' +
       "connected you to extend this key's applications in Settings → Agent " +
       'keys. Re-issuing a new key is not necessary; the same key can be widened.',
+  };
+}
+
+/** The same refusal for an application that does not exist yet: what the list lacks is where it would go. */
+export function creationCeilingRefusal(): {
+  statusCode: number;
+  code: string;
+  message: string;
+} {
+  return {
+    statusCode: 403,
+    code: APPLICATION_CEILING_CODE,
+    message:
+      'This credential may not create an application there. It is limited to ' +
+      'specific projects or applications on purpose: name a project it ' +
+      'includes, or ask the person who connected you to extend this ' +
+      "key's projects in Settings → Agent keys. Without a project, an " +
+      'application goes to the personal project.',
   };
 }

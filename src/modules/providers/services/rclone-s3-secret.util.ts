@@ -7,6 +7,7 @@ import {
   cryptSetupScript,
   remoteName,
 } from '../../backups/utils/rclone-crypt.util';
+import { assertArchiveMayEnter } from '../../stacks/stack-errors';
 
 export type RcloneS3Credentials = NonNullable<DeleteExportInput['s3']>;
 
@@ -90,6 +91,7 @@ export async function withRcloneS3Secret<T>(
   args: RcloneS3SecretArgs,
   run: () => Promise<T>,
 ): Promise<T> {
+  assertArchiveMayEnter(args.namespace);
   const name = rcloneS3SecretName(args.jobName);
   await k8s.applyManifest(
     kubeconfig,

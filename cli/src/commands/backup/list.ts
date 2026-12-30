@@ -4,6 +4,7 @@ import ora from 'ora';
 import { BackupClient, BackupArtifact } from '../../lib/backup-client';
 import { printContextBanner } from '../../lib/context-banner';
 import { formatBytes } from '../../lib/format-bytes';
+import { lastBackupLine } from '../../lib/last-backup';
 
 const ENGINE_LABEL: Record<string, string> = {
   volume: 'retired engine',
@@ -84,6 +85,8 @@ export default class BackupList extends Command {
       this.log(
         `   ${when} ${what} ${size} ${where} ${taken} ${chalk.dim(a.id)}`,
       );
+      const last = lastBackupLine(a);
+      if (last) this.log(chalk.dim(`     ${last}`));
     }
     this.log('');
     this.log(chalk.dim(`   ${items.length} backup(s)`));

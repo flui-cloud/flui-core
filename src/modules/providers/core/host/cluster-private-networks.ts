@@ -16,14 +16,13 @@ export function isUsablePrivateCidr(cidr: string | null | undefined): boolean {
 }
 
 /** The node networks an operator declared for a BYOS cluster. */
-export function declaredNodeNetworks(cluster: ClusterEntity): string[] {
-  const declared = (
-    cluster.metadata as { byos?: { nodeNetwork?: string | string[] } }
-  )?.byos?.nodeNetwork;
-  const declaredList = Array.isArray(declared)
-    ? declared
-    : (declared ?? '').split(',');
-  return declaredList
+export function declaredNodeNetworks(
+  cluster: Pick<ClusterEntity, 'metadata'>,
+): string[] {
+  const declared = (cluster.metadata as { byos?: { nodeNetwork?: unknown } })
+    ?.byos?.nodeNetwork;
+  return (Array.isArray(declared) ? declared : [declared])
+    .flatMap((one: unknown) => (typeof one === 'string' ? one.split(',') : []))
     .map((raw) => raw.trim())
     .filter((cidr) => cidr && CIDR_RE.test(cidr));
 }

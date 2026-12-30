@@ -3,6 +3,7 @@ import { AuditService } from '../../audit/audit.service';
 import type { AuditOutcome } from '../../audit/entities/audit-event.entity';
 import type { AgentCommandEntity } from '../entities/agent-command.entity';
 import { ActionCycleEvents } from './action-cycle.events';
+import { CommandCatalogService } from './command-catalog.service';
 import { isTerminal } from './command.core';
 
 /**
@@ -14,6 +15,7 @@ export class CommandAuditListener implements OnModuleInit {
   constructor(
     private readonly events: ActionCycleEvents,
     private readonly audit: AuditService,
+    private readonly catalog: CommandCatalogService,
   ) {}
 
   onModuleInit(): void {
@@ -24,6 +26,7 @@ export class CommandAuditListener implements OnModuleInit {
         actorKind: proposal.requester?.kind ?? 'agent',
         actorKeyId: command.keyId,
         action: command.action,
+        ...this.catalog.auditOf(command.action),
         target: {
           ...(proposal.target
             ? { [proposal.target.type]: proposal.target.id }

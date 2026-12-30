@@ -3,6 +3,7 @@ import {
   ISOLATION_UNITS,
 } from 'src/modules/node-maintenance/server-isolation.core';
 import { Injectable, Logger } from '@nestjs/common';
+import { FLUI_K3S_SETTINGS_REMOVAL } from '../../../src/modules/infrastructure/clusters/utils/join-tokens.util';
 import { CliSshService } from './cli-ssh.service';
 
 export interface ByosPurgeTarget {
@@ -76,6 +77,7 @@ export class CliByosPurgeService {
       // K3s keeps its node password here, and a fresh install that mints a
       // different one is refused with "Node password rejected".
       'rm -rf /etc/rancher/node /etc/rancher/flui-resolv.conf',
+      ...FLUI_K3S_SETTINGS_REMOVAL,
       'rmdir /etc/rancher 2>/dev/null || true',
       'systemctl daemon-reload 2>/dev/null || true',
       'rm -f /usr/local/bin/node_exporter /usr/local/bin/vector',

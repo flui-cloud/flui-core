@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { volumeBackupFailureFrom } from '../../backups/services/backup-failure.util';
 import { v4 as uuid } from 'uuid';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
@@ -27,9 +28,13 @@ import {
 } from '../../backups/utils/kopia-snapshot-outcome.util';
 import {
   VolumeCopyPreflightService,
+  asItWasTaken,
   describeCopyRisk,
 } from './volume-copy-preflight.service';
-import { VolumePauseLeaseService } from './volume-pause-lease.service';
+import {
+  PauseOutcome,
+  VolumePauseLeaseService,
+} from './volume-pause-lease.service';
 import { VolumeCopyLedgerService } from './volume-copy-ledger.service';
 import { AppOperationRunner } from './app-operation-runner.service';
 import {
@@ -112,18 +117,21 @@ export class VolumeKopiaSnapshotService {
         },
         userId: request.userId,
         operationId: request.operationId,
+        why: (error) => volumeBackupFailureFrom(pvcName, error),
       },
       async (): Promise<BackupResponse> => {
         const pausedAt = Date.now();
-        const { facts, paused } = await this.preflight.check({
+        const { facts: before, paused } = await this.preflight.check({
           kubeconfig,
           namespace: app.k8sNamespace,
           pvcName,
           allowInconsistent: request.allowInconsistent,
           pause: request.pause,
+          afterPause: request.afterPause,
         });
         let source: KopiaSourceVolume;
         let outcome: KopiaSnapshotOutcome;
+        let stopped: PauseOutcome = 'stayed';
         try {
           source = await this.kopia.sourceVolume(
             kubeconfig,
@@ -149,7 +157,7 @@ export class VolumeKopiaSnapshotService {
               pin: !scheduled,
               description: request.description ?? '',
               trigger: scheduled ? (request.trigger ?? 'scheduled') : 'manual',
-              sqlite: facts.quiesce === 'sqlite-snapshot',
+              sqlite: before.quiesce === 'sqlite-snapshot',
               verify,
               nodeName: source.nodeName,
               sizeGb: source.sizeGb,
@@ -164,8 +172,9 @@ export class VolumeKopiaSnapshotService {
             },
           });
         } finally {
-          await this.pauseLease.release(kubeconfig, paused);
+          stopped = await this.pauseLease.release(kubeconfig, paused);
         }
+        const facts = asItWasTaken(before, stopped);
         const backReady = paused.length
           ? await this.pauseLease.waitUntilReady(kubeconfig, paused)
           : undefined;
@@ -249,7 +258,7 @@ export class VolumeKopiaSnapshotService {
           engine: 'kopia',
           snapshotId: record.snapshotId,
           artifactId: recorded?.id,
-          warning: describeCopyRisk(facts) ?? verifyWarning,
+          warning: describeCopyRisk(facts, undefined, stopped) ?? verifyWarning,
           ...(interruptionSeconds !== undefined
             ? { interruptionSeconds, applicationBack: backReady }
             : {}),

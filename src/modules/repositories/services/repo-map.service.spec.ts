@@ -142,7 +142,12 @@ describe('RepoMapService', () => {
       } as Partial<ClustersService>,
       kubernetes: {
         getNodeAllocatable: async () => ({ cpu: 4000, memory: 8000 }),
-        getPodResourceRequests: async () => ({ cpu: 500, memory: 1000 }),
+        getPodResourceRequests: async () => ({
+          cpu: 500,
+          memory: 1000,
+          byNamespace: {},
+          waiting: {},
+        }),
       } as Partial<KubernetesService>,
     });
 
@@ -179,7 +184,12 @@ describe('RepoMapService', () => {
       } as Partial<ClustersService>,
       kubernetes: {
         getNodeAllocatable: async () => ({ cpu: 4000, memory: 8000 }),
-        getPodResourceRequests: async () => ({ cpu: 0, memory: 0 }),
+        getPodResourceRequests: async () => ({
+          cpu: 0,
+          memory: 0,
+          byNamespace: {},
+          waiting: {},
+        }),
       } as Partial<KubernetesService>,
       definition: null,
     });

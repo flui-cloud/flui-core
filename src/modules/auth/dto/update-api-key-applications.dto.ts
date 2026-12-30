@@ -1,5 +1,5 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { ArrayUnique, IsArray, IsOptional, IsString } from 'class-validator';
+import { ArrayUnique, IsArray, IsOptional, IsUUID } from 'class-validator';
 
 export class UpdateApiKeyApplicationsDto {
   @ApiPropertyOptional({
@@ -14,6 +14,6 @@ export class UpdateApiKeyApplicationsDto {
   @IsOptional()
   @IsArray()
   @ArrayUnique()
-  @IsString({ each: true })
+  @IsUUID(undefined, { each: true })
   applicationIds?: string[];
 }

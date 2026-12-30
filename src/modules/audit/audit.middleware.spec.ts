@@ -44,6 +44,15 @@ describe('what the audit record keeps', () => {
     );
   });
 
+  it('says whose data it was when the route does not', () => {
+    const req = request({ route: { path: '/api/v1/logs' }, params: {} });
+    noteDataAccess(req, { applications: 'a1,a2' });
+    expect(auditEntryFor(req, 200)).toMatchObject({
+      dataAccess: true,
+      target: { applications: 'a1,a2' },
+    });
+  });
+
   it('records every refusal, reads included', () => {
     expect(auditEntryFor(request(), 403)).toEqual(
       expect.objectContaining({ outcome: 'refused', status: 403 }),

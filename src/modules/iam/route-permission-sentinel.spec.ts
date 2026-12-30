@@ -1,11 +1,11 @@
-import * as ts from 'typescript';
-import { readdirSync, readFileSync, statSync } from 'fs';
+import { readFileSync } from 'fs';
 import { join } from 'path';
 import { IAM_PERMISSION } from './constants/iam-permissions';
 import { BUILTIN_ROLES, IAM_ROLE, IamRole } from './constants/iam-roles';
 import { SCOPE_AUTHORITY } from '../auth/constants/api-key-scopes';
 import { PERMISSION_GROUPS } from '../auth/constants/api-key-groups';
 import { ALL_TOOLS } from '../mcp/tools/tool-registry';
+import { collectRoutes, literal, RouteRecord } from './testing/route-census';
 
 /**
  * The sentinel over the two things nobody was checking (decisions 82 and 88.2).
@@ -28,128 +28,6 @@ import { ALL_TOOLS } from '../mcp/tools/tool-registry';
  * It reads the source rather than booting Nest on purpose — the whole point is
  * to see what is written on 609 route handlers without running any of them.
  */
-const SRC = join(__dirname, '..', '..');
-
-const HTTP = [
-  'Get',
-  'Post',
-  'Put',
-  'Patch',
-  'Delete',
-  'Head',
-  'Options',
-  'All',
-  'Sse',
-];
-
-interface RouteRecord {
-  file: string;
-  controller: string;
-  method: string;
-  path: string;
-  handler: string;
-  /** The literal decorator argument, e.g. `IAM_PERMISSION.APP_READ`. */
-  permission?: string;
-  appAction?: string;
-  section?: string;
-  guards: string[];
-  isPublic: boolean;
-}
-
-function controllerFiles(dir: string): string[] {
-  const out: string[] = [];
-  for (const entry of readdirSync(dir)) {
-    const full = join(dir, entry);
-    if (statSync(full).isDirectory()) out.push(...controllerFiles(full));
-    else if (entry.endsWith('.controller.ts') && !entry.endsWith('.spec.ts')) {
-      out.push(full);
-    }
-  }
-  return out;
-}
-
-function nameOf(d: ts.Decorator): string {
-  const e = d.expression;
-  if (ts.isCallExpression(e)) {
-    const x = e.expression;
-    return ts.isIdentifier(x) ? x.text : x.getText();
-  }
-  return ts.isIdentifier(e) ? e.text : e.getText();
-}
-
-function argsOf(d: ts.Decorator): string[] {
-  const e = d.expression;
-  return ts.isCallExpression(e) ? e.arguments.map((a) => a.getText()) : [];
-}
-
-function literal(text: string | undefined): string {
-  return (text ?? '').replace(/^['"`]|['"`]$/g, '');
-}
-
-function collectRoutes(): RouteRecord[] {
-  const routes: RouteRecord[] = [];
-  for (const file of controllerFiles(join(SRC, 'modules'))) {
-    const source = ts.createSourceFile(
-      file,
-      readFileSync(file, 'utf8'),
-      ts.ScriptTarget.Latest,
-      true,
-    );
-    source.forEachChild((node) => {
-      if (!ts.isClassDeclaration(node)) return;
-      const classDecorators = ts.getDecorators(node) ?? [];
-      const controller = classDecorators.find(
-        (d) => nameOf(d) === 'Controller',
-      );
-      if (!controller) return;
-      const base = literal(argsOf(controller)[0]);
-      const pick = (decorators: readonly ts.Decorator[], want: string) =>
-        decorators.find((d) => nameOf(d) === want);
-      const classGuards = classDecorators
-        .filter((d) => nameOf(d) === 'UseGuards')
-        .flatMap((d) => argsOf(d));
-      const classPermission = pick(classDecorators, 'RequirePermission');
-      const classAction = pick(classDecorators, 'AppAction');
-      const classSection = pick(classDecorators, 'RequireSection');
-      const classPublic = classDecorators.some((d) => nameOf(d) === 'Public');
-
-      for (const member of node.members) {
-        if (!ts.isMethodDeclaration(member)) continue;
-        const decorators = ts.getDecorators(member) ?? [];
-        const verb = decorators.find((d) => HTTP.includes(nameOf(d)));
-        if (!verb) continue;
-        const permission =
-          pick(decorators, 'RequirePermission') ?? classPermission;
-        const action = pick(decorators, 'AppAction') ?? classAction;
-        const section = pick(decorators, 'RequireSection') ?? classSection;
-        const path =
-          ('/' + [base, literal(argsOf(verb)[0])].filter(Boolean).join('/'))
-            .replace(/\/+/g, '/')
-            .replace(/(.)\/$/, '$1') || '/';
-        routes.push({
-          file: file.slice(SRC.length + 1).replace(/\\/g, '/'),
-          controller: node.name?.text ?? '?',
-          method: nameOf(verb) === 'Sse' ? 'GET' : nameOf(verb).toUpperCase(),
-          path,
-          handler: ts.isIdentifier(member.name) ? member.name.text : '?',
-          permission: permission ? argsOf(permission)[0] : undefined,
-          appAction: action ? argsOf(action)[0] : undefined,
-          section: section ? literal(argsOf(section)[0]) : undefined,
-          guards: [
-            ...classGuards,
-            ...decorators
-              .filter((d) => nameOf(d) === 'UseGuards')
-              .flatMap((d) => argsOf(d)),
-          ],
-          isPublic:
-            classPublic || decorators.some((d) => nameOf(d) === 'Public'),
-        });
-      }
-    });
-  }
-  return routes;
-}
-
 /** `IAM_PERMISSION.APP_READ` (as written on the decorator) → `app:read`. */
 function permissionValue(expression: string | undefined): string | undefined {
   if (!expression) return undefined;
@@ -249,6 +127,8 @@ describe('the ceiling and the routes say the same thing', () => {
    */
   const NO_SCOPE_CARRIES: string[] = [
     IAM_PERMISSION.CLUSTER_DESTROY,
+    // What people wrote in an application leaves it: a person asks for that.
+    IAM_PERMISSION.DATA_COPY,
     IAM_PERMISSION.EGRESS_MANAGE,
     IAM_PERMISSION.IAM_MANAGE_USERS,
     IAM_PERMISSION.INTEGRATION_MANAGE,
@@ -267,7 +147,7 @@ describe('the ceiling and the routes say the same thing', () => {
     expect(carriers).toEqual(['mcp:platform:update']);
   });
 
-  it('asks for no permission outside the declaration except the seven named here', () => {
+  it('asks for no permission outside the declaration except the eight named here', () => {
     const outside = [
       ...new Set(
         ROUTES.map(ceilingPermission)
@@ -322,6 +202,18 @@ describe('every tool goes to a route that exists, under a scope that carries it'
     // Where a rebuild of the installation stands names the lost control
     // cluster and the last error of each step: the same operator question.
     'backup_platform_rebuild → GET /backups/platform/rebuild',
+    // Copying real data is asked by a person, from the assistant or a key
+    // without a ceiling. No scope carries `data:copy`.
+    'stack_clone_plan_with_data → POST /projects/:projectId/stacks/:stackId/clone/from-production/plan',
+    'stack_clone_plan_real_data → POST /projects/:projectId/stacks/:stackId/cloning/retry-from-production/plan',
+    'stack_clone_retry_with_data → POST /projects/:projectId/stacks/:stackId/cloning/retry-from-production',
+    'stack_clone_with_data → POST /projects/:projectId/stacks/:stackId/clone/from-production',
+    'stack_instance_create_with_data → POST /projects/:projectId/stacks/:stackId/instances/from-production',
+    'stack_instance_plan_real_data → POST /projects/:projectId/stack-instances/:instanceId/recreate-from-production/plan',
+    'stack_instance_plan_with_data → POST /projects/:projectId/stacks/:stackId/instances/from-production/plan',
+    'stack_instance_recreate_with_data → POST /projects/:projectId/stack-instances/:instanceId/recreate-from-production',
+    // Who opens a server, and from which address: for who runs the installation.
+    'server_sign_ins → GET /logs/sign-ins',
   ];
 
   /**
@@ -476,6 +368,7 @@ describe('destructive routes the ceiling cannot see', () => {
     // agent credential is refused.
     'DELETE /account/notifications',
     'DELETE /account/notifications/:sessionId',
+    'DELETE /account/notifications/choices/:about/:id',
     // One's own chats with the assistant, matched on the caller's own userId;
     // an agent credential is refused.
     'DELETE /assistant/v1/conversations',
@@ -489,6 +382,7 @@ describe('destructive routes the ceiling cannot see', () => {
     // One's own Workspace, its scheduled jobs and its backups, matched on the
     // caller's own userId; an agent, a key and a guest are refused.
     'DELETE /workspaces/:id',
+    'DELETE /workspaces/:id/chats/:chatId',
     'DELETE /workspaces/:id/jobs/:jobId',
     'DELETE /workspaces/backups/:backupId',
   ];
@@ -738,5 +632,70 @@ describe('server-sent event routes', () => {
     expect(unguarded.map((r) => [r.path, r.isPublic])).toEqual([
       ['/demo/events', true],
     ]);
+  });
+});
+
+/**
+ * A route that writes says which permission it asks for and whether an agent
+ * waits for a person. The routes that said neither when this was written are
+ * listed in the fixture, which only gets shorter. One added since that must
+ * stay silent goes in `ON_PURPOSE`, with the reason.
+ */
+describe('a route that writes', () => {
+  /** About the caller's own things: `personal-routes.spec.ts` sees each refuse an agent and a limited key. */
+  const personal: string[] = JSON.parse(
+    readFileSync(
+      join(__dirname, '__fixtures__', 'personal-writes.json'),
+      'utf8',
+    ),
+  );
+  const ON_PURPOSE: Record<'withoutPermission' | 'withoutAsking', string[]> = {
+    // The caller's own key, as the other limits of a key: the service looks it
+    // up by owner, and a limited caller cannot widen it.
+    // The check of a request reads what became of it, and sends nothing again.
+    withoutPermission: [
+      'PATCH /auth/api-keys/:id/temporary-instances',
+      'POST /agent/proposals/:id/check',
+      // These two name one: a person who runs the installation turns them.
+      ...personal.filter(
+        (r) => !/^POST \/workspaces\/:id\/(un)?block$/.test(r),
+      ),
+    ],
+    // The last changes nothing: it gives what opens addresses the caller can
+    // already open, bound to the credential it is asked with.
+    // The installation's own keys: `installation:keys` on top of the permission,
+    // and no agent tool calls them.
+    withoutAsking: [
+      ...personal,
+      'POST /agent/proposals/:id/check',
+      'POST /management/providers/hetzner/object-storage/update-destinations',
+      'POST /management/providers/scaleway/object-storage/connect',
+      'POST /management/providers/scaleway/object-storage/update-destinations',
+      'POST /management/providers/:provider/dns-key',
+      'DELETE /management/providers/:provider/dns-key',
+      'POST /projects/:projectId/stack-instances/:instanceId/address-keys',
+    ],
+  };
+  const known: typeof ON_PURPOSE = JSON.parse(
+    readFileSync(join(__dirname, '__fixtures__', 'write-routes.json'), 'utf8'),
+  );
+  const writes = ROUTES.filter((r) => r.method !== 'GET' && !r.isPublic);
+
+  it.each([
+    [
+      'names its permission',
+      'withoutPermission' as const,
+      (r: RouteRecord) => !ceilingPermission(r),
+    ],
+    [
+      'says whether an agent has to ask',
+      'withoutAsking' as const,
+      (r: RouteRecord) => !r.asks,
+    ],
+  ])('%s, or is on the list', (_what, list, silent) => {
+    const found = writes.filter(silent).map((r) => `${r.method} ${r.path}`);
+    expect([...new Set(found)].sort()).toEqual(
+      [...known[list], ...ON_PURPOSE[list]].sort(),
+    );
   });
 });

@@ -34,6 +34,7 @@ describe('TopologyEventsService boot', () => {
     r.topologyService = { isMockMode: () => false, buildTopology };
     r.apps = new Map();
     r.servers = new Map();
+    r.savedStacks = new Map();
     r.sentCapacity = new Map();
     r.capacitySentAt = 0;
     r.debouncedStatus = new Map();
@@ -191,6 +192,7 @@ describe('TopologyEventsService changes', () => {
     r.topologyService = { buildTopology: jest.fn(async () => queue.shift()) };
     r.apps = new Map();
     r.servers = new Map();
+    r.savedStacks = new Map();
     r.sentCapacity = new Map();
     r.sentLinks = '';
     r.capacitySentAt = 0;

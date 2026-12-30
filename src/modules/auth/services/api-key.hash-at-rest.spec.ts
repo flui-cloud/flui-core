@@ -21,9 +21,11 @@ const repo = () => {
     findOne: jest.fn(
       async ({ where }: { where: Partial<ApiKeyEntity> }) =>
         rows.find((r) =>
-          Object.entries(where).every(
-            ([k, v]) => (r as unknown as Record<string, unknown>)[k] === v,
-          ),
+          Object.entries(where).every(([k, v]) => {
+            const held = (r as unknown as Record<string, unknown>)[k];
+            const among = (v as { value?: unknown })?.value;
+            return Array.isArray(among) ? among.includes(held) : held === v;
+          }),
         ) ?? null,
     ),
   };

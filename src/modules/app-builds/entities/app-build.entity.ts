@@ -60,6 +60,20 @@ export class AppBuildEntity {
   @Column({ length: 1000, nullable: true })
   externalUrl?: string;
 
+  /** Position of the run within its own workflow file; `externalRunId` is what orders builds. */
+  @Column({ type: 'int', nullable: true })
+  runNumber?: number | null;
+
+  /** What started the run on GitHub (push, workflow_dispatch, …). Null until GitHub confirmed it. */
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  event?: string | null;
+
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  refType?: 'branch' | 'tag' | null;
+
+  @Column({ type: 'varchar', length: 80, nullable: true })
+  imageDigest?: string | null;
+
   @Column({ length: 1000, nullable: true })
   logsUrl?: string;
 

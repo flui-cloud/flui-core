@@ -11,6 +11,10 @@ interface RestoreJob {
   targetKind: string;
 }
 
+const isFromTemporaryInstance = (error: unknown): boolean =>
+  (error as { details?: { code?: string } })?.details?.code ===
+  'BACKUP_FROM_TEMPORARY_INSTANCE';
+
 export default class DbPitrRestore extends Command {
   static readonly description =
     'Restore a Flui Postgres database as-of a point in time into a NEW install.\n' +
@@ -51,11 +55,32 @@ export default class DbPitrRestore extends Command {
       description:
         'Restore from this backup (see `flui backup list`) — works when the database no longer exists',
     }),
+    'from-temporary-instance': Flags.boolean({
+      description:
+        'With --yes, for the last backup of a temporary instance: that you trust the code that ran there, since restoring runs what it wrote in the new database',
+      default: false,
+    }),
     yes: Flags.boolean({
       description: 'Skip the confirmation prompt',
       default: false,
     }),
   };
+
+  /** Before asking: "latest" is the last change that was saved, which can be the copy itself. */
+  private async sayWhatLatestIs(api: ApiClient, app: string): Promise<void> {
+    const status = await api
+      .get<{
+        latestRestoresTo?: string | null;
+        warning?: string | null;
+      }>(`/applications/${app}/db-pitr/status`)
+      .catch(() => null);
+    if (status?.latestRestoresTo) {
+      this.log(
+        `The latest state that can be restored is the one of ${chalk.cyan(status.latestRestoresTo)}. Anything written later is not in it.`,
+      );
+    }
+    if (status?.warning) this.log(chalk.yellow(status.warning));
+  }
 
   async run(): Promise<void> {
     const { args, flags } = await this.parse(DbPitrRestore);
@@ -76,6 +101,7 @@ export default class DbPitrRestore extends Command {
     const asOf = flags.at
       ? `as of ${chalk.cyan(flags.at)}`
       : chalk.cyan('latest');
+    if (args.app && !flags.at) await this.sayWhatLatestIs(api, args.app);
     if (!flags.yes) {
       const ok = await confirmPrompt(
         `Restore database ${source} (${asOf}) into a new install "${flags.name}"?`,
@@ -88,16 +114,35 @@ export default class DbPitrRestore extends Command {
     }
 
     const spinner = ora('Creating restore job…').start();
-    let job: RestoreJob;
-    try {
-      job = await api.post<RestoreJob>(path, {
+    const start = (trusted: boolean) =>
+      api.post<RestoreJob>(path, {
         name: flags.name,
         ...(flags.at ? { recoveryTargetTime: flags.at } : {}),
         ...(flags.cluster ? { clusterId: flags.cluster } : {}),
+        ...(trusted ? { fromTemporaryInstance: true } : {}),
+      });
+    let job: RestoreJob;
+    try {
+      job = await start(flags['from-temporary-instance']).catch(async (e) => {
+        if (!isFromTemporaryInstance(e) || flags.yes) throw e;
+        spinner.stop();
+        this.log(chalk.yellow(`\n${e.message}\n`));
+        if (!(await confirmPrompt('Restore it all the same?', false))) {
+          return null;
+        }
+        spinner.start();
+        return start(true);
       });
     } catch (e) {
       spinner.fail('Could not start the restore.');
-      this.error(e instanceof Error ? e.message : String(e));
+      const how = isFromTemporaryInstance(e)
+        ? '\nTo restore it all the same, add --from-temporary-instance.'
+        : '';
+      this.error(`${e instanceof Error ? e.message : String(e)}${how}`);
+    }
+    if (!job) {
+      this.log('Aborted.');
+      return;
     }
     spinner.succeed(
       `Restore job ${chalk.cyan(job.id)} started (${job.status}). ` +

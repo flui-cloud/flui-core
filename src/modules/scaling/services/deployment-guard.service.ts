@@ -6,12 +6,12 @@ import { ApplicationEntity } from '../../applications/entities/application.entit
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
+import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { ApplicationEventsGateway } from '../../applications/gateway/application-events.gateway';
 import {
   DiagnosticEngineService,
   Diagnosis,
 } from './diagnostic-engine.service';
-import { CrashRecoveryService } from './crash-recovery.service';
 import { CrashDiagnosesRepository } from '../repositories/crash-diagnoses.repository';
 import { CrashDiagnosisEntity } from '../entities/crash-diagnosis.entity';
 import { DiagnosisSeverity } from '../enums/diagnosis-severity.enum';
@@ -42,7 +42,7 @@ export class DeploymentGuardService {
     private readonly diagnosticEngine: DiagnosticEngineService,
     private readonly crashDiagnosesRepository: CrashDiagnosesRepository,
     private readonly eventsGateway: ApplicationEventsGateway,
-    private readonly crashRecoveryService: CrashRecoveryService,
+    private readonly access: ApplicationAccessService,
   ) {}
 
   async open(
@@ -130,22 +130,16 @@ export class DeploymentGuardService {
         app,
         kubeconfig,
         pod,
+        linesFrom: await this.access.linesFrom(app.id),
       });
       if (!diagnosis) return;
 
       handle.diagnosedPods.add(podName);
       const entity = await this.persistDiagnosis(app.id, diagnosis);
-      this.eventsGateway.emitCrashDiagnosis(
+      await this.eventsGateway.emitCrashDiagnosis(
         app.id,
         toCrashDiagnosisDto(entity),
       );
-      void this.crashRecoveryService
-        .ensureWatching(app)
-        .catch((err) =>
-          this.logger.warn(
-            `Crash recovery watch failed for ${app.slug}: ${(err as Error).message}`,
-          ),
-        );
 
       if (diagnosis.severity === DiagnosisSeverity.CRITICAL) {
         this.close(app.id);

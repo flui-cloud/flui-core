@@ -11,7 +11,13 @@
  */
 
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsArray, IsOptional, IsString, IsUUID } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsOptional,
+  IsString,
+  IsUUID,
+} from 'class-validator';
 import { SkippedUnitDto } from './repository-map.dto';
 import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
@@ -49,6 +55,17 @@ export class RepositoryApplyDto {
   @IsArray()
   @IsString({ each: true })
   unitIds?: string[];
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    description:
+      'Let the services these applications declare run on the server that runs Flui when they keep their data on one server. Needed when the cluster has no other server. ' +
+      'Remembered on each application. Without it such an apply is refused with NO_WORKER_FOR_DEDICATED_APP.',
+    default: false,
+  })
+  @IsOptional()
+  @IsBoolean()
+  allowMasterPlacement?: boolean;
 }
 
 export class AppliedUnitDto {
@@ -201,6 +218,13 @@ export class RepositoryApplyResponseDto {
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({ type: [AppliedUnitDto] })
   units: AppliedUnitDto[];
+
+  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @ApiPropertyOptional({
+    description:
+      'The stack these applications were grouped into, with the services they asked for. Absent when there is only one component, or when they could not be grouped.',
+  })
+  stackId?: string;
 
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({

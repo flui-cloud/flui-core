@@ -1,3 +1,5 @@
+/* eslint-disable sonarjs/publicly-writable-directories --
+   The paths are inside a container, or of the test alone. */
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
 
@@ -52,7 +54,10 @@ describe('ByosNodeJoinService', () => {
     }));
     const service = new ByosNodeJoinService(
       clusters as never,
-      { decrypt: () => 'k3s-token' } as never,
+      {
+        decrypt: (sealed: string) =>
+          sealed === 'enc-agent' ? 'agent-token' : 'k3s-token',
+      } as never,
       { nodeTrustKeys: async () => 'ca-pub' } as never,
       { registerByosNode } as never,
       {
@@ -115,6 +120,25 @@ describe('ByosNodeJoinService', () => {
     expect(script.indexOf('flui-trusted.local')).toBeGreaterThan(-1);
     expect(script.indexOf('flui-trusted.local')).toBeLessThan(
       script.indexOf('Downloading k3s-worker-init.sh'),
+    );
+  });
+
+  it('hands that machine the token workers join with, when the cluster has one', async () => {
+    const { service, cluster } = setup({ clusterType: ClusterType.CONTROL });
+    const scriptNow = async () => {
+      const issued = await service.issueToken('c1', {});
+      return service.buildJoinScript('c1', tokenOf(issued.command));
+    };
+    expect(await scriptNow()).toContain("export K3S_TOKEN='k3s-token'");
+    cluster.k3sAgentTokenEncrypted = 'enc-agent';
+    const script = await scriptNow();
+    expect(script).toContain("export K3S_TOKEN='agent-token'");
+    expect(script).not.toContain('k3s-token');
+    const leftBehind =
+      'rm -f /etc/rancher/k3s/config.yaml.d/20-flui-agent-token.yaml';
+    expect(script.indexOf(leftBehind)).toBeGreaterThan(-1);
+    expect(script.indexOf(leftBehind)).toBeLessThan(
+      script.indexOf('/tmp/k3s-worker-init.sh'),
     );
   });
 

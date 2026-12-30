@@ -390,6 +390,7 @@ export class AccessService {
     label: string;
     notes?: string;
     expiresAt?: Date;
+    purpose?: CredentialPurpose;
   }): Promise<ApiTokenDto> {
     const encryptedSecretKey = this.keyStorage.encryptKeyToString(
       dto.secretKey,
@@ -407,6 +408,7 @@ export class AccessService {
         credentialType: CredentialType.ACCESS_KEY_SECRET,
         encryptedAccessKey,
         expiresAt: dto.expiresAt,
+        purpose: dto.purpose,
       },
     );
 
@@ -463,6 +465,7 @@ export class AccessService {
     provider: CloudProvider,
     expiresAt: Date | null,
     purpose: CredentialPurpose = CredentialPurpose.COMPUTE,
+    exceptId?: string,
   ): Promise<void> {
     const meta = await this.getActiveCredentialMetadata(provider, purpose);
     if (!meta) {
@@ -476,12 +479,14 @@ export class AccessService {
   async deleteActiveProviderCredentials(
     provider: CloudProvider,
     purpose: CredentialPurpose = CredentialPurpose.COMPUTE,
+    exceptId?: string,
   ): Promise<void> {
     const tokens = await this.apiTokenRepository.findByProviderAndPurpose(
       provider,
       purpose,
     );
     for (const token of tokens ?? []) {
+      if (token.id === exceptId) continue;
       await this.apiTokenRepository.deleteToken(token.id);
     }
   }

@@ -13,6 +13,7 @@ import {
   AbortMultipartUploadCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import {
@@ -24,6 +25,7 @@ import {
   RcloneRemoteConfig,
 } from '../interfaces/backup-storage-backend.interface';
 import { StorageBackendProvider } from '../enums/storage-backend-provider.enum';
+import { errorText } from '../../shared/utils/error.util';
 
 @Injectable()
 export class GenericS3Backend implements IBackupStorageBackend {
@@ -53,6 +55,48 @@ export class GenericS3Backend implements IBackupStorageBackend {
       // needs write. Probe a real PUT+DELETE so read-only creds or a
       // deny-PutObject policy fail the test instead of the first backup.
       await this.writeAndDeleteProbe(creds);
+      return { healthy: true, latencyMs: Date.now() - start };
+    } catch (err: any) {
+      return {
+        healthy: false,
+        latencyMs: Date.now() - start,
+        error: err?.message ?? String(err),
+      };
+    }
+  }
+
+  /**
+   * What a key has to be able to do before Flui relies on it: open the bucket,
+   * write, read the same thing back, delete. {@link testConnection} never
+   * reads, and stays as it is for destinations that already pass it.
+   */
+  async testReadWrite(creds: StorageBackendCredentials): Promise<HealthResult> {
+    const start = Date.now();
+    const client = this.buildClient(creds);
+    const object = {
+      Bucket: creds.bucket,
+      Key: this.joinPrefix(creds.pathPrefix, `.flui-key-check-${randomUUID()}`),
+    };
+    const content = randomUUID();
+    try {
+      await client.send(new HeadBucketCommand({ Bucket: creds.bucket }));
+      await client.send(new PutObjectCommand({ ...object, Body: content }));
+      let read: string | undefined;
+      try {
+        const found = await client.send(new GetObjectCommand(object));
+        read = await found.Body?.transformToString();
+      } finally {
+        await client
+          .send(new DeleteObjectCommand(object))
+          .catch((err: unknown) => {
+            throw new Error(
+              `${errorText(err)} (the test file ${object.Key} was left)`,
+            );
+          });
+      }
+      if (read !== content) {
+        throw new Error('What was read back is not what was written');
+      }
       return { healthy: true, latencyMs: Date.now() - start };
     } catch (err: any) {
       return {
@@ -124,6 +168,9 @@ export class GenericS3Backend implements IBackupStorageBackend {
     );
     return {
       keys: (out.Contents ?? []).map((c) => c.Key!).filter(Boolean),
+      objects: (out.Contents ?? [])
+        .filter((c) => c.Key)
+        .map((c) => ({ key: c.Key!, at: c.LastModified ?? new Date() })),
       continuationToken: out.NextContinuationToken,
       hasMore: !!out.IsTruncated,
     };

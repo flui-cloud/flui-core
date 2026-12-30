@@ -6,6 +6,7 @@ import { EncryptionService } from '../../shared/encryption/services/encryption.s
 import { DbReplicationLinkEntity } from '../entities/db-replication-link.entity';
 import { DbReplicationStatus } from '../enums/db-replication-status.enum';
 import { ReplicationTransport } from '../dto/replicate.dto';
+import { assertNotInInstance } from '../../stacks/stack-errors';
 import { REPL_ROLE } from '../constants';
 import { DbPodExecService } from './db-pod-exec.service';
 import { DbReplicationTransportService } from './db-replication-transport.service';
@@ -64,6 +65,8 @@ export class DbReplicationService {
     }
     const src = await this.exec.resolve(srcAppId);
     const dst = await this.exec.resolve(dstAppId);
+    assertNotInInstance(src);
+    assertNotInInstance(dst);
     const external =
       transport === 'external' ||
       (transport !== 'internal' && src.clusterId !== dst.clusterId);

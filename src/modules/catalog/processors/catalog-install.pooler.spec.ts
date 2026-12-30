@@ -44,7 +44,8 @@ function run(options: Record<string, boolean>, existing: unknown[] = []) {
       findOne: jest.fn(async () => ({ status: OperationStatus.COMPLETED })),
     },
     installRepo: {
-      updateStatus: jest.fn(),
+      updateStatus: jest.fn(async () => true),
+      isWanted: jest.fn(async () => true),
       update: jest.fn(),
       findById: jest.fn(async () => ({
         id: 'install-1',

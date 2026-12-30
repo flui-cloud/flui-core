@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { StackMembershipModule } from '../stacks/stack-membership.module';
 import { ApplicationsModule } from '../applications/applications.module';
 import { DnsModule } from '../dns/dns.module';
 import { EncryptionModule } from '../shared/encryption/encryption.module';
@@ -14,6 +15,7 @@ import { AppIdentityController } from './controllers/app-identity.controller';
   imports: [
     TypeOrmModule.forFeature([AppIdentityLinkEntity, ApplicationEntity]),
     ApplicationsModule,
+    StackMembershipModule,
     DnsModule,
     EncryptionModule,
     IdentityPoolModule,

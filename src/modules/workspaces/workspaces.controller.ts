@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -27,9 +28,11 @@ import type { Request as HttpRequest } from 'express';
 import { ApplicationAccessService } from '../applications/services/application-access.service';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { actorFromRequest } from '../auth/utils/actor.util';
+import { hasApplicationLimits } from '../auth/utils/credential-ceiling.util';
 import { IAM_PERMISSION } from '../iam/constants/iam-permissions';
 import { RequirePermission } from '../iam/decorators/require-permission.decorator';
 import {
+  CloseTerminalDto,
   CreateWorkspaceDto,
   CreateWorkspaceJobDto,
   DeleteWorkspaceDto,
@@ -38,6 +41,7 @@ import {
   UpdateWorkspaceDto,
   UpdateWorkspaceJobDto,
   WorkspaceAgentDto,
+  WorkspaceChatDto,
   WorkspaceDto,
   WorkspaceFolderDto,
   WorkspaceJobDto,
@@ -49,10 +53,11 @@ import {
   WorkspaceCopyDto,
   WorkspaceDestinationDto,
 } from './dto/workspace-copy.dto';
+import { WorkspaceChatService } from './workspace-chat.service';
 import { WorkspaceCopiesService } from './workspace-copies.service';
 import { WorkspaceJobsService } from './workspace-jobs.service';
 import { WorkspacesService } from './workspaces.service';
-import { WORKSPACE_CODE } from './workspaces.core';
+import { TERMINAL_NAME, WORKSPACE_CODE } from './workspaces.core';
 
 type WorkspacesRequest = HttpRequest & { user: AuthenticatedUser };
 
@@ -69,6 +74,7 @@ export class WorkspacesController {
     private readonly workspaces: WorkspacesService,
     private readonly jobs: WorkspaceJobsService,
     private readonly copies: WorkspaceCopiesService,
+    private readonly chats: WorkspaceChatService,
     private readonly access: ApplicationAccessService,
   ) {}
 
@@ -76,14 +82,14 @@ export class WorkspacesController {
   @ApiOperation({ summary: 'Your Workspaces' })
   @ApiOkResponse({ type: [WorkspaceDto] })
   async list(@Request() req: WorkspacesRequest): Promise<WorkspaceDto[]> {
-    return keptToSome(req.user) ? [] : this.workspaces.list(req.user);
+    return hasApplicationLimits(req.user) ? [] : this.workspaces.list(req.user);
   }
 
   @Get('options')
   @ApiOperation({ summary: 'What a Workspace can be, and where it can run' })
   @ApiOkResponse({ type: WorkspaceOptionsDto })
   options(@Request() req: WorkspacesRequest): Promise<WorkspaceOptionsDto> {
-    return this.workspaces.options(req.user);
+    return this.workspaces.options(whole(req));
   }
 
   @Get('all')
@@ -93,7 +99,8 @@ export class WorkspacesController {
       'Every Workspace of the installation: whose it is and whether it is on, never what is in it',
   })
   @ApiOkResponse({ type: [InstallationWorkspaceDto] })
-  all(): Promise<InstallationWorkspaceDto[]> {
+  all(@Request() req: WorkspacesRequest): Promise<InstallationWorkspaceDto[]> {
+    whole(req);
     return this.workspaces.all();
   }
 
@@ -106,7 +113,7 @@ export class WorkspacesController {
   async listCopies(
     @Request() req: WorkspacesRequest,
   ): Promise<WorkspaceCopyDto[]> {
-    return keptToSome(req.user) ? [] : this.copies.list(req.user);
+    return hasApplicationLimits(req.user) ? [] : this.copies.list(req.user);
   }
 
   @Get('backups/destinations')
@@ -115,7 +122,7 @@ export class WorkspacesController {
   destinations(
     @Request() req: WorkspacesRequest,
   ): Promise<WorkspaceDestinationDto[]> {
-    return this.copies.destinationsFor(req.user);
+    return this.copies.destinationsFor(whole(req));
   }
 
   @Delete('backups/:backupId')
@@ -186,6 +193,26 @@ export class WorkspacesController {
     return this.workspaces.stop(await this.person(req), id, !!dto?.force);
   }
 
+  @Post(':id/terminals/:terminal/close')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Close one of its terminals; something running in it is said first',
+  })
+  @ApiOkResponse({ type: WorkspaceDto })
+  async closeTerminal(
+    @Request() req: WorkspacesRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('terminal') terminal: string,
+    @Body() dto: CloseTerminalDto,
+  ): Promise<WorkspaceDto> {
+    const owner = await this.person(req);
+    if (!TERMINAL_NAME.test(terminal)) {
+      throw new BadRequestException('Not the name of a terminal');
+    }
+    return this.workspaces.closeTerminal(owner, id, terminal, !!dto?.force);
+  }
+
   @Delete(':id')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({ summary: 'Delete it with its files. Its backups stay' })
@@ -206,6 +233,30 @@ export class WorkspacesController {
     @Param('id', ParseUUIDPipe) id: string,
   ): Promise<WorkspaceAgentDto[]> {
     return this.workspaces.agents(await this.person(req), id);
+  }
+
+  @Get(':id/chats')
+  @ApiOperation({ summary: 'The conversations with its agents, last first' })
+  @ApiOkResponse({ type: [WorkspaceChatDto] })
+  async listChats(
+    @Request() req: WorkspacesRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<WorkspaceChatDto[]> {
+    return this.chats.list(await this.person(req), id);
+  }
+
+  @Delete(':id/chats/:chatId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'End a conversation and delete it from the Workspace',
+  })
+  @ApiNoContentResponse()
+  async removeChat(
+    @Request() req: WorkspacesRequest,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('chatId', ParseUUIDPipe) chatId: string,
+  ): Promise<void> {
+    await this.chats.forget(await this.person(req), id, chatId);
   }
 
   @Get(':id/folders')
@@ -365,13 +416,8 @@ export class WorkspacesController {
   }
 
   private async person(req: WorkspacesRequest): Promise<AuthenticatedUser> {
-    if (isAgent(req) || keptToSome(req.user)) {
-      throw new ForbiddenException({
-        statusCode: 403,
-        code: WORKSPACE_CODE.FOR_PEOPLE,
-        message:
-          'A Workspace is set up, opened and given work by the person it belongs to. An agent can only see that it is there.',
-      });
+    if (isAgent(req) || hasApplicationLimits(req.user)) {
+      throw forPeople();
     }
     if (await this.access.isSandboxGuest(req.user)) {
       throw new ForbiddenException('Workspaces are not part of this space.');
@@ -380,16 +426,26 @@ export class WorkspacesController {
   }
 }
 
-/** A key made for some applications or projects says nothing about the rest of its owner's things. */
-function keptToSome({ applicationIds, projectIds }: AuthenticatedUser) {
-  return !!applicationIds?.length || !!projectIds?.length;
-}
-
 const isAgent = (req: WorkspacesRequest) =>
   actorFromRequest(req as unknown as Parameters<typeof actorFromRequest>[0])
     .kind === 'agent';
 
+function forPeople(): ForbiddenException {
+  return new ForbiddenException({
+    statusCode: 403,
+    code: WORKSPACE_CODE.FOR_PEOPLE,
+    message:
+      'A Workspace is set up, opened and given work by the person it belongs to. An agent can only see that it is there.',
+  });
+}
+
+/** A key made for part of the installation says nothing about the rest of its owner's things. */
+function whole(req: WorkspacesRequest): AuthenticatedUser {
+  if (hasApplicationLimits(req.user)) throw forPeople();
+  return req.user;
+}
+
 function reader(req: WorkspacesRequest): AuthenticatedUser {
-  if (!keptToSome(req.user)) return req.user;
+  if (!hasApplicationLimits(req.user)) return req.user;
   throw new NotFoundException('There is no such Workspace');
 }

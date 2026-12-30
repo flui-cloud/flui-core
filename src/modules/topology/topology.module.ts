@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ClusterFirewallEntity } from '../infrastructure/firewalls/entities/cluster-firewall.entity';
+import { StackEntity } from '../stacks/entities/stack.entity';
 import { ProjectEntity } from '../projects/entities/project.entity';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule } from '@nestjs/config';
@@ -36,6 +37,7 @@ import { TopologyLinksService } from './services/topology-links.service';
       AppEndpointEntity,
       ClusterFirewallEntity,
       ProjectEntity,
+      StackEntity,
     ]),
     ObservabilityModule,
     ApplicationsModule,

@@ -479,6 +479,83 @@ const MASK_EXEMPT: string[] = [
   'ApplicationGroupDto.type', // modules/applications/dto/application-group.dto.ts
   'ApplicationGroupDto.updatedAt', // modules/applications/dto/application-group.dto.ts
   'ApplicationGroupDto.url', // modules/applications/dto/application-group.dto.ts
+  'LogBucketDto.at', // modules/logs/log.dto.ts
+  'LogBucketDto.errors', // modules/logs/log.dto.ts
+  'LogBucketDto.others', // modules/logs/log.dto.ts
+  'LogBucketDto.warnings', // modules/logs/log.dto.ts
+  'LogEventDto.at', // modules/logs/log.dto.ts
+  'LogEventDto.cause', // modules/logs/log.dto.ts
+  'LogEventDto.detail', // modules/logs/log.dto.ts
+  'LogEventDto.id', // modules/logs/log.dto.ts
+  'LogEventDto.kind', // modules/logs/log.dto.ts
+  'LogEventDto.severity', // modules/logs/log.dto.ts
+  'LogEventDto.short', // modules/logs/log.dto.ts
+  'LogEventDto.source', // modules/logs/log.dto.ts
+  'LogEventDto.title', // modules/logs/log.dto.ts
+  'LogLineDto.level', // modules/logs/log.dto.ts
+  'LogSourceDto.kind', // modules/logs/log.dto.ts
+  'LogsQueryDto.level', // modules/logs/log.dto.ts
+  'LogEventsDto.events', // modules/logs/log.dto.ts
+  'LogLineDto.at', // modules/logs/log.dto.ts
+  'LogLineDto.fields', // modules/logs/log.dto.ts
+  'LogLineDto.firstAt', // modules/logs/log.dto.ts
+  'LogLineDto.ns', // modules/logs/log.dto.ts
+  'LogLineDto.part', // modules/logs/log.dto.ts
+  'LogLineDto.source', // modules/logs/log.dto.ts
+  'LogLineDto.text', // modules/logs/log.dto.ts
+  'LogLineDto.times', // modules/logs/log.dto.ts
+  'LogOverviewDto.buckets', // modules/logs/log.dto.ts
+  'LogOverviewDto.from', // modules/logs/log.dto.ts
+  'LogOverviewDto.infrastructure', // modules/logs/log.dto.ts
+  'LogOverviewDto.sources', // modules/logs/log.dto.ts
+  'LogOverviewDto.step', // modules/logs/log.dto.ts
+  'LogOverviewDto.to', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.applications', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.clusterId', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.flui', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.from', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.search', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.servers', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.to', // modules/logs/log.dto.ts
+  'LogSourceCountDto.errors', // modules/logs/log.dto.ts
+  'LogSourceCountDto.others', // modules/logs/log.dto.ts
+  'LogSourceCountDto.warnings', // modules/logs/log.dto.ts
+  'LogSourceDto.clusterId', // modules/logs/log.dto.ts
+  'LogSourceDto.id', // modules/logs/log.dto.ts
+  'LogSourceDto.name', // modules/logs/log.dto.ts
+  'LogsDto.before', // modules/logs/log.dto.ts
+  'LogsDto.from', // modules/logs/log.dto.ts
+  'LogsDto.lines', // modules/logs/log.dto.ts
+  'LogsDto.newest', // modules/logs/log.dto.ts
+  'LogsDto.to', // modules/logs/log.dto.ts
+  'LogsQueryDto.after', // modules/logs/log.dto.ts
+  'LogsQueryDto.before', // modules/logs/log.dto.ts
+  'LogsQueryDto.limit', // modules/logs/log.dto.ts
+  'LogsQueryDto.together', // modules/logs/log.dto.ts
+  'RefusedAddressDto.names', // modules/logs/log.dto.ts
+  'RefusedAddressDto.times', // modules/logs/log.dto.ts
+  'SignInCountDto.name', // modules/logs/log.dto.ts
+  'SignInCountDto.times', // modules/logs/log.dto.ts
+  'SignInDto.lastAt', // modules/logs/log.dto.ts
+  'SignInDto.times', // modules/logs/log.dto.ts
+  'SignInDto.user', // modules/logs/log.dto.ts
+  'SignInDto.withCertificate', // modules/logs/log.dto.ts
+  'SignInsDto.accepted', // modules/logs/log.dto.ts
+  'SignInsDto.addresses', // modules/logs/log.dto.ts
+  'SignInsDto.daysWithRefusals', // modules/logs/log.dto.ts
+  'SignInsDto.from', // modules/logs/log.dto.ts
+  'SignInsDto.names', // modules/logs/log.dto.ts
+  'SignInsDto.partial', // modules/logs/log.dto.ts
+  'SignInsDto.refused', // modules/logs/log.dto.ts
+  'SignInsDto.refusedThenIn', // modules/logs/log.dto.ts
+  'SignInsDto.server', // modules/logs/log.dto.ts
+  'SignInsDto.to', // modules/logs/log.dto.ts
+  'SignInsQueryDto.clusterId', // modules/logs/log.dto.ts
+  'SignInsQueryDto.from', // modules/logs/log.dto.ts
+  'SignInsQueryDto.server', // modules/logs/log.dto.ts
+  'SignInsQueryDto.to', // modules/logs/log.dto.ts
+  'ApplicationProblemsQueryDto.limit', // modules/problems/problem.dto.ts
+  'ApplicationProblemsQueryDto.status', // modules/problems/problem.dto.ts
   'ApplicationReleaseDto.applicationId', // modules/applications/dto/application-release.dto.ts
   'ApplicationReleaseDto.buildId', // modules/applications/dto/application-release.dto.ts
   'ApplicationReleaseDto.completedAt', // modules/applications/dto/application-release.dto.ts
@@ -1183,6 +1260,7 @@ const MASK_EXEMPT: string[] = [
   'CleanupBuildNamespaceDto.olderThanMinutes', // modules/app-builds/dto/build-namespace.dto.ts
   'ClearBuildCacheResponseDto.operationId', // modules/app-builds/dto/build-namespace.dto.ts
   'ClearBuildCacheResponseDto.status', // modules/app-builds/dto/build-namespace.dto.ts
+  'CloseTerminalDto.force', // modules/workspaces/dto/workspace.dto.ts
   'ClusterAppDistributionDto.clusters', // modules/visualizations/dto/cluster-app-distribution.dto.ts
   'ClusterAppDistributionDto.totals', // modules/visualizations/dto/cluster-app-distribution.dto.ts
   'ClusterAppsMetricsHistoryResponseDto.applications', // modules/observability/dto/application-metrics.dto.ts
@@ -1365,6 +1443,7 @@ const MASK_EXEMPT: string[] = [
   'ConfigureSystemIngressDto.apiDomain', // modules/dns/dto/configure-system-ingress.dto.ts
   'ConfigureSystemIngressDto.appDomain', // modules/dns/dto/configure-system-ingress.dto.ts
   'ConfigureSystemIngressDto.issuer', // modules/dns/dto/configure-system-ingress.dto.ts
+  'ConfirmedInstancesDto.removeInstances', // modules/stacks/dto/confirmed-instances.dto.ts
   'ConnectAppIdentityDto.envNames', // modules/app-identity/dto/app-identity.dto.ts
   'ConnectAppIdentityDto.identityInstallId', // modules/app-identity/dto/app-identity.dto.ts
   'ConnectAppIdentityDto.redirectPaths', // modules/app-identity/dto/app-identity.dto.ts
@@ -1442,6 +1521,7 @@ const MASK_EXEMPT: string[] = [
   'CreateApiKeyDto.name', // modules/auth/dto/create-api-key.dto.ts
   'CreateApiKeyDto.projectIds', // modules/auth/dto/create-api-key.dto.ts
   'CreateApiKeyDto.scopes', // modules/auth/dto/create-api-key.dto.ts
+  'CreateApiKeyDto.temporaryInstancesOnly', // modules/auth/dto/create-api-key.dto.ts
   'CreateApiKeyDto.unscoped', // modules/auth/dto/create-api-key.dto.ts
   'CreateApiTokenDto.expiresAt', // modules/access/dto/create-api-token.dto.ts
   'CreateApiTokenDto.label', // modules/access/dto/create-api-token.dto.ts
@@ -1739,6 +1819,7 @@ const MASK_EXEMPT: string[] = [
   'DeployDomainOverrideDto.fqdn', // modules/applications/dto/deploy-from-yaml.dto.ts
   'DeployDomainOverrideDto.hostnameMode', // modules/applications/dto/deploy-from-yaml.dto.ts
   'DeployDomainOverrideDto.tls', // modules/applications/dto/deploy-from-yaml.dto.ts
+  'DeployFromYamlDto.allowMasterPlacement', // modules/applications/dto/deploy-from-yaml.dto.ts
   'DeployFromYamlDto.branch', // modules/applications/dto/deploy-from-yaml.dto.ts
   'DeployFromYamlDto.clusterId', // modules/applications/dto/deploy-from-yaml.dto.ts
   'DeployFromYamlDto.envOverrides', // modules/applications/dto/deploy-from-yaml.dto.ts
@@ -2058,6 +2139,8 @@ const MASK_EXEMPT: string[] = [
   'AccessRequestScopeDto.kind', // modules/iam/dto/access-request.dto.ts
   'AccessRequestScopeDto.id', // modules/iam/dto/access-request.dto.ts
   'AccessRequestScopeDto.slug', // modules/iam/dto/access-request.dto.ts
+  'ChooseEmailDto.on', // modules/observability/emails/email-choices.dto.ts
+  'ChooseNotificationsDto.level', // modules/push/dto/push.dto.ts
   'CreateAccessRequestDto.scope', // modules/iam/dto/access-request.dto.ts
   'CreateAccessRequestDto.reason', // modules/iam/dto/access-request.dto.ts
   'CreateAccessRequestDto.durationMinutes', // modules/iam/dto/access-request.dto.ts
@@ -2090,6 +2173,7 @@ const MASK_EXEMPT: string[] = [
   'InboxItemDto.openUntil', // modules/inbox/dto/inbox.dto.ts
   'InboxItemDto.projectId', // modules/inbox/dto/inbox.dto.ts
   'InboxItemDto.read', // modules/inbox/dto/inbox.dto.ts
+  'InboxItemDto.sentence', // modules/inbox/dto/inbox.dto.ts
   'InboxItemDto.state', // modules/inbox/dto/inbox.dto.ts
   'InboxItemDto.title', // modules/inbox/dto/inbox.dto.ts
   'InboxItemDto.tone', // modules/inbox/dto/inbox.dto.ts
@@ -2158,6 +2242,7 @@ const MASK_EXEMPT: string[] = [
   'PushStateDto.available', // modules/push/dto/push.dto.ts
   'PushStateDto.browser', // modules/push/dto/push.dto.ts
   'PushStateDto.everything', // modules/push/dto/push.dto.ts
+  'PushStateDto.names', // modules/push/dto/push.dto.ts
   'PushStateDto.on', // modules/push/dto/push.dto.ts
   'PushStateDto.publicKey', // modules/push/dto/push.dto.ts
   'PushTestDto.sent', // modules/push/dto/push.dto.ts
@@ -2214,6 +2299,39 @@ const MASK_EXEMPT: string[] = [
   'UpdateSandboxSettingsDto.maxSlots', // modules/sandbox/dto/sandbox-settings.dto.ts
   'UpdateSandboxSettingsDto.trialRequestToken', // modules/sandbox/dto/sandbox-settings.dto.ts
   'UpdateSandboxSettingsDto.trialRequestUrl', // modules/sandbox/dto/sandbox-settings.dto.ts
+  'PreviewBuildReportDto.appId', // modules/preview-builds/dto/preview-build-report.dto.ts
+  'PreviewBuildReportDto.commitSha', // modules/preview-builds/dto/preview-build-report.dto.ts
+  'PreviewBuildReportDto.status', // modules/preview-builds/dto/preview-build-report.dto.ts
+  'ProjectInstanceLimitsDto.cpuMillicores', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.diskMustHold', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.maxHours', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.memoryMi', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.perProject', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.perStack', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.sleepAfterHours', // modules/stacks/dto/instance-limits.dto.ts
+  'ProjectInstanceLimitsDto.storageMi', // modules/stacks/dto/instance-limits.dto.ts
+  'ProblemDto.cause', // modules/problems/problem.dto.ts
+  'ProblemDto.clusterId', // modules/problems/problem.dto.ts
+  'ProblemDto.detail', // modules/problems/problem.dto.ts
+  'ProblemDto.diagnosisId', // modules/problems/problem.dto.ts
+  'ProblemDto.endIsRough', // modules/problems/problem.dto.ts
+  'ProblemDto.endedAt', // modules/problems/problem.dto.ts
+  'ProblemDto.id', // modules/problems/problem.dto.ts
+  'ProblemDto.means', // modules/problems/problem.dto.ts
+  'ProblemDto.place', // modules/problems/problem.dto.ts
+  'ProblemDto.severity', // modules/problems/problem.dto.ts
+  'ProblemDto.short', // modules/problems/problem.dto.ts
+  'ProblemDto.since', // modules/problems/problem.dto.ts
+  'ProblemDto.subjectId', // modules/problems/problem.dto.ts
+  'ProblemDto.subjectKind', // modules/problems/problem.dto.ts
+  'ProblemDto.subjectName', // modules/problems/problem.dto.ts
+  'ProblemDto.times', // modules/problems/problem.dto.ts
+  'ProblemDto.title', // modules/problems/problem.dto.ts
+  'ProblemsDto.infrastructure', // modules/problems/problem.dto.ts
+  'ProblemsDto.open', // modules/problems/problem.dto.ts
+  'ProblemsDto.problems', // modules/problems/problem.dto.ts
+  'ProblemsQueryDto.clusterId', // modules/problems/problem.dto.ts
+  'ProblemsQueryDto.server', // modules/problems/problem.dto.ts
   'PromoteCaRotationDto.privateKey', // modules/access/ca-rotation/ca-rotation.dto.ts
   'InviteSandboxTrialDto.email', // modules/sandbox/dto/sandbox-trial.dto.ts
   'InviteSandboxTrialDto.early', // modules/sandbox/dto/sandbox-trial.dto.ts
@@ -3457,6 +3575,35 @@ const MASK_EXEMPT: string[] = [
   'NextPurchaseDto.reason', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'NextPurchaseDto.region', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'NextPurchaseDto.server', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
+  'EmailChoicesDto.available', // modules/observability/emails/email-choices.dto.ts
+  'EmailChoicesDto.topics', // modules/observability/emails/email-choices.dto.ts
+  'EmailChoicesDto.warnings', // modules/observability/emails/email-choices.dto.ts
+  'EmailTopicDto.how', // modules/observability/emails/email-choices.dto.ts
+  'EmailTopicDto.label', // modules/observability/emails/email-choices.dto.ts
+  'EmailTopicDto.on', // modules/observability/emails/email-choices.dto.ts
+  'EmailTopicDto.onlyWarnings', // modules/observability/emails/email-choices.dto.ts
+  'EmailTopicDto.topic', // modules/observability/emails/email-choices.dto.ts
+  'ChooseEmailDto.how', // modules/observability/emails/email-choices.dto.ts
+  'ChooseNotificationTopicDto.on', // modules/push/dto/notification-topics.dto.ts
+  'ChooseSolvedNewsDto.solved', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.byEmail', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.devices', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.hint', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.label', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.onlyWarnings', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.topic', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicsDto.emailAvailable', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicsDto.emailWarnings', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicsDto.solved', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicsDto.topics', // modules/push/dto/notification-topics.dto.ts
+  'NotificationAboutDto.about', // modules/push/dto/push.dto.ts
+  'NotificationAboutDto.id', // modules/push/dto/push.dto.ts
+  'NotificationAboutDto.level', // modules/push/dto/push.dto.ts
+  'NotificationAboutDto.name', // modules/push/dto/push.dto.ts
+  'NotificationChoiceDto.about', // modules/push/dto/push.dto.ts
+  'NotificationChoiceDto.id', // modules/push/dto/push.dto.ts
+  'NotificationChoiceDto.level', // modules/push/dto/push.dto.ts
+  'NotificationChoiceDto.name', // modules/push/dto/push.dto.ts
   'SandboxSpaceAddressDto.host', // modules/sandbox/dto/sandbox-wake.dto.ts
   'SandboxSpaceStateDto.state', // modules/sandbox/dto/sandbox-wake.dto.ts
   'ScalingGroupResponseDto.settleSeconds', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
@@ -3571,6 +3718,7 @@ const MASK_EXEMPT: string[] = [
   'SetGatewayPolicyDto.auth', // modules/applications/dto/gateway-route.dto.ts
   'SetGatewayPolicyDto.path', // modules/applications/dto/gateway-route.dto.ts
   'SetGatewayPolicyDto.rateLimit', // modules/applications/dto/gateway-route.dto.ts
+  'SetInstanceLimitsDto.perInstallation', // modules/stacks/dto/instance-limits.dto.ts
   'SetManagementNetworkDto.enabled', // modules/infrastructure/networking/dto/management-network.dto.ts
   'SetPlatformConfigDto.clearHeartbeat', // modules/backups/dto/set-platform-config.dto.ts
   'SetPlatformConfigDto.heartbeatUrl', // modules/backups/dto/set-platform-config.dto.ts
@@ -3781,12 +3929,14 @@ const MASK_EXEMPT: string[] = [
   'TriggerStandaloneBuildDto.buildClusterId', // modules/app-builds/dto/trigger-standalone-build.dto.ts
   'TriggerStandaloneBuildDto.gitUrl', // modules/app-builds/dto/trigger-standalone-build.dto.ts
   'TriggerStandaloneBuildDto.targetClusterId', // modules/app-builds/dto/trigger-standalone-build.dto.ts
+  'TurnOnPushDto.names', // modules/push/dto/push.dto.ts
   'UnschedulablePodsDto.count', // modules/infrastructure/clusters/dto/autoscale-status.dto.ts
   'UnschedulablePodsDto.largestRequest', // modules/infrastructure/clusters/dto/autoscale-status.dto.ts
   'UnschedulablePodsDto.message', // modules/infrastructure/clusters/dto/autoscale-status.dto.ts
   'UnschedulablePodsDto.oldestWaitingSeconds', // modules/infrastructure/clusters/dto/autoscale-status.dto.ts
   'UpdateApiKeyApplicationsDto.applicationIds', // modules/auth/dto/update-api-key-applications.dto.ts
   'UpdateApiKeyProjectsDto.projectIds', // modules/auth/dto/update-api-key-projects.dto.ts
+  'UpdateApiKeyTemporaryInstancesDto.temporaryInstancesOnly', // modules/auth/dto/update-api-key-temporary-instances.dto.ts
   'UpdateAppEndpointDto.certChallenge', // modules/dns/dto/update-app-endpoint.dto.ts
   'UpdateAppEndpointDto.certificateProvider', // modules/dns/dto/update-app-endpoint.dto.ts
   'UpdateAppEndpointDto.certificateRequired', // modules/dns/dto/update-app-endpoint.dto.ts
@@ -3924,7 +4074,17 @@ const MASK_EXEMPT: string[] = [
   'WorkspaceAgentDto.label', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceAgentDto.maker', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceAgentDto.name', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceAgentDto.planInChat', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceAgentDto.version', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.agent', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.failed', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.folder', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.id', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.label', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.state', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.stopped', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.title', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceChatDto.updatedAt', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceClusterDto.ready', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceCopyDto.broughtBack', // modules/workspaces/dto/workspace-copy.dto.ts
   'WorkspaceCopyDto.broughtBackTo', // modules/workspaces/dto/workspace-copy.dto.ts
@@ -3941,6 +4101,7 @@ const MASK_EXEMPT: string[] = [
   'WorkspaceDestinationDto.name', // modules/workspaces/dto/workspace-copy.dto.ts
   'WorkspaceDto.backupDestinationId', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceDto.blocked', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceDto.chats', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceDto.cluster', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceDto.createdAt', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceDto.filesGb', // modules/workspaces/dto/workspace.dto.ts
@@ -3988,9 +4149,13 @@ const MASK_EXEMPT: string[] = [
   'WorkspaceNamedDto.id', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceNamedDto.name', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceOptionsDto.allowed', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceOptionsDto.claudePlanInChat', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceOptionsDto.clusters', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceOptionsDto.max', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceOptionsDto.sizes', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSeenChatDto.agent', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSeenChatDto.id', // modules/workspaces/dto/workspace.dto.ts
+  'WorkspaceSeenChatDto.state', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceSettingsDto.idleMinutes', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceSettingsDto.keepOn', // modules/workspaces/dto/workspace.dto.ts
   'WorkspaceSettingsDto.projectIds', // modules/workspaces/dto/workspace.dto.ts

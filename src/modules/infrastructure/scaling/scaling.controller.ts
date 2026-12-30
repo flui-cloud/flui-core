@@ -19,6 +19,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { OpenToLimitedKey } from '../../iam/decorators/open-to-limited-key.decorator';
 import { RequireSection } from '../../iam/decorators/require-section.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
@@ -54,7 +55,7 @@ import {
   ScalingCostDto,
   ScalingDecisionResponseDto,
   ScalingGroupResponseDto,
-  RemovalPreviewDto,
+  ScalingRemovalPreviewDto,
   NextPurchaseDto,
 } from './dto/scaling-response.dto';
 import { money } from './cost-scenarios.core';
@@ -517,6 +518,7 @@ export class ScalingController {
   }
 
   @Post('clusters/:clusterId/scaling/what-if')
+  @OpenToLimitedKey()
   @RequirePermission(IAM_PERMISSION.CLUSTER_READ)
   @HttpCode(200)
   @ApiOperation({
@@ -536,6 +538,7 @@ export class ScalingController {
   }
 
   @Post('scaling-groups/:id/removal-preview')
+  @OpenToLimitedKey()
   @RequirePermission(IAM_PERMISSION.CLUSTER_READ)
   @HttpCode(200)
   @ApiOperation({
@@ -544,12 +547,12 @@ export class ScalingController {
       'Asked before a lower target or floor is saved: whether the group would give a machine back, which one, what runs on it and where it would start again (Flui’s own parts first), whether the master of a control cluster is opened first, and, when the machine cannot go yet, why the removal would wait with nothing touched. The same checks the group makes before a removal; spends nothing and changes nothing.',
   })
   @ApiParam({ name: 'id', description: GROUP_ID })
-  @ApiResponse({ status: 200, type: RemovalPreviewDto })
+  @ApiResponse({ status: 200, type: ScalingRemovalPreviewDto })
   @ApiResponse(GROUP_MISSING)
   async removalPreview(
     @Param('id') id: string,
     @Body() body: RemovalPreviewRequestDto,
-  ): Promise<RemovalPreviewDto> {
+  ): Promise<ScalingRemovalPreviewDto> {
     const preview = await this.removals.preview(id, body);
     return {
       ...preview,
@@ -558,6 +561,7 @@ export class ScalingController {
   }
 
   @Post('clusters/:clusterId/scaling/cost')
+  @OpenToLimitedKey()
   @RequirePermission(IAM_PERMISSION.CLUSTER_READ)
   @HttpCode(200)
   @ApiOperation({

@@ -45,6 +45,8 @@ export interface CreateBackupForAppRequest {
   allowInconsistent?: boolean;
   /** Stop the writers, copy at rest, then start them again. */
   pause?: boolean;
+  /** Another volume of the application was just copied like that: wait for it to run again. */
+  afterPause?: boolean;
   /** The policy that scheduled this copy, when one did. */
   policyId?: string;
   /** When retention says this copy stops being kept. */

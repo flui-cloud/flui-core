@@ -25,6 +25,7 @@ describe('GatewayAuthzService.authorizeRoute', () => {
     const service = new GatewayAuthzService(
       { findOne } as never,
       { check: jest.fn().mockResolvedValue(true) } as never,
+      {} as never,
     );
     return { service, findOne };
   }
@@ -54,6 +55,129 @@ describe('GatewayAuthzService.authorizeRoute', () => {
     ).rejects.toBeInstanceOf(NotFoundException);
   });
 
+  describe('of a temporary instance', () => {
+    const preview = {
+      id: 'eeeeeeee-0000-4000-8000-000000000005',
+      fqdn: 'shop-1a2b3c4d.lab.example.com',
+      gatewayConfig: { auth: { sso: true } } as object,
+      application: { slug: 'shop-c0d3x1', stackInstanceId: 'i-1' },
+    };
+    const make = (may: string[], gatewayConfig = preview.gatewayConfig) => {
+      const can = jest.fn(async (_u: unknown, action: string) =>
+        may.includes(action),
+      );
+      const check = jest.fn().mockResolvedValue(true);
+      const service = new GatewayAuthzService(
+        {
+          findOne: jest.fn(async () => ({ ...preview, gatewayConfig })),
+        } as never,
+        { check } as never,
+        { can } as never,
+      );
+      return { service, can, check };
+    };
+    const person = { userId: 'u2', isAdmin: false, roles: {} } as never;
+
+    it('lets in whoever may read it in its project, and nobody who only signed in', async () => {
+      const allowed = make(['app:read']);
+      await expect(
+        allowed.service.authorizeRoute(person, preview.id),
+      ).resolves.toMatchObject({ appSlug: 'shop-c0d3x1' });
+      expect(allowed.can).toHaveBeenCalledWith(
+        person,
+        'app:read',
+        preview.application,
+      );
+      expect(allowed.check).not.toHaveBeenCalled();
+      await expect(
+        make([]).service.authorizeRoute(person, preview.id),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('keeps a stricter role of the original', async () => {
+      const operators = { auth: { sso: true, minRole: 'operator' } };
+      await expect(
+        make(['app:read'], operators).service.authorizeRoute(
+          person,
+          preview.id,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('a key an administrator made, with limits', () => {
+    const apps = {
+      permanent: { id: 'a1', projectId: 'p1', slug: 'shop' },
+      'temporary instance': {
+        id: 'a1',
+        projectId: 'p1',
+        slug: 'shop-c0d3x1',
+        stackInstanceId: 'i-1',
+      },
+      internal: { id: 'a1', projectId: 'p1', slug: 'db', exposure: 'internal' },
+    };
+    const open = (
+      which: keyof typeof apps,
+      key: object,
+      minRole = 'viewer',
+    ) => {
+      const service = new GatewayAuthzService(
+        {
+          findOne: async () => ({
+            id: route.id,
+            fqdn: 'shop.example.com',
+            endpointType: which === 'internal' ? 'internal' : 'public',
+            gatewayConfig: { auth: { sso: true, minRole } },
+            application: apps[which],
+          }),
+        } as never,
+        { check: async () => true } as never,
+        { can: async () => true } as never,
+      );
+      return service
+        .authorizeRoute(
+          { userId: 'u1', isAdmin: true, roles: {}, ...key } as never,
+          route.id,
+        )
+        .then(
+          () => 'in',
+          (e: ForbiddenException) => (e.getResponse() as { code: string }).code,
+        );
+    };
+
+    describe.each(Object.keys(apps) as Array<keyof typeof apps>)(
+      'on an application that is %s',
+      (which) => {
+        it('opens what its limits name, as the administrator does without any', async () => {
+          expect(await open(which, {})).toBe('in');
+          expect(await open(which, {}, 'maintainer')).toBe('in');
+          expect(await open(which, { projectIds: ['p1'] })).toBe('in');
+          expect(await open(which, { applicationIds: ['a1'] })).toBe('in');
+          expect(await open(which, { scopes: ['mcp:app:read'] })).toBe('in');
+        });
+
+        it('opens nothing else', async () => {
+          const outside = 'CREDENTIAL_APPLICATION_CEILING';
+          expect(await open(which, { projectIds: ['p2'] })).toBe(outside);
+          expect(await open(which, { applicationIds: ['a2'] })).toBe(outside);
+          expect(await open(which, { scopes: ['mcp:unknown'] })).toBe(
+            'CREDENTIAL_SCOPE_CEILING',
+          );
+        });
+      },
+    );
+
+    it('needs the permission of the role the route asks for', async () => {
+      const reads = { scopes: ['mcp:app:read'] };
+      expect(await open('permanent', reads, 'operator')).toBe(
+        'CREDENTIAL_SCOPE_CEILING',
+      );
+      expect(await open('temporary instance', reads, 'operator')).toBe(
+        'CREDENTIAL_SCOPE_CEILING',
+      );
+    });
+  });
+
   describe('internal app', () => {
     const internal = {
       id: 'dddddddd-0000-4000-8000-000000000004',
@@ -71,6 +195,7 @@ describe('GatewayAuthzService.authorizeRoute', () => {
           findOne: jest.fn(async () => ({ ...internal, application: app })),
         } as never,
         { check } as never,
+        {} as never,
       );
       return { service, check };
     };
@@ -101,5 +226,23 @@ describe('GatewayAuthzService.authorizeRoute', () => {
         service.authorizeRoute(person, internal.id),
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
+  });
+
+  it('lets an agent in only while no data of the original is there as it is', async () => {
+    const originalIn = jest.fn(async (_: string) => ({ keepsKeysAway: false }));
+    const findOne = jest.fn(
+      async (_: unknown): Promise<unknown> => ({ application: { id: 'a1' } }),
+    );
+    const service = new GatewayAuthzService(
+      { findOne } as never,
+      {} as never,
+      { originalIn } as never,
+    );
+    await service.refuseAgent('e1');
+    originalIn.mockResolvedValue({ keepsKeysAway: true });
+    await expect(service.refuseAgent('e1')).rejects.toThrow('A person can');
+    expect(originalIn).toHaveBeenLastCalledWith('a1');
+    findOne.mockResolvedValue(null);
+    await service.refuseAgent('gone');
   });
 });

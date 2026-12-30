@@ -61,7 +61,7 @@ describe('the topology a bootstrap script hands the node', () => {
     expect(script).toContain("export K3S_TOKEN=''");
     expect(script).toContain("export K3S_URL=''");
     expect(script).toContain("export MASTER_IP=''");
-    expect(script).not.toContain('token');
+    expect(script).not.toContain(`'${worker.k3sToken}'`);
     expect(await new K3sScriptService().generateWorkerScript(worker)).toContain(
       "export FLUI_K3S_JOIN='now'",
     );

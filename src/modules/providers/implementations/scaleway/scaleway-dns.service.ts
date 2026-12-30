@@ -18,6 +18,7 @@ import {
 } from '../../interfaces/dns-provider.interface';
 import { ICredentialProvider } from '../../interfaces/credential-provider.interface';
 import { CloudProvider } from '../../enums/cloud-provider.enum';
+import { dnsApiToken } from '../../utils/dns-key.util';
 
 const SCALEWAY_PAGE_SIZE = 100;
 
@@ -49,7 +50,8 @@ export class ScalewayDnsService implements IDnsProvider {
   // ─── API factory ────────────────────────────────────────────────────────────
 
   private async createZonesApi(): Promise<DNSZonesApi> {
-    const token = await this.credentialProvider.getActiveApiToken(
+    const { key: token } = await dnsApiToken(
+      this.credentialProvider,
       CloudProvider.SCALEWAY,
     );
     return new DNSZonesApi(
@@ -60,7 +62,8 @@ export class ScalewayDnsService implements IDnsProvider {
   }
 
   private async createRecordsApi(): Promise<RecordsApi> {
-    const token = await this.credentialProvider.getActiveApiToken(
+    const { key: token } = await dnsApiToken(
+      this.credentialProvider,
       CloudProvider.SCALEWAY,
     );
     return new RecordsApi(

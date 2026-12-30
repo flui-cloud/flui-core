@@ -21,6 +21,7 @@ function build(
 ) {
   const apiKeys = {
     findValid: jest.fn().mockResolvedValue(record),
+    findValidById: jest.fn().mockResolvedValue(record),
     findAny: jest.fn().mockResolvedValue(opts.anyRecord ?? record),
     touch: jest.fn(),
   } as unknown as ApiKeyService;
@@ -173,5 +174,24 @@ describe('ApiKeyStrategy', () => {
     await expect(strategy.validate('flui_x')).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+
+  it('gives the same principal to what only names the key, and nothing once it stopped', async () => {
+    const row = {
+      id: 'k1',
+      name: 'agent',
+      userId: USER_ID,
+      temporaryInstancesOnly: true,
+      projectIds: ['p1'],
+    } as KeyRow;
+    const users = [{ id: USER_ID, email: 'a@b.c', isAdmin: true }];
+    const strategy = build(row, users);
+    const named = await strategy.principalOfKey('k1');
+    expect(named).toEqual(await strategy.validate('flui_x'));
+    expect(named).toMatchObject({
+      temporaryInstancesOnly: true,
+      projectIds: ['p1'],
+    });
+    expect(await build(null).principalOfKey('k1')).toBeNull();
   });
 });

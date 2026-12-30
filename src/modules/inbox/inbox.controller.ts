@@ -22,6 +22,7 @@ import {
 import type { Request as HttpRequest } from 'express';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface';
 import { actorFromRequest } from '../auth/utils/actor.util';
+import { hasApplicationLimits } from '../auth/utils/credential-ceiling.util';
 import {
   InboxCountsDto,
   InboxDto,
@@ -147,13 +148,14 @@ function isAgent(req: InboxRequest): boolean {
   );
 }
 
-/** An agent that could mark things as read could hide from its person what it did. */
+/** An agent that could mark things as read could hide from its person what it did; a limited key, what is not its own. */
 function personIn(req: InboxRequest): AuthenticatedUser {
-  if (isAgent(req)) {
+  if (isAgent(req) || hasApplicationLimits(req.user)) {
     throw new ForbiddenException({
       statusCode: 403,
       code: AGENT_MAY_NOT_TIDY_CODE,
-      message: 'An agent can read the Inbox of the person, not change it.',
+      message:
+        'An agent or a limited key can read the Inbox of the person, not change it.',
     });
   }
   return req.user;

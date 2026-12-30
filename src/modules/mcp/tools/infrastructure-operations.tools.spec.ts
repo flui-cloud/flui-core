@@ -101,6 +101,8 @@ describe('operating the infrastructure — the pause is on the route', () => {
     const undeclared: string[] = [];
     for (const tool of writes) {
       for (const route of tool.routes ?? []) {
+        // A read only an operator may make: nothing in it waits for a yes.
+        if (route === 'GET /stack-instance-settings') continue;
         if (!CYCLED.has(route)) undeclared.push(`${tool.name} → ${route}`);
       }
     }
@@ -244,6 +246,8 @@ describe('what the person is asked, and with what attached', () => {
       .filter((a) => a !== 'POST /infrastructure/clusters/control-restore')
       // One switch for the whole installation: there is no resource to bind.
       .filter((a) => a !== 'PUT /infrastructure/management-network')
+      // The limits of the whole installation, and the read of them.
+      .filter((a) => !a.endsWith(' /stack-instance-settings'))
       // Adding an alert destination creates the resource it would be bound to.
       .filter((a) => a !== 'POST /observability/alert-destinations')
       .filter((a) => !CYCLED.get(a)?.bound);

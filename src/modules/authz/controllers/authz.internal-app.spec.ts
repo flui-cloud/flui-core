@@ -1,5 +1,7 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
+jest.mock('@octokit/rest', () => ({ Octokit: class {} }));
+jest.mock('@octokit/auth-app', () => ({ createAppAuth: () => undefined }));
 
 import { ForbiddenException } from '@nestjs/common';
 import { AuthzController } from './authz.controller';
@@ -32,6 +34,7 @@ describe('forwardAuth in front of an internal app', () => {
       service,
       {} as never,
       audit as never,
+      {} as never,
       {} as never,
     );
     return { controller, audit, access };

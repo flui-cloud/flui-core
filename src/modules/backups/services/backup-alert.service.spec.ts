@@ -6,7 +6,11 @@ import { BackupEngineClass } from '../enums/backup-engine-class.enum';
 import { AlertEventsService } from '../../observability/services/alert-events.service';
 import { AlertRoutingService } from '../../observability/services/alert-routing.service';
 
-function harness(engineClass: BackupEngineClass) {
+function harness(
+  engineClass: BackupEngineClass,
+  metadata: Record<string, unknown> = {},
+) {
+  const stopped = { now: false };
   const events: Array<{ fingerprint: string; status: string; startsAt: Date }> =
     [];
   const record = jest.fn(async (alerts: Array<Record<string, any>>) => {
@@ -35,6 +39,7 @@ function harness(engineClass: BackupEngineClass) {
         id: 'j1',
         policyId: 'p1',
         errorMessage: 'bucket unreachable',
+        metadata,
       }),
     } as never,
     {
@@ -44,10 +49,14 @@ function harness(engineClass: BackupEngineClass) {
         engineClass,
         clusterId: 'c1',
         userId: 'owner-1',
+        enabled: !stopped.now,
       }),
     } as never,
     {
-      findOne: async () => events.find((e) => e.status === 'firing') ?? null,
+      findOne: async (q: { where: { fingerprint: string } }) =>
+        events.find(
+          (e) => e.status === 'firing' && e.fingerprint === q.where.fingerprint,
+        ) ?? null,
     } as never,
     {
       get: (token: unknown) =>
@@ -58,7 +67,7 @@ function harness(engineClass: BackupEngineClass) {
             : undefined,
     } as never,
   );
-  return { svc, record, deliver, events };
+  return { svc, record, deliver, events, stopped };
 }
 
 describe('BackupAlertService', () => {
@@ -110,6 +119,49 @@ describe('BackupAlertService', () => {
       'fired',
       'resolved',
     ]);
+  });
+
+  it('tells the owner once that changes after the copy are not being saved', async () => {
+    const h = harness(BackupEngineClass.DATABASE, { changesNotSaved: true });
+    await h.svc.settled('j1', BackupJobStatus.PARTIALLY_COMPLETED);
+    await h.svc.settled('j1', BackupJobStatus.PARTIALLY_COMPLETED);
+    await h.svc.settled('j1', BackupJobStatus.COMPLETED);
+    expect(h.deliver.mock.calls.map((c) => c[0])).toEqual([
+      'fired',
+      'resolved',
+    ]);
+  });
+
+  it('closes what was open for a policy that is deleted, and is silent otherwise', async () => {
+    const h = harness(BackupEngineClass.DATABASE);
+    const policy = {
+      id: 'p1',
+      name: 'nightly',
+      engineClass: BackupEngineClass.DATABASE,
+      userId: 'owner-1',
+      cronSchedule: '0 3 * * *',
+      nextRunAt: new Date('2026-01-01T03:00:00Z'),
+    } as never;
+    await h.svc.policyDeleted(policy);
+    expect(h.record).not.toHaveBeenCalled();
+
+    await h.svc.settled('j1', BackupJobStatus.FAILED);
+    h.events.push({
+      fingerprint: 'backup-missed:p1',
+      status: 'firing',
+      startsAt: new Date('2026-01-02T03:00:00Z'),
+    });
+    await h.svc.policyDeleted(policy);
+    expect(h.events.map((e) => [e.fingerprint, e.status])).toEqual([
+      ['backup:p1', 'resolved'],
+      ['backup-missed:p1', 'resolved'],
+    ]);
+    expect(h.deliver.mock.calls.at(-1)?.[1].annotations.summary).toContain(
+      'deleted',
+    );
+    expect(h.deliver.mock.calls.at(-1)?.[2]).toEqual({
+      ownerUserId: 'owner-1',
+    });
   });
 
   it('opens one episode when two runs of the same policy fail together', async () => {
@@ -279,6 +331,97 @@ describe('platform readiness', () => {
   it('records nothing while every condition holds', async () => {
     const h = harness(BackupEngineClass.PLATFORM);
     await h.svc.settleReadiness([]);
+    expect(h.record).not.toHaveBeenCalled();
+  });
+});
+
+describe('a disk that is filling with the changes kept for a backup', () => {
+  const notice = 'The storage of this database is 90% full.';
+  const about = (h: ReturnType<typeof harness>) =>
+    h.deliver.mock.calls.map(([kind, event]) => [kind, event.alertname]);
+
+  it('rings once although the backup succeeds, and is over once there is room', async () => {
+    const metadata: Record<string, unknown> = { notice };
+    const h = harness(BackupEngineClass.DATABASE, metadata);
+    await h.svc.settled('j1', BackupJobStatus.COMPLETED);
+    await h.svc.settled('j1', BackupJobStatus.PARTIALLY_COMPLETED);
+    expect(about(h)).toEqual([['fired', 'FluiDatabaseDiskFilling']]);
+    expect(h.deliver.mock.calls[0][1]).toMatchObject({
+      severity: 'critical',
+      fluiKind: 'backup',
+    });
+    expect(h.deliver.mock.calls[0][1].annotations.summary).toContain(notice);
+    expect(h.deliver.mock.calls[0][2]).toEqual({ ownerUserId: 'owner-1' });
+
+    metadata.notice = null;
+    await h.svc.settled('j1', BackupJobStatus.COMPLETED);
+    expect(about(h)).toEqual([
+      ['fired', 'FluiDatabaseDiskFilling'],
+      ['resolved', 'FluiDatabaseDiskFilling'],
+    ]);
+  });
+
+  it('rings beside the failure when the copy fails too', async () => {
+    const h = harness(BackupEngineClass.DATABASE, { notice });
+    await h.svc.settled('j1', BackupJobStatus.FAILED);
+    expect(about(h)).toEqual([
+      ['fired', 'FluiBackupFailed'],
+      ['fired', 'FluiDatabaseDiskFilling'],
+    ]);
+  });
+
+  it('stays open when nobody could look, and closes with its policy', async () => {
+    const metadata: Record<string, unknown> = { notice };
+    const h = harness(BackupEngineClass.DATABASE, metadata);
+    await h.svc.settled('j1', BackupJobStatus.COMPLETED);
+    delete metadata.notice;
+    await h.svc.settled('j1', BackupJobStatus.COMPLETED);
+    expect(h.deliver).toHaveBeenCalledTimes(1);
+    await h.svc.policyDeleted({
+      id: 'p1',
+      name: 'nightly',
+      engineClass: BackupEngineClass.DATABASE,
+      userId: 'owner-1',
+    } as never);
+    expect(about(h).at(-1)).toEqual(['resolved', 'FluiDatabaseDiskFilling']);
+  });
+
+  it('says nothing of a database that has room', async () => {
+    const h = harness(BackupEngineClass.DATABASE, { notice: null });
+    await h.svc.settled('j1', BackupJobStatus.COMPLETED);
+    expect(h.record).not.toHaveBeenCalled();
+  });
+});
+
+describe('a backup that was stopped, not deleted', () => {
+  const policy = {
+    id: 'p1',
+    name: 'nightly',
+    engineClass: BackupEngineClass.DATABASE,
+    userId: 'owner-1',
+  } as never;
+
+  it('leaves no alert open, and says why it is over', async () => {
+    const h = harness(BackupEngineClass.DATABASE, {
+      notice: 'It is 90% full.',
+    });
+    await h.svc.settled('j1', BackupJobStatus.FAILED);
+    await h.svc.policyStopped(policy, 'was paused');
+    expect(h.events.map((e) => [e.fingerprint, e.status])).toEqual([
+      ['backup:p1', 'resolved'],
+      ['backup-disk:p1', 'resolved'],
+    ]);
+    expect(h.deliver.mock.calls.at(-1)[1].annotations.summary).toBe(
+      'Backup "nightly" was paused',
+    );
+  });
+
+  it('opens none for a run that ends after it: nothing would close it', async () => {
+    const h = harness(BackupEngineClass.DATABASE, {
+      notice: 'It is 90% full.',
+    });
+    h.stopped.now = true;
+    await h.svc.settled('j1', BackupJobStatus.FAILED);
     expect(h.record).not.toHaveBeenCalled();
   });
 });

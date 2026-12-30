@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   FindOneOptions,
+  In,
   IsNull,
   Not,
   Repository as TypeOrmRepository,
@@ -14,6 +15,7 @@ import {
   ApplicationEnvVar,
   ApplicationResources,
 } from '../interfaces/source-config.interface';
+import type { ContainerImage } from '../utils/image-digest.util';
 
 export interface CreateAuditEventData {
   applicationId: string;
@@ -36,7 +38,26 @@ export interface CreateAuditEventData {
   buildId?: string | null;
   k8sResourceHashes?: Record<string, string>;
   rollbackReason?: string;
+  imageDigest?: string | null;
+  containerImages?: ContainerImage[] | null;
+  configurationSealed?: string | null;
+  recordsImage?: boolean;
 }
+
+/** An image a revision ran, by content when that is known and by its tag otherwise. */
+export interface RevisionImage {
+  imageRef: string;
+  imageDigest: string | null;
+}
+
+export interface UnreadImage {
+  revisionId: string;
+  applicationId: string;
+  /** Attempts already made. */
+  reads: number;
+}
+
+const IMAGE_READS = 6;
 
 @Injectable()
 export class AppRevisionsRepository {
@@ -53,7 +74,30 @@ export class AppRevisionsRepository {
   async createAuditEvent(
     data: CreateAuditEventData,
   ): Promise<AppRevisionEntity> {
-    const entity = this.repository.create({
+    return this.repository.save(this.eventOf(data));
+  }
+
+  /** A release takes the next number while no other release of the application is taking one. */
+  async createRelease(
+    data: Omit<CreateAuditEventData, 'revisionNumber'>,
+  ): Promise<AppRevisionEntity> {
+    return this.repository.manager.transaction(async (manager) => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtext($1))', [
+        `app-revision:${data.applicationId}`,
+      ]);
+      const [{ next }] = await manager.query(
+        `SELECT COALESCE(MAX("revisionNumber"), 0) + 1 AS next FROM app_revisions WHERE "applicationId" = $1`,
+        [data.applicationId],
+      );
+      return manager.save(
+        AppRevisionEntity,
+        this.eventOf({ ...data, revisionNumber: Number(next) }),
+      );
+    });
+  }
+
+  private eventOf(data: CreateAuditEventData): AppRevisionEntity {
+    return this.repository.create({
       applicationId: data.applicationId,
       eventType: data.eventType,
       actor: data.actor ?? null,
@@ -74,8 +118,11 @@ export class AppRevisionsRepository {
       buildId: data.buildId ?? null,
       k8sResourceHashes: data.k8sResourceHashes ?? {},
       rollbackReason: data.rollbackReason,
+      imageDigest: data.imageDigest ?? null,
+      containerImages: data.containerImages ?? null,
+      configurationSealed: data.configurationSealed ?? null,
+      recordsImage: data.recordsImage ?? null,
     });
-    return this.repository.save(entity);
   }
 
   async findById(id: string): Promise<AppRevisionEntity | null> {
@@ -155,9 +202,155 @@ export class AppRevisionsRepository {
     });
   }
 
-  async getNextRevisionNumber(applicationId: string): Promise<number> {
-    const latest = await this.getLatestRevision(applicationId);
-    return latest ? (latest.revisionNumber ?? 0) + 1 : 1;
+  async sealedConfigurationOf(id: string): Promise<string | null> {
+    const row = await this.repository.findOne({
+      where: { id },
+      select: { id: true, configurationSealed: true },
+    });
+    return row?.configurationSealed ?? null;
+  }
+
+  async findByOperations(operationIds: string[]): Promise<AppRevisionEntity[]> {
+    if (!operationIds.length) return [];
+    return this.repository.find({
+      where: { operationId: In(operationIds) },
+      order: { createdAt: 'ASC' },
+    });
+  }
+
+  /** The image that runs now and those of the releases before it, newest first. */
+  async findImagesToKeep(
+    applicationId: string,
+    earlier: number,
+  ): Promise<RevisionImage[]> {
+    const wanted = earlier + 1;
+    const rows: RevisionImage[] = await this.repository.query(
+      `SELECT "imageRef", "imageDigest" FROM app_revisions
+        WHERE "applicationId" = $1 AND "revisionNumber" IS NOT NULL
+          AND "imageRef" IS NOT NULL AND status <> 'failed'
+        GROUP BY "imageRef", "imageDigest"
+        ORDER BY MAX("revisionNumber") DESC
+        LIMIT $2`,
+      [applicationId, wanted * 3],
+    );
+    const seen = new Set<string>();
+    return rows
+      .filter(({ imageRef, imageDigest }) => {
+        const content = imageDigest ?? imageRef;
+        return !seen.has(content) && seen.add(content);
+      })
+      .slice(0, wanted);
+  }
+
+  /** What each numbered revision ran, and nothing else of it. */
+  async findImagesOfRevisions(
+    applicationId: string,
+  ): Promise<
+    Pick<
+      AppRevisionEntity,
+      'revisionNumber' | 'imageRef' | 'imageDigest' | 'createdAt'
+    >[]
+  > {
+    return this.repository.find({
+      where: { applicationId, revisionNumber: Not(IsNull()) },
+      select: {
+        id: true,
+        revisionNumber: true,
+        imageRef: true,
+        imageDigest: true,
+        createdAt: true,
+      },
+      order: { revisionNumber: 'DESC' },
+    });
+  }
+
+  /**
+   * Releases in use whose exact image is not known yet. A cluster may be away
+   * or the application without a running copy, so each is tried a few times,
+   * after ten minutes, then forty, and so on for about two days.
+   */
+  async findUnreadImages(limit: number): Promise<UnreadImage[]> {
+    return this.repository.query(
+      `SELECT r.id AS "revisionId", a.id AS "applicationId",
+              COALESCE(r."imageDigestReads", 0)::int AS reads
+         FROM applications a JOIN app_revisions r ON r.id = a."currentRevisionId"
+        WHERE a."deletedAt" IS NULL AND a.status = 'running'
+          AND r."imageRef" IS NOT NULL AND r."imageDigest" IS NULL
+          AND COALESCE(r."imageDigestReads", 0) < $2
+          AND (r."imageDigestCheckedAt" IS NULL OR r."imageDigestCheckedAt" <
+               now() - interval '10 minutes' * power(4, r."imageDigestReads" - 1))
+        ORDER BY reads, r."createdAt" DESC
+        LIMIT $1`,
+      [limit, IMAGE_READS],
+    );
+  }
+
+  /** False when another copy of the API is making this attempt, or has. */
+  async claimImageRead(id: string, reads: number): Promise<boolean> {
+    const { affected } = await this.repository.update(
+      {
+        id,
+        imageDigest: IsNull(),
+        imageDigestReads: reads === 0 ? IsNull() : reads,
+      },
+      { imageDigestCheckedAt: new Date(), imageDigestReads: reads + 1 },
+    );
+    return affected === 1;
+  }
+
+  /**
+   * Empties the configuration of the revisions an application has long moved
+   * past. Kept: the one in use, the newest `margin`, and the newest of each of
+   * the `images` a rollback returns to.
+   */
+  async forgetConfigurations(images: number, margin: number): Promise<number> {
+    const [, emptied] = await this.repository.query(
+      `WITH numbered AS (
+         SELECT id, "applicationId", "revisionNumber", status,
+                COALESCE("imageDigest", "imageRef") AS content,
+                "configurationSealed" IS NOT NULL AS sealed,
+                ROW_NUMBER() OVER (PARTITION BY "applicationId"
+                  ORDER BY "revisionNumber" DESC) AS place
+           FROM app_revisions WHERE "revisionNumber" IS NOT NULL
+       ), returnable AS (
+         SELECT "applicationId", MAX("revisionNumber") AS newest,
+                ROW_NUMBER() OVER (PARTITION BY "applicationId"
+                  ORDER BY MAX("revisionNumber") DESC) AS place
+           FROM numbered WHERE status <> 'failed' AND content IS NOT NULL
+          GROUP BY "applicationId", content
+       )
+       UPDATE app_revisions r SET "configurationSealed" = NULL
+         FROM numbered n
+        WHERE n.id = r.id AND n.sealed AND n.place > $2
+          AND NOT EXISTS (SELECT 1 FROM applications a
+                WHERE a."currentRevisionId" = r.id)
+          AND NOT EXISTS (SELECT 1 FROM returnable k
+                WHERE k."applicationId" = n."applicationId"
+                  AND k.newest = n."revisionNumber" AND k.place <= $1)`,
+      [images, margin],
+    );
+    return emptied;
+  }
+
+  /** Written only while that release is still the one in use: a newer one may have replaced what was read. */
+  async recordImageRead(
+    id: string,
+    read: Pick<AppRevisionEntity, 'imageDigest' | 'containerImages'>,
+    app: { id: string; desiredImageGeneration: number },
+  ): Promise<boolean> {
+    const { affected } = await this.repository
+      .createQueryBuilder()
+      .update()
+      .set(read)
+      .where('id = :id AND "imageDigest" IS NULL', { id })
+      .andWhere(
+        `EXISTS (SELECT 1 FROM applications a WHERE a.id = :appId
+           AND a."currentRevisionId" = :id
+           AND a."desiredImageGeneration" = :generation)`,
+        { appId: app.id, generation: app.desiredImageGeneration },
+      )
+      .execute();
+    return affected === 1;
   }
 
   async update(

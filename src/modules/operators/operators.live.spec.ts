@@ -471,6 +471,13 @@ live('Operators on Postgres', () => {
     for (const op of [a, b, c]) expect((await of(op))[0].status).toBe('done');
   });
 
+  it('is known by its key', async () => {
+    const op = await operator();
+    const { entity } = await keys.generateApiKey('mine', ada);
+    expect(await keys.isLent(op.keyId)).toBe(true);
+    expect(await keys.isLent(entity.id)).toBe(false);
+  });
+
   it('stops where it is when it is suspended, and takes nothing up from before', async () => {
     const op = await operator();
     const { watch, queue, started, finish } = copy();

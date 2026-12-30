@@ -43,8 +43,19 @@ describe('ApplicationService.create — namespace placement', () => {
     }),
   };
   const projects = {
-    placementFor: async (input: { projectId?: string; userId?: string }) => {
+    placementFor: async (input: {
+      projectId?: string;
+      userId?: string;
+      stackInstanceId?: string;
+    }) => {
       asked.push(input);
+      if (input.stackInstanceId) {
+        return {
+          project: { id: 'team-1', slug: 'web-team' },
+          namespace: 'i-shop-k3x9q2',
+          instance: { id: input.stackInstanceId, code: 'k3x9q2' },
+        };
+      }
       if (!input.projectId && !input.userId) throw ownerUnknown();
       const slug = input.projectId ? 'web-team' : `personal-${input.userId}`;
       return {
@@ -112,6 +123,47 @@ describe('ApplicationService.create — namespace placement', () => {
 
     expect(created[0].k8sNamespace).toBe('p-web-team');
     expect(created[0].projectId).toBe('team-1');
+  });
+
+  it('lands an application made for a temporary instance there, named after its component', async () => {
+    const place = { stackInstanceId: 'i1', componentName: 'api' };
+    await service.create('cluster-1', dto(), 'u1', place);
+
+    expect(asked[0]).toMatchObject({
+      stackInstanceId: 'i1',
+      clusterId: 'cluster-1',
+    });
+    expect(created[0]).toMatchObject({
+      ...place,
+      k8sNamespace: 'i-shop-k3x9q2',
+      projectId: 'team-1',
+      slug: 'api-k3x9q2',
+    });
+  });
+
+  it('gives a temporary instance no UDP port, which a cluster has only once', async () => {
+    await expect(
+      service.create(
+        'cluster-1',
+        { ...dto(), udpPorts: [{ name: 'game', port: 10001 }] } as never,
+        'u1',
+        { stackInstanceId: 'i1', componentName: 'api' },
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'STACK_INSTANCE_UDP_PORTS' },
+    });
+  });
+
+  it('does not let a request body choose a temporary instance', async () => {
+    const body = Object.assign(dto(), {
+      stackInstanceId: 'i1',
+      componentName: 'api',
+    });
+    await service.create('cluster-1', body, 'u1');
+
+    expect(asked).toEqual([{ projectId: undefined, userId: 'u1' }]);
+    expect(created[0].k8sNamespace).toBe('p-personal-u1');
+    expect(created[0].stackInstanceId).toBeUndefined();
   });
 
   /**

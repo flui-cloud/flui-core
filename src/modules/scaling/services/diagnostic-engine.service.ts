@@ -19,6 +19,8 @@ export interface DiagnosticInput {
   pod: k8s.V1Pod;
   app: ApplicationEntity;
   kubeconfig: string;
+  /** What was written before this is not quoted. */
+  linesFrom?: Date | null;
 }
 
 type PartialDiagnosis = Omit<
@@ -95,6 +97,7 @@ export class DiagnosticEngineService {
         title: 'Waiting for a node with room',
         explanation: `No node has room for what this app reserves (${ask.cpuMillicores}m of CPU and ${ask.memoryMi}Mi of memory). This is a wait, not a crash: it starts on its own as soon as a node with room joins.`,
         evidence: {
+          asks: { cpuMillicores: ask.cpuMillicores, memoryMi: ask.memoryMi },
           events: [
             {
               type: 'Warning',
@@ -143,7 +146,10 @@ export class DiagnosticEngineService {
     cs: k8s.V1ContainerStatus,
     pod: k8s.V1Pod,
   ): PartialDiagnosis | null {
-    const terminated = cs.state?.terminated ?? null;
+    const terminated =
+      cs.state?.terminated ??
+      (cs.state?.waiting ? cs.lastState?.terminated : null) ??
+      null;
     // Only the kernel's own verdict counts. Exit code 137 alone is any SIGKILL
     // (most often a container that outlived its termination grace period during
     // a rollout) and misreading it as OOM proposes memory nobody needs.
@@ -348,6 +354,8 @@ export class DiagnosticEngineService {
         input.pod.metadata?.namespace ?? 'default',
         cs.name,
         200,
+        undefined,
+        input.linesFrom,
       );
     } catch (err) {
       this.logger.debug(

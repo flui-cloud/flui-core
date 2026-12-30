@@ -174,6 +174,8 @@ export class AppCoverageService {
       where: {
         clusterId: In(scope),
         deletedAt: IsNull(),
+        // What is made to be thrown away asks for no backup.
+        stackInstanceId: IsNull(),
         status: Not(In(GONE_APPS)),
       },
       order: { createdAt: 'DESC' },

@@ -212,8 +212,7 @@ export class AppMigrationBridgeLeg {
       return true;
     }
 
-    bindToTarget(mig, app);
-    await this.appRepo.save(app);
+    await this.appRepo.update(app.id, bindToTarget(mig, app));
 
     if (!sourceRouteGone) {
       await this.routes.removeSourceRoutes(mig, endpoints, false, warnings);

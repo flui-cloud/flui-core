@@ -27,7 +27,7 @@ import {
   ListImagesQueryDto,
   AddFluiTagDto,
 } from '../dto/image-registry.dto';
-import { GhcrTagDto } from '../dto/ghcr.dto';
+import { GhcrTagDto, ImageVersionDeletedDto } from '../dto/ghcr.dto';
 import { ImageEntity } from '../entities/image.entity';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
@@ -229,12 +229,17 @@ export class ImageRegistryController {
   @ApiOperation({
     summary: 'Delete a GHCR image version',
     description:
-      'Permanently deletes a container version from GitHub Packages. Refuses to delete the currently deployed version or the image of the latest release; pass force=true to override the latest-release guard. The currently-deployed guard is never bypassable.',
+      'Permanently deletes a container version from GitHub Packages. Refuses to delete the currently deployed version, and one that a rollback to a recent release would need unless force=true. The answer lists the releases that can no longer be restored.',
   })
-  @ApiResponse({ status: 200, description: 'Version deleted' })
+  @ApiResponse({
+    status: 200,
+    description: 'Version deleted',
+    type: ImageVersionDeletedDto,
+  })
   @ApiResponse({
     status: 400,
-    description: 'Cannot delete currently deployed or latest-release version',
+    description:
+      'The version is currently deployed, or a rollback would need it and force was not passed',
   })
   @ApiResponse({ status: 404, description: 'Version not found' })
   async deleteGhcrVersion(
@@ -242,15 +247,15 @@ export class ImageRegistryController {
     @Param('appId') appId: string,
     @Param('versionId', ParseIntPipe) versionId: number,
     @Query('force') force?: string,
-  ): Promise<{ deleted: boolean }> {
+  ): Promise<ImageVersionDeletedDto> {
     const { userId } = req.user as AuthenticatedUser;
-    await this.imageRegistryService.deleteGhcrTagForApp(
+    const cannotRestore = await this.imageRegistryService.deleteGhcrTagForApp(
       appId,
       versionId,
       userId,
       { force: force === 'true' },
     );
-    return { deleted: true };
+    return { deleted: true, cannotRestore };
   }
 
   @Post('apps/:appId/ghcr/:tag/deploy')

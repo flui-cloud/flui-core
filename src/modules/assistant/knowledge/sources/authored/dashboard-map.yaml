@@ -5,10 +5,12 @@ generatedFrom:
 visibility_notes:
   - text: 'The console menu has six groups: an unnamed first group (Overview, Inbox, Topology), Workloads, Delivery, Infrastructure, Operations and Administration. A group disappears when none of its entries is visible.'
     source: 'flui-dashboard/src/app/layout/console/console-nav.config.ts:22'
-  - text: "An entry with a section key is shown only when /me/permissions includes that section: Image registry and Providers and GitHub app need 'providers'; Compute, Networks, Domains and DNS, SSH keys, Platform, Costs and Updates need 'infrastructure'; Live needs 'clusters'; Backups and Migrations need 'backup'; Mail needs 'mail'; Access needs 'access'; Settings needs 'settings'. Overview, Topology, the Workloads entries, Deploy, App catalog, Repositories, Templates, Clusters, Scaling, Firewall, Inbox and Agents have no section key. Operators and Workspaces have no section key either: they are shown when Flui answers their list for you."
+  - text: "An entry with a section key is shown only when /me/permissions includes that section: Image registry and Providers and GitHub app need 'providers'; Compute, Networks, Domains and DNS, SSH keys, Platform, Costs and Updates need 'infrastructure'; Live needs 'clusters'; Logs has no section key and is shown when Flui answers it for you; Backups and Migrations need 'backup'; Mail needs 'mail'; Access needs 'access'; Settings needs 'settings'. Overview, Topology, the Workloads entries, Deploy, App catalog, Repositories, Templates, Clusters, Scaling, Firewall, Inbox and Agents have no section key. Operators and Workspaces have no section key either: they are shown when Flui answers their list for you."
     source: 'flui-dashboard/src/app/layout/console/console-nav.ts:92'
-  - text: 'On a phone Flui is laid out as an app, with a bar at the bottom: Chat (/assistant), Monitor (/monitor), Agents (/workspaces) and Approvals (/inbox). The initials at the top open the account, with notifications, backups, costs and updates; Everything in Flui (/more) there lists every other page. Open the full dashboard, in the same place, brings back the layout of the computer, and Mobile view in the account menu returns to the app.'
+  - text: 'On a phone Flui is laid out as an app, with a bar at the bottom: Chat (/assistant), Monitor (/monitor), Workspaces (/workspaces), Inbox (/inbox) and All (/more), which lists every other page. The initials at the top open the account, with notifications, backups, costs and updates. Open the full dashboard, in the same place, brings back the layout of the computer, and Mobile view in the account menu returns to the app.'
     source: 'flui-dashboard/src/app/phone/phone.routes.ts:1'
+  - text: 'Applications, Data stores, Clusters, Workspaces, Operators and Agents each have an introduction in three steps, with what the section does, what it is similar to or different from, what it needs, and questions to ask the assistant. It fills the page while the section is empty, with the button that makes the first one. Once there is something in the section, What is this? next to the title opens it again. Without an AI model connected to Flui, a link to the guide takes the place of the questions.'
+    source: 'flui-dashboard/src/app/features/introductions/intro-stage.ts:1'
   - text: 'Image registry, SSH keys, Platform and GitHub app (fullAccessOnly) are hidden when the user has their section in read-only mode.'
     source: 'flui-dashboard/src/app/layout/console/console-nav.config.ts:112'
   - text: "Workloads > System apps is shown only after the user ticks 'Show system apps' in the user menu; the choice is remembered in the browser."
@@ -72,7 +74,7 @@ entries:
         'flui-dashboard/src/app/features/components/inbox/inbox.component.ts:1',
         'flui-dashboard/src/app/features/components/inbox/inbox-item.component.ts:1',
       ]
-    notes: 'Notifications on a phone or a computer are turned on per device, in Account. A notification only opens the item: nothing is approved from the notification itself.'
+    notes: 'The Inbox keeps everything. What also reaches your devices or your email is chosen in Account > Notifications. A notification only opens the item: nothing is approved from the notification itself.'
 
   - id: topology
     kind: page
@@ -200,6 +202,30 @@ entries:
         'flui-dashboard/src/app/features/components/cluster/cluster-nodes-table.component.ts:27',
         'flui-dashboard/src/app/features/components/cluster/cluster-apps-table.component.ts:22',
       ]
+
+  - id: cluster-detail-logs
+    kind: subpage
+    menu: null
+    route: /cluster/:id/logs
+    title: 'Logs'
+    shows: 'What was written on the cluster by its applications and servers. With one server picked, its CPU, memory and disk are drawn over the same time as the lines.'
+    actions:
+      [
+        'Pick the whole cluster or one server',
+        'Search what was written',
+        'Show everything, warnings or only errors',
+        'Pick the time, or select a range on the chart',
+        'Go live',
+        'Download these lines',
+      ]
+    cli: ['flui logs', 'flui node logs']
+    mcp: ['log_overview', 'log_search']
+    sources:
+      [
+        'flui-dashboard/src/app/features/components/logs/cluster-logs-tab.component.ts:13',
+        'flui-dashboard/src/app/features/components/logs/server-lanes.component.ts:1',
+      ]
+    notes: 'Everybody sees only the applications whose lines they may read. The lines of a server need cluster:manage on the whole installation.'
 
   - id: cluster-detail-network
     kind: subpage
@@ -620,7 +646,7 @@ entries:
     menu: null
     route: /apps/applications/:id
     title: 'Application name'
-    shows: 'The application header (name, status, category, copyable application ID) and a section menu: Overview, then Operate (Monitoring, Logs, Sessions, Diagnoses, Debug pods), Deliver (Revisions, Builds, Releases), Configure (Configuration, Resources, DNS, Access, Schedules, Gateway, Sign-in, Messaging) and Data (Backup).'
+    shows: 'The application header (name, status, category, copyable application ID) and a section menu: Overview, then Operate (Monitoring, Logs, Problems, Sessions, Debug pods), Deliver (Revisions, Builds, Releases), Configure (Configuration, Resources, DNS, Access, Schedules, Gateway, Sign-in, Messaging) and Data (Backup).'
     actions:
       [
         'Open the public address',
@@ -726,27 +752,28 @@ entries:
     menu: null
     route: /apps/applications/:id/logs
     title: 'Logs'
-    shows: "The application's log entries with a log volume chart and a count per level."
+    shows: 'What the application wrote, the newest line first, under a chart of how much was written over time that also marks problems, updates and restarts.'
     actions:
       [
-        'Search logs',
-        'Toggle levels and pick the time range, or select dates for a custom range',
-        'Select a range on the volume chart',
-        'Refresh',
-        'Download',
+        'Search what was written',
+        'Show everything, warnings or only errors',
+        'Pick the time, or choose dates',
+        'Select a range on the chart',
+        'Open a line to read all of it and to see what was written around it',
+        'Follow what is written now with Go live',
+        'Download these lines',
       ]
     cli: ['flui app logs']
-    mcp: ['app_logs']
+    mcp: ['app_logs', 'log_search']
     sources:
       [
-        'flui-dashboard/src/app/features/components/application/app-logs-tab.component.ts:21',
-        'flui-dashboard/src/app/features/components/application/app-logs-viewer.component.ts:70',
-        'flui-dashboard/src/app/features/components/application/app-logs-viewer.component.ts:91',
-        'flui-dashboard/src/app/features/components/application/app-logs-viewer.component.ts:106',
-        'flui-dashboard/src/app/features/components/application/app-logs-viewer.component.ts:178',
-        'flui-dashboard/src/app/features/components/application/app-logs-viewer.component.ts:186',
+        'flui-dashboard/src/app/features/components/application/app-logs-tab.component.ts:1',
+        'flui-dashboard/src/app/features/components/logs/log-viewer.component.ts:37',
+        'flui-dashboard/src/app/features/components/logs/log-chart.component.ts:1',
+        'flui-dashboard/src/app/features/components/logs/log-lines.component.ts:1',
       ]
-    notes: 'With mask mode on, a warning says mask mode cannot protect log content. A start and end in the address open the logs on that range.'
+    notes: 'Reading the lines needs data:access on the application. With mask mode on, a warning says mask mode cannot protect log content. A start and end in the address open the logs on that range.'
+
   - id: app-tab-revisions
     kind: subpage
     menu: null
@@ -1100,33 +1127,27 @@ entries:
         'flui-dashboard/src/app/features/components/application/gateway-add-route-dialog.ts:72',
       ]
     notes: 'Hidden for data stores. Policy changes are applied to the cluster in the background after saving.'
-  - id: app-tab-diagnoses
+  - id: app-tab-problems
     kind: subpage
     menu: null
-    route: /apps/applications/:id/diagnoses
-    title: 'Diagnoses'
-    shows: 'Crash diagnoses for the application (Severity, Diagnosis, Detected, State), filterable by severity and category; each opens a detail with pod, exit code, explanation, suggested action, log excerpt and Kubernetes events.'
+    route: /apps/applications/:id/problems
+    title: 'Problems'
+    shows: 'What is wrong with the application now: since when, what it means, the figures and last lines that prove it, and the change Flui suggests. Problems that are over are listed below.'
     actions:
       [
-        'Filter by severity and category',
-        'Open a diagnosis',
-        'Apply a suggested action',
-        'Dismiss a diagnosis',
-        'Load more',
-        'Refresh',
+        'Make this change, when Flui has one to suggest',
+        'Open the section where the problem is fixed',
       ]
-    cli: ['flui app crashes', 'flui app crash']
-    mcp: ['app_debug', 'app_crash_apply']
+    cli: ['flui problems', 'flui app crashes', 'flui app crash']
+    mcp: ['problem_list', 'app_debug', 'app_crash_apply']
     sources:
       [
-        'flui-dashboard/src/app/features/components/application/crash-diagnoses/app-diagnoses-tab.component.ts:73',
-        'flui-dashboard/src/app/features/components/application/crash-diagnoses/app-diagnoses-tab.component.ts:122',
-        'flui-dashboard/src/app/features/components/application/crash-diagnoses/diagnosis-detail-dialog.component.ts:66',
-        'flui-dashboard/src/app/features/components/application/crash-diagnoses/diagnosis-detail-dialog.component.ts:149',
-        'flui-dashboard/src/app/features/components/application/crash-diagnoses/diagnosis-detail-dialog.component.ts:180',
-        'flui-dashboard/src/app/features/components/application/app-detail-sections.ts:43',
+        'flui-dashboard/src/app/features/components/problems/problems-tab.component.ts:23',
+        'flui-dashboard/src/app/apps.routes.ts:177',
+        'flui-dashboard/src/app/features/components/application/app-detail-sections.ts:11',
       ]
-    notes: 'Listed in the Operate group of the application sections, with a count of unresolved recent diagnoses. A redeploy suggestion shows a disabled Redeploy (coming soon) button.'
+    notes: 'Listed in the Operate group of the application sections, with a count of open problems. It replaces Diagnoses: an old link to it opens this page. A cluster has the same page at /cluster/:id/problems.'
+
   - id: app-tab-debug-pods
     kind: subpage
     menu: null
@@ -1390,7 +1411,7 @@ entries:
     menu: ['Delivery', 'Deploy']
     route: /apps/deploy/new
     title: 'Deploy an application'
-    shows: 'A step-by-step wizard that starts with Source: From a Flui template, From a Docker image, From an existing repository or From the Marketplace. Later steps depend on the source (Template, Repo settings, Docker image, Repository, Analysis, Configuration or Env vars, App, Settings, Features, Dependencies, Domain), then Cluster and Review.'
+    shows: 'A step-by-step wizard that starts with Source: From a Flui template, From a Docker image, From an existing repository or From the App catalog. Later steps depend on the source (Template, Repo settings, Docker image, Repository, Analysis, Configuration or Env vars, App, Settings, Features, Dependencies, Domain), then Cluster and Review.'
     actions:
       [
         'Create a new repository from a template and deploy it',
@@ -1412,7 +1433,7 @@ entries:
         'flui-dashboard/src/app/features/components/application/deploy-wizard.state.ts:226',
         'flui-dashboard/src/app/features/components/application/deploy-review-marketplace.ts:83',
       ]
-    notes: '/apps/deploy redirects here. The final button reads Install for the Marketplace flow and Deploy otherwise. It is disabled when the cluster reports it cannot fit the deploy or the catalog app is not installable there, and a catalog app with node-local storage on a cluster with no worker node must be allowed to run on the control-plane node before Review is valid.'
+    notes: '/apps/deploy redirects here. The final button reads Install for the App catalog flow and Deploy otherwise. It is disabled when the cluster reports it cannot fit the deploy or the catalog app is not installable there, and a catalog app with node-local storage on a cluster with no worker node must be allowed to run on the control-plane node before Review is valid.'
 
   - id: infra-compute
     kind: page
@@ -1654,6 +1675,53 @@ entries:
         'flui-dashboard/src/app/features/components/installation-now/now-platform.ts:82',
       ]
     notes: 'Menu label and page heading are "Live". Amber and red thresholds come from the installation''s settings. A "Live figures unavailable" message is shown when the viewer may not read this screen.'
+
+  - id: logs
+    kind: page
+    menu: ['Operations', 'Logs']
+    route: /logs
+    title: 'Logs'
+    shows: 'What was written by every application, server and part of Flui you may read, in one list, the newest first. A side list shows who wrote errors and warnings, and a chart shows how much was written over time with problems, updates and restarts marked on it.'
+    actions:
+      [
+        'Pick one source or everything',
+        'Search what was written',
+        'Show everything, warnings or only errors',
+        'Pick the time, or select a range on the chart',
+        'Open a line and see what was written around it',
+        'Go live',
+        'Download these lines',
+      ]
+    cli: ['flui logs']
+    mcp: ['log_overview', 'log_search']
+    sources:
+      [
+        'flui-dashboard/src/app/features/components/logs/logs-page.component.ts:8',
+        'flui-dashboard/src/app/features/components/logs/log-viewer.component.ts:37',
+        'flui-dashboard/src/app/features/components/logs/log-sources.component.ts:1',
+      ]
+    notes: 'Everybody sees only the applications whose lines they may read, and the counts and the chart cover the same applications. Servers and Flui itself need cluster:manage on the whole installation. Lines are kept for 7 days.'
+
+  - id: logs-sign-ins
+    kind: subpage
+    menu: null
+    route: /logs/sign-ins/:cluster/:server
+    title: 'Sign-ins to a server'
+    shows: 'Whether anybody signed in to a server over SSH and who tried to: the successful sign-ins, and the failed attempts by address and by user name.'
+    actions:
+      [
+        'Pick how far back to look',
+        'Open the notifications about failed sign-ins',
+        'Choose who reaches SSH, on the Security tab of the cluster',
+      ]
+    cli: ['flui node sign-ins']
+    mcp: ['server_sign_ins']
+    sources:
+      [
+        'flui-dashboard/src/app/features/components/logs/sign-ins.component.ts:24',
+        'flui-dashboard/src/app/logs.routes.ts:12',
+      ]
+    notes: 'The email and the Inbox item about failed sign-ins open this page. It needs cluster:manage on the whole installation.'
 
   - id: mgmt-providers
     kind: page
@@ -2207,12 +2275,17 @@ entries:
     menu: ['Administration', 'Workspaces']
     route: /workspaces
     title: 'Workspaces'
-    shows: 'Your Workspaces: a terminal on your own server with your project folders and the coding agent you choose, which keeps working when you close the page. Opening one shows its terminal, files and folders, scheduled jobs, backups and the agents installed in it.'
+    shows: 'Your Workspaces: a terminal on your own server with your project folders and the coding agent you choose, which keeps working when you close the page. Opening one shows its terminals, its conversations with the agents, files and folders, scheduled jobs, backups and the agents installed in it. Pressing an agent opens a conversation with it, on a computer and on a phone: you write, watch what it does, allow or refuse what it asks, and stop it, without the terminal.'
     actions:
       [
         'Create a Workspace',
         'Turn a Workspace on or off',
         'Open its terminal',
+        'Close a terminal',
+        'Talk to Claude Code, Codex, OpenCode, Pi or Vibe in a conversation',
+        'Allow or refuse what an agent asks',
+        'Delete a conversation',
+        'Continue a chat in Claude Code',
         'Schedule a job',
         'Back it up or bring files back',
         'Delete a Workspace',
@@ -2224,6 +2297,7 @@ entries:
         'flui workspaces open',
         'flui workspaces start',
         'flui workspaces stop',
+        'flui workspaces close',
         'flui workspaces update',
         'flui workspaces delete',
         'flui workspaces jobs list',
@@ -2235,8 +2309,9 @@ entries:
         'flui-dashboard/src/app/workspaces.routes.ts:1',
         'flui-dashboard/src/app/features/components/workspaces/workspaces.component.ts:1',
         'flui-dashboard/src/app/features/components/workspaces/workspace.component.ts:1',
+        'flui-dashboard/src/app/features/components/workspaces/chat/agent-chat.component.ts:1',
       ]
-    notes: 'You sign in to the coding agent yourself, inside the terminal: Flui never sees or keeps that sign-in. The page is not shown when the installation does not offer Workspaces or when you cannot create applications.'
+    notes: 'You sign in to the coding agent yourself, inside the terminal: Flui never sees or keeps that sign-in. A conversation with Claude Code needs an Anthropic API key unless who runs the installation allows Claude plans there; its terminal works with both. The page is not shown when the installation does not offer Workspaces or when you cannot create applications.'
 
   - id: mgmt-settings
     kind: page
@@ -2302,3 +2377,34 @@ entries:
         'flui-dashboard/src/app/features/components/account/account-security.component.html:266',
       ]
     notes: 'With local sign-in the page shows the Profile information and Change password panels from Settings instead. flui account password, totp, remove-passkey and unlink only point to this page.'
+
+  - id: user-notifications
+    kind: subpage
+    menu: null
+    route: /account/notifications
+    title: 'Notifications'
+    shows: 'What reaches you besides the Inbox, which keeps everything. For each kind of news: whether it rings on your devices, and whether it is emailed at once, once a day or never. Also your devices, the applications and projects with a choice of their own, and, for those who run the installation, the other addresses alerts are sent to.'
+    actions:
+      [
+        'Turn a kind of news on or off for your devices',
+        'Choose how a kind of news is emailed',
+        'Choose how you hear that a problem is solved',
+        'Turn notifications on or off for this browser, or off for another device',
+        'Silence one application, or follow one that was shared with you',
+        'Add, test or remove an address or a webhook',
+      ]
+    cli:
+      [
+        'flui account notifications',
+        'flui account emails',
+        'flui account notify',
+      ]
+    mcp: []
+    sources:
+      [
+        'flui-dashboard/src/app/features/components/account/notifications.component.ts:1',
+        'flui-dashboard/src/app/features/components/account/notify-devices.component.ts:1',
+        'flui-dashboard/src/app/features/components/account/notify-different.component.ts:1',
+        'flui-dashboard/src/app/features/components/account/also-sent.component.ts:1',
+      ]
+    notes: 'Opened from Account > What reaches you, and from the link at the end of every alert email. An agent cannot change these choices.'

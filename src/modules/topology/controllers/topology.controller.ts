@@ -30,6 +30,11 @@ import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.inte
 import { SANDBOX_GUEST_REQUEST } from '../../sandbox/guards/sandbox-fence.guard';
 import { guestChange, guestTopology } from '../services/topology-guest.util';
 import {
+  changeWithSavedStacks,
+  isForReader,
+  withSavedStacks,
+} from '../utils/topology-saved-stacks.util';
+import {
   exampleTopology,
   exampleTopologyStream,
 } from '../../sandbox/stand-in/sandbox-world-topology';
@@ -71,9 +76,16 @@ export class TopologyController {
     description:
       'Include the apps Flui itself runs; shown only to callers who see every cluster',
   })
+  @ApiQuery({
+    name: 'stacks',
+    required: false,
+    description:
+      'Group the apps by saved stack where there is one. Left out, they are grouped by install only.',
+  })
   async getTopology(
     @Req() req: TopologyRequest,
     @Query('system') system?: string,
+    @Query('stacks') stacks?: string,
   ): Promise<TopologyResponseDto> {
     const includeSystem = isOn(system);
     const dashboardUrl = this.topologyService.dashboardUrl();
@@ -104,8 +116,13 @@ export class TopologyController {
         dashboardUrl,
       };
     }
+    const scoped = await this.scopeService.scope(
+      req.user,
+      snapshot,
+      includeSystem,
+    );
     return {
-      ...(await this.scopeService.scope(req.user, snapshot, includeSystem)),
+      ...(isOn(stacks) ? withSavedStacks(scoped) : scoped),
       dashboardUrl,
     };
   }
@@ -117,14 +134,20 @@ export class TopologyController {
     description:
       'Emits app.status_changed, app.scaled, app.deployed, app.removed, server.added, ' +
       'server.removed, server.capacity (every 30s, changed servers only), links.changed, ' +
-      'plus a heartbeat every 15s. Narrowed to what the caller may read. Connect after ' +
+      'app.stack_changed (only with stacks=true), plus a heartbeat every 15s. Narrowed to what the caller may read. Connect after ' +
       'GET /topology and patch the snapshot.',
   })
   @ApiResponse({ status: 200, type: TopologyStreamMessageDto })
   @ApiQuery({ name: 'system', required: false })
+  @ApiQuery({
+    name: 'stacks',
+    required: false,
+    description: 'The same value the snapshot was asked with.',
+  })
   stream(
     @Req() req: TopologyRequest,
     @Query('system') system?: string,
+    @Query('stacks') stacks?: string,
   ): Observable<TopologyStreamMessageDto> {
     const includeSystem = isOn(system);
     const example = exampleScope(exampleTopology(Date.now()), includeSystem);
@@ -138,6 +161,7 @@ export class TopologyController {
           false,
         )
         .pipe(
+          filter((change) => isForReader(change, false)),
           map(guestChange),
           filter((change): change is TopologyChange => change !== null),
           map((change) => ({ type: change.event, data: change.data })),
@@ -160,6 +184,8 @@ export class TopologyController {
             includeSystem,
           );
     return changes.pipe(
+      filter((change) => isForReader(change, isOn(stacks))),
+      map((change) => (isOn(stacks) ? changeWithSavedStacks(change) : change)),
       map((change: TopologyChange) => ({
         type: change.event,
         data: change.data,

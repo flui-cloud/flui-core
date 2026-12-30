@@ -27,6 +27,7 @@ import {
 import { BackupPolicyEntity } from '../entities/backup-policy.entity';
 import { BackupDestinationEntity } from '../entities/backup-destination.entity';
 import { BackupEngineClass } from '../enums/backup-engine-class.enum';
+import { isBeingFilled } from '../../stacks/stack-errors';
 import { BackupDestinationRepository } from '../repositories/backup-destination.repository';
 import { BACKUP_JOB_TYPES, BACKUP_QUEUE } from '../backups.constants';
 import {
@@ -232,11 +233,17 @@ export class ClusterProtectionService {
         where: {
           clusterId,
           deletedAt: IsNull(),
+          stackInstanceId: IsNull(),
           status: Not(In(GONE_APPS)),
         },
+        relations: { stack: true },
         order: { createdAt: 'ASC' },
       })
-    ).filter((a) => !opts.onlyAppIds || opts.onlyAppIds.includes(a.id));
+    ).filter(
+      (a) =>
+        !isBeingFilled(a) &&
+        (!opts.onlyAppIds || opts.onlyAppIds.includes(a.id)),
+    );
     const policies = await this.policyRows.find({ where: { clusterId } });
     const outcomes: Record<string, ProtectedAppOutcome> = {
       ...row.applications,

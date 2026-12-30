@@ -152,6 +152,25 @@ it('prints what was asked, on what, and what came of it', () => {
   expect(lines).toContain('laptop');
 });
 
+it('prints where a copy goes and what to know before allowing it', () => {
+  const place = { project: 'Lab', cluster: 'paris' };
+  const lines = requestLines(
+    request({
+      destination: { ...place, sameAsOriginal: false },
+      risks: [
+        { code: 'a', message: 'Data is copied.', level: 'risk' },
+        { code: 'b', message: 'It uses room.', level: 'note' },
+      ],
+    }),
+  ).join('\n');
+  expect(lines).toMatch(
+    /Goes to\s+Lab on paris, not where the original is\nRisk\s+Data is copied\.\nNote\s+It uses room\./,
+  );
+  const same = request({ destination: { ...place, sameAsOriginal: true } });
+  expect(requestLines(same).join('\n')).toMatch(/Goes to\s+Lab on paris$/m);
+  expect(requestLines(request()).join('\n')).not.toMatch(/Goes to|Risk/);
+});
+
 it('lists requests and permissions as tables', () => {
   expect(requestTable([request()])).toContain('waiting for an answer');
   const table = permissionTable([

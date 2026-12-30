@@ -1,5 +1,6 @@
 import { loadSandboxConfig } from '../../sandbox/sandbox.config';
 import { FluiStorageClass } from '../../infrastructure/clusters/constants/storage-conventions';
+import { REPLICATED_STORAGE_CLASS } from '../../replicated-volumes/replicated-volumes.constants';
 import type { ApplicationEntity } from '../entities/application.entity';
 
 /** The application as it is rendered on the guests' cluster: with the guest runtime baseline. */
@@ -27,6 +28,23 @@ export function withGuestStorage<T extends { storageClass?: string }>(
   return volumes.map((volume) => ({
     ...volume,
     storageClass: volume.storageClass ?? FluiStorageClass.LOCAL,
+  }));
+}
+
+/**
+ * The volumes of a temporary instance whose disk ceiling must hold: on the
+ * node's own storage, where Flui can stop them. A replicated volume is a disk
+ * of its own and cannot outgrow its size.
+ */
+export function withHeldStorage<T extends { storageClass?: string }>(
+  volumes: readonly T[],
+): T[] {
+  return volumes.map((volume) => ({
+    ...volume,
+    storageClass:
+      volume.storageClass === REPLICATED_STORAGE_CLASS
+        ? REPLICATED_STORAGE_CLASS
+        : FluiStorageClass.LOCAL,
   }));
 }
 

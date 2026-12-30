@@ -21,18 +21,47 @@ import { RCLONE_IMAGE } from '../backups.constants';
 import {
   ArtifactEngineFacts,
   ContinuousBackupEngine,
+  DumpSource,
+  LoadNotSeenError,
+  LoadedDump,
 } from './continuous-backup-engine.interface';
+import { MOST } from '../../stacks/data/real/engines/ferretdb-documents.core';
 import {
+  DUMP_OF,
   DumpFamily,
+  dumpDatabaseKey,
   dumpLabel,
   dumpLabelToIso,
   dumpObjectKey,
   dumpPrefix,
   renderDumpJob,
+  answersScript,
   dumpScript,
-  loadScript,
+  FERRETDB,
+  familyOf,
   toolingProbe,
 } from './logical-dump.util';
+import {
+  imageNotArriving,
+  willNotArrive,
+} from '../../infrastructure/shared/utils/image-download.util';
+import { DUMP_REF, renderLoadJob } from './logical-load.util';
+import { DumpTarget, dumpTargetOf } from './dump-target.util';
+import {
+  DumpContents,
+  dumpContentsFrom,
+  notLoaded,
+} from './logical-dump-postgres.util';
+import {
+  tellableLog,
+  whyNotLoaded,
+  notLoadedError,
+  whyHalfStopped,
+} from './logical-dump-load.util';
+import {
+  olderServerNote,
+  uncheckedVersionNote,
+} from '../utils/engine-version.util';
 import { trimSlashes } from '../utils/destination-layout.util';
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
 import { PlaintextRetirementService } from './plaintext-retirement.service';
@@ -46,26 +75,26 @@ import {
   remoteName,
   restorePasswords,
 } from '../utils/rclone-crypt.util';
-import { databaseHaServes } from '../../postgres-ha/postgres-ha.types';
-import { runningPodForDatabase } from '../../infrastructure/shared/utils/database-pod.util';
+import { assertArchiveMayEnter } from '../../stacks/stack-errors';
 
-const JOB_TIMEOUT_SECONDS = 2 * 60 * 60;
+interface StoredDump {
+  remote: string;
+  databaseRemote?: string;
+  crypt?: CryptPasswords;
+}
+
+const READY_TIMEOUT_MS = 15 * 60_000;
+const JOB_TIMEOUT_SECONDS = {
+  dump: 2 * 60 * 60,
+  // MariaDB's is read whole once before it is loaded.
+  load: 4 * 60 * 60,
+};
 const JOB_POLL_INTERVAL_MS = 5_000;
 
-export interface DumpTarget {
-  kubeconfig: string;
-  namespace: string;
-  appId: string;
-  labelSelector: string;
-  container: string;
-  image: string;
-  env: unknown[];
-  envFrom: unknown[];
-  imagePullSecrets: unknown[];
-  tolerations: unknown[];
-  host: string;
-  port: number;
-}
+const tablesLoaded = (logs: string): number | null => {
+  const tables = /^FLUI_LOAD_TABLES=(\d+)$/m.exec(logs)?.[1];
+  return tables === undefined ? null : Number(tables);
+};
 
 /**
  * Scheduled logical dumps for a database whose image cannot back itself up
@@ -92,7 +121,10 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
 
   protected readonly logger = new Logger(this.constructor.name);
   private readonly sizes = new Map<string, number>();
-  private readonly lastBackup = new Map<string, { encrypted: boolean }>();
+  private readonly lastBackup = new Map<
+    string,
+    { encrypted: boolean; format?: string; contents?: DumpContents }
+  >();
 
   constructor(
     protected readonly k8s: KubernetesService,
@@ -118,81 +150,13 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
       throw new NotFoundException(`Cluster ${app.clusterId} missing`);
     }
     const kubeconfig = this.encryption.decrypt(cluster.kubeconfigEncrypted);
-    const labelSelector = `flui-app-id=${app.id}`;
-    const pods = await this.k8s.listResourcesByLabel(
-      kubeconfig,
-      'Pod',
-      app.k8sNamespace,
-      labelSelector,
-    );
-    const ha = databaseHaServes(app.databaseHa);
-    const pod = ha
-      ? runningPodForDatabase(pods)
-      : pods.find((p: any) => p?.status?.phase === 'Running');
-    if (!pod) {
+    const target = await dumpTargetOf(this.k8s, kubeconfig, app, this.family);
+    if (!target) {
       throw new BadRequestException(
         'This database is not running, so it cannot be backed up. Start it and try again.',
       );
     }
-    const containers: any[] = pod.spec?.containers ?? [];
-    const container =
-      containers.find((c) => c.name === app.slug) ?? containers[0];
-    const services = await this.k8s.listResourcesByLabel(
-      kubeconfig,
-      'Service',
-      app.k8sNamespace,
-      labelSelector,
-    );
-    const service = ha
-      ? (services.find((s: any) => s.metadata?.name === `${app.slug}-svc`) ??
-        services[0])
-      : services[0];
-    const port = service?.spec?.ports?.[0]?.port ?? this.family.defaultPort;
-    const credentials = ha
-      ? await this.singleInstanceCredentials(kubeconfig, app)
-      : null;
-    return {
-      kubeconfig,
-      namespace: app.k8sNamespace,
-      appId: app.id,
-      labelSelector,
-      container: container.name,
-      image: container.image,
-      env: credentials?.env ?? container.env ?? [],
-      envFrom: credentials?.envFrom ?? container.envFrom ?? [],
-      imagePullSecrets: pod.spec?.imagePullSecrets ?? [],
-      tolerations: pod.spec?.tolerations ?? [],
-      host: service
-        ? `${service.metadata.name}.${app.k8sNamespace}.svc.cluster.local`
-        : pod.status.podIP,
-      port,
-    };
-  }
-
-  /**
-   * A highly available database's instances carry no application credentials
-   * in their env; the single instance kept at zero still does, and its users
-   * and passwords are the ones the copy kept.
-   */
-  private async singleInstanceCredentials(
-    kubeconfig: string,
-    app: ApplicationEntity,
-  ): Promise<{ env: unknown[]; envFrom: unknown[] } | null> {
-    const sts = await this.k8s
-      .readObject(
-        kubeconfig,
-        'apps/v1',
-        'StatefulSet',
-        app.slug,
-        app.k8sNamespace,
-      )
-      .catch(() => null);
-    const containers: any[] = sts?.spec?.template?.spec?.containers ?? [];
-    const container =
-      containers.find((c) => c.name === app.slug) ?? containers[0];
-    return container
-      ? { env: container.env ?? [], envFrom: container.envFrom ?? [] }
-      : null;
+    return target;
   }
 
   private async exec(target: DumpTarget, script: string): Promise<string> {
@@ -208,7 +172,8 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
 
   async requireTooling(appId: string): Promise<void> {
     const target = await this.resolveTarget(appId);
-    const out = await this.exec(target, toolingProbe(this.family));
+    const family = familyOf(this.family, target.image);
+    const out = await this.exec(target, toolingProbe(family));
     const missing = /MISSING:(\S+)/.exec(out);
     if (missing) {
       throw new BadRequestException(
@@ -226,6 +191,23 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     if (destination) await this.destinations.passphraseFor(destination);
   }
 
+  /** An installed database may still wait for a server with room, or for its first start. */
+  async awaitWritable(appId: string): Promise<void> {
+    const deadline = Date.now() + READY_TIMEOUT_MS;
+    for (;;) {
+      const answers = await this.resolveTarget(appId)
+        .then((target) => this.exec(target, answersScript(this.family)))
+        .catch(() => '');
+      if (answers.includes('FLUI_ANSWERS')) return;
+      if (Date.now() > deadline) {
+        throw new Error(
+          'The new database did not start in time. A server may not have room for it',
+        );
+      }
+      await new Promise((r) => setTimeout(r, JOB_POLL_INTERVAL_MS));
+    }
+  }
+
   async disable(): Promise<void> {
     return;
   }
@@ -236,12 +218,31 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
 
   /** Both spellings: a label is either encrypted or not, and a missing key deletes as a no-op. */
   artifactObjectKeys(appId: string, engineRef: string): string[] {
-    const key = dumpObjectKey(appId, engineRef, this.family);
-    return [`${key}${CRYPT_SUFFIX}`, key];
+    return [
+      dumpObjectKey(appId, engineRef, this.family),
+      dumpDatabaseKey(appId, engineRef),
+    ].flatMap((key) => [`${key}${CRYPT_SUFFIX}`, key]);
   }
 
-  identityEnv(): Record<string, string> {
-    return {};
+  /** A new database that signs in with the names of the source, so that what it holds belongs to them. */
+  identityEnv({
+    user,
+    database,
+  }: {
+    user: string;
+    database: string;
+  }): Record<string, string> {
+    if (this.family.name === 'postgres') {
+      return {
+        ...(user ? { POSTGRES_USER: user } : {}),
+        ...(database ? { POSTGRES_DB: database } : {}),
+      };
+    }
+    return {
+      // The image refuses to make a second root.
+      ...(user && user !== 'root' ? { MARIADB_USER: user } : {}),
+      ...(database ? { MARIADB_DATABASE: database } : {}),
+    };
   }
 
   buildRestoreEnv(): Record<string, string> {
@@ -283,13 +284,40 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     const crypt = deriveCryptPasswords(
       await this.destinations.passphraseFor(dest),
     );
+    const family = familyOf(this.family, target.image);
     const out = await this.runJob(target, dest, {
       kind: 'dump',
-      script: dumpScript(this.family),
+      script: dumpScript(family),
       remote: this.remoteFor(dest, key, true),
+      databaseRemote: this.remoteFor(dest, dumpDatabaseKey(appId, label), true),
       crypt,
     });
-    this.lastBackup.set(appId, { encrypted: true });
+    const contents = dumpContentsFrom(out);
+    this.lastBackup.set(appId, {
+      encrypted: true,
+      format: family.format,
+      contents,
+    });
+    if (contents?.tables === 0) {
+      this.logger.warn(
+        `[dump] ${this.engine} app=${appId}: the database ${contents.database} holds no tables`,
+      );
+    }
+    if (contents?.leftOut) {
+      this.logger.warn(
+        `[dump] ${this.engine} app=${appId}: only ${contents.database} was dumped, not ${contents.leftOut.join(', ')}`,
+      );
+    }
+    if (contents?.isWithoutUsers) {
+      this.logger.warn(
+        `[dump] ${this.engine} app=${appId}: its users could not be read, and are not in it`,
+      );
+    }
+    if (contents?.isLarge) {
+      this.logger.warn(
+        `[dump] ${this.engine} app=${appId}: over the ${MOST} that Flui has seen come back`,
+      );
+    }
     const bytes = Number(/FLUI_DUMP_BYTES=(\d+)/.exec(out)?.[1]);
     if (Number.isFinite(bytes)) this.sizes.set(`${appId}/${label}`, bytes);
     const size = Number.isFinite(bytes) ? ` (${bytes} bytes)` : '';
@@ -300,42 +328,152 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
   /**
    * Load one dump into a freshly installed database of the same engine.
    *
-   * The new install boots empty with its own role and database; the dump was
-   * taken without owners or grants, so everything it creates belongs to that
-   * role. Any error the loader reports fails the restore — a database that
-   * loaded half its objects is not a restore.
+   * The new install boots empty. When it signs in with the names of the
+   * source, the other roles of the dump come along with what they own;
+   * otherwise everything belongs to the role it was created with. Any error
+   * the loader reports fails the restore — a database that loaded half its
+   * objects is not a restore.
    */
   async loadIntoRestored(
     newAppId: string,
     source: {
       sourceAppId: string;
       engineRef: string;
+      engineVersion?: string;
       destination: BackupDestinationEntity;
+      sameNames?: boolean;
+      leaveSign?: boolean;
     },
-  ): Promise<void> {
+    assertCurrent: () => Promise<void> = async () => undefined,
+  ): Promise<LoadedDump> {
     const target = await this.resolveTarget(newAppId);
-    const key = dumpObjectKey(
-      source.sourceAppId,
-      source.engineRef,
-      this.family,
-    );
-    const encrypted = await this.storedEncrypted(source.destination, key);
-    await this.runJob(target, source.destination, {
+    await assertCurrent();
+    await this.clearJobs(target, 'load');
+    const versions = {
+      engine: this.engine,
+      backup: source.engineVersion,
+      server: await this.readFrom(target, this.family.versionScript),
+      loadedAsDump: true,
+    };
+    const note = uncheckedVersionNote(versions) ?? olderServerNote(versions);
+    if (note) this.logger.warn(`[dump] app=${newAppId}: ${note}`);
+    const { databaseRemote, ...stored } = await this.storedDump(source);
+    await assertCurrent();
+    const sameDatabase = source.sameNames || newAppId === source.sourceAppId;
+    const out = await this.runJob(target, source.destination, {
       kind: 'load',
-      script: loadScript(this.family),
-      remote: this.remoteFor(source.destination, key, encrypted),
-      ...(encrypted
-        ? {
-            crypt: restorePasswords(
-              this.destinations.decryptPassphrase(source.destination),
-              source.destination.name,
-            ),
-          }
+      dumpRef: source.engineRef,
+      engineRef: source.leaveSign ? source.engineRef : undefined,
+      ...stored,
+      ...(databaseRemote && (sameDatabase || this.family.name !== 'postgres')
+        ? { databaseRemote }
         : {}),
     });
     this.logger.log(
-      `[dump] loaded ${key}${encrypted ? ' (encrypted)' : ''} into app=${newAppId}`,
+      `[dump] loaded ${source.engineRef}${stored.crypt ? ' (encrypted)' : ''} into app=${newAppId}`,
     );
+    return { tables: tablesLoaded(out), left: notLoaded(out) };
+  }
+
+  async loadedAlready(
+    newAppId: string,
+    engineRef: string,
+  ): Promise<LoadedDump | null> {
+    const target = await this.resolveTarget(newAppId);
+    const jobs = await this.k8s.listResourcesByLabel(
+      target.kubeconfig,
+      'Job',
+      target.namespace,
+      `${DUMP_OF}=${newAppId}`,
+    );
+    const done = (jobs ?? []).find(
+      ({ metadata, status }) =>
+        metadata?.name?.startsWith('flui-load-') &&
+        metadata.labels?.[DUMP_REF] === engineRef &&
+        status?.succeeded > 0,
+    );
+    if (!done) return null;
+    const out = await this.jobLogs(target, done.metadata.name);
+    return { tables: tablesLoaded(out), left: notLoaded(out) };
+  }
+
+  async forgetLoad(newAppId: string): Promise<void> {
+    await this.clearJobs(await this.resolveTarget(newAppId), 'load');
+  }
+
+  async dumpReader(source: DumpSource): Promise<Record<string, string>> {
+    return this.readerEnv(source.destination, await this.storedDump(source));
+  }
+
+  async dumpWriter({
+    sourceAppId,
+    engineRef,
+    destination,
+  }: DumpSource): Promise<Record<string, string>> {
+    return this.readerEnv(destination, {
+      remote: this.remoteFor(
+        destination,
+        dumpObjectKey(sourceAppId, engineRef, this.family),
+        true,
+      ),
+      databaseRemote: this.remoteFor(
+        destination,
+        dumpDatabaseKey(sourceAppId, engineRef),
+        true,
+      ),
+      crypt: deriveCryptPasswords(
+        await this.destinations.passphraseFor(destination),
+      ),
+    });
+  }
+
+  private async storedDump({
+    sourceAppId,
+    engineRef,
+    destination,
+  }: DumpSource): Promise<StoredDump> {
+    const key = dumpObjectKey(sourceAppId, engineRef, this.family);
+    const stored = await this.storedBeside(destination, key);
+    const encrypted = this.isStoredEncrypted(stored, key);
+    const databaseKey = dumpDatabaseKey(sourceAppId, engineRef);
+    return {
+      remote: this.remoteFor(destination, key, encrypted),
+      ...(stored.some((k) => k.endsWith(`${databaseKey}${CRYPT_SUFFIX}`))
+        ? { databaseRemote: this.remoteFor(destination, databaseKey, true) }
+        : {}),
+      ...(encrypted
+        ? {
+            crypt: restorePasswords(
+              this.destinations.decryptPassphrase(destination),
+              destination.name,
+            ),
+          }
+        : {}),
+    };
+  }
+
+  private readerEnv(
+    dest: BackupDestinationEntity,
+    { remote, databaseRemote, crypt }: StoredDump,
+  ): Record<string, string> {
+    return {
+      RCLONE_CONFIG_FLUI_TYPE: 's3',
+      RCLONE_CONFIG_FLUI_PROVIDER: 'Other',
+      RCLONE_CONFIG_FLUI_ACCESS_KEY_ID: this.encryption.decrypt(
+        dest.accessKeyEncrypted,
+      ),
+      RCLONE_CONFIG_FLUI_SECRET_ACCESS_KEY: this.encryption.decrypt(
+        dest.secretKeyEncrypted,
+      ),
+      RCLONE_CONFIG_FLUI_ENDPOINT: dest.endpoint,
+      RCLONE_CONFIG_FLUI_REGION: dest.region || 'auto',
+      RCLONE_CONFIG_FLUI_FORCE_PATH_STYLE: dest.forcePathStyle
+        ? 'true'
+        : 'false',
+      FLUI_REMOTE: remote,
+      ...(databaseRemote ? { FLUI_REMOTE_DATABASE: databaseRemote } : {}),
+      ...(crypt ? cryptEnv(crypt) : {}),
+    };
   }
 
   /**
@@ -343,19 +481,22 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
    * the one that has to be read, and a dump whose plaintext was retired is
    * refused here instead of failing inside the job.
    */
-  private async storedEncrypted(
-    dest: BackupDestinationEntity,
-    key: string,
-  ): Promise<boolean> {
-    const backend = this.storage.forProvider(dest.provider as any);
-    const creds = this.destinations.toCredentials(dest);
-    const folder = key.slice(0, key.lastIndexOf('/') + 1);
-    const page = await backend.listObjects(creds, folder);
-    if (page.keys.some((k) => k.endsWith(`${key}${CRYPT_SUFFIX}`))) return true;
-    if (page.keys.some((k) => k.endsWith(key))) return false;
+  private isStoredEncrypted(stored: string[], key: string): boolean {
+    if (stored.some((k) => k.endsWith(`${key}${CRYPT_SUFFIX}`))) return true;
+    if (stored.some((k) => k.endsWith(key))) return false;
     throw new NotFoundException(
       `The dump ${key} is no longer in the destination bucket`,
     );
+  }
+
+  private async storedBeside(
+    dest: BackupDestinationEntity,
+    key: string,
+  ): Promise<string[]> {
+    const backend = this.storage.forProvider(dest.provider as any);
+    const creds = this.destinations.toCredentials(dest);
+    const folder = key.slice(0, key.lastIndexOf('/') + 1);
+    return (await backend.listObjects(creds, folder)).keys;
   }
 
   async retirePlaintext(
@@ -376,83 +517,122 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
   private async runJob(
     target: DumpTarget,
     dest: BackupDestinationEntity,
-    run: {
-      kind: 'dump' | 'load';
-      script: string;
-      remote: string;
-      crypt?: CryptPasswords;
-    },
+    run: StoredDump & {
+      engineRef?: string;
+    } & ({ kind: 'dump'; script: string } | { kind: 'load'; dumpRef: string }),
   ): Promise<string> {
+    assertArchiveMayEnter(target.namespace);
     const suffix = Date.now().toString(36);
     const jobName = `flui-${run.kind}-${target.appId.slice(0, 8)}-${suffix}`;
     const secretName = `${jobName}-s3`;
     const creds = {
-      RCLONE_CONFIG_FLUI_TYPE: 's3',
-      RCLONE_CONFIG_FLUI_PROVIDER: 'Other',
-      RCLONE_CONFIG_FLUI_ACCESS_KEY_ID: this.encryption.decrypt(
-        dest.accessKeyEncrypted,
-      ),
-      RCLONE_CONFIG_FLUI_SECRET_ACCESS_KEY: this.encryption.decrypt(
-        dest.secretKeyEncrypted,
-      ),
-      RCLONE_CONFIG_FLUI_ENDPOINT: dest.endpoint,
-      RCLONE_CONFIG_FLUI_REGION: dest.region || 'auto',
-      RCLONE_CONFIG_FLUI_FORCE_PATH_STYLE: dest.forcePathStyle
-        ? 'true'
-        : 'false',
-      FLUI_REMOTE: run.remote,
-      ...(run.crypt ? cryptEnv(run.crypt) : {}),
-      FLUI_DB_HOST: target.host,
-      FLUI_DB_PORT: String(target.port),
+      ...this.readerEnv(dest, run),
+      ...(run.kind === 'dump'
+        ? {
+            FLUI_DB_HOST: target.host,
+            FLUI_DB_PORT: String(target.port),
+          }
+        : {}),
     };
-    await this.k8s.applyManifest(
-      target.kubeconfig,
-      JSON.stringify({
-        apiVersion: 'v1',
-        kind: 'Secret',
-        metadata: {
-          name: secretName,
-          namespace: target.namespace,
-          labels: { 'flui.cloud/dump-of': target.appId },
-        },
-        type: 'Opaque',
-        stringData: creds,
-      }),
-    );
+    const common = {
+      jobName,
+      namespace: target.namespace,
+      appId: target.appId,
+      image: target.image,
+      rcloneImage: RCLONE_IMAGE,
+      secretName,
+      env: target.env,
+      envFrom: target.envFrom,
+      imagePullSecrets: target.imagePullSecrets,
+      tolerations: target.tolerations,
+      timeoutSeconds: JOB_TIMEOUT_SECONDS[run.kind],
+    };
+    const secret = (jobUid?: string) =>
+      this.k8s.applyManifest(
+        target.kubeconfig,
+        JSON.stringify({
+          apiVersion: 'v1',
+          kind: 'Secret',
+          metadata: {
+            name: secretName,
+            namespace: target.namespace,
+            labels: { [DUMP_OF]: target.appId },
+            // With its job, also when nobody is left to delete it.
+            ...(jobUid
+              ? {
+                  ownerReferences: [
+                    {
+                      apiVersion: 'batch/v1',
+                      kind: 'Job',
+                      name: jobName,
+                      uid: jobUid,
+                    },
+                  ],
+                }
+              : {}),
+          },
+          type: 'Opaque',
+          stringData: creds,
+        }),
+      );
+    await secret();
+    let kept = false;
     try {
       await this.k8s.applyManifest(
         target.kubeconfig,
         JSON.stringify(
-          renderDumpJob({
-            jobName,
-            namespace: target.namespace,
-            appId: target.appId,
-            image: target.image,
-            rcloneImage: RCLONE_IMAGE,
-            secretName,
-            script: run.script,
-            env: target.env,
-            envFrom: target.envFrom,
-            imagePullSecrets: target.imagePullSecrets,
-            tolerations: target.tolerations,
-            timeoutSeconds: JOB_TIMEOUT_SECONDS,
-          }),
+          run.kind === 'dump'
+            ? renderDumpJob({ ...common, script: run.script })
+            : renderLoadJob({
+                ...common,
+                engineRef: run.engineRef,
+                dumpRef: run.dumpRef,
+                family: familyOf(this.family, target.image),
+                hasDescription: !!run.databaseRemote,
+                host: target.host,
+                port: target.port,
+              }),
         ),
       );
-      const outcome = await this.waitForJob(target, jobName);
+      const job = await this.k8s
+        .getResource(target.kubeconfig, 'Job', jobName, target.namespace)
+        .catch(() => null);
+      if (job?.metadata?.uid) {
+        await secret(job.metadata.uid).catch((err: any) =>
+          this.logger.warn(
+            `[dump] ${jobName}: its keys are taken away by Flui alone: ${err?.message}`,
+          ),
+        );
+      }
+      const outcome = await this.waitForJob(target, jobName, run.kind);
+      if (outcome === null && run.kind === 'load') {
+        throw new LoadNotSeenError(
+          'The cluster did not answer, so Flui could not see whether the backup was loaded',
+        );
+      }
       const logs = await this.jobLogs(target, jobName);
       if (!outcome) {
-        const tail = logs.trim().split('\n').slice(-6).join(' | ');
+        const known =
+          run.kind === 'load'
+            ? whyNotLoaded(logs, await this.jobLogs(target, jobName, 'fetch'))
+            : null;
+        if (known) throw notLoadedError(known, logs);
+        const tail = tellableLog(logs);
         const detail = tail ? ': ' + tail : '';
         throw new Error(
           `The database ${run.kind === 'dump' ? 'dump' : 'load'} failed${detail}`,
         );
       }
+      // Left for a while: it is what says that the load ended, should Flui stop
+      // before writing it down.
+      kept = !!run.engineRef;
       return logs;
     } finally {
-      await this.k8s
-        .deleteResource(target.kubeconfig, 'Job', jobName, target.namespace)
-        .catch(() => undefined);
+      if (!kept) {
+        await this.k8s
+          .deleteResource(target.kubeconfig, 'Job', jobName, target.namespace)
+          .catch(() => undefined);
+      }
       await this.k8s
         .deleteResource(
           target.kubeconfig,
@@ -464,23 +644,80 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     }
   }
 
+  /** What a restore that was cut short left at work on this database, with the keys it was given. */
+  private async clearJobs(target: DumpTarget, kind: 'load'): Promise<void> {
+    const label = `${DUMP_OF}=${target.appId}`;
+    const list = (type: string) =>
+      this.k8s
+        .listResourcesByLabel(target.kubeconfig, type, target.namespace, label)
+        .catch(() => []);
+    for (const type of ['Job', 'Secret']) {
+      for (const { metadata } of (await list(type)) ?? []) {
+        if (!metadata?.name?.startsWith(`flui-${kind}-`)) continue;
+        await this.k8s
+          .deleteResource(
+            target.kubeconfig,
+            type,
+            metadata.name,
+            target.namespace,
+          )
+          .catch(() => undefined);
+      }
+    }
+    const deadline = Date.now() + 60_000;
+    while (Date.now() < deadline) {
+      const pods = ((await list('Pod')) ?? []).filter((p: any) =>
+        p?.metadata?.name?.startsWith(`flui-${kind}-`),
+      );
+      if (!pods.length) return;
+      await new Promise((r) => setTimeout(r, 1_000));
+    }
+  }
+
+  /** Null when the cluster did not answer at the end of its time. */
   private async waitForJob(
     target: DumpTarget,
     jobName: string,
-  ): Promise<boolean> {
-    const deadline = Date.now() + JOB_TIMEOUT_SECONDS * 1000;
+    kind: 'dump' | 'load',
+  ): Promise<boolean | null> {
+    // Its own time runs out first, so that one that answers says how it ended.
+    const deadline = Date.now() + JOB_TIMEOUT_SECONDS[kind] * 1000 + 60_000;
+    let job: any = null;
     while (Date.now() < deadline) {
-      const job = await this.k8s
+      job = await this.k8s
         .getResource(target.kubeconfig, 'Job', jobName, target.namespace)
         .catch(() => null);
       if ((job?.status?.succeeded ?? 0) > 0) return true;
       if ((job?.status?.failed ?? 0) > 0) return false;
+      const stopped =
+        kind === 'load' && (await this.whyNeverOver(target, jobName));
+      if (stopped) throw new Error(stopped);
       await new Promise((r) => setTimeout(r, JOB_POLL_INTERVAL_MS));
     }
-    return false;
+    return job ? false : null;
   }
 
-  private async jobLogs(target: DumpTarget, jobName: string): Promise<string> {
+  /** What a load waits for in vain: a part of it that was killed, or an image that does not arrive. */
+  private async whyNeverOver(
+    target: DumpTarget,
+    jobName: string,
+  ): Promise<string | null> {
+    const pod = await this.podOfJob(target, jobName);
+    const stopped = whyHalfStopped(pod, {
+      isFerretDb: familyOf(this.family, target.image) === FERRETDB,
+    });
+    if (stopped) return stopped;
+    const missing = pod && imageNotArriving(pod);
+    if (!missing) return null;
+    const events = await this.k8s
+      .listEventsFor(target.kubeconfig, target.namespace, pod.metadata.name)
+      .catch(() => []);
+    return willNotArrive(missing, events, Date.now())
+      ? `The image ${missing.image} could not be downloaded, so the backup was not restored. The backup was not changed: restore it again once the server reaches that image`
+      : null;
+  }
+
+  private async podOfJob(target: DumpTarget, jobName: string): Promise<any> {
     const pods = await this.k8s
       .listResourcesByLabel(
         target.kubeconfig,
@@ -489,14 +726,22 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
         `job-name=${jobName}`,
       )
       .catch(() => []);
-    const pod = pods.at(-1);
+    return pods.at(-1);
+  }
+
+  private async jobLogs(
+    target: DumpTarget,
+    jobName: string,
+    container: 'dump' | 'fetch' = 'dump',
+  ): Promise<string> {
+    const pod = await this.podOfJob(target, jobName);
     if (!pod) return '';
     return this.k8s
       .getPodLogs(
         target.kubeconfig,
         pod.metadata.name,
         target.namespace,
-        'dump',
+        container,
         200,
       )
       .catch(() => '');
@@ -535,17 +780,23 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     };
   }
 
+  private async readFrom(
+    target: DumpTarget,
+    script: string,
+  ): Promise<string | undefined> {
+    try {
+      return (await this.exec(target, script)).trim().split('\n').pop();
+    } catch {
+      return undefined;
+    }
+  }
+
   async describeForArtifact(appId: string): Promise<ArtifactEngineFacts> {
     const target = await this.resolveTarget(appId);
-    const read = async (script: string): Promise<string | undefined> => {
-      try {
-        return (await this.exec(target, script)).trim().split('\n').pop();
-      } catch {
-        return undefined;
-      }
-    };
+    const read = (script: string) => this.readFrom(target, script);
     const identity = await read(this.family.identityScript);
     const [user = '', database = ''] = (identity ?? '').split('\t');
+    const { contents, format } = this.lastBackup.get(appId) ?? {};
     return {
       engine: this.engine,
       engineVersion: await read(this.family.versionScript),
@@ -553,7 +804,9 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
       toolVersion: await read(this.family.toolVersionScript),
       catalogSlug: this.catalogSlug,
       imageTag: target.image,
-      identities: { user, database },
+      identities: { user, database: contents?.database ?? database },
+      ...(format ? { format } : {}),
+      ...(contents ? { contents } : {}),
       ...(this.lastBackup.has(appId)
         ? {
             repository: {

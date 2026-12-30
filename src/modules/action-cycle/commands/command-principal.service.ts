@@ -79,6 +79,7 @@ export class CommandPrincipalService {
       scopes: key.scopes ?? undefined,
       applicationIds: key.applicationIds ?? undefined,
       projectIds: key.projectIds ?? undefined,
+      temporaryInstancesOnly: key.temporaryInstancesOnly ?? undefined,
     };
   }
 

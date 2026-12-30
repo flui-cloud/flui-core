@@ -112,7 +112,11 @@ function makeEndpoint(id: string, gatewayConfig: EndpointGatewayConfig | null) {
   };
 }
 
-function build(cluster: FakeCluster, liveEndpointIds: string[]) {
+function build(
+  cluster: FakeCluster,
+  liveEndpointIds: string[],
+  instanceSpaces?: object,
+) {
   const appEndpoints = {
     listByNamespace: jest
       .fn()
@@ -134,6 +138,7 @@ function build(cluster: FakeCluster, liveEndpointIds: string[]) {
     new GatewayMiddlewareCompilerService(),
     { exists: jest.fn().mockResolvedValue(false) } as never,
     null as never,
+    instanceSpaces as never,
   );
   const reconcileIngress = (endpoint: ReturnType<typeof makeEndpoint>) =>
     (
@@ -154,6 +159,18 @@ function build(cluster: FakeCluster, liveEndpointIds: string[]) {
 describe('AppEndpointReconciliationService — gateway policies on the cluster', () => {
   const ID = 'cd7b541c-0000-4000-8000-000000000001';
   const ingressName = `whoami-svc-cd7b541c-ingress`;
+
+  it('publishes no route whose port could not be opened to the proxy', async () => {
+    const cluster = new FakeCluster();
+    const openPublished = jest.fn().mockRejectedValueOnce(new Error('refused'));
+    const { reconcileIngress } = build(cluster, [ID], { openPublished });
+    await expect(reconcileIngress(makeEndpoint(ID, null))).rejects.toThrow(
+      'refused',
+    );
+    expect(cluster.ingress(NS, ingressName)).toBeUndefined();
+    await reconcileIngress(makeEndpoint(ID, null));
+    expect(cluster.ingress(NS, ingressName)).toBeDefined();
+  });
 
   it.each<[string, EndpointGatewayConfig]>([
     ['IP filter', { allowIps: ['203.0.113.0/24'] }],
@@ -212,5 +229,26 @@ describe('AppEndpointReconciliationService — gateway policies on the cluster',
     await build(cluster, [ID]).reconcileIngress(makeEndpoint(ID, null));
 
     expect(cluster.middlewareNames(NS)).toEqual([]);
+  });
+
+  it('takes the Flui credential off a request before an internal app sees it', async () => {
+    const cluster = new FakeCluster();
+    const { service, reconcileIngress } = build(cluster, [ID]);
+    jest
+      .spyOn(service as any, 'resolveGatewayForwardAuthAddress')
+      .mockResolvedValue('http://check.test/gateway/route');
+    const endpoint = { ...makeEndpoint(ID, null), endpointType: 'internal' };
+    const signIn = () =>
+      [...cluster.objects.values()].find((o) => o.kind === 'Middleware')?.spec
+        .forwardAuth.authResponseHeaders;
+
+    await reconcileIngress(endpoint);
+
+    expect(signIn()).toEqual([
+      'X-Auth-User',
+      'X-Auth-Email',
+      'X-Auth-App',
+      'Authorization',
+    ]);
   });
 });

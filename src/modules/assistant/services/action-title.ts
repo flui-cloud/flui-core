@@ -79,6 +79,8 @@ const TITLES: Record<
   schedule_suspend: (app, a) => `Pause the schedule ${said(a.name)} of ${app}`,
   schedule_trigger: (app, a) => `Run ${said(a.name)} of ${app} now`,
   schedule_update: (app, a) => `Change the schedule ${said(a.name)} of ${app}`,
+  stack_instance_open_addresses: () =>
+    'Get what opens the addresses of a temporary instance',
   user_invite_request: (_, a) => `Prepare an invitation for ${said(a.email)}`,
 };
 

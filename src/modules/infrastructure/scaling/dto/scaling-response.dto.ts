@@ -872,7 +872,7 @@ export class DrainMoveDto {
 }
 
 /** What saving new node limits would do to the machines. */
-export class RemovalPreviewDto {
+export class ScalingRemovalPreviewDto {
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty()
   removes: boolean;

@@ -79,4 +79,69 @@ ${clusterIP ? `  clusterIP: ${clusterIP}\n` : ''}  ports:
     );
     expect(read).not.toHaveBeenCalled();
   });
+
+  describe('and a volume a quota has no room for twice', () => {
+    const volume = `apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data-db-0
+  namespace: ns
+`;
+    const refused = Object.assign(new Error('forbidden'), {
+      code: 403,
+      body: JSON.stringify({
+        message:
+          'persistentvolumeclaims "data-db-0" is forbidden: exceeded quota: flui-instance-quota, requested: requests.storage=10Gi, used: requests.storage=15Gi, limited: requests.storage=20Gi',
+      }),
+    });
+
+    it('patches the one that is there', async () => {
+      create.mockRejectedValue(refused);
+      read.mockResolvedValue({ body: {} });
+      await service.applyManifest('kc', volume);
+      expect(patch).toHaveBeenCalledTimes(1);
+    });
+
+    it('says why when the one that is there may not grow', async () => {
+      create.mockRejectedValue(refused);
+      read.mockResolvedValue({ body: {} });
+      patch.mockRejectedValue(refused);
+      await expect(service.applyManifest('kc', volume)).rejects.toMatchObject({
+        status: 403,
+        message: expect.stringMatching(/reached its limit/),
+      });
+    });
+
+    it('is refused when the one that is there is going away', async () => {
+      create.mockRejectedValue(refused);
+      read.mockResolvedValue({
+        metadata: { deletionTimestamp: '2026-01-01T00:00:00Z' },
+      });
+      await expect(service.applyManifest('kc', volume)).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(patch).not.toHaveBeenCalled();
+    });
+
+    it('is refused when it is not there', async () => {
+      create.mockRejectedValue(refused);
+      read.mockRejectedValue(
+        Object.assign(new Error('not found'), { code: 404 }),
+      );
+      await expect(service.applyManifest('kc', volume)).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(patch).not.toHaveBeenCalled();
+    });
+
+    it('does not look when the refusal is another', async () => {
+      create.mockRejectedValue(
+        Object.assign(new Error('no permission'), { code: 403 }),
+      );
+      await expect(service.applyManifest('kc', volume)).rejects.toThrow(
+        /no permission/,
+      );
+      expect(read).not.toHaveBeenCalled();
+    });
+  });
 });

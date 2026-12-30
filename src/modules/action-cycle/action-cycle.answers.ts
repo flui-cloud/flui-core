@@ -76,6 +76,8 @@ export function waiting(
     offersAlways: proposal.offersAlways,
     estimateRef: proposal.estimateRef ?? undefined,
     consequence: proposal.consequence ?? undefined,
+    parameters: proposal.parameters ?? undefined,
+    ...proposal.requester?.told,
     nameToType: proposal.confirmByName ? expectedName(proposal) : undefined,
     // Where a person answers. Stated by the API rather than assembled by each
     // surface: the MCP server turns this refusal into a URL elicitation, and a

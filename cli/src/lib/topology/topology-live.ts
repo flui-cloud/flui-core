@@ -80,6 +80,37 @@ function withDeployed(t: Snapshot, app: TopologyAppDto): Snapshot {
   return withApps({ ...t, stacks }, [...others, app]);
 }
 
+function withStack(
+  t: Snapshot,
+  { appId, stackId, stackName, stackSaved }: TopologyStreamPayloadDto,
+): Snapshot {
+  const app = t.apps.find((a) => a.id === appId);
+  if (!app || !stackId) return t;
+  const others = (stack: TopologyStackDto) =>
+    stack.appIds.filter((id) => id !== app.id);
+  const stacks = t.stacks.map((s) =>
+    s.id === stackId
+      ? { ...s, name: stackName ?? s.name, appIds: [...others(s), app.id] }
+      : { ...s, appIds: others(s) },
+  );
+  if (!stacks.some((s) => s.id === stackId)) {
+    stacks.push({
+      id: stackId,
+      clusterId: app.clusterId,
+      name: stackName ?? app.displayName,
+      type: stackSaved ? 'composed' : 'standalone',
+      ...(stackSaved ? { savedStackId: stackId } : {}),
+      primaryAppId: app.id,
+      appIds: [app.id],
+      status: app.status,
+    } as unknown as TopologyStackDto);
+  }
+  return withApps(
+    { ...t, stacks },
+    t.apps.map((a) => (a.id === app.id ? { ...a, stackId } : a)),
+  );
+}
+
 function withScaled(t: Snapshot, data: TopologyStreamPayloadDto): Snapshot {
   return patchApp(t, data.appId, {
     ...(data.replicas ? { replicas: data.replicas } : {}),
@@ -139,6 +170,8 @@ export function applyTopologyEvent(
             t.apps.filter((a) => a.id !== data.appId),
           )
         : t;
+    case 'app.stack_changed':
+      return withStack(t, data);
     case 'server.added':
       return data.server ? withServerAdded(t, data.server) : t;
     case 'server.removed':
@@ -180,6 +213,12 @@ export function describeEvent(
       return `${name} deployed`;
     case 'app.removed':
       return `${name} removed`;
+    case 'app.stack_changed': {
+      if (!app || app.stackId === data.stackId) return null;
+      if (data.stackSaved) return `${name} is now in ${data.stackName}`;
+      const left = before.stacks.find((s) => s.id === app.stackId);
+      return left ? `${name} left ${left.name}` : null;
+    }
     case 'server.added':
       return `Server ${data.server?.nodeName ?? ''} added`.trim();
     case 'server.removed':
@@ -233,7 +272,7 @@ export function liveTopology(
   initial: Snapshot,
   handlers: LiveHandlers,
 ): LiveTopology {
-  const query = system ? '?system=1' : '';
+  const query = system ? '?stacks=true&system=1' : '?stacks=true';
   let snapshot = initial;
   let stopped = false;
   let attempts = 0;

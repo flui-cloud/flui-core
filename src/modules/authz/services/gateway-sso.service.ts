@@ -10,9 +10,12 @@ import { Repository } from 'typeorm';
 import * as crypto from 'node:crypto';
 import { AppEndpointEntity } from '../../dns/entities/app-endpoint.entity';
 import { UserEntity } from '../../auth/entities/user.entity';
+import { refuseIfBlocked } from '../../auth/utils/user-presence.util';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
+import { ApiKeyStrategy } from '../../auth/strategies/api-key.strategy';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { CacheService } from '../../common/cache/cache.service';
+import { signInPage } from '../utils/sign-in-page.util';
 import { GatewayAuthzService } from './gateway-authz.service';
 import { stripTrailingSlashes } from '../../../common/utils/url.util';
 
@@ -32,8 +35,20 @@ export const GATEWAY_SSO_CALLBACK = '/.flui-sso/callback';
 const CODE_TTL_SECONDS = 60;
 const SESSION_SECONDS = 8 * 60 * 60;
 
-interface PendingCode {
+/** Version, person, end; and the API key from the second on. The third is an agent's, with or without one. */
+const FIELDS: Record<string, number> = { v1: 3, v2: 4, v3: 4 };
+
+const expiryOf = (cookie: string): number =>
+  Number(cookie.split('.')[2]) * 1000;
+
+/** Whoever a cookie names, and the API key it was asked with, if it was one. */
+interface Holder {
   userId: string;
+  keyId?: string;
+  agent?: boolean;
+}
+
+interface PendingCode extends Holder {
   endpointId: string;
   returnUrl: string;
 }
@@ -63,17 +78,13 @@ export class GatewaySsoService {
     private readonly encryption: EncryptionService,
     private readonly cache: CacheService,
     private readonly config: ConfigService,
+    private readonly keys: ApiKeyStrategy,
   ) {}
 
   /** Where a browser without a session is sent to sign in. */
   loginUrl(endpointId: string, returnUrl: string): string {
-    let base =
-      this.config.get<string>('FRONTEND_URL') ??
-      this.config.get<string>('DASHBOARD_URL') ??
-      'http://localhost:4200';
-    while (base.endsWith('/')) base = base.slice(0, -1);
     const query = new URLSearchParams({ route: endpointId, return: returnUrl });
-    return `${base}/gateway-login?${query.toString()}`;
+    return `${signInPage(this.config)}?${query.toString()}`;
   }
 
   /**
@@ -86,13 +97,19 @@ export class GatewaySsoService {
     user: AuthenticatedUser,
     endpointId: string,
     returnUrl: string,
+    keyId?: string,
   ): Promise<{ redirect: string }> {
     const { endpoint } = await this.authz.authorizeRoute(user, endpointId);
     const target = this.sameHostUrl(returnUrl, endpoint.fqdn);
     const code = crypto.randomBytes(32).toString('base64url');
     await this.cache.set<PendingCode>(
       this.codeKey(code),
-      { userId: user.userId, endpointId, returnUrl: target.toString() },
+      {
+        userId: user.userId,
+        keyId,
+        endpointId,
+        returnUrl: target.toString(),
+      },
       { ttl: CODE_TTL_SECONDS },
     );
     // Under the route's own path: a route that owns only `/api` of its host
@@ -120,11 +137,28 @@ export class GatewaySsoService {
       );
     }
     return {
-      cookie: this.serializeCookie(
-        endpointId,
-        this.mint(pending.userId, endpointId),
-      ),
+      cookie: this.serializeCookie(endpointId, this.mint(pending, endpointId)),
       returnUrl: pending.returnUrl,
+    };
+  }
+
+  /**
+   * What opens one address without a browser: the cookie signing in there
+   * gives, for something that sends it by hand. It opens no other address, and
+   * stops with the role, the account or the API key it was asked with.
+   */
+  async addressKey(
+    user: AuthenticatedUser,
+    endpointId: string,
+    { keyId, agent, until }: { keyId?: string; agent?: boolean; until: Date },
+  ): Promise<{ cookie: string; until: Date }> {
+    await this.authz.authorizeRoute(user, endpointId);
+    const value = this.mint({ userId: user.userId, keyId, agent }, endpointId, {
+      until: until.getTime(),
+    });
+    return {
+      cookie: `${gatewaySsoCookieName(endpointId)}=${value}`,
+      until: new Date(expiryOf(value)),
     };
   }
 
@@ -137,10 +171,14 @@ export class GatewaySsoService {
     cookieHeader: string | undefined,
   ): Promise<AuthenticatedUser | null> {
     const value = this.readCookie(endpointId, cookieHeader);
-    const userId = value ? this.verify(value, endpointId) : null;
-    if (!userId) return null;
+    const holder = value ? this.verify(value, endpointId) : null;
+    if (!holder) return null;
+    const { userId, keyId, agent } = holder;
+    if (agent) await this.authz.refuseAgent(endpointId);
+    if (keyId) return this.userOfKey(userId, keyId);
     const account = await this.users.findOne({ where: { id: userId } });
     if (!account) return null;
+    refuseIfBlocked(account);
     return {
       userId: account.id,
       email: account.email,
@@ -151,6 +189,20 @@ export class GatewaySsoService {
     };
   }
 
+  /** With the limits the key has now: they may have changed since. */
+  private async userOfKey(
+    userId: string,
+    keyId: string,
+  ): Promise<AuthenticatedUser | null> {
+    try {
+      const user = await this.keys.principalOfKey(keyId);
+      return user?.userId === userId ? user : null;
+    } catch (error) {
+      if (error instanceof UnauthorizedException) return null;
+      throw error;
+    }
+  }
+
   /** When the route's cookie in this header stops being valid, in ms. */
   cookieExpiresAt(
     endpointId: string,
@@ -159,25 +211,39 @@ export class GatewaySsoService {
   ): number | null {
     const value = this.readCookie(endpointId, cookieHeader);
     if (!value || !this.verify(value, endpointId, now)) return null;
-    return Number(value.split('.')[2]) * 1000;
+    return expiryOf(value);
   }
 
-  mint(userId: string, endpointId: string, now = Date.now()): string {
-    const exp = Math.floor(now / 1000) + SESSION_SECONDS;
-    const body = `v1.${userId}.${exp}`;
+  mint(
+    { userId, keyId, agent }: Holder,
+    endpointId: string,
+    { now = Date.now(), until = Infinity } = {},
+  ): string {
+    const exp = Math.floor(
+      Math.min(now + SESSION_SECONDS * 1000, until) / 1000,
+    );
+    const plain = keyId
+      ? `v2.${userId}.${exp}.${keyId}`
+      : `v1.${userId}.${exp}`;
+    const body = agent ? `v3.${userId}.${exp}.${keyId ?? ''}` : plain;
     return `${body}.${this.sign(body, endpointId)}`;
   }
 
-  verify(value: string, endpointId: string, now = Date.now()): string | null {
+  verify(value: string, endpointId: string, now = Date.now()): Holder | null {
     const parts = value.split('.');
-    if (parts.length !== 4 || parts[0] !== 'v1') return null;
-    const [, userId, expRaw, mac] = parts;
-    const expected = this.sign(`v1.${userId}.${expRaw}`, endpointId);
+    const mac = parts.pop() ?? '';
+    const [version, userId, expRaw, keyId] = parts;
+    if (parts.length !== FIELDS[version]) return null;
+    const expected = this.sign(parts.join('.'), endpointId);
     const a = Buffer.from(mac);
     const b = Buffer.from(expected);
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
     if (Number(expRaw) * 1000 <= now) return null;
-    return userId;
+    return {
+      userId,
+      ...(keyId && { keyId }),
+      ...(version === 'v3' && { agent: true }),
+    };
   }
 
   serializeCookie(endpointId: string, value: string): string {

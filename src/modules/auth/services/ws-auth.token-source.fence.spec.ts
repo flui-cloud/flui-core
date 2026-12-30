@@ -17,9 +17,9 @@ const KEY = 'flui_a-key-the-api-key-strategy-would-accept';
 
 function build() {
   const apiKeyStrategy = {
-    validate: jest.fn(async (presented: string) => ({
-      userId: 'u1',
-      presented,
+    validateWithRecord: jest.fn(async (presented: string) => ({
+      user: { userId: 'u1', presented },
+      keyId: 'k1',
     })),
   };
   const service = new WsAuthService(
@@ -34,7 +34,10 @@ function build() {
 }
 
 const socket = (handshake: Record<string, unknown>): Socket =>
-  ({ handshake: { headers: {}, ...handshake } }) as unknown as Socket;
+  ({
+    handshake: { headers: {}, ...handshake },
+    join: jest.fn(),
+  }) as unknown as Socket;
 
 describe('where a websocket credential may come from', () => {
   it('is not the query string', async () => {
@@ -43,7 +46,7 @@ describe('where a websocket credential may come from', () => {
     await expect(
       service.authenticate(socket({ query: { token: KEY } })),
     ).rejects.toThrow(UnauthorizedException);
-    expect(apiKeyStrategy.validate).not.toHaveBeenCalled();
+    expect(apiKeyStrategy.validateWithRecord).not.toHaveBeenCalled();
   });
 
   it('is not the query string even alongside an unrelated query parameter', async () => {
@@ -59,9 +62,12 @@ describe('where a websocket credential may come from', () => {
   it('is the handshake auth payload', async () => {
     const { service, apiKeyStrategy } = build();
 
-    await service.authenticate(socket({ auth: { token: KEY } }));
+    const opened = socket({ auth: { token: KEY } });
+    await service.authenticate(opened);
 
-    expect(apiKeyStrategy.validate).toHaveBeenCalledWith(KEY);
+    expect(apiKeyStrategy.validateWithRecord).toHaveBeenCalledWith(KEY);
+    expect(opened.join).toHaveBeenCalledWith('api-key:k1');
+    expect(opened.join).toHaveBeenCalledWith('api-key-owner:u1');
   });
 
   it('is the authorization header', async () => {
@@ -71,6 +77,6 @@ describe('where a websocket credential may come from', () => {
       socket({ headers: { authorization: `Bearer ${KEY}` } }),
     );
 
-    expect(apiKeyStrategy.validate).toHaveBeenCalledWith(KEY);
+    expect(apiKeyStrategy.validateWithRecord).toHaveBeenCalledWith(KEY);
   });
 });

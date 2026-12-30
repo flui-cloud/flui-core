@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { IsNull, Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { registryRepositoryFor } from '../flui-registry.config';
+import { forkImagesOf, previewImagesOf } from '../registry-image';
 import { grantRegistryAccess, parseRegistryScopes } from '../registry-scope';
 import { FluiRegistryClientService } from './flui-registry-client.service';
 import { RegistryCredentialsService } from './registry-credentials.service';
@@ -47,17 +48,14 @@ export class RegistryTokenService {
    * Checked when the token is asked for, so one push can still land past the
    * line; the per-request ceiling on the route bounds how far.
    */
-  private async assertRoomToPush(
-    applicationId: string,
-    quota: number,
-  ): Promise<void> {
+  private async assertRoomToPush(images: string, quota: number): Promise<void> {
     if (!quota) return;
-    const cached = this.sizes.get(applicationId);
+    const cached = this.sizes.get(images);
     const bytes =
       cached && Date.now() - cached.at < 60_000
         ? cached.bytes
-        : await this.registry.repositorySizeBytes(applicationId);
-    this.sizes.set(applicationId, { bytes, at: Date.now() });
+        : await this.registry.repositorySizeBytes(images);
+    this.sizes.set(images, { bytes, at: Date.now() });
     const usedMb = Math.ceil(bytes / (1024 * 1024));
     if (usedMb >= quota) {
       throw new ForbiddenException(
@@ -87,17 +85,28 @@ export class RegistryTokenService {
       throw new UnauthorizedException('Invalid registry credentials');
     }
 
-    const access = grantRegistryAccess(parseRegistryScopes(request.scope), {
-      name: registryRepositoryFor(application.id),
-      actions: credential.kind === 'push' ? ['pull', 'push'] : ['pull'],
+    const asked = parseRegistryScopes(request.scope);
+    const forks = forkImagesOf(application.id);
+    const ofForks =
+      credential.kind === 'preview' &&
+      asked.some((scope) => scope.name === registryRepositoryFor(forks));
+    const ofPreviews = ofForks ? forks : previewImagesOf(application.id);
+    const images = credential.kind === 'preview' ? ofPreviews : application.id;
+    const access = grantRegistryAccess(asked, {
+      name: registryRepositoryFor(images),
+      actions: credential.kind === 'pull' ? ['pull'] : ['pull', 'push'],
     });
     if (access.some((a) => a.actions.includes('push'))) {
-      await this.assertRoomToPush(application.id, config.appQuotaMb);
+      if (ofForks) this.sizes.delete(images);
+      await this.assertRoomToPush(
+        images,
+        ofForks ? config.forkQuotaMb : config.appQuotaMb,
+      );
     }
     const expiresIn =
-      credential.kind === 'push'
-        ? config.pushTokenSeconds
-        : config.pullTokenSeconds;
+      credential.kind === 'pull'
+        ? config.pullTokenSeconds
+        : config.pushTokenSeconds;
     const issuedAt = new Date();
     const now = Math.floor(issuedAt.getTime() / 1000);
     const token = await this.keys.sign({

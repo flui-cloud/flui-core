@@ -69,6 +69,7 @@ import { VolumeBillableKind } from '../../infrastructure/clusters/entities/volum
  *   INSTANCE_ID               — cloud provider resource ID for the master server
  *   INSTANCE_NAME             — server name on provider
  *   K3S_TOKEN                 — K3s join token (stored as-is, already a secret)
+ *   K3S_AGENT_TOKEN           — the token workers join with (optional)
  *   K3S_VERSION               — K3s version string
  *   CLUSTER_FIREWALL_ID       — cloud provider firewall ID (optional)
  */
@@ -234,6 +235,7 @@ export class BootstrapSeeder implements OnModuleInit {
       MASTER_IP: process.env.MASTER_IP || '(missing)',
       SERVER_ID: process.env.SERVER_ID || '(missing)',
       K3S_TOKEN: process.env.K3S_TOKEN ? '(present)' : '(missing)',
+      K3S_AGENT_TOKEN: process.env.K3S_AGENT_TOKEN ? '(present)' : '(missing)',
       K3S_VERSION: process.env.K3S_VERSION || '(missing)',
       CLUSTER_FIREWALL_ID: process.env.CLUSTER_FIREWALL_ID || '(missing)',
       KUBECONFIG_CONTENT: process.env.KUBECONFIG_CONTENT
@@ -526,6 +528,7 @@ export class BootstrapSeeder implements OnModuleInit {
         labels: baseLabels,
         metadata: {
           source: 'bootstrap-seeder',
+          serverIsolation: 'on',
           ...(clusterId ? { clusterId } : {}),
         },
         status: VNetStatus.ACTIVE,
@@ -608,6 +611,9 @@ export class BootstrapSeeder implements OnModuleInit {
       k3sTokenEncrypted: process.env.K3S_TOKEN
         ? this.encryptionService.encrypt(process.env.K3S_TOKEN)
         : '',
+      k3sAgentTokenEncrypted: process.env.K3S_AGENT_TOKEN
+        ? this.encryptionService.encrypt(process.env.K3S_AGENT_TOKEN)
+        : null,
       k3sVersion: process.env.K3S_VERSION,
       bootstrapRef: process.env.FLUI_BOOTSTRAP_REF || null,
       platformRelease: process.env.FLUI_RELEASE_VERSION || null,
@@ -715,6 +721,15 @@ export class BootstrapSeeder implements OnModuleInit {
       existingCluster.bootstrapRef = process.env.FLUI_BOOTSTRAP_REF;
       existingCluster.platformRelease =
         process.env.FLUI_RELEASE_VERSION || null;
+      dirty = true;
+    }
+    if (
+      process.env.K3S_AGENT_TOKEN &&
+      !existingCluster.k3sAgentTokenEncrypted
+    ) {
+      existingCluster.k3sAgentTokenEncrypted = this.encryptionService.encrypt(
+        process.env.K3S_AGENT_TOKEN,
+      );
       dirty = true;
     }
     if (privateIp && !existingCluster.masterPrivateIp) {

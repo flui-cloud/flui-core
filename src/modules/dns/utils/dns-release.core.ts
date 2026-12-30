@@ -89,6 +89,14 @@ export function isLabelledFor(record: DnsRecordInfo, clusterId: string) {
   );
 }
 
+/** The records of a cluster: those that say it made them, and those that lead to it. */
+export function recordsOf(
+  cluster: { id: string } & Parameters<typeof ownAddresses>[0],
+): (record: DnsRecordInfo) => boolean {
+  const own = ownAddresses(cluster);
+  return (r) => isLabelledFor(r, cluster.id) || own.has(r.value);
+}
+
 export function recordFqdn(name: string, zoneName: string): string {
   return name === '@' ? zoneName : `${name}.${zoneName}`;
 }

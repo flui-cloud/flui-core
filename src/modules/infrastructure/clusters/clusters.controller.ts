@@ -966,7 +966,7 @@ export class ClustersController {
       resource_id: operation.resourceId,
       cluster_id: operation.resourceId, // Alias for backward compatibility
       status: 'pending',
-      estimated_duration: '8-15 minutes',
+      estimated_duration: '3-5 minutes',
       created_at: operation.createdAt,
     };
   }

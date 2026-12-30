@@ -717,7 +717,8 @@ describe('GET /agent/activity/identities — the last activity', () => {
  * whichever one answers its screen.
  */
 describe('a sandbox guest, on all three routes', () => {
-  const guest = () => caller({ userId: 'u-guest' });
+  const guest = (over: Partial<AuthenticatedUser> = {}) =>
+    caller({ userId: 'u-guest', ...over });
 
   it('reads its own register', async () => {
     const { service, lastFilter } = build({
@@ -727,6 +728,30 @@ describe('a sandbox guest, on all three routes', () => {
     expect(page.scope).toBe('own');
     expect(lastFilter()?.userId).toBe('u-guest');
     expect(page.entries[0].userId).toBe('u-guest');
+  });
+
+  it('shows a key limited to some applications only what it did itself', async () => {
+    const { service, audit, lastFilter } = build({ isAdmin: true });
+    const key = guest({ isAdmin: true, temporaryInstancesOnly: true });
+    await service.page(key, {}, KEY);
+    expect(lastFilter()).toMatchObject({ userId: 'u-guest', actorKeyId: KEY });
+    await service.identities(key, {}, KEY);
+    expect(lastFilter()).toMatchObject({ userId: 'u-guest', actorKeyId: KEY });
+
+    audit.page.mockClear();
+    expect((await service.page(key, { keyId: 'k-2' }, KEY)).entries).toEqual(
+      [],
+    );
+    expect((await service.page(key, {})).entries).toEqual([]);
+    expect(audit.page).not.toHaveBeenCalled();
+
+    audit.findById.mockResolvedValue(
+      logRow({ user_id: 'u-guest', actor_key_id: KEY }),
+    );
+    await expect(service.entry(key, 'act-1', KEY)).resolves.toBeDefined();
+    await expect(service.entry(key, 'act-1', 'k-2')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
   });
 
   it("never reads another guest's, however it asks", async () => {

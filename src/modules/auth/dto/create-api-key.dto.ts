@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsString,
+  IsUUID,
   IsOptional,
   IsISO8601,
   MinLength,
@@ -97,7 +98,7 @@ export class CreateApiKeyDto {
   @IsOptional()
   @IsArray()
   @ArrayUnique()
-  @IsString({ each: true })
+  @IsUUID(undefined, { each: true })
   applicationIds?: string[];
 
   @ApiPropertyOptional({
@@ -113,6 +114,18 @@ export class CreateApiKeyDto {
   @IsOptional()
   @IsArray()
   @ArrayUnique()
-  @IsString({ each: true })
+  @IsUUID(undefined, { each: true })
   projectIds?: string[];
+
+  @ApiPropertyOptional({
+    type: Boolean,
+    description:
+      'Limit the key to temporary instances: it creates, updates and removes ' +
+      'them and what they run, and only reads everything else, without data ' +
+      'or secrets. Name `projectIds` too to choose the projects; with ' +
+      '`applicationIds` alone it cannot create one. Omit for no such limit.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  temporaryInstancesOnly?: boolean;
 }

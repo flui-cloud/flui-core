@@ -62,7 +62,15 @@ export class RemovalSnapshotOfferDto {
   @ApiProperty({ example: 'postgresql' })
   block: string;
 
-  @Sensitivity(Sensitivity.TENANT_IDENTITY)
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    description:
+      'Pass it back in `services` when asking for the removal: a service that ' +
+      'appeared in the meantime is then left.',
+  })
+  installId?: string | null;
+
+  @Sensitivity(Sensitivity.PUBLIC)
   @ApiProperty({ description: 'The application row of the attached block.' })
   applicationId: string;
 
@@ -161,6 +169,17 @@ export class RemovalPreviewDto {
       'data before the removal takes it. Empty when it attached none.',
   })
   snapshotOffer: RemovalSnapshotOfferDto[];
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiPropertyOptional({
+    example:
+      '"db" (postgresql) stays, because reports uses it too. Remove it on its own when nothing needs it.',
+    description:
+      'Services this application attached that are left running, and why: ' +
+      'another application uses them, or Flui cannot tell. Null when there ' +
+      'are none.',
+  })
+  keptNote?: string | null;
 
   @Sensitivity(Sensitivity.PUBLIC)
   @ApiPropertyOptional({

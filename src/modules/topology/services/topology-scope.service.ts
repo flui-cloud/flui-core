@@ -5,7 +5,10 @@ import { Observable, concatMap, filter } from 'rxjs';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
-import { credentialCeiling } from '../../auth/utils/credential-ceiling.util';
+import {
+  credentialCeiling,
+  hasApplicationLimits,
+} from '../../auth/utils/credential-ceiling.util';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { SECTION } from '../../iam/constants/iam-sections';
 import {
@@ -131,7 +134,7 @@ export class TopologyScopeService {
   }
 
   private async seesEveryCluster(user: AuthenticatedUser): Promise<boolean> {
-    if (user.applicationIds?.length || user.projectIds?.length) return false;
+    if (hasApplicationLimits(user)) return false;
     const ceiling = credentialCeiling(user);
     if (ceiling && !ceiling.has(IAM_PERMISSION.CLUSTER_READ)) return false;
     const access = await this.policy.resolveAccess(principalFromUser(user));
@@ -265,6 +268,7 @@ export function scopeChange(
       return data.appId && seenApps.has(data.appId) ? change : null;
     case TopologyEventType.APP_STATUS_CHANGED:
     case TopologyEventType.APP_SCALED:
+    case TopologyEventType.APP_STACK_CHANGED:
       return data.appId && scope.appIds.has(data.appId) ? change : null;
     case TopologyEventType.SERVER_ADDED:
     case TopologyEventType.SERVER_REMOVED:

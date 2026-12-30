@@ -3,6 +3,8 @@
 # postgres images) so it is new enough to support PG17 (>= 2.53). The build
 # refuses anything older than 2.46, the first release with block incremental
 # (`repo1-block`), and a build without zstd, which Flui's config names.
+# pgvector comes along so that a vector database can be backed up continuously
+# too; it does nothing until a database asks for it with CREATE EXTENSION.
 # PG_MAJOR selects the server major; 17 is the catalog's own.
 # Debian's current packages go in on every build, since the official image is
 # rebuilt only now and then; the PostgreSQL repository stays out of that
@@ -17,13 +19,14 @@ RUN set -eux; \
     apt-get -y upgrade; \
     mv /tmp/pgdg.list /etc/apt/sources.list.d/pgdg.list; \
     apt-get update; \
-    apt-get install -y --no-install-recommends pgbackrest ca-certificates; \
+    apt-get install -y --no-install-recommends pgbackrest ca-certificates "postgresql-${PG_MAJOR}-pgvector"; \
     update-ca-certificates; \
     rm -rf /var/lib/apt/lists/*; \
     pgbackrest version; \
     pgbackrest version | awk '{ split($2, v, "."); exit !(v[1] > 2 || (v[1] == 2 && v[2] >= 46)) }'; \
     ldd "$(command -v pgbackrest)" | grep -q libzstd; \
-    test -f /etc/ssl/certs/ca-certificates.crt
+    test -f /etc/ssl/certs/ca-certificates.crt; \
+    test -f "/usr/share/postgresql/${PG_MAJOR}/extension/vector.control"
 
 # Born-migratable defaults, included from postgresql.conf; overridable by ALTER SYSTEM.
 COPY postgresql.flui.conf /etc/flui/postgresql.flui.conf

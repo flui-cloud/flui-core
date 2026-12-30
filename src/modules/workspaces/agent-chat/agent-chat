@@ -1,0 +1,26 @@
+/**
+ * Conversations with the coding agents of this Workspace, outside a terminal.
+ * It starts the agent's own program, unmodified, and speaks the interface its
+ * maker offers for that. Everything it keeps stays in this Workspace.
+ *
+ *   agent-chat list
+ *   agent-chat attach <id> <after> [<agent> <folder> [flui] [plans]]
+ *   agent-chat forget <id>
+ *   agent-chat host <id> <agent> <folder> [flui] [plans]
+ *                                   started by attach, outlives the page
+ */
+'use strict';
+const { attach } = require('./attach.js');
+const { host } = require('./host.js');
+const { forget, list, ID } = require('./kept.js');
+
+const [what, id, ...rest] = process.argv.slice(2);
+if (what !== 'list' && !ID.test(id ?? '')) {
+  process.stderr.write('agent-chat list | attach <id> <after> | forget <id>\n');
+  process.exit(2);
+}
+if (what === 'list') process.stdout.write(`${JSON.stringify(list())}\n`);
+else if (what === 'forget') forget(id);
+else if (what === 'attach') attach(id, ...rest);
+else if (what === 'host') host(id, ...rest);
+else process.exit(2);

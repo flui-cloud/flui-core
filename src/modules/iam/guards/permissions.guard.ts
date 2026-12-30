@@ -22,6 +22,8 @@ import { isSandboxStandInRequest } from '../../sandbox/stand-in/sandbox-stand-in
 import {
   ceilingRefusal,
   credentialCeiling,
+  instanceCeilingRefusal,
+  instanceCeilingWithholds,
 } from '../../auth/utils/credential-ceiling.util';
 import { noteAuditPermission, noteDataAccess } from '../../audit/audit-request';
 import {
@@ -32,6 +34,11 @@ import {
 import { IAM_PERMISSION } from '../constants/iam-permissions';
 import { holdsEverywhere } from '../utils/holds-everywhere';
 import { INSTALLATION_KEYS_KEY } from '../decorators/installation-keys.decorator';
+import {
+  INSTANCE_KEY_CLOSED_READS,
+  INSTANCE_KEY_ROUTES,
+  routeOf,
+} from '../constants/instance-key-routes';
 
 export { CREDENTIAL_CEILING_CODE } from '../../auth/utils/credential-ceiling.util';
 
@@ -49,6 +56,9 @@ export { CREDENTIAL_CEILING_CODE } from '../../auth/utils/credential-ceiling.uti
  * MCP toolbox. It is a necessary condition on top of IAM, never a grant: it can
  * only refuse. A credential declaring no `mcp:*` scope (every interactive
  * session, the CLI key, the service identities) sees no change at all.
+ *
+ * A key limited to temporary instances is asked about on every route, one that
+ * declares nothing included: see {@link INSTANCE_KEY_ROUTES}.
  */
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -71,6 +81,24 @@ export class PermissionsGuard implements CanActivate {
       INSTALLATION_KEYS_KEY,
       targets,
     );
+    const checkedOn =
+      this.reflector.getAllAndOverride<DataDoorCheckedOn>(
+        DATA_DOOR_CHECKED_ON_KEY,
+        targets,
+      ) ?? 'installation';
+    const caller = context
+      .switchToHttp()
+      .getRequest<{ user?: AuthenticatedUser; method?: string } | undefined>();
+    if (caller?.user?.temporaryInstancesOnly) {
+      const route = routeOf(context.getHandler(), context.getClass()) ?? '';
+      const beyond = isSafeVerb(caller.method)
+        ? keys ||
+          INSTANCE_KEY_CLOSED_READS.has(route) ||
+          (door && checkedOn === 'installation') ||
+          (!!declared && instanceCeilingWithholds(caller.user, declared))
+        : !INSTANCE_KEY_ROUTES[route];
+      if (beyond) throw new ForbiddenException(instanceCeilingRefusal());
+    }
     if (!declared && !door && !keys) return true;
     const required = [
       ...(declared ? [declared] : []),
@@ -133,11 +161,7 @@ export class PermissionsGuard implements CanActivate {
       const held = await this.holds(principal, permission, {
         door,
         keys,
-        checkedOn:
-          this.reflector.getAllAndOverride<DataDoorCheckedOn>(
-            DATA_DOOR_CHECKED_ON_KEY,
-            targets,
-          ) ?? 'installation',
+        checkedOn,
         clusterId: req.params?.clusterId,
       });
       if (!held) {

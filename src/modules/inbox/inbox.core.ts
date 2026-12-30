@@ -45,10 +45,42 @@ export const INBOX_STAGE: Record<InboxState, number> = {
 export const TITLE_MAX = 200;
 export const BODY_MAX = 280;
 
+const REQUEST_TOPIC = 'request:';
+
+export const requestTopic = (proposalId: string): string =>
+  `${REQUEST_TOPIC}${proposalId}`;
+
+/** The request an item is about, when it is about one. */
+export const requestIn = (topicKey: string): string | null =>
+  topicKey.startsWith(REQUEST_TOPIC)
+    ? uuidOrNull(topicKey.slice(REQUEST_TOPIC.length))
+    : null;
+
 export const INBOX_KEPT_DAYS = 90;
 export const INBOX_MAX_PER_PERSON = 500;
 
+/**
+ * What an item is worth on a phone. `answer`: somebody waits for the person.
+ * `problem`: something broke, or is about to. `minor`: only for who asked to
+ * hear everything. `none`: never, it is in the Inbox and that is enough.
+ */
+export type InboxRing = 'answer' | 'problem' | 'minor' | 'none';
+
+export function ringOf(
+  note: Pick<InboxNote, 'state' | 'tone' | 'rings'>,
+): InboxRing {
+  if (note.rings) return note.rings;
+  if (note.state === INBOX_STATE.WAITING) return 'answer';
+  if (note.state === INBOX_STATE.RUNNING) return 'none';
+  const wrong =
+    note.state === INBOX_STATE.FAILED || note.state === INBOX_STATE.ATTENTION;
+  return wrong && note.tone === 'error' ? 'problem' : 'minor';
+}
+
 /** What a source tells one person. `round` is when the episode began. */
+/** Whoever has an item, and what it takes to read it. */
+export type InboxHolder = Pick<InboxNote, 'recipientUserId' | 'needs'>;
+
 export interface InboxNote {
   recipientUserId: string;
   topicKey: string;
@@ -74,6 +106,12 @@ export interface InboxNote {
   quiet?: boolean;
   /** True when the same state again is no news: a job that fails every night is told once. */
   quietIfSame?: boolean;
+  /** Left out, the state and the tone decide. */
+  rings?: InboxRing;
+  /** The kind of alert it is, as a person turns kinds on and off. */
+  about?: string | null;
+  /** What failed underneath, when one fault is told in several places. */
+  foldKey?: string | null;
   /** Change an item that is there, never start one. */
   onlyIfThere?: boolean;
 }
@@ -109,7 +147,7 @@ export function oneLine(
 ): string | null {
   if (!text) return null;
   const line = text
-    .slice(0, 2_000)
+    .slice(0, Math.max(2_000, max))
     .replace(KEY_BLOCK, '[hidden]')
     .replace(URL_CREDENTIALS, '$1[hidden]@')
     .replace(BEARER, '$1 [hidden]')

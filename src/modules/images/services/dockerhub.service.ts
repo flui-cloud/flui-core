@@ -1,3 +1,4 @@
+import { withoutDigest } from '../../applications/utils/image-digest.util';
 import { Injectable, Logger } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import { getProjectPath } from '../../../common/utils/project-root.util';
@@ -414,8 +415,10 @@ export class DockerHubService {
    * Parse imageRef into image and tag components:
    * - 'nginx:1.25' → { image: 'nginx', tag: '1.25' }
    * - 'nginx' → { image: 'nginx', tag: 'latest' }
+   * - 'nginx:1.25@sha256:…' → { image: 'nginx', tag: '1.25' }
    */
-  private parseImageRef(imageRef: string): { image: string; tag: string } {
+  private parseImageRef(fullRef: string): { image: string; tag: string } {
+    const imageRef = withoutDigest(fullRef);
     const colonIdx = imageRef.lastIndexOf(':');
     if (colonIdx === -1) {
       return { image: imageRef, tag: 'latest' };
