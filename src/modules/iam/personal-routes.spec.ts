@@ -13,6 +13,7 @@ import { CURRENT_API_KEY_ID } from '../auth/strategies/api-key.strategy';
 import { InboxController } from '../inbox/inbox.controller';
 import { EmailChoicesController } from '../observability/emails/email-choices.controller';
 import { OperatorsController } from '../operators/operators.controller';
+import { NotificationTopicsController } from '../push/notification-topics.controller';
 import { PushController } from '../push/push.controller';
 import { WorkspacesController } from '../workspaces/workspaces.controller';
 import { routeOf } from './constants/instance-key-routes';
@@ -27,6 +28,7 @@ const CONTROLLERS: Controller[] = [
   AssistantConversationsController,
   EmailChoicesController,
   InboxController,
+  NotificationTopicsController,
   OperatorsController,
   PushController,
   WorkspacesController,

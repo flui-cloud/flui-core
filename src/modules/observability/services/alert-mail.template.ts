@@ -1,4 +1,5 @@
 import { AlertEventEntity } from '../entities/alert-event.entity';
+import { LOGIN_ATTEMPTS_ALERT } from '../../security/node-access/node-access.core';
 import { splitReason } from '../utils/alert-words';
 import {
   NOTICE_TONES as TONES,
@@ -55,6 +56,18 @@ const CLUSTER_TAB_BY_KIND: Record<string, string> = {
   certificate: 'dns',
 };
 
+const QUARTER_MS = 15 * 60_000;
+
+/** The time it was about: an email is often opened a day later. */
+function around({ startsAt, endsAt }: AlertEventEntity): string {
+  if (!startsAt) return '';
+  const from = new Date(startsAt.getTime() - QUARTER_MS).toISOString();
+  const to = new Date(
+    (endsAt ?? startsAt).getTime() + QUARTER_MS,
+  ).toISOString();
+  return `?from=${from}&to=${to}`;
+}
+
 /** The dashboard page that answers "what is this about", by what the alert is about. */
 export function alertDashboardPath(event: AlertEventEntity): string {
   if (event.applicationId) {
@@ -70,6 +83,9 @@ export function alertDashboardPath(event: AlertEventEntity): string {
   }
   if (event.clusterId && event.fluiKind === 'node' && event.nodeInstance) {
     const server = encodeURIComponent(event.nodeInstance);
+    if (event.alertname === LOGIN_ATTEMPTS_ALERT) {
+      return `/logs/sign-ins/${event.clusterId}/${server}${around(event)}`;
+    }
     return `/monitor/servers/${event.clusterId}/${server}/problems`;
   }
   if (event.clusterId) {

@@ -9,13 +9,17 @@ import { Repository } from 'typeorm';
 import { hashOf, sessionLife } from '../auth/web-session/web-session.core';
 import { WebSessionEvents } from '../auth/web-session/web-session.events';
 import { InboxItemEntity } from '../inbox/entities/inbox-item.entity';
+import { INBOX_KIND, INBOX_STATE } from '../inbox/inbox.core';
 import { InboxService } from '../inbox/inbox.service';
+import { EmailChoicesService } from '../observability/emails/email-choices.service';
 import { EncryptionService } from '../shared/encryption/services/encryption.service';
 import { PushDeviceEntity } from './push-device.entity';
 import {
   NotificationChoicesService,
   partsOf,
 } from './notification-choices.service';
+import { notificationTopicOf } from './notification-topics.core';
+import { NotificationTopicsService } from './notification-topics.service';
 import { MANY, PlannedPush, pushFor } from './push-message';
 import { PushOutcome, PushSender } from './push-sender';
 import { PushTarget, areBrowserKeys, isPushService } from './web-push.core';
@@ -90,6 +94,8 @@ export class PushService implements OnModuleInit {
     private readonly items: Repository<InboxItemEntity>,
     private readonly inbox: InboxService,
     private readonly choices: NotificationChoicesService,
+    private readonly topics: NotificationTopicsService,
+    private readonly emails: EmailChoicesService,
     private readonly sessionEvents: WebSessionEvents,
     private readonly encryption: EncryptionService,
     private readonly sender: PushSender,
@@ -113,9 +119,9 @@ export class PushService implements OnModuleInit {
   async turnOn(
     who: { userId: string; sessionId: string },
     target: PushTarget,
-    wants: { everything: boolean; names?: boolean },
+    wants: { everything?: boolean; names?: boolean },
   ): Promise<void> {
-    const { everything, names } = wants;
+    const { names } = wants;
     if (
       !isPushService(target.endpoint) ||
       !areBrowserKeys(target.p256dh, target.auth)
@@ -127,6 +133,11 @@ export class PushService implements OnModuleInit {
           'This browser uses a notification service that Flui does not know. Everything else keeps working.',
       });
     }
+    const everything =
+      (await this.topics.saidOf(who.userId, 'finished-work')) ??
+      wants.everything ??
+      (await this.of(who.userId, who.sessionId))?.everything ??
+      (await this.topics.hearsEverything(who.userId));
     const endpointHash = hashOf(target.endpoint);
     await this.devices.manager.transaction(async (tx) => {
       await tx.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
@@ -187,15 +198,32 @@ export class PushService implements OnModuleInit {
     const item = await this.items.findOne({ where: { id: itemId } });
     const push = item && pushFor(item, now);
     if (!item || !push) return [];
-    const level = await this.choices.levelFor(item.recipientUserId, item);
+    const { recipientUserId } = item;
+    const level = await this.choices.levelFor(recipientUserId, item);
     if (level === 'nothing') return [];
+    const said =
+      level === null
+        ? await this.topics.saidOf(
+            recipientUserId,
+            notificationTopicOf(item, push.ring),
+          )
+        : null;
+    if (said === false) return [];
+    if (isOver(item)) {
+      const solved = await this.emails.solvedFor(recipientUserId);
+      if (solved === 'inbox') return [];
+      if (solved === 'same' && rangFor(item)) {
+        return this.deliver(recipientUserId, null, true, push);
+      }
+    }
     if (push.ring === 'minor' && level === 'important') return [];
     if (push.ring !== 'problem') {
-      const everyone = push.ring === 'answer' || level === 'all';
-      return this.deliver(item.recipientUserId, null, everyone, push);
+      const everyone =
+        push.ring === 'answer' || level === 'all' || said === true;
+      return this.deliver(recipientUserId, null, everyone, push);
     }
     const once = await this.once(item, push);
-    return once ? this.deliver(item.recipientUserId, null, true, once) : [];
+    return once ? this.deliver(recipientUserId, null, true, once) : [];
   }
 
   /** One fault rings once, and many at the same time ring as one. */
@@ -287,6 +315,13 @@ export class PushService implements OnModuleInit {
     }
   }
 }
+
+/** A problem that was told and is solved now. */
+const isOver = (item: InboxItemEntity): boolean =>
+  item.kind === INBOX_KIND.ALERT && item.state === INBOX_STATE.DONE;
+
+const rangFor = ({ rangAt, round }: InboxItemEntity): boolean =>
+  !!rangAt && rangAt >= round;
 
 interface DeviceRow {
   id: string;

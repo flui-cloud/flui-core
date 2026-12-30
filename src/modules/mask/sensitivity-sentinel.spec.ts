@@ -479,6 +479,81 @@ const MASK_EXEMPT: string[] = [
   'ApplicationGroupDto.type', // modules/applications/dto/application-group.dto.ts
   'ApplicationGroupDto.updatedAt', // modules/applications/dto/application-group.dto.ts
   'ApplicationGroupDto.url', // modules/applications/dto/application-group.dto.ts
+  'LogBucketDto.at', // modules/logs/log.dto.ts
+  'LogBucketDto.errors', // modules/logs/log.dto.ts
+  'LogBucketDto.others', // modules/logs/log.dto.ts
+  'LogBucketDto.warnings', // modules/logs/log.dto.ts
+  'LogEventDto.at', // modules/logs/log.dto.ts
+  'LogEventDto.cause', // modules/logs/log.dto.ts
+  'LogEventDto.detail', // modules/logs/log.dto.ts
+  'LogEventDto.id', // modules/logs/log.dto.ts
+  'LogEventDto.kind', // modules/logs/log.dto.ts
+  'LogEventDto.severity', // modules/logs/log.dto.ts
+  'LogEventDto.short', // modules/logs/log.dto.ts
+  'LogEventDto.source', // modules/logs/log.dto.ts
+  'LogEventDto.title', // modules/logs/log.dto.ts
+  'LogLineDto.level', // modules/logs/log.dto.ts
+  'LogSourceDto.kind', // modules/logs/log.dto.ts
+  'LogsQueryDto.level', // modules/logs/log.dto.ts
+  'LogEventsDto.events', // modules/logs/log.dto.ts
+  'LogLineDto.at', // modules/logs/log.dto.ts
+  'LogLineDto.fields', // modules/logs/log.dto.ts
+  'LogLineDto.firstAt', // modules/logs/log.dto.ts
+  'LogLineDto.ns', // modules/logs/log.dto.ts
+  'LogLineDto.part', // modules/logs/log.dto.ts
+  'LogLineDto.source', // modules/logs/log.dto.ts
+  'LogLineDto.text', // modules/logs/log.dto.ts
+  'LogLineDto.times', // modules/logs/log.dto.ts
+  'LogOverviewDto.buckets', // modules/logs/log.dto.ts
+  'LogOverviewDto.from', // modules/logs/log.dto.ts
+  'LogOverviewDto.infrastructure', // modules/logs/log.dto.ts
+  'LogOverviewDto.sources', // modules/logs/log.dto.ts
+  'LogOverviewDto.step', // modules/logs/log.dto.ts
+  'LogOverviewDto.to', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.applications', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.clusterId', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.flui', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.from', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.search', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.servers', // modules/logs/log.dto.ts
+  'LogScopeQueryDto.to', // modules/logs/log.dto.ts
+  'LogSourceCountDto.errors', // modules/logs/log.dto.ts
+  'LogSourceCountDto.others', // modules/logs/log.dto.ts
+  'LogSourceCountDto.warnings', // modules/logs/log.dto.ts
+  'LogSourceDto.clusterId', // modules/logs/log.dto.ts
+  'LogSourceDto.id', // modules/logs/log.dto.ts
+  'LogSourceDto.name', // modules/logs/log.dto.ts
+  'LogsDto.before', // modules/logs/log.dto.ts
+  'LogsDto.from', // modules/logs/log.dto.ts
+  'LogsDto.lines', // modules/logs/log.dto.ts
+  'LogsDto.newest', // modules/logs/log.dto.ts
+  'LogsDto.to', // modules/logs/log.dto.ts
+  'LogsQueryDto.after', // modules/logs/log.dto.ts
+  'LogsQueryDto.before', // modules/logs/log.dto.ts
+  'LogsQueryDto.limit', // modules/logs/log.dto.ts
+  'LogsQueryDto.together', // modules/logs/log.dto.ts
+  'RefusedAddressDto.names', // modules/logs/log.dto.ts
+  'RefusedAddressDto.times', // modules/logs/log.dto.ts
+  'SignInCountDto.name', // modules/logs/log.dto.ts
+  'SignInCountDto.times', // modules/logs/log.dto.ts
+  'SignInDto.lastAt', // modules/logs/log.dto.ts
+  'SignInDto.times', // modules/logs/log.dto.ts
+  'SignInDto.user', // modules/logs/log.dto.ts
+  'SignInDto.withCertificate', // modules/logs/log.dto.ts
+  'SignInsDto.accepted', // modules/logs/log.dto.ts
+  'SignInsDto.addresses', // modules/logs/log.dto.ts
+  'SignInsDto.daysWithRefusals', // modules/logs/log.dto.ts
+  'SignInsDto.from', // modules/logs/log.dto.ts
+  'SignInsDto.names', // modules/logs/log.dto.ts
+  'SignInsDto.partial', // modules/logs/log.dto.ts
+  'SignInsDto.refused', // modules/logs/log.dto.ts
+  'SignInsDto.refusedThenIn', // modules/logs/log.dto.ts
+  'SignInsDto.server', // modules/logs/log.dto.ts
+  'SignInsDto.to', // modules/logs/log.dto.ts
+  'SignInsQueryDto.clusterId', // modules/logs/log.dto.ts
+  'SignInsQueryDto.from', // modules/logs/log.dto.ts
+  'SignInsQueryDto.server', // modules/logs/log.dto.ts
+  'SignInsQueryDto.to', // modules/logs/log.dto.ts
   'ApplicationProblemsQueryDto.limit', // modules/problems/problem.dto.ts
   'ApplicationProblemsQueryDto.status', // modules/problems/problem.dto.ts
   'ApplicationReleaseDto.applicationId', // modules/applications/dto/application-release.dto.ts
@@ -3503,10 +3578,24 @@ const MASK_EXEMPT: string[] = [
   'EmailChoicesDto.available', // modules/observability/emails/email-choices.dto.ts
   'EmailChoicesDto.topics', // modules/observability/emails/email-choices.dto.ts
   'EmailChoicesDto.warnings', // modules/observability/emails/email-choices.dto.ts
+  'EmailTopicDto.how', // modules/observability/emails/email-choices.dto.ts
   'EmailTopicDto.label', // modules/observability/emails/email-choices.dto.ts
   'EmailTopicDto.on', // modules/observability/emails/email-choices.dto.ts
   'EmailTopicDto.onlyWarnings', // modules/observability/emails/email-choices.dto.ts
   'EmailTopicDto.topic', // modules/observability/emails/email-choices.dto.ts
+  'ChooseEmailDto.how', // modules/observability/emails/email-choices.dto.ts
+  'ChooseNotificationTopicDto.on', // modules/push/dto/notification-topics.dto.ts
+  'ChooseSolvedNewsDto.solved', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.byEmail', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.devices', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.hint', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.label', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.onlyWarnings', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicDto.topic', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicsDto.emailAvailable', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicsDto.emailWarnings', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicsDto.solved', // modules/push/dto/notification-topics.dto.ts
+  'NotificationTopicsDto.topics', // modules/push/dto/notification-topics.dto.ts
   'NotificationAboutDto.about', // modules/push/dto/push.dto.ts
   'NotificationAboutDto.id', // modules/push/dto/push.dto.ts
   'NotificationAboutDto.level', // modules/push/dto/push.dto.ts

@@ -3,6 +3,7 @@ import {
   choiceTable,
   overviewLines,
   securityInDashboard,
+  topicTable,
 } from './account-view';
 
 const view = {
@@ -76,5 +77,28 @@ describe('account view', () => {
       'Lab',
       'nothing',
     ]);
+  });
+
+  it('says of each kind of news where it reaches the person', () => {
+    const topic = { onlyWarnings: false, devices: true };
+    const text = topicTable({
+      emailAvailable: true,
+      emailWarnings: false,
+      solved: 'inbox',
+      topics: [
+        { ...topic, topic: 'questions', label: 'Questions waiting for you' },
+        {
+          topic: 'sign-in-attempts',
+          label: 'Failed sign-ins to servers',
+          devices: false,
+          byEmail: 'daily',
+          onlyWarnings: true,
+        },
+      ],
+    });
+    expect(text).toMatch(/questions .* on +-/);
+    expect(text).toMatch(/off +once a day, but warnings are not emailed/);
+    expect(text).toContain('When it is solved: only in the Inbox');
+    expect(text).not.toContain('no email set up');
   });
 });

@@ -96,6 +96,21 @@ const SANDBOX_ALLOW_ACCOUNT: SandboxAllowRule[] = [
     why: 'Stop one kind of email to yourself, or get it again.',
   },
   {
+    verbs: ['GET'],
+    pattern: '/account/notifications/topics',
+    why: 'See what reaches you besides your own Inbox.',
+  },
+  {
+    verbs: ['PUT'],
+    pattern: '/account/notifications/topics/:topic',
+    why: 'Turn one kind of news on or off for your own devices.',
+  },
+  {
+    verbs: ['PUT'],
+    pattern: '/account/notifications/solved',
+    why: 'Choose how you hear that a problem of yours is over.',
+  },
+  {
     verbs: ['POST'],
     pattern: '/account/notifications/test',
     why: 'Send one notification to your own browser.',
@@ -248,6 +263,21 @@ export const SANDBOX_ALLOW_OWN: SandboxAllowRule[] = [
     verbs: ['GET', 'PUT'],
     pattern: '/variables/applications/:appId',
     why: 'Read and change the variables of your own application.',
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/logs',
+    why: 'Read what your own applications wrote, in one list.',
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/logs/overview',
+    why: 'See how much each of your applications wrote, and when.',
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/logs/events',
+    why: 'See the problems and the changes of your applications next to their lines.',
   },
   {
     verbs: ['GET'],

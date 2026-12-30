@@ -13,6 +13,7 @@ jest.mock('axios', () => {
 });
 
 import axios from 'axios';
+import { NotificationChoicesService } from '../../push/notification-choices.service';
 import { InboxBellService } from '../../inbox/inbox-bell.service';
 import { createHmac, randomBytes } from 'node:crypto';
 import { BadRequestException } from '@nestjs/common';
@@ -76,10 +77,12 @@ function build(
         { userId: 'maintainer-1' },
       ]),
   } as unknown as UserEventsGateway;
+  const followersOf = jest.fn().mockResolvedValue([]);
   const moduleRef = {
-    get: jest.fn((token: unknown) =>
-      token === InboxBellService ? { ring } : gateway,
-    ),
+    get: jest.fn((token: unknown) => {
+      if (token === InboxBellService) return { ring };
+      return token === NotificationChoicesService ? { followersOf } : gateway;
+    }),
   };
   const audience = {
     recipients: jest.fn().mockResolvedValue(['admin-1', 'away-1']),
@@ -107,7 +110,7 @@ function build(
     encryption as never,
     moduleRef as never,
   );
-  return { service, ring, audience, destinations, mail };
+  return { service, ring, audience, destinations, mail, followersOf };
 }
 
 beforeEach(() => {
@@ -125,6 +128,32 @@ describe('AlertRoutingService — the bell', () => {
     );
     expect(ring.mock.calls[0][0]).toEqual(['owner-1']);
     expect(ring.mock.calls[0][1].needs).toBeNull();
+  });
+
+  it('rings who follows a shared application too, and the owner even when that is not known', async () => {
+    const { service, ring, followersOf } = build();
+    const down = event({ applicationId: 'a1', applicationSlug: 'shop' });
+    followersOf.mockResolvedValueOnce(['mate-1']);
+    await service.deliver('fired', down, { ownerUserId: 'owner-1' });
+    expect(followersOf).toHaveBeenCalledWith('a1', 'owner-1');
+    followersOf.mockRejectedValueOnce(new Error('down'));
+    await service.deliver('fired', down, { ownerUserId: 'owner-1' });
+    expect(ring.mock.calls.map(([to, , also]) => [to, also])).toEqual([
+      [['owner-1'], ['mate-1']],
+      [['owner-1'], []],
+    ]);
+    expect(ring.mock.calls[0][1].about).toBe('applications');
+  });
+
+  it('rings who follows an application nobody owns, as somebody who only reads it', async () => {
+    const { service, ring, followersOf } = build();
+    followersOf.mockResolvedValueOnce(['mate-1']);
+    await service.deliver('fired', event({ applicationId: 'a1' }));
+    expect(followersOf).toHaveBeenCalledWith('a1', null);
+    const [people, { needs }, followers] = ring.mock.calls[0];
+    expect(people).not.toContain('mate-1');
+    expect(needs).toEqual(['cluster:manage']);
+    expect(followers).toEqual(['mate-1']);
   });
 
   it('rings for the traffic of an application, as serious as it is to its owner', async () => {
@@ -253,7 +282,7 @@ describe('AlertRoutingService — email', () => {
       expect.anything(),
       ['oncall@example.com'],
       'destination',
-      '/account/emails?address=m1',
+      '/account/notifications?address=m1',
     );
   });
 });

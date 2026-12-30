@@ -52,6 +52,8 @@ flui env credentials --test                  # print + probe the dashboard / API
 flui app list                                # all apps on the installation
 flui app status <name>                       # rollout state, replicas, image
 flui app logs <name> --tail 200              # recent logs
+flui logs --level error                      # errors of every app, server and Flui itself
+flui node sign-ins <node>                    # who signed in to a server, and who tried
 flui app metrics <name>                      # CPU / memory / network
 
 flui deploy                                  # deploy a flui.yaml from the current directory

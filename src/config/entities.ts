@@ -7,8 +7,12 @@ import { WorkspaceProjectEntity } from '../modules/workspaces/entities/workspace
 import { WorkspaceUseEntity } from '../modules/workspaces/entities/workspace-use.entity';
 import { OperatorRunEntity } from '../modules/operators/entities/operator-run.entity';
 import { OperatorEntity } from '../modules/operators/entities/operator.entity';
+import { EmailDailyEntity } from '../modules/observability/emails/email-daily.entity';
+import { EmailDigestEntity } from '../modules/observability/emails/email-digest.entity';
 import { EmailMuteEntity } from '../modules/observability/emails/email-mute.entity';
+import { NotificationSettingEntity } from '../modules/observability/emails/notification-setting.entity';
 import { NotificationChoiceEntity } from '../modules/push/notification-choice.entity';
+import { NotificationTopicEntity } from '../modules/push/notification-topic.entity';
 import { PushDeviceEntity } from '../modules/push/push-device.entity';
 import { AssistantConversationEntity } from '../modules/assistant/entities/assistant-conversation.entity';
 import {
@@ -246,8 +250,12 @@ export const entities = [
   AssistantConversationEntity,
   InboxItemEntity,
   PushDeviceEntity,
+  EmailDailyEntity,
+  EmailDigestEntity,
   EmailMuteEntity,
   NotificationChoiceEntity,
+  NotificationSettingEntity,
+  NotificationTopicEntity,
   OperatorEntity,
   OperatorRunEntity,
   WorkspaceCopyEntity,

@@ -108,6 +108,7 @@ describe('MigrationMeasures1790000000029', () => {
       'DiagnosisClosedByPerson1790000000108',
       'EmailMutes1790000000109',
       'PreviewDataVouched1790000000110',
+      'NotificationTopics1790000000190',
     ]);
   });
 });

@@ -56,12 +56,16 @@ export function topicOf(
   return TOPIC_OF_KIND[event.fluiKind ?? ''] ?? 'installation';
 }
 
+/** One message each, one email a day with all of them, or nothing. */
+export const EMAIL_HOW = ['now', 'daily', 'never'] as const;
+export type EmailHow = (typeof EMAIL_HOW)[number];
+
 /** Where a person turns emails off, opened on what the email was about. */
 export function emailsPath(about: EmailTopic): string {
-  return `/account/emails?about=${about}`;
+  return `/account/notifications?about=${about}`;
 }
 
 /** The same page, on an address somebody added by hand. */
 export function emailAddressPath(destinationId: string): string {
-  return `/account/emails?address=${encodeURIComponent(destinationId)}`;
+  return `/account/notifications?address=${encodeURIComponent(destinationId)}`;
 }

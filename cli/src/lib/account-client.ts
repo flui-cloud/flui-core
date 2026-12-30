@@ -52,6 +52,23 @@ export interface NotificationChoice {
   level: NotifyLevel;
 }
 
+export const SOLVED_NEWS = ['email', 'inbox', 'same'] as const;
+export type SolvedNews = (typeof SOLVED_NEWS)[number];
+export type EmailHow = 'now' | 'daily' | 'never';
+
+export interface NotificationTopics {
+  emailAvailable: boolean;
+  emailWarnings: boolean;
+  solved: SolvedNews;
+  topics: {
+    topic: string;
+    label: string;
+    devices: boolean;
+    byEmail?: EmailHow;
+    onlyWarnings: boolean;
+  }[];
+}
+
 export interface EmailChoices {
   available: boolean;
   warnings: boolean;
@@ -59,6 +76,8 @@ export interface EmailChoices {
     topic: string;
     label: string;
     on: boolean;
+    /** Missing before 0.17. */
+    how?: EmailHow;
     onlyWarnings: boolean;
   }[];
 }
@@ -120,8 +139,26 @@ export class AccountClient {
     return this.api.get('/account/emails');
   }
 
-  chooseEmail(topic: string, on: boolean): Promise<void> {
-    return this.api.put(`/account/emails/${encodeURIComponent(topic)}`, { on });
+  chooseEmail(
+    topic: string,
+    said: { on: boolean } | { how: 'daily' },
+  ): Promise<void> {
+    return this.api.put(`/account/emails/${encodeURIComponent(topic)}`, said);
+  }
+
+  told(): Promise<NotificationTopics> {
+    return this.api.get('/account/notifications/topics');
+  }
+
+  chooseTopic(topic: string, on: boolean): Promise<void> {
+    return this.api.put(
+      `/account/notifications/topics/${encodeURIComponent(topic)}`,
+      { on },
+    );
+  }
+
+  chooseSolved(solved: SolvedNews): Promise<void> {
+    return this.api.put('/account/notifications/solved', { solved });
   }
 
   /** One browser, or every one of them. */

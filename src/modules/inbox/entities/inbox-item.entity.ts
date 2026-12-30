@@ -79,6 +79,10 @@ export class InboxItemEntity {
   @Column({ type: 'jsonb', nullable: true })
   needs: string[] | null;
 
+  /** The kind of alert it is, as a person turns kinds on and off; empty on all the rest. */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  about: string | null;
+
   /** How much it matters on a phone. Empty on what was written before 0.17.0-rc.10. */
   @Column({ type: 'varchar', length: 8, nullable: true })
   rings: InboxRing | null;

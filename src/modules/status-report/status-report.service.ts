@@ -285,6 +285,7 @@ export class StatusReportService {
         notice: true,
         startsAt: new Date(new Date(now).setUTCHours(0, 0, 0, 0)),
         link: '/monitor',
+        about: 'weekly-report',
         needs: [],
       });
     } catch (error) {

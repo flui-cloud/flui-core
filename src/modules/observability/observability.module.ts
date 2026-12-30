@@ -46,7 +46,11 @@ import { AlertDestinationsController } from './controllers/alert-destinations.co
 import { AlertDestinationEntity } from './entities/alert-destination.entity';
 import { EmailChoicesController } from './emails/email-choices.controller';
 import { EmailChoicesService } from './emails/email-choices.service';
+import { EmailDailyEntity } from './emails/email-daily.entity';
+import { EmailDigestEntity } from './emails/email-digest.entity';
+import { EmailDigestService } from './emails/email-digest.service';
 import { EmailMuteEntity } from './emails/email-mute.entity';
+import { NotificationSettingEntity } from './emails/notification-setting.entity';
 import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { IamModule } from '../iam/iam.module';
 
@@ -81,7 +85,10 @@ import { ApplicationsModule } from '../applications/applications.module';
       ClusterEntity,
       AlertEventEntity,
       AlertDestinationEntity,
+      EmailDailyEntity,
+      EmailDigestEntity,
       EmailMuteEntity,
+      NotificationSettingEntity,
       SandboxWaitlistEntity,
       UserEntity,
       ApplicationEntity,
@@ -121,6 +128,7 @@ import { ApplicationsModule } from '../applications/applications.module';
     AlertRoutingService,
     AlertDestinationsService,
     EmailChoicesService,
+    EmailDigestService,
     AlertMaintenanceScheduler,
   ],
   exports: [
@@ -133,6 +141,7 @@ import { ApplicationsModule } from '../applications/applications.module';
     AlertMailService,
     AlertAudienceService,
     AlertRoutingService,
+    EmailChoicesService,
   ],
 })
 export class ObservabilityModule {}

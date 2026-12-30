@@ -1,6 +1,14 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, IsNull, Not, Repository } from 'typeorm';
+import {
+  FindOptionsWhere,
+  In,
+  IsNull,
+  LessThanOrEqual,
+  MoreThanOrEqual,
+  Not,
+  Repository,
+} from 'typeorm';
 import { ApplicationEntity } from '../applications/entities/application.entity';
 import { ApplicationStatus } from '../applications/enums/application-status.enum';
 import { ApplicationAccessService } from '../applications/services/application-access.service';
@@ -53,6 +61,26 @@ const isRest = (
   !endedAt &&
   (cause === 'unreachable' || cause === 'down');
 
+interface During {
+  from: number;
+  to: number;
+}
+
+/** What began before it ended, and was not over before it began. */
+function during<T>(
+  where: FindOptionsWhere<T>,
+  began: keyof T,
+  over: keyof T,
+  range?: During,
+): FindOptionsWhere<T>[] {
+  if (!range) return [where];
+  const there = { ...where, [began]: LessThanOrEqual(new Date(range.to)) };
+  return [
+    { ...there, [over]: IsNull() },
+    { ...there, [over]: MoreThanOrEqual(new Date(range.from)) },
+  ] as FindOptionsWhere<T>[];
+}
+
 const ALERT_STATUS: Partial<Record<ProblemStatus, AlertEventStatus>> = {
   open: 'firing',
   over: 'resolved',
@@ -97,6 +125,7 @@ export class ProblemsService {
   async list(
     user: AuthenticatedUser | undefined,
     query: ProblemsQueryDto,
+    range?: During,
   ): Promise<ProblemsDto> {
     const status = query.status ?? 'open';
     const [apps, infrastructure] = await Promise.all([
@@ -104,8 +133,8 @@ export class ProblemsService {
       this.audience.mayHear(user, ''),
     ]);
     const [ofApps, ofServers] = await Promise.all([
-      this.ofApps(apps, status),
-      infrastructure ? this.ofInfrastructure(query, status) : [],
+      this.ofApps(apps, status, range),
+      infrastructure ? this.ofInfrastructure(query, status, range) : [],
     ]);
     return answer(
       inOrder([...ofApps, ...ofServers]),
@@ -128,6 +157,7 @@ export class ProblemsService {
   private async ofApps(
     apps: readonly App[],
     status: ProblemStatus = 'all',
+    range?: During,
   ): Promise<Problem[]> {
     if (!apps.length) return [];
     const byId = new Map(apps.map((app) => [app.id, app]));
@@ -136,10 +166,15 @@ export class ProblemsService {
     const alertStatus = ALERT_STATUS[status];
     const [diagnoses, alerts] = await Promise.all([
       this.diagnoses.find({
-        where: {
-          applicationId,
-          ...(resolvedAt[status] && { resolvedAt: resolvedAt[status] }),
-        },
+        where: during<CrashDiagnosisEntity>(
+          {
+            applicationId,
+            ...(resolvedAt[status] && { resolvedAt: resolvedAt[status] }),
+          },
+          'createdAt',
+          'resolvedAt',
+          range,
+        ),
         select: {
           id: true,
           applicationId: true,
@@ -153,7 +188,12 @@ export class ProblemsService {
         take: ROWS,
       }),
       this.alerts.find({
-        where: { applicationId, ...(alertStatus && { status: alertStatus }) },
+        where: during<AlertEventEntity>(
+          { applicationId, ...(alertStatus && { status: alertStatus }) },
+          'startsAt',
+          'endsAt',
+          range,
+        ),
         order: { startsAt: 'DESC' },
         take: ROWS,
       }),
@@ -170,6 +210,7 @@ export class ProblemsService {
   private async ofInfrastructure(
     { clusterId, server }: ProblemsQueryDto,
     status: ProblemStatus,
+    range?: During,
   ): Promise<Problem[]> {
     const alertStatus = ALERT_STATUS[status];
     const asked = {
@@ -182,7 +223,9 @@ export class ProblemsService {
       where: [
         { ...asked, applicationSlug: IsNull() },
         { ...asked, namespace: In(PLATFORM_NAMESPACES) },
-      ],
+      ].flatMap((where) =>
+        during<AlertEventEntity>(where, 'startsAt', 'endsAt', range),
+      ),
       order: { startsAt: 'DESC' },
       take: ROWS,
     });

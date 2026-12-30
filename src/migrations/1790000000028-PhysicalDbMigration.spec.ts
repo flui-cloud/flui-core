@@ -121,6 +121,7 @@ describe('PhysicalDbMigration1790000000028', () => {
       'DiagnosisClosedByPerson1790000000108',
       'EmailMutes1790000000109',
       'PreviewDataVouched1790000000110',
+      'NotificationTopics1790000000190',
     ]);
     expect(migrations[at - 1].name).toMatch(/179000000002[67]$/);
   });

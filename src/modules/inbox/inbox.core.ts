@@ -78,6 +78,9 @@ export function ringOf(
 }
 
 /** What a source tells one person. `round` is when the episode began. */
+/** Whoever has an item, and what it takes to read it. */
+export type InboxHolder = Pick<InboxNote, 'recipientUserId' | 'needs'>;
+
 export interface InboxNote {
   recipientUserId: string;
   topicKey: string;
@@ -105,6 +108,8 @@ export interface InboxNote {
   quietIfSame?: boolean;
   /** Left out, the state and the tone decide. */
   rings?: InboxRing;
+  /** The kind of alert it is, as a person turns kinds on and off. */
+  about?: string | null;
   /** What failed underneath, when one fault is told in several places. */
   foldKey?: string | null;
   /** Change an item that is there, never start one. */

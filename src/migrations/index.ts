@@ -161,6 +161,7 @@ import { NotificationChoices1790000000107 } from './1790000000107-NotificationCh
 import { DiagnosisClosedByPerson1790000000108 } from './1790000000108-DiagnosisClosedByPerson';
 import { EmailMutes1790000000109 } from './1790000000109-EmailMutes';
 import { PreviewDataVouched1790000000110 } from './1790000000110-PreviewDataVouched';
+import { NotificationTopics1790000000190 } from './1790000000190-NotificationTopics';
 
 // Explicit array, not a dist glob: nest build webpack-bundles to one file,
 // so a `dist/migrations/*.js` glob resolves to nothing at runtime.
@@ -329,4 +330,5 @@ export const migrations = [
   DiagnosisClosedByPerson1790000000108,
   EmailMutes1790000000109,
   PreviewDataVouched1790000000110,
+  NotificationTopics1790000000190,
 ];

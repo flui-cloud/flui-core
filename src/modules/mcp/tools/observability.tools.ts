@@ -6,6 +6,7 @@ import {
   defineTool,
   resolveClusterId,
   ToolDef,
+  durationToMs,
 } from './mcp-tool.util';
 import { untrustedDeep } from './untrusted-text';
 
@@ -13,20 +14,6 @@ import { untrustedDeep } from './untrusted-text';
 const enc = encodeURIComponent;
 
 const ALERT_TEXT_MAX = 500;
-
-/** Parse a compact relative window ("15m", "1h", "6h", "2d", "1w") to milliseconds. */
-function durationToMs(since: string): number | undefined {
-  const match = /^(\d+)\s*([mhdw])$/.exec(since.trim().toLowerCase());
-  if (!match) return undefined;
-  const value = Number(match[1]);
-  const unitMs: Record<string, number> = {
-    m: 60_000,
-    h: 3_600_000,
-    d: 86_400_000,
-    w: 604_800_000,
-  };
-  return value * unitMs[match[2]];
-}
 
 /**
  * Application logs from Loki, edge HTTP traffic from Traefik, alert history,

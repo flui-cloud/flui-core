@@ -1,3 +1,4 @@
+import { IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import { ApplicationStatus } from '../applications/enums/application-status.enum';
 import { CrashCategory } from '../scaling/enums/crash-category.enum';
 import { NO_ENDPOINT_PATTERN_KEY } from '../scaling/services/recovery.core';
@@ -46,4 +47,37 @@ describe('the problems of an application', () => {
       'not found',
     );
   });
+});
+
+it('asks only for what was going on in the time it is given', async () => {
+  const diagnoses = { find: jest.fn().mockResolvedValue([]) };
+  const alerts = { find: jest.fn().mockResolvedValue([]) };
+  const apps = [{ id: 'a1', name: 'web', clusterId: 'c1' }];
+  const problems = new ProblemsService(
+    diagnoses as never,
+    alerts as never,
+    { find: async () => apps } as never,
+    { find: async () => [] } as never,
+    { filterReadable: async () => apps } as never,
+    { mayHear: async () => true } as never,
+  );
+  const [from, to] = [1_000, 2_000];
+  await problems.list(
+    { userId: 'u1' } as never,
+    { status: 'all' },
+    { from, to },
+  );
+  const began = LessThanOrEqual(new Date(to));
+  const over = [IsNull(), MoreThanOrEqual(new Date(from))];
+  expect(diagnoses.find.mock.calls[0][0].where).toEqual(
+    over.map((resolvedAt) =>
+      expect.objectContaining({ createdAt: began, resolvedAt }),
+    ),
+  );
+  const [ofApps, ofServers] = alerts.find.mock.calls.map(([q]) => q.where);
+  expect(ofApps).toHaveLength(2);
+  expect(ofServers).toHaveLength(4);
+  for (const where of [...ofApps, ...ofServers]) {
+    expect(where.startsAt).toEqual(began);
+  }
 });

@@ -206,6 +206,8 @@ describe('permission groups — the taxonomy', () => {
         'identity_users_list',
         'inbox_list',
         'integration_status',
+        'log_overview',
+        'log_search',
         'log_sources',
         'maintenance_notices',
         'my_permissions',

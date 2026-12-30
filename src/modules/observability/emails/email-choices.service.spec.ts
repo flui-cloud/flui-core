@@ -4,11 +4,12 @@ import { emailAddressPath, emailsPath, topicOf } from './email-topics';
 
 const build = (
   hears: boolean,
-  rows: { userId: string; topic: string }[] = [],
+  rows: { userId: string; topic: string; daily?: boolean }[] = [],
+  quiet: string[] = [],
 ) => {
-  const mutes = {
+  const table = (kept: typeof rows) => ({
     find: jest.fn(async ({ where }: { where: object }) =>
-      rows.filter((row) =>
+      kept.filter((row) =>
         Object.entries(where).every(
           ([key, value]) => row[key as 'topic'] === value,
         ),
@@ -16,14 +17,25 @@ const build = (
     ),
     delete: jest.fn(),
     upsert: jest.fn(),
+  });
+  const mutes = table(rows.filter((row) => !row.daily));
+  const daily = table(rows.filter((row) => row.daily));
+  const waiting = { delete: jest.fn() };
+  const settings = {
+    find: jest.fn(async () => quiet.map((userId) => ({ userId }))),
+    findOne: jest.fn(async () => null),
+    upsert: jest.fn(),
   };
   const service = new EmailChoicesService(
     { get: () => 'flui@example.test' } as never,
     mutes as never,
     { mayHear: async () => hears } as never,
     { existsBy: async () => false } as never,
+    waiting as never,
+    settings as never,
+    daily as never,
   );
-  return { service, mutes };
+  return { service, mutes, daily, waiting, settings };
 };
 const admin = { userId: 'u1', isAdmin: true } as never;
 const owner = { userId: 'u2', isAdmin: false } as never;
@@ -45,7 +57,7 @@ describe('what a person is emailed about', () => {
     const { service, mutes } = build(false);
     const { topics } = await service.of(owner);
     expect(topics.map((t) => t.topic)).toEqual(['applications']);
-    await expect(service.choose(owner, 'servers', false)).rejects.toThrow(
+    await expect(service.choose(owner, 'servers', 'never')).rejects.toThrow(
       NotFoundException,
     );
     expect(mutes.upsert).not.toHaveBeenCalled();
@@ -53,12 +65,12 @@ describe('what a person is emailed about', () => {
 
   it('turns one off and on for the caller only', async () => {
     const { service, mutes } = build(true);
-    await service.choose(admin, 'servers', false);
+    await service.choose(admin, 'servers', 'never');
     expect(mutes.upsert).toHaveBeenCalledWith(
       { userId: 'u1', topic: 'servers' },
       ['userId', 'topic'],
     );
-    await service.choose(admin, 'servers', true);
+    await service.choose(admin, 'servers', 'now');
     expect(mutes.delete).toHaveBeenCalledWith({
       userId: 'u1',
       topic: 'servers',
@@ -68,7 +80,47 @@ describe('what a person is emailed about', () => {
   it('silences nobody when the choices cannot be read', async () => {
     const { service, mutes } = build(true);
     mutes.find.mockRejectedValue(new Error('down'));
-    expect((await service.mutedBy('servers')).size).toBe(0);
+    expect((await service.heldBack('servers', 'fired')).size).toBe(0);
+  });
+
+  it('has one email a day, but not for the report of the week', async () => {
+    const { service, mutes, daily, waiting } = build(true, [
+      { userId: 'u1', topic: 'servers', daily: true },
+    ]);
+    const { topics } = await service.of(admin);
+    expect(topics.find((t) => t.topic === 'servers')).toMatchObject({
+      on: true,
+      how: 'daily',
+    });
+    await service.choose(admin, 'backups', 'daily');
+    const backups = { userId: 'u1', topic: 'backups' };
+    expect(daily.upsert).toHaveBeenCalledWith(backups, ['userId', 'topic']);
+    // A version without the daily email reads only what is turned off.
+    expect(mutes.upsert).not.toHaveBeenCalled();
+    expect(mutes.delete).toHaveBeenCalledWith(backups);
+    expect(waiting.delete).not.toHaveBeenCalled();
+    await service.choose(admin, 'servers', 'never');
+    const servers = { userId: 'u1', topic: 'servers' };
+    expect(waiting.delete).toHaveBeenCalledWith(servers);
+    expect(daily.delete).toHaveBeenCalledWith(servers);
+    await expect(
+      service.choose(admin, 'weekly-report', 'daily'),
+    ).rejects.toThrow('once a week');
+  });
+
+  it('holds back what is over only from who wants it in the Inbox', async () => {
+    const { service } = build(
+      true,
+      [{ userId: 'u1', topic: 'servers', daily: true }],
+      ['u2'],
+    );
+    expect([...(await service.heldBack('servers', 'fired'))]).toEqual([
+      ['u1', 'daily'],
+    ]);
+    expect([...(await service.heldBack('servers', 'resolved'))]).toEqual([
+      ['u1', 'daily'],
+      ['u2', 'never'],
+    ]);
   });
 });
 
@@ -92,7 +144,7 @@ describe('topicOf', () => {
   });
 
   it('opens the page on what the email was about', () => {
-    expect(emailsPath('servers')).toBe('/account/emails?about=servers');
-    expect(emailAddressPath('d1')).toBe('/account/emails?address=d1');
+    expect(emailsPath('servers')).toBe('/account/notifications?about=servers');
+    expect(emailAddressPath('d1')).toBe('/account/notifications?address=d1');
   });
 });

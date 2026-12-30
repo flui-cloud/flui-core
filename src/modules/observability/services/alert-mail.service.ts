@@ -9,7 +9,8 @@ import { AlertEventEntity } from '../entities/alert-event.entity';
 import { AlertMailAudience, renderAlertMail } from './alert-mail.template';
 import { EmailChoicesService } from '../emails/email-choices.service';
 import { emailsPath, topicOf } from '../emails/email-topics';
-import { AlertAudienceService } from './alert-audience.service';
+import { EmailDigestService } from '../emails/email-digest.service';
+import { AlertAudienceService, MailRecipient } from './alert-audience.service';
 
 /**
  * Severities that are worth an email.
@@ -61,6 +62,7 @@ export class AlertMailService {
     private readonly clusters: Repository<ClusterEntity>,
     private readonly audience: AlertAudienceService,
     private readonly choices: EmailChoicesService,
+    private readonly digest: EmailDigestService,
   ) {}
 
   configured(): boolean {
@@ -80,14 +82,24 @@ export class AlertMailService {
     if (!this.configured()) return false;
     if (!this.emailed(event, subject)) return false;
 
-    const muted = await this.choices.mutedBy(topicOf(event));
-    const { to, audience } = await this.recipients(
+    const topic = topicOf(event);
+    const held = await this.choices.heldBack(topic, kind);
+    const { people, audience } = await this.recipients(
       subject.ownerUserId ?? null,
       event.alertname,
-      muted,
     );
+    const daily = people.filter(({ id }) => held.get(id) === 'daily');
+    if (kind === 'fired' && daily.length > 0) {
+      await this.digest.keep(
+        event.id,
+        topic,
+        daily.map(({ id }) => id),
+        audience === 'owner',
+      );
+    }
+    const to = people.flatMap(({ id, email }) => (held.has(id) ? [] : [email]));
     if (to.length === 0) {
-      if (muted.size > 0) return false;
+      if (people.length > 0) return false;
       this.logger.warn(
         `No recipient for ${event.alertname}: nobody owns it and no administrator has an address`,
       );
@@ -164,21 +176,22 @@ export class AlertMailService {
   private async recipients(
     ownerUserId: string | null,
     alertname: string,
-    muted: ReadonlySet<string>,
-  ): Promise<{ to: string[]; audience: AlertMailAudience }> {
+  ): Promise<{ people: MailRecipient[]; audience: AlertMailAudience }> {
     if (ownerUserId) {
       const owner = await this.users.findOne({
         where: { id: ownerUserId },
         select: { email: true },
       });
       if (owner?.email) {
-        const to = muted.has(ownerUserId) ? [] : [owner.email];
-        return { to, audience: 'owner' };
+        return {
+          people: [{ id: ownerUserId, email: owner.email }],
+          audience: 'owner',
+        };
       }
     }
 
     return {
-      to: await this.audience.mailRecipients(alertname, muted),
+      people: await this.audience.mailRecipients(alertname),
       audience: 'admin',
     };
   }

@@ -54,6 +54,7 @@ exports[`what a visitor of the demo is served sorts every read a guest has into 
   "/account/notifications/choices",
   "/account/notifications/choices/:about/:id",
   "/account/emails",
+  "/account/notifications/topics",
   "/inbox",
   "/inbox/counts",
   "/inbox/:id",

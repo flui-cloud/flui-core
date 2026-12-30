@@ -29,6 +29,8 @@ const build = (
     dashboard?: string;
     cluster?: { name: string } | null;
     muted?: Record<string, string[]>;
+    daily?: Record<string, string[]>;
+    quietWhenSolved?: string[];
   } = {},
 ) => {
   const sent: Record<string, unknown>[] = [];
@@ -55,13 +57,13 @@ const build = (
   };
   const clusters = { findOne: async () => over.cluster ?? null };
   const audience = {
-    mailRecipients: async (_: string, muted: Set<string>) =>
-      (await users.find())
-        .filter((a) => !muted.has(a.id ?? ''))
-        .map((a) => a.email),
+    mailRecipients: async () =>
+      (await users.find()).map((a) => ({ id: a.id ?? '', email: a.email })),
   };
+  const kept: unknown[][] = [];
   return {
     sent,
+    kept,
     service: new AlertMailService(
       config as never,
       sender as never,
@@ -69,8 +71,16 @@ const build = (
       clusters as never,
       audience as never,
       {
-        mutedBy: async (topic: string) => new Set(over.muted?.[topic]),
+        heldBack: async (topic: string, kind: string) =>
+          new Map([
+            ...(over.muted?.[topic] ?? []).map((id) => [id, 'never'] as const),
+            ...(over.daily?.[topic] ?? []).map((id) => [id, 'daily'] as const),
+            ...(kind === 'resolved' ? (over.quietWhenSolved ?? []) : []).map(
+              (id) => [id, 'never'] as const,
+            ),
+          ]),
       } as never,
+      { keep: async (...args: unknown[]) => kept.push(args) } as never,
     ),
   };
 };
@@ -232,10 +242,35 @@ describe('AlertMailService', () => {
     expect(sent).toHaveLength(0);
   });
 
+  it('keeps for the daily email what started, and writes to the others now', async () => {
+    const { service, sent, kept } = build({
+      admins: [
+        { id: 'a', email: 'a@example.test' },
+        { id: 'b', email: 'b@example.test' },
+      ],
+      daily: { servers: ['a'] },
+    });
+    const down = event({ fluiKind: 'node' });
+    await service.deliver('fired', down);
+    await service.deliver('resolved', down);
+    expect(kept).toEqual([['e1', 'servers', ['a'], false]]);
+    expect(sent.map((m) => m.to)).toEqual([
+      [{ email: 'b@example.test' }],
+      [{ email: 'b@example.test' }],
+    ]);
+  });
+
+  it('does not say it is over to who wants that only in the Inbox', async () => {
+    const { service, sent } = build({ quietWhenSolved: ['admin'] });
+    await service.deliver('fired', event());
+    await service.deliver('resolved', event());
+    expect(sent).toHaveLength(1);
+  });
+
   it('links to where emails like it are turned off', async () => {
     const { service, sent } = build({ dashboard: 'https://app.example.test' });
     const link =
-      'https://app.example.test/account/emails?about=sign-in-attempts';
+      'https://app.example.test/account/notifications?about=sign-in-attempts';
 
     await service.deliver(
       'resolved',
@@ -269,8 +304,9 @@ describe('AlertMailService', () => {
         find: async () => [{ email: 'a@b.test' }],
       } as never,
       { findOne: async () => null } as never,
-      { mailRecipients: async () => ['a@b.test'] } as never,
-      { mutedBy: async () => new Set() } as never,
+      { mailRecipients: async () => [{ id: 'a', email: 'a@b.test' }] } as never,
+      { heldBack: async () => new Map() } as never,
+      {} as never,
     );
 
     await expect(failing.deliver('fired', event())).resolves.toBe(false);

@@ -19,6 +19,7 @@ import {
   INBOX_MAX_PER_PERSON,
   INBOX_STAGE,
   INBOX_STATE,
+  InboxHolder,
   InboxNote,
   TITLE_MAX,
   oneLine,
@@ -53,13 +54,13 @@ const PUT = `
     "recipientUserId", "topicKey", "kind", "state", "stage", "round",
     "openUntil", "tone", "title", "body", "link", "linkLabel",
     "applicationId", "projectId", "clusterId", "needs", "readAt", "changedAt",
-    "rings", "foldKey"
+    "rings", "foldKey", "about"
   )
   SELECT u."id", $2::varchar, $3::varchar, $4::varchar, $5::smallint,
          $6::timestamptz, $7::timestamptz, $8::varchar, $9::varchar,
          $10::varchar, $11::varchar, $12::varchar, $13::uuid, $14::uuid,
          $15::uuid, $16::jsonb, CASE WHEN $17::boolean THEN now() END,
-         ${AT}, $21::varchar, $22::varchar
+         ${AT}, $21::varchar, $22::varchar, $23::varchar
     FROM "users" u
    WHERE u."id" = $1::uuid
      AND (NOT $18::boolean OR EXISTS (
@@ -75,6 +76,7 @@ const PUT = `
     "projectId" = EXCLUDED."projectId", "clusterId" = EXCLUDED."clusterId",
     "needs" = EXCLUDED."needs",
     "rings" = EXCLUDED."rings", "foldKey" = EXCLUDED."foldKey",
+    "about" = EXCLUDED."about",
     "changedAt" = CASE WHEN ${KNOWN} THEN "inbox_items"."changedAt" ELSE ${AT} END,
     "readAt" = CASE WHEN ${KNOWN} THEN "inbox_items"."readAt" END,
     "archivedAt" = CASE WHEN ${KNOWN} THEN "inbox_items"."archivedAt" END,
@@ -140,6 +142,7 @@ export class InboxService {
           note.at ?? null,
           ringOf(note),
           note.foldKey?.slice(0, 200) ?? null,
+          note.about ?? null,
         ],
       );
       const written = rows[0];
@@ -154,6 +157,14 @@ export class InboxService {
       );
       return null;
     }
+  }
+
+  /** Whoever has an item about it, and what they need to read it. */
+  async holdersOf(topicKey: string): Promise<InboxHolder[]> {
+    return this.items.find({
+      where: { topicKey },
+      select: { recipientUserId: true, needs: true },
+    });
   }
 
   async list(user: AuthenticatedUser, view: InboxView): Promise<InboxDto> {

@@ -15,7 +15,9 @@ import { EncryptionService } from '../../shared/encryption/services/encryption.s
 import { AlertDestinationEntity } from '../entities/alert-destination.entity';
 import { AlertEventEntity } from '../entities/alert-event.entity';
 import { InboxBellService } from '../../inbox/inbox-bell.service';
-import { emailAddressPath } from '../emails/email-topics';
+import type { BellNews } from '../../inbox/sources/bell.note';
+import { NotificationChoicesService } from '../../push/notification-choices.service';
+import { emailAddressPath, topicOf } from '../emails/email-topics';
 import {
   AlertAudienceService,
   permissionsToHear,
@@ -155,9 +157,10 @@ export class AlertRoutingService {
       const recipients = ownerUserId
         ? [ownerUserId]
         : await this.hearers(event.alertname);
+      const followers = await this.followers(event, ownerUserId);
       const { headline, more } = alertInWords(event);
       const page = alertDashboardPath(event);
-      await bell.ring(recipients, {
+      const news: BellNews = {
         id: event.id,
         kind,
         title: headline,
@@ -172,13 +175,36 @@ export class AlertRoutingService {
           !event.applicationId && event.clusterId
             ? `alert:${event.alertname}:${event.clusterId}`
             : null,
+        about: topicOf(event),
         startsAt: event.startsAt,
         needs: ownerUserId ? null : permissionsToHear(event.alertname),
-      });
+      };
+      await bell.ring(recipients, news, followers);
     } catch (error) {
       this.logger.warn(
         `Bell for ${event.alertname} not rung: ${(error as Error).message}`,
       );
+    }
+  }
+
+  /** Whoever shares the application and asked to hear about it. */
+  private async followers(
+    event: AlertEventEntity,
+    ownerUserId: string | null,
+  ): Promise<string[]> {
+    if (!event.applicationId) return [];
+    try {
+      const choices = this.moduleRef?.get(NotificationChoicesService, {
+        strict: false,
+      });
+      return (
+        (await choices?.followersOf(event.applicationId, ownerUserId)) ?? []
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Who follows ${event.applicationId} is not known: ${(error as Error).message}`,
+      );
+      return [];
     }
   }
 

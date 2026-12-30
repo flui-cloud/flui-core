@@ -386,6 +386,14 @@ const EXEMPT: Record<string, string> = {
     'How many lines per level over time, with no search and no line: a platform operator reads it without data access.',
   'GET /observability/applications/:id/logs/volume':
     'How many lines per level over time, with no search and no line: a platform operator reads it without data access.',
+  'GET /logs':
+    "LogReachService asks for data:access on each application, and for data:access everywhere before Flui's own parts; the lines of a server carry no application data.",
+  'GET /logs/overview':
+    'How many lines per source over time, counted over what GET /logs would show the same person.',
+  'GET /logs/events':
+    'Problems and changes by name, as GET /problems tells them; nothing an application wrote is read.',
+  'GET /logs/sign-ins':
+    "What the SSH of a server wrote; gated on cluster:manage, and it carries no application's data.",
   'GET /observability/clusters/:clusterId/host-logs':
     "The nodes' own sources only (journal, bootstrap, Flui's files on the host); application output never reaches this query.",
   'GET /infrastructure/clusters/control-restore/plan':

@@ -100,6 +100,11 @@ export interface InstanceTarget {
 /** What an application is part of that may hold data of an original. `state` is of a temporary instance only. */
 type HoldsCopy = Pick<StackInstanceEntity, 'state' | 'data' | 'realData'>;
 
+const copyIn = (cloning: StackEntity['cloning']): HoldsCopy | null => {
+  const { data = null, realData = null } = cloning ?? {};
+  return realData && { state: null, data, realData };
+};
+
 const notReady = ({ state }: HoldsCopy) =>
   state ? instanceDataNotReady() : cloneDataNotReady();
 
@@ -229,9 +234,27 @@ export class ApplicationAccessService {
   }
 
   /** Keep only the apps the caller may read. One access resolution, in-memory filter. */
-  async filterReadable(
+  filterReadable(
     user: AuthenticatedUser,
     apps: ApplicationEntity[],
+  ): Promise<ApplicationEntity[]> {
+    return this.filterHolding(user, apps, [IAM_PERMISSION.APP_READ]);
+  }
+
+  /** Keep only the apps whose data the caller may read: what they wrote, not only that they are there. */
+  async filterDataReadable(
+    user: AuthenticatedUser,
+    apps: ApplicationEntity[],
+  ): Promise<ApplicationEntity[]> {
+    const needs = [IAM_PERMISSION.APP_READ, IAM_PERMISSION.DATA_ACCESS];
+    if (needs.some((p) => ceilingWithholds(user, p))) return [];
+    return this.filterHolding(user, apps, needs);
+  }
+
+  private async filterHolding(
+    user: AuthenticatedUser,
+    apps: ApplicationEntity[],
+    needs: readonly string[],
   ): Promise<ApplicationEntity[]> {
     if (apps.length === 0) return apps;
 
@@ -251,17 +274,14 @@ export class ApplicationAccessService {
     const access = await this.policy.resolveAccess(this.principalFrom(user));
     if (access.isAdmin) return withinCeiling;
     const { projectSlugById, clusterById } = await this.lookups(withinCeiling);
-    return withinCeiling.filter((a) =>
-      this.policy.can(
-        access,
-        IAM_PERMISSION.APP_READ,
-        this.toResource(
-          a,
-          a.projectId ? projectSlugById.get(a.projectId) : undefined,
-          clusterById.get(a.clusterId),
-        ),
-      ),
-    );
+    return withinCeiling.filter((a) => {
+      const resource = this.toResource(
+        a,
+        a.projectId ? projectSlugById.get(a.projectId) : undefined,
+        clusterById.get(a.clusterId),
+      );
+      return needs.every((p) => this.policy.can(access, p, resource));
+    });
   }
 
   /**
@@ -700,6 +720,70 @@ export class ApplicationAccessService {
     return from ? new Date(from) : null;
   }
 
+  /**
+   * `assertDataOpen` and `linesFrom` for a list: the applications whose lines
+   * this caller may be shown, each with the moment they may be shown from.
+   */
+  async openLines(
+    user: AuthenticatedUser,
+    apps: ApplicationEntity[],
+  ): Promise<{ app: ApplicationEntity; from: Date | null }[]> {
+    const copies = await this.copiesOf(apps);
+    return apps.flatMap((app) => {
+      const copy = copies.get(app.stackInstanceId ?? app.stackId ?? '');
+      if (isOnlyForFlui(copy?.data)) return [];
+      if (instanceCeilingWithholds(user, IAM_PERMISSION.DATA_ACCESS, app)) {
+        return [];
+      }
+      if (
+        user.temporaryInstancesOnly &&
+        holdsOrAwaitsPeople(copy?.realData, copy?.data)
+      ) {
+        return [];
+      }
+      const from = app.linesFrom ?? copy?.data?.linesFrom;
+      return [{ app, from: from ? new Date(from) : null }];
+    });
+  }
+
+  /** By instance, or by stack while one is made into it. */
+  private async copiesOf(
+    apps: readonly ApplicationEntity[],
+  ): Promise<Map<string, HoldsCopy>> {
+    const { manager } = this.projects;
+    const ids = (of: (app: ApplicationEntity) => string | null | undefined) => [
+      ...new Set(apps.flatMap((app) => of(app) ?? [])),
+    ];
+    const instances = ids((app) => app.stackInstanceId);
+    const stacks = ids((app) => (app.stackInstanceId ? null : app.stackId));
+    const [inInstances, cloned] = await Promise.all([
+      instances.length
+        ? manager.find(StackInstanceEntity, {
+            where: { id: In(instances) },
+            select: {
+              id: true,
+              state: true,
+              data: true as never,
+              realData: true as never,
+            },
+          })
+        : [],
+      stacks.length
+        ? manager.find(StackEntity, {
+            where: { id: In(stacks), cloning: Not(IsNull()) },
+            select: { id: true, cloning: true as never },
+          })
+        : [],
+    ]);
+    return new Map([
+      ...inInstances.map((one): [string, HoldsCopy] => [one.id, one]),
+      ...cloned.flatMap(({ id, cloning }): [string, HoldsCopy][] => {
+        const copy = copyIn(cloning);
+        return copy ? [[id, copy]] : [];
+      }),
+    ]);
+  }
+
   /** The temporary instance it is in, or the permanent copy that is being made of it. */
   private async instanceOf(applicationId: string): Promise<HoldsCopy | null> {
     const { manager } = this.projects;
@@ -728,8 +812,7 @@ export class ApplicationAccessService {
       where: { id: stackId, cloning: Not(IsNull()) },
       select: { id: true, cloning: true as never },
     });
-    const { data = null, realData = null } = stack?.cloning ?? {};
-    return realData && { state: null, data, realData };
+    return copyIn(stack?.cloning);
   }
 
   /** May this caller do `act` with a temporary instance, or make one where `target` says? */

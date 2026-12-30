@@ -45,7 +45,13 @@ export class TurnOnPushDto {
 
   @ApiProperty() @IsString() @MaxLength(200) p256dh: string;
   @ApiProperty() @IsString() @MaxLength(100) auth: string;
-  @ApiProperty() @IsBoolean() everything: boolean;
+  @ApiPropertyOptional({
+    description:
+      'Finished work too. It counts only until the person decides it for all their devices; left out, this browser hears what the others do.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  everything?: boolean;
   @ApiPropertyOptional({ description: 'Left out, it stays as it is.' })
   @IsOptional()
   @IsBoolean()

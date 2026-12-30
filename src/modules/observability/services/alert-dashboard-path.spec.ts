@@ -31,6 +31,20 @@ describe('the dashboard page an alert links to', () => {
     expect(alertDashboardPath(event(about))).toBe('/cluster/c1/problems');
   });
 
+  it('sends failed sign-ins to who tried, around the time it happened', () => {
+    const about = event({
+      fluiKind: 'node',
+      clusterId: 'c1',
+      nodeInstance: 'web 1',
+      alertname: 'FluiNodeLoginAttempts',
+      startsAt: new Date('2026-12-30T10:15:00Z'),
+      endsAt: new Date('2026-12-30T11:00:00Z'),
+    });
+    expect(alertDashboardPath(about)).toBe(
+      '/logs/sign-ins/c1/web%201?from=2026-12-30T10:00:00.000Z&to=2026-12-30T11:15:00.000Z',
+    );
+  });
+
   it('sends the news of a busy application to its measures', () => {
     expect(
       alertDashboardPath(

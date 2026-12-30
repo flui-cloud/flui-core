@@ -9,6 +9,7 @@ export default class AccountEmails extends Command {
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> --off sign-in-attempts',
+    '<%= config.bin %> <%= command.id %> --daily sign-in-attempts',
     '<%= config.bin %> <%= command.id %> --on sign-in-attempts',
   ];
 
@@ -17,11 +18,15 @@ export default class AccountEmails extends Command {
   static readonly flags = {
     off: Flags.string({
       description: 'Stop being emailed about this',
-      exclusive: ['on'],
+      exclusive: ['on', 'daily'],
+    }),
+    daily: Flags.string({
+      description: 'Get one email a day with all of this',
+      exclusive: ['on', 'off'],
     }),
     on: Flags.string({
-      description: 'Be emailed about this again',
-      exclusive: ['off'],
+      description: 'Be emailed about this as it happens',
+      exclusive: ['off', 'daily'],
     }),
   };
 
@@ -29,14 +34,17 @@ export default class AccountEmails extends Command {
     const { flags } = await this.parse(AccountEmails);
     try {
       const account = AccountClient.fromConfig();
-      const topic = flags.off ?? flags.on;
+      const topic = flags.off ?? flags.daily ?? flags.on;
       let choices = await account.emails();
       if (topic) {
         const known = choices.topics.map((t) => t.topic);
         if (!known.includes(topic)) {
           throw new Error(`Choose one of: ${known.join(', ')}.`);
         }
-        await account.chooseEmail(topic, !!flags.on);
+        const said = flags.daily
+          ? { how: 'daily' as const }
+          : { on: !!flags.on };
+        await account.chooseEmail(topic, said);
         choices = await account.emails();
       }
       if (!this.jsonEnabled()) this.log(emailTable(choices));

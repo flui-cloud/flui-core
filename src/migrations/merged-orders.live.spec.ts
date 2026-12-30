@@ -3,7 +3,7 @@ import { DataSource } from 'typeorm';
 import { migrations } from './index';
 
 /**
- * Temporary instances (071–096) and Workspaces (100–106) were written apart,
+ * Temporary instances (071–096, 110) and Workspaces (100–190) were written apart,
  * and an installation may have the second without the first. Point
  * `FLUI_COMMANDS_PG_URL` at a throwaway database: this makes two of its own.
  */
@@ -15,8 +15,11 @@ const isBetween = (from: number, to: number) => (m: { name: string }) =>
   Number(m.name.slice(-13)) > 1_790_000_000_000 &&
   numberOf(m) >= from &&
   numberOf(m) <= to;
-const instances = migrations.filter(isBetween(71, 99));
-const workspaces = migrations.filter(isBetween(100, 106));
+const VOUCHED = isBetween(110, 110);
+const instances = migrations.filter((m) => isBetween(71, 99)(m) || VOUCHED(m));
+const workspaces = migrations.filter(
+  (m) => isBetween(100, 199)(m) && !VOUCHED(m),
+);
 const base = migrations.filter(
   (m) => ![...instances, ...workspaces].includes(m),
 );

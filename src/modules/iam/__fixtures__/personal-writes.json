@@ -41,5 +41,7 @@
   "PUT /account/emails/:topic",
   "PUT /account/notifications",
   "PUT /account/notifications/choices/:about/:id",
+  "PUT /account/notifications/solved",
+  "PUT /account/notifications/topics/:topic",
   "PUT /workspaces/:id/backups/destination"
 ]

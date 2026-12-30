@@ -22,6 +22,8 @@ export interface BellNews {
   /** While it is open; what is over is never a problem. */
   rings?: InboxRing;
   foldKey?: string | null;
+  /** The kind of alert it is, as a person turns kinds on and off. */
+  about?: string | null;
   link?: string;
   linkLabel?: string;
   /** Installation-wide permissions, any of which lets it be read; empty means administrators only. */
@@ -74,6 +76,7 @@ export function bellNote(news: BellNews): Omit<InboxNote, 'recipientUserId'> {
     clusterId: news.clusterId ?? null,
     rings: open ? news.rings : undefined,
     foldKey: news.foldKey ?? null,
+    about: news.about ?? null,
     needs: news.needs ?? null,
   };
 }

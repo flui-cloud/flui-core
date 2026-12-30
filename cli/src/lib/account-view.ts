@@ -1,7 +1,9 @@
 import type {
   AccountOverview,
   EmailChoices,
+  EmailHow,
   NotificationChoice,
+  NotificationTopics,
   SignedInBrowser,
 } from './account-client';
 import { tableOf, when } from './alert-history';
@@ -79,17 +81,52 @@ export function emailTable({
   warnings,
   topics,
 }: EmailChoices): string {
-  const told = (t: EmailChoices['topics'][number]) => {
-    if (!t.on) return 'off';
-    return t.onlyWarnings && !warnings
-      ? 'on, but warnings are not emailed'
-      : 'on';
-  };
   const table = tableOf(
     ['TOPIC', 'ABOUT', 'EMAIL'],
-    topics.map((t) => [t.topic, t.label, told(t)]),
+    topics.map((t) => [
+      t.topic,
+      t.label,
+      emailed(t.how ?? (t.on ? 'now' : 'never'), t.onlyWarnings && !warnings),
+    ]),
   );
   return available
     ? table
     : `${table}\n\nThis installation has no email set up, so none is sent.`;
+}
+
+const EMAILED: Record<EmailHow, string> = {
+  now: 'on',
+  daily: 'once a day',
+  never: 'off',
+};
+
+function emailed(how: EmailHow, unheard: boolean): string {
+  return how !== 'never' && unheard
+    ? `${EMAILED[how]}, but warnings are not emailed`
+    : EMAILED[how];
+}
+
+const SOLVED: Record<NotificationTopics['solved'], string> = {
+  email: 'by email',
+  inbox: 'only in the Inbox',
+  same: 'the same way as the problem',
+};
+
+export function topicTable(told: NotificationTopics): string {
+  const table = tableOf(
+    ['TOPIC', 'ABOUT', 'DEVICES', 'EMAIL'],
+    told.topics.map((t) => [
+      t.topic,
+      t.label,
+      yesNo(t.devices),
+      t.byEmail
+        ? emailed(t.byEmail, t.onlyWarnings && !told.emailWarnings)
+        : '-',
+    ]),
+  );
+  const lines = [table, '', `When it is solved: ${SOLVED[told.solved]}`];
+  if (!told.emailAvailable) {
+    lines.push('This installation has no email set up, so none is sent.');
+  }
+  return lines.join('\n');
 }

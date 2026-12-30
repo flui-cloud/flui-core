@@ -40,6 +40,11 @@ import {
   exampleApplicationLogVolume,
 } from './sandbox-world-logs';
 import {
+  exampleLogEvents,
+  exampleLogOverview,
+  exampleLogs,
+} from './sandbox-world-journal';
+import {
   exampleAcmeResolvers,
   exampleAdvice,
   exampleClusterProtection,
@@ -135,6 +140,9 @@ export const SHOWCASE_STAND_INS: SandboxStandInRule[] = [
   read('/applications/:id/crash-diagnoses', exampleCrashDiagnoses),
   read('/applications/:id/crash-diagnoses/:diagnosisId', exampleCrashDiagnosis),
 
+  read('/logs', exampleLogs),
+  read('/logs/overview', exampleLogOverview),
+  read('/logs/events', exampleLogEvents),
   read(`${OBSERVED_APP}/logs`, exampleApplicationLogs),
   read(`${OBSERVED_APP}/logs/volume`, exampleApplicationLogVolume),
   read(`${OBSERVED_APP}/metrics`, exampleApplicationMetrics),

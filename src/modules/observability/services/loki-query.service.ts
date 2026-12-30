@@ -1,4 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -7,7 +11,11 @@ import {
   ClusterEntity,
   ClusterType,
 } from '../../infrastructure/clusters/entities/cluster.entity';
-import { LokiQueryResponse } from '../interfaces/loki-response.interface';
+import {
+  LokiMetricResult,
+  LokiQueryResponse,
+  LokiStream,
+} from '../interfaces/loki-response.interface';
 import { LogEntryDto, ServerLogsResponseDto } from '../dto';
 import {
   AppLogEntryDto,
@@ -207,6 +215,66 @@ export class LokiQueryService {
         `Loki query failed [${status ?? 'NETWORK'}]: ${body}, query: ${logQL}`,
       );
       throw new Error(`Loki query failed: ${body}`);
+    }
+  }
+
+  /** A range by the nanosecond, newest first. `end` itself is left out. */
+  async streams(
+    query: string,
+    range: { startNs: string; endNs: string; limit: number },
+  ): Promise<LokiStream[]> {
+    return this.range<LokiStream>({
+      query,
+      start: range.startNs,
+      end: range.endNs,
+      limit: range.limit,
+      direction: 'backward',
+    });
+  }
+
+  /** How a count changes over a range, one value per step. */
+  async series(
+    query: string,
+    range: { startNs: string; endNs: string; stepSeconds: number },
+  ): Promise<LokiMetricResult[]> {
+    return this.range<LokiMetricResult>({
+      query,
+      start: range.startNs,
+      end: range.endNs,
+      step: `${range.stepSeconds}s`,
+    });
+  }
+
+  /** Who wrote at least one line in a range: the labels, not the lines. */
+  async writers(
+    selector: string,
+    range: { startNs: string; endNs: string },
+  ): Promise<Record<string, string>[]> {
+    const response = await this.lokiGet<{ data?: Record<string, string>[] }>(
+      '/loki/api/v1/series',
+      { 'match[]': selector, start: range.startNs, end: range.endNs },
+    );
+    return response.data?.data ?? [];
+  }
+
+  private async range<T>(
+    params: Record<string, string | number>,
+  ): Promise<T[]> {
+    try {
+      const response = await this.lokiGet<{ data?: { result?: T[] } }>(
+        '/loki/api/v1/query_range',
+        params,
+      );
+      return response.data?.data?.result ?? [];
+    } catch (error) {
+      const status = error.response?.status ?? 'NETWORK';
+      const body = error.response?.data ?? error.code ?? error.message;
+      this.logger.error(
+        `Loki range query failed [${status}]: ${JSON.stringify(body)}`,
+      );
+      throw new ServiceUnavailableException(
+        'The logs cannot be read right now. Try again in a moment.',
+      );
     }
   }
 

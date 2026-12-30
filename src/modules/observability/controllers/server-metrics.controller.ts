@@ -300,10 +300,12 @@ export class ServerMetricsController {
   }
 
   @Get('clusters/:clusterId/host-logs')
+  @RequireSection(SECTION.INFRASTRUCTURE)
+  @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   @ApiOperation({
     summary: "Get the nodes' own logs",
     description:
-      "What the nodes' own sources wrote (journal, bootstrap, Flui's files on the host), without any application output, so it needs no data access. Use serverId to keep one server.",
+      "What the nodes' own sources wrote (journal, bootstrap, Flui's files on the host), without any application output, so it needs no data access. They name who signs in and from where, so they are for whoever manages the infrastructure. Use serverId to keep one server.",
   })
   @ApiParam({
     name: 'clusterId',

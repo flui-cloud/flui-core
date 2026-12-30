@@ -212,6 +212,8 @@ describe('every tool goes to a route that exists, under a scope that carries it'
     'stack_instance_plan_real_data → POST /projects/:projectId/stack-instances/:instanceId/recreate-from-production/plan',
     'stack_instance_plan_with_data → POST /projects/:projectId/stacks/:stackId/instances/from-production/plan',
     'stack_instance_recreate_with_data → POST /projects/:projectId/stack-instances/:instanceId/recreate-from-production',
+    // Who opens a server, and from which address: for who runs the installation.
+    'server_sign_ins → GET /logs/sign-ins',
   ];
 
   /**

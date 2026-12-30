@@ -15,6 +15,7 @@ import { USER_KIND, UserEntity } from '../../auth/entities/user.entity';
 import {
   carriesAdminReach,
   ceilingWithholds,
+  hasApplicationLimits,
 } from '../../auth/utils/credential-ceiling.util';
 import {
   LOGIN_ATTEMPTS_ALERT,
@@ -50,6 +51,11 @@ export function hears(access: PrincipalAccess, permissions: string[]): boolean {
   return permissions.some((p) => access.globalPermissions.has(p));
 }
 
+export interface MailRecipient {
+  id: string;
+  email: string;
+}
+
 /** Who hears about what no application owns: a node, a disk, a sign-in. */
 @Injectable()
 export class AlertAudienceService {
@@ -59,12 +65,15 @@ export class AlertAudienceService {
     private readonly users: Repository<UserEntity>,
   ) {}
 
-  /** For a signed-in person: their token's roles count, as they do on the page. */
+  /**
+   * For a signed-in person: their token's roles count, as they do on the page. A
+   * key made for a part of the installation has no word on the rest of it.
+   */
   async mayHear(
     user: AuthenticatedUser | undefined,
     alertname: string,
   ): Promise<boolean> {
-    if (!user?.userId) return false;
+    if (!user?.userId || hasApplicationLimits(user)) return false;
     if (carriesAdminReach(user)) return true;
     const permissions = permissionsToHear(alertname).filter(
       (p) => !ceilingWithholds(user, p),
@@ -83,14 +92,9 @@ export class AlertAudienceService {
    * exists in a person's token, so it reaches the bell of a signed-in session
    * but cannot be looked up for an email.
    */
-  async mailRecipients(
-    alertname: string,
-    muted: ReadonlySet<string> = new Set(),
-  ): Promise<string[]> {
+  async mailRecipients(alertname: string): Promise<MailRecipient[]> {
     const people = await this.hearers(alertname);
-    return people.flatMap((p) =>
-      p.email && !muted.has(p.id) ? [p.email] : [],
-    );
+    return people.flatMap(({ id, email }) => (email ? [{ id, email }] : []));
   }
 
   /** The same people, by id: whether or not they are signed in now. */

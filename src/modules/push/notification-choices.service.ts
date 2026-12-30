@@ -63,6 +63,15 @@ const FOR_ITEM = `
    LIMIT 1
 `;
 
+/** Only who chose the application itself: a choice about a project is about one's own apps in it. */
+const FOLLOWERS = `
+  SELECT DISTINCT u."id" AS "userId", u."email", u."role", u."isAdmin"
+    FROM "notification_choices" c JOIN "users" u ON u."id" = c."userId"
+   WHERE c."applicationId" IN (${partsOf('$1::uuid')})
+     AND c."level" <> 'nothing' AND c."userId" IS DISTINCT FROM $2::uuid
+     AND u."blockedAt" IS NULL
+`;
+
 /** The person's own choices, and nobody else's to read or change. */
 @Injectable()
 export class NotificationChoicesService {
@@ -108,6 +117,28 @@ export class NotificationChoicesService {
       about.projectId,
     ]);
     return row?.level ?? null;
+  }
+
+  /** Who shares an application, asked to hear about it and may still see it. */
+  async followersOf(
+    applicationId: string,
+    ownerUserId: string | null,
+  ): Promise<string[]> {
+    const rows: AuthenticatedUser[] = await this.choices.query(FOLLOWERS, [
+      applicationId,
+      ownerUserId,
+    ]);
+    if (!rows.length) return [];
+    const people = rows.map((row) => ({ ...row, roles: {} }));
+    const apps = await this.applications.findByIdsLite([applicationId]);
+    const sees = await Promise.all(
+      people.map(
+        async (person) =>
+          (await this.access.filterReadable(person, apps)).length > 0 &&
+          !(await this.access.isSandboxGuest(person)),
+      ),
+    );
+    return people.filter((_, i) => sees[i]).map((p) => p.userId);
   }
 
   async choose(

@@ -220,6 +220,15 @@ live('the Inbox on Postgres', () => {
     expect(await titles()).toEqual([]);
   });
 
+  it('knows who was told, to close it for them without a sound', async () => {
+    const needs = ['cluster:manage'];
+    await inbox.put(note('attention', { needs }));
+    expect(await inbox.holdersOf('request:1')).toEqual([
+      expect.objectContaining({ recipientUserId: ada, needs }),
+    ]);
+    expect(await inbox.holdersOf('request:2')).toEqual([]);
+  });
+
   it('keeps an archived question among what waits, and refuses to delete it', async () => {
     await inbox.put(note('waiting', { openUntil: new Date(Date.now() + 6e4) }));
     const { id } = await only();

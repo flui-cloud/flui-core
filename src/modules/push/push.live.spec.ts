@@ -5,6 +5,8 @@ import { WebSessionEvents } from '../auth/web-session/web-session.events';
 import { InboxItemEntity } from '../inbox/entities/inbox-item.entity';
 import { NotificationChoiceEntity } from './notification-choice.entity';
 import { NotificationChoicesService } from './notification-choices.service';
+import { NotificationTopicEntity } from './notification-topic.entity';
+import { NotificationTopicsService } from './notification-topics.service';
 import { PushDeviceEntity } from './push-device.entity';
 import { PlannedPush } from './push-message';
 import { PushOutcome } from './push-sender';
@@ -19,6 +21,9 @@ live('notifications on Postgres', () => {
   let db: DataSource;
   let push: PushService;
   let choices: NotificationChoicesService;
+  let topics: NotificationTopicsService;
+  let solved = 'email';
+  let guest = false;
   let hear: (news: { id: string }) => unknown;
   const events = new WebSessionEvents();
   const sent: Array<{ to: string; message: PlannedPush['message'] }> = [];
@@ -90,6 +95,7 @@ live('notifications on Postgres', () => {
         WebSessionEntity,
         PushDeviceEntity,
         NotificationChoiceEntity,
+        NotificationTopicEntity,
       ],
     }).initialize();
     for (const id of [ada, bob]) {
@@ -118,13 +124,35 @@ live('notifications on Postgres', () => {
       {
         findByIdsLite: async (ids: string[]) => ids.map((id) => ({ id })),
       } as never,
-      { filterReadable: async (_: unknown, apps: unknown[]) => apps } as never,
+      {
+        filterReadable: async (_: unknown, apps: unknown[]) => apps,
+        isSandboxGuest: async () => guest,
+      } as never,
+    );
+    const emails = {
+      solvedFor: async () => solved,
+      topicsFor: async () => ['applications', 'sign-in-attempts'],
+      of: async () => ({
+        available: true,
+        warnings: false,
+        topics: [
+          { topic: 'applications', how: 'daily', onlyWarnings: false },
+          { topic: 'sign-in-attempts', how: 'now', onlyWarnings: true },
+        ],
+      }),
+    } as never;
+    topics = new NotificationTopicsService(
+      db.getRepository(NotificationTopicEntity),
+      db.getRepository(PushDeviceEntity),
+      emails,
     );
     push = new PushService(
       db.getRepository(PushDeviceEntity),
       db.getRepository(InboxItemEntity),
       { onNews: (listener: typeof hear) => (hear = listener) } as never,
       choices,
+      topics,
+      emails,
       events,
       {
         encrypt: (text: string) => Buffer.from(text).toString('base64'),
@@ -143,6 +171,11 @@ live('notifications on Postgres', () => {
 
   beforeEach(async () => {
     answers = [];
+    solved = 'email';
+    guest = false;
+    await db.query(`DELETE FROM notification_topics WHERE "userId" = ANY($1)`, [
+      [ada, bob],
+    ]);
     await db.query(
       `DELETE FROM inbox_items WHERE "recipientUserId" = ANY($1)`,
       [[ada, bob]],
@@ -472,6 +505,121 @@ live('notifications on Postgres', () => {
       expect(sent.map((s) => Object.keys(s.message).sort())).toEqual([
         ['about', 'id', 'v'],
       ]);
+    });
+  });
+
+  describe('which kinds of news', () => {
+    const user = { userId: ada } as never;
+    const alert = (about: string, over: object = {}) =>
+      told(ada, 'attention', { kind: 'alert', about, tone: 'error', ...over });
+    const shown = async () =>
+      Object.fromEntries(
+        (await topics.of(user)).topics.map((t) => [t.topic, t.devices]),
+      );
+    beforeEach(async () => {
+      await push.turnOn(
+        { userId: ada, sessionId: await signIn(ada) },
+        target(phone),
+        { everything: false },
+      );
+    });
+
+    it('is as before until a person decides', async () => {
+      expect(await shown()).toEqual({
+        questions: true,
+        'finished-work': false,
+        applications: true,
+        'sign-in-attempts': false,
+      });
+      expect(await alert('servers')).toEqual([phone]);
+      expect(await alert('sign-in-attempts', { tone: 'warning' })).toEqual([]);
+      await db
+        .getRepository(PushDeviceEntity)
+        .update({ userId: ada }, { everything: true });
+      expect(await alert('sign-in-attempts', { tone: 'warning' })).toEqual([
+        phone,
+      ]);
+      expect((await shown())['sign-in-attempts']).toBe(true);
+    });
+
+    it('turns one kind off for every device, and back', async () => {
+      await topics.choose(user, 'applications', false);
+      expect(await alert('applications', { applicationId: shop })).toEqual([]);
+      expect(await alert('servers')).toEqual([phone]);
+      await choices.choose(user, 'application', shop, 'important');
+      expect(await alert('applications', { applicationId: shop })).toEqual([
+        phone,
+      ]);
+      await topics.choose(user, 'questions', false);
+      expect(await told(ada, 'waiting')).toEqual([]);
+      await topics.choose(user, 'questions', true);
+      expect(await told(ada, 'waiting')).toEqual([phone]);
+      await topics.choose(user, 'sign-in-attempts', true);
+      expect(await alert('sign-in-attempts', { tone: 'warning' })).toEqual([
+        phone,
+      ]);
+      await expect(topics.choose(user, 'servers', false)).rejects.toThrow(
+        'not told',
+      );
+    });
+
+    it('gives a new browser what the others hear, and leaves the ones there as they are', async () => {
+      const first = { userId: ada, sessionId: await signIn(ada) };
+      await push.turnOn(first, target(laptop), { everything: true });
+      const heard = async (sessionId: string) =>
+        (await push.of(ada, sessionId))?.everything;
+      const second = { userId: ada, sessionId: await signIn(ada) };
+      const other = target('https://web.push.apple.com/other');
+      await push.turnOn(second, other, {});
+      expect(await heard(second.sessionId)).toBe(true);
+      await push.turnOn(second, other, { everything: false });
+      await push.turnOn(second, other, {});
+      expect(await heard(second.sessionId)).toBe(false);
+      await push.turnOff(ada, second.sessionId);
+      await push.turnOn(first, target(laptop), { everything: false });
+      await topics.choose(user, 'finished-work', true);
+      expect((await told(ada, 'done')).sort()).toEqual([laptop, phone]);
+      const next = { userId: ada, sessionId: await signIn(ada) };
+      const added = target('https://web.push.apple.com/new');
+      await push.turnOn(next, added, { everything: false });
+      expect(await heard(next.sessionId)).toBe(true);
+    });
+
+    it('says that a problem is over as the person asked', async () => {
+      const over = async (rangAt: Date | null) =>
+        told(ada, 'done', {
+          kind: 'alert',
+          about: 'servers',
+          tone: 'success',
+          round: new Date(Date.now() - 60_000),
+          rangAt,
+        });
+      expect(await over(new Date())).toEqual([]);
+      solved = 'same';
+      expect(await over(new Date())).toEqual([phone]);
+      expect(await over(null)).toEqual([]);
+      expect(await over(new Date(Date.now() - 3600_000))).toEqual([]);
+      solved = 'inbox';
+      await topics.choose(user, 'finished-work', true);
+      expect(await over(new Date())).toEqual([]);
+    });
+
+    it('finds who follows an application of somebody else', async () => {
+      const mate = { userId: bob } as never;
+      expect(await choices.followersOf(shop, ada)).toEqual([]);
+      await choices.choose(mate, 'project', project, 'all');
+      expect(await choices.followersOf(shop, ada)).toEqual([]);
+      await choices.choose(mate, 'application', shop, 'important');
+      await choices.choose(user, 'application', shop, 'all');
+      expect(await choices.followersOf(shop, ada)).toEqual([bob]);
+      expect((await choices.followersOf(shop, null)).sort()).toEqual(
+        [ada, bob].sort(),
+      );
+      guest = true;
+      expect(await choices.followersOf(shop, ada)).toEqual([]);
+      guest = false;
+      await choices.choose(mate, 'application', shop, 'nothing');
+      expect(await choices.followersOf(shop, ada)).toEqual([]);
     });
   });
 

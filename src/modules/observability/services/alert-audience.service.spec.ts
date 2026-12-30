@@ -63,6 +63,19 @@ describe('who hears an alert nobody owns', () => {
 });
 
 describe('AlertAudienceService', () => {
+  it.each([
+    { applicationIds: ['a1'] },
+    { projectIds: ['p1'] },
+    { temporaryInstancesOnly: true },
+  ])(
+    'tells nothing of the installation to a key made for a part of it: %j',
+    async (part) => {
+      const audience = new AlertAudienceService({} as never, {} as never);
+      const key = { userId: 'admin-1', isAdmin: true, ...part };
+      expect(await audience.mayHear(key as never, 'FluiNodeDown')).toBe(false);
+    },
+  );
+
   const grants: Record<string, IamBinding[]> = {
     'maintainer-1': [global('maintainer')],
     'guest-1': [global('sandbox')],
@@ -130,12 +143,9 @@ describe('AlertAudienceService', () => {
     const service = new AlertAudienceService(policy as never, users as never);
 
     expect(await service.mailRecipients(NEW_ADDRESS_ALERT)).toEqual([
-      'admin-1@example.test',
-      'maintainer-1@example.test',
+      { id: 'admin-1', email: 'admin-1@example.test' },
+      { id: 'maintainer-1', email: 'maintainer-1@example.test' },
     ]);
-    expect(
-      await service.mailRecipients(NEW_ADDRESS_ALERT, new Set(['admin-1'])),
-    ).toEqual(['maintainer-1@example.test']);
     expect(users.find).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ kind: 'person' }),
