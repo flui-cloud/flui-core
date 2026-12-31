@@ -291,6 +291,16 @@ export class BackupRetentionSweeper {
     // One of a kind, taken of what is gone since: nothing is built on it.
     if (isLastBackup(artifact)) return false;
 
+    const ownerId =
+      artifact.applicationId ??
+      (artifact.manifestSummary?.applicationId as string | undefined);
+    if (ownerId && (await this.isAwaitedBy(ownerId, artifact))) {
+      this.logger.log(
+        `[retention] keeping ${artifact.id}: a rebuild is to bring it back and has not yet`,
+      );
+      return true;
+    }
+
     if (artifact.engineClass === BackupEngineClass.PLATFORM) {
       if (await this.isInNewestPlatformRun(artifact)) {
         this.logger.log(
@@ -329,12 +339,6 @@ export class BackupRetentionSweeper {
       const appId =
         artifact.applicationId ??
         (artifact.manifestSummary?.applicationId as string | undefined);
-      if (appId && (await this.isAwaitedBy(appId, artifact))) {
-        this.logger.log(
-          `[retention] keeping ${artifact.id}: a rebuild is to load it and has not yet`,
-        );
-        return true;
-      }
       if (appId && (await this.isNewestBaseFor(appId, artifact))) {
         this.logger.log(
           `[retention] keeping ${artifact.id}: it is the newest base backup of ` +

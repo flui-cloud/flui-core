@@ -48,6 +48,7 @@ it('finds the volume its data is on', () => {
   const data = volume('data', '/var/lib/postgresql/data');
   expect(of([files, data])).toBe('data');
   expect(of([files, volume('own', '/pg')], '/pg/data')).toBe('own');
+  expect(of([files, volume('mysql', '/var/lib/mysql')])).toBe('mysql');
   expect(of([volume('all', '/var/lib/postgresql'), data])).toBe('data');
   expect(of([files])).toBe('files');
   expect(of([files, volume('more', '/more')])).toBeUndefined();

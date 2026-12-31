@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
   type ContinuousBackupEngine,
+  LoadNotSeenError,
   LoadedBeforeError,
   type LoadedDump,
   UnusableBackupError,
@@ -9,11 +10,13 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
+import { databaseHaServes } from '../../postgres-ha/postgres-ha.types';
 import { claimNameForVolume } from '../../applications/services/application-manifest-generator.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { BackupPolicyRepository } from '../repositories/backup-policy.repository';
 import { BackupArtifactRepository } from '../repositories/backup-artifact.repository';
 import { BackupDestinationRepository } from '../repositories/backup-destination.repository';
+import { BackupPolicyEntity } from '../entities/backup-policy.entity';
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
 import { ArtifactLocationState } from '../enums/artifact-location-state.enum';
 import { BackupDestinationEntity } from '../entities/backup-destination.entity';
@@ -36,7 +39,7 @@ import {
   FERRETDB_CHOICE,
   FerretDbChoice,
   FerretDbDump,
-  FerretDbSource,
+  Held,
   UnreadDump,
   chooseSource,
   choiceOf,
@@ -44,6 +47,16 @@ import {
   pendingChoice,
   wasAtRest,
 } from '../utils/ferretdb-source.util';
+import {
+  DatabaseCopy,
+  DatabaseDump,
+  OwnBackup,
+  WHICH_VOLUME,
+  chooseDatabaseSource,
+  isDataSince,
+  notLoadedOver,
+  notUsed,
+} from '../utils/database-source.util';
 import {
   NO_NAMES,
   isBehindFerretDb,
@@ -104,6 +117,14 @@ const loadedBefore = (
       ?.documents !== 0,
 });
 
+/** Nobody is told that it is done when the dump it was to come back from was not loaded. */
+function nothingToLoad(chosen: FerretDbChoice | undefined): null {
+  if (!chosen?.artifactId || chosen.loaded) return null;
+  throw new Error(
+    'the dump this database was to come back from can no longer be read, so the database is running without it',
+  );
+}
+
 /** What is written of a rebuild that begins, with what is still to be remembered of the one before. */
 function choiceAfter(
   metadata: ApplicationEntity['metadata'],
@@ -113,9 +134,9 @@ function choiceAfter(
 ): FerretDbChoice | undefined {
   const unfinished = pendingChoice(metadata);
   if (!from) return unfinished;
-  const kept = [unfinished?.artifactId, unfinished?.kept].find(
-    (id) => id && id !== artifactId,
-  );
+  const taken = [unfinished?.artifactId, unfinished?.kept];
+  if (unfinished?.isDoubtful) taken.reverse();
+  const kept = taken.find((id) => id && id !== artifactId);
   const unusable = choiceOf(metadata)?.unusable?.filter(
     (id) => id !== artifactId,
   );
@@ -191,9 +212,272 @@ export class RebuildDataRestorer {
     if (isBehindFerretDb(app.imageRef)) {
       return this.decideFerretDb(app, dryRun);
     }
-    const database = await this.prepareDatabase(app, dryRun);
-    const volumes = await this.prepareVolumes(app, database !== null, dryRun);
-    return database ? [database, ...volumes] : volumes;
+    const policy = await this.policyRepo.findDbPolicyForApp(app.id);
+    if (!policy) return this.prepareVolumes(app, false, dryRun);
+    return this.decideDatabase(app, policy, dryRun);
+  }
+
+  /**
+   * By its own backup or by a copy of its volume, and never by both: a dump
+   * loaded over a filled volume takes it back to the day of the dump, and a
+   * PostgreSQL that finds its files there does not read its continuous backup.
+   */
+  private async decideDatabase(
+    app: ApplicationEntity,
+    policy: BackupPolicyEntity,
+    dryRun: boolean,
+  ): Promise<RestoredWith[]> {
+    const own = await this.ownBackup(app, policy);
+    const since = pendingChoice(app.metadata)?.at;
+    const volume = dataVolumeOf(app);
+    const copies = volume ? await this.databaseCopies(app, volume, since) : [];
+    const isUsable = !!own.artifact && !own.why;
+    const dumps =
+      isUsable && !own.engine.loadIntoRestored
+        ? []
+        : await this.databaseDumps(app, own, since);
+    const readable = { dumps, copies, since: since && new Date(since) };
+    let chosen = chooseDatabaseSource(readable);
+
+    if (chosen.from === 'volume' && dumps.length > 0) {
+      const { copy } = chosen;
+      const byDump = chooseDatabaseSource({ ...readable, copies: [] });
+      const emptied =
+        !byDump.isDoubtful && (await this.emptiedBy(app, volume.name, copy));
+      if (emptied) {
+        chosen = byDump;
+        chosen.left.push(
+          `${copy.label} is newer and is not used, because the copy of the volume ${emptied} is in a different destination and would not come back with it`,
+        );
+      }
+    }
+    const isFromCopy =
+      chosen.from === 'volume' &&
+      (dumps.length > 0 || (chosen.copy.isSure && !isUsable));
+    if (isFromCopy) {
+      return this.fromCopy(app, volume.name, chosen, own.why, dryRun);
+    }
+
+    const notes = chosen.dump ? chosen.notes : [];
+    const backup: OwnBackup = chosen.dump ?? own;
+    const isContinuous = !!backup.artifact && !backup.engine.loadIntoRestored;
+    const database = backup.artifact
+      ? this.prepareDatabase(app, backup, dryRun)
+      : emptyDatabase(own.why);
+    const isBack = database.kind === 'database';
+    // A dump nobody can find is no reason to leave out the only copy there is.
+    const isLeft = copies.length > 0 && (isBack || isContinuous);
+    const left = chosen.dump ? chosen.left : copies.slice(0, 1).map(notUsed);
+    const volumes = await this.prepareVolumes(
+      app,
+      true,
+      dryRun,
+      isLeft
+        ? {
+            name: volume.name,
+            why: `the database ${isBack ? 'comes back' : 'cannot come back'} from its own backup, and ${left.join(', and ')}`,
+          }
+        : undefined,
+    );
+    if (isBack && !volume && volumes.some(({ kind }) => kind === 'volume')) {
+      notes.push(
+        isContinuous
+          ? `${WHICH_VOLUME}: if a copy of one brought its files back, the continuous backup is not read`
+          : `${WHICH_VOLUME}: if a copy of one brought its files back, the dump is loaded over them`,
+      );
+    }
+    const note = notes.join(', and ');
+    if (!dryRun) {
+      this.recordChoice(
+        app,
+        isBack && (!isContinuous || note) ? 'dump' : null,
+        isContinuous ? undefined : backup.artifact?.id,
+        note,
+        { isOver: isContinuous, isDoubtful: chosen.isDoubtful },
+      );
+    }
+    return [
+      database.kind === 'database' && note
+        ? { ...database, from: `${database.from}; ${note}` }
+        : database,
+      ...volumes,
+    ];
+  }
+
+  private async fromCopy(
+    app: ApplicationEntity,
+    volumeName: string,
+    { copy, notes, left }: ReturnType<typeof chooseDatabaseSource>,
+    why: string | undefined,
+    dryRun: boolean,
+  ): Promise<RestoredWith[]> {
+    const note = [
+      ...(why ? [`used because ${why}`] : []),
+      ...notes,
+      ...left,
+    ].join(', and ');
+    if (!dryRun) {
+      this.recordChoice(
+        app,
+        'volume',
+        copy.artifact.id,
+        `${copy.label} ${note}`,
+      );
+    }
+    const volumes = await this.prepareVolumes(
+      app,
+      true,
+      dryRun,
+      undefined,
+      volumeName,
+      copy.artifact,
+    );
+    return volumes.map((v) =>
+      v.kind === 'volume' && v.what === volumeName
+        ? { ...v, from: `${v.from}; ${note}` }
+        : v,
+    );
+  }
+
+  /** One set of storage variables serves the whole pod, and the data goes first: whose copy would then be left out. */
+  private async emptiedBy(
+    app: ApplicationEntity,
+    first: string,
+    { artifact }: DatabaseCopy,
+  ): Promise<string | undefined> {
+    const without = await this.prepareVolumes(app, true, true, {
+      name: first,
+      why: '',
+    });
+    const beside = await this.prepareVolumes(
+      app,
+      true,
+      true,
+      undefined,
+      first,
+      artifact,
+    );
+    return without.find(
+      ({ kind, what }) =>
+        kind === 'volume' &&
+        beside.find((v) => v.what === what)?.kind === 'empty',
+    )?.what;
+  }
+
+  /** The newest, and the newest from before a rebuild that did not end. */
+  private async databaseCopies(
+    app: ApplicationEntity,
+    volume: NonNullable<ApplicationEntity['volumes']>[number],
+    since: string | undefined,
+  ): Promise<DatabaseCopy[]> {
+    const pending = pendingChoice(app.metadata);
+    const kept = [pending?.artifactId, pending?.kept].filter(Boolean);
+    const newest = await this.copyOfVolume(app, volume);
+    const before =
+      since && (!newest || new Date(newest.at) > new Date(since))
+        ? await this.copyOfVolume(app, volume, {
+            before: new Date(since),
+            kept,
+          })
+        : undefined;
+    return [newest, before].filter(Boolean).map((copy) => ({
+      ...copy,
+      isSure: copy.isSure && !databaseHaServes(app.databaseHa),
+    }));
+  }
+
+  /** More than the newest only when that one may be of a database without its data. */
+  private async databaseDumps(
+    app: ApplicationEntity,
+    own: OwnBackup,
+    since: string | undefined,
+  ): Promise<DatabaseDump[]> {
+    const listed = since
+      ? (await this.artifactRepo.listDbArtifactsForApp(app.id)).filter(
+          (a) => !a.metadata?.plaintextRetiredAt && !isLastBackup(a),
+        )
+      : own.artifact && !own.why
+        ? [own.artifact]
+        : [];
+    const dumps: DatabaseDump[] = [];
+    for (const artifact of listed) {
+      if (isGone(artifact) || !artifact.engineRef) continue;
+      const destination = await this.destinationOf(artifact.locations);
+      if (!destination) continue;
+      const engine = this.engines.forEngine(
+        artifact.engine ?? own.engine?.engine,
+      );
+      if (!engine.loadIntoRestored) continue;
+      dumps.push({
+        artifact,
+        destination,
+        engine,
+        at: artifact.createdAt,
+        isSure: true,
+        label: labelOf(artifact),
+      });
+    }
+    return dumps;
+  }
+
+  private recordChoice(
+    app: ApplicationEntity,
+    from: FerretDbChoice['from'] | null,
+    artifactId: string | undefined,
+    note: string,
+    {
+      isOver,
+      isDoubtful,
+    }: {
+      /** Its data is there once it starts, so nothing is waited for any more. */
+      isOver?: boolean;
+      isDoubtful?: boolean;
+    } = {},
+  ): void {
+    const unfinished = isOver ? undefined : pendingChoice(app.metadata);
+    const choice = from
+      ? {
+          ...choiceAfter(isOver ? null : app.metadata, from, artifactId, note),
+          ...(isDoubtful ? { isDoubtful } : {}),
+        }
+      : unfinished && {
+          from: 'dump' as const,
+          at: unfinished.at,
+          kept: unfinished.artifactId ?? unfinished.kept,
+        };
+    if (!choice && !choiceOf(app.metadata)) return;
+    app.metadata = {
+      ...app.metadata,
+      [FERRETDB_CHOICE]: choice,
+    } as unknown as ApplicationEntity['metadata'];
+  }
+
+  private async ownBackup(
+    app: ApplicationEntity,
+    policy: BackupPolicyEntity,
+  ): Promise<OwnBackup> {
+    const artifact = await this.artifactRepo.findLatestDbArtifactForApp(app.id);
+    if (!artifact) {
+      return { why: 'continuous backup is on but no base backup exists yet' };
+    }
+    const destination = await this.destinationOf(artifact.locations);
+    if (!destination) {
+      return {
+        why: 'the backup has no destination Flui holds credentials for',
+      };
+    }
+    const engine = this.engines.forEngine(artifact.engine ?? policy.engine);
+    const own = { artifact, destination, engine };
+    if (isGone(artifact)) {
+      return { ...own, why: 'its newest backup is no longer in the bucket' };
+    }
+    if (engine.loadIntoRestored && !artifact.engineRef) {
+      return {
+        ...own,
+        why: 'the newest dump does not name the object it was written to',
+      };
+    }
+    return own;
   }
 
   /** By its dump or by its volume, and never by both. */
@@ -255,7 +539,7 @@ export class RebuildDataRestorer {
   > {
     const { dumps, unread, why } = await this.readableDumps(app);
     const volume = dataVolumeOf(app);
-    const copy = volume && (await this.ferretDbCopy(app, volume));
+    const copy = volume && (await this.copyOfVolume(app, volume));
     const unfinished = pendingChoice(app.metadata);
     const source = chooseSource({
       dumps,
@@ -274,7 +558,7 @@ export class RebuildDataRestorer {
   ): Promise<string> {
     const { dump } = chooseSource({ dumps, since: new Date() });
     const volume = dataVolumeOf(app);
-    const copy = volume && (await this.ferretDbCopy(app, volume));
+    const copy = volume && (await this.copyOfVolume(app, volume));
     const labels = [
       dump &&
         `${dump.label}${holdsNone(dump) ? ' which holds no documents,' : ''}`,
@@ -365,14 +649,16 @@ export class RebuildDataRestorer {
     };
   }
 
-  private async ferretDbCopy(
+  private async copyOfVolume(
     app: ApplicationEntity,
     volume: NonNullable<ApplicationEntity['volumes']>[number],
-  ): Promise<FerretDbSource | undefined> {
+    among?: { before: Date; kept: string[] },
+  ): Promise<DatabaseCopy | undefined> {
     const claim = claimNameForVolume(app, volume);
     const artifact = await this.artifactRepo.findLatestVolumeCopyForApp(
       app.id,
       claim,
+      among,
     );
     if (!artifact) return undefined;
     const outcome = await this.prepareVolume(
@@ -381,9 +667,11 @@ export class RebuildDataRestorer {
       claim,
       false,
       emptyPodRestore(),
+      artifact,
     );
     return outcome.kind === 'volume'
       ? {
+          artifact,
           at: artifact.createdAt,
           isSure: wasAtRest(artifact.manifestSummary),
           label: `the copy of its volume${takenOn(artifact.createdAt)},`,
@@ -462,13 +750,24 @@ export class RebuildDataRestorer {
     }
     const policy = await this.policyRepo.findDbPolicyForApp(applicationId);
     if (!policy) return null;
-    const artifact =
-      await this.artifactRepo.findLatestDbArtifactForApp(applicationId);
-    if (!artifact) return null;
+    const chosen = choiceOf(app?.metadata);
+    if (chosen?.from === 'volume') {
+      await this.saveChoice(applicationId, { loaded: true });
+      return `database: came back from ${chosen.note}; anything written after the copy was taken is not in it`;
+    }
+    const artifact = await this.chosenDump(applicationId, chosen);
+    if (!artifact) return nothingToLoad(chosen);
     const engine = this.engines.forEngine(artifact.engine ?? policy.engine);
-    if (!engine.loadIntoRestored) return null;
+    if (!engine.loadIntoRestored) {
+      if (!chosen?.note) return null;
+      await this.saveChoice(applicationId, { loaded: true });
+      return `database: came back from its continuous backup. ${chosen.note}`;
+    }
+    if (chosen?.loaded) {
+      return `database: the dump ${artifact.engineRef} was already loaded into it`;
+    }
     const destination = await this.destinationOf(artifact.locations);
-    if (!destination) return null;
+    if (!destination) return nothingToLoad(chosen);
     if (!artifact.engineRef) {
       throw new Error(
         'the newest dump does not name the object it was written to, so the ' +
@@ -476,7 +775,65 @@ export class RebuildDataRestorer {
       );
     }
 
-    return this.loadArtifact(applicationId, engine, artifact, destination);
+    await this.refuseOverData(app, chosen?.left, engine, artifact);
+    let said: string;
+    try {
+      said = await this.loadArtifact(
+        applicationId,
+        engine,
+        artifact,
+        destination,
+      );
+    } catch (err) {
+      if (chosen) {
+        const isSeen = !(
+          (err as DumpNotLoaded).cause instanceof LoadNotSeenError
+        );
+        const left = isSeen && (await engine.holds?.(applicationId));
+        await this.saveChoice(applicationId, { left: left || undefined });
+      }
+      throw err;
+    }
+    if (chosen) {
+      await this.saveChoice(applicationId, { loaded: !chosen.isDoubtful });
+    }
+    const isOther = chosen?.artifactId && chosen.artifactId !== artifact.id;
+    return [
+      said,
+      isOther &&
+        'It is not the one chosen first, which is no longer among the backups',
+      chosen?.note,
+    ]
+      .filter(Boolean)
+      .join('. ');
+  }
+
+  /** Whatever somebody put there after a load failed is not replaced, however often it is tried. */
+  private async refuseOverData(
+    app: ApplicationEntity,
+    left: Held | undefined,
+    engine: ContinuousBackupEngine,
+    { engineRef }: BackupArtifactEntity,
+  ): Promise<void> {
+    if (!left || !engine.holds) return;
+    await engine.awaitWritable?.(app.id);
+    const now = await engine.holds(app.id);
+    if (isDataSince(engine.engine, left, now)) {
+      throw new Error(notLoadedOver(now, engineRef, app.slug));
+    }
+  }
+
+  /** The one `restoreInto` took, also when a newer one was made since: that may be of the empty database. */
+  private async chosenDump(
+    applicationId: string,
+    chosen: FerretDbChoice | undefined,
+  ): Promise<BackupArtifactEntity | null> {
+    const taken =
+      chosen?.artifactId &&
+      (await this.artifactRepo.listDbArtifactsForApp(applicationId)).find(
+        ({ id }) => id === chosen.artifactId,
+      );
+    return taken || this.artifactRepo.findLatestDbArtifactForApp(applicationId);
   }
 
   private async loadArtifact(
@@ -712,29 +1069,13 @@ export class RebuildDataRestorer {
    * The continuous engines recover into an empty data directory at first
    * start, driven by environment, so writing it on the row leaves no window in
    * which the application is up and empty. A dump is loaded after the deploy,
-   * by `loadDump`. Null when the database has no backup policy.
+   * by `loadDump`.
    */
-  private async prepareDatabase(
+  private prepareDatabase(
     app: ApplicationEntity,
+    { artifact, destination, engine }: OwnBackup,
     dryRun: boolean,
-  ): Promise<RestoredWith | null> {
-    const policy = await this.policyRepo.findDbPolicyForApp(app.id);
-    if (!policy) return null;
-
-    const artifact = await this.artifactRepo.findLatestDbArtifactForApp(app.id);
-    if (!artifact) {
-      return emptyDatabase(
-        'continuous backup is on but no base backup exists yet',
-      );
-    }
-    const destination = await this.destinationOf(artifact.locations);
-    if (!destination) {
-      return emptyDatabase(
-        'the backup has no destination Flui holds credentials for',
-      );
-    }
-
-    const engine = this.engines.forEngine(artifact.engine ?? policy.engine);
+  ): RestoredWith {
     if (engine.loadIntoRestored) {
       return databaseDumpOutcome(artifact.engineRef);
     }
@@ -794,6 +1135,8 @@ export class RebuildDataRestorer {
     left?: { name?: string; why: string },
     /** Whose storage the others have to be in, too. */
     first?: string,
+    /** The copy that one is filled from, when it is not the newest. */
+    firstFrom?: BackupArtifactEntity,
   ): Promise<RestoredWith[]> {
     const volumes = [...(app.volumes ?? [])].sort(
       (a, b) => Number(b.name === first) - Number(a.name === first),
@@ -812,8 +1155,9 @@ export class RebuildDataRestorer {
           app,
           volume.name,
           claimNameForVolume(app, volume),
-          databaseHandled,
+          databaseHandled && volume.name !== first,
           pod,
+          volume.name === first ? firstFrom : undefined,
         ),
       );
     }
@@ -846,16 +1190,16 @@ export class RebuildDataRestorer {
     claim: string,
     databaseHandled: boolean,
     pod: PodRestore,
+    chosen?: BackupArtifactEntity,
   ): Promise<RestoredWith> {
     const empty = (why: string): RestoredWith => ({
       kind: 'empty',
       what: volumeName,
       why,
     });
-    const artifact = await this.artifactRepo.findLatestVolumeCopyForApp(
-      app.id,
-      claim,
-    );
+    const artifact =
+      chosen ??
+      (await this.artifactRepo.findLatestVolumeCopyForApp(app.id, claim));
     if (!artifact) return empty(noVolumeCopyReason(databaseHandled));
 
     const copy = volumeCopyRoute(artifact, databaseHandled);

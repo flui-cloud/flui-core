@@ -36,6 +36,7 @@ import {
   dumpPrefix,
   renderDumpJob,
   answersScript,
+  holdsScript,
   dumpScript,
   FERRETDB,
   familyOf,
@@ -395,6 +396,16 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
     if (!done) return null;
     const out = await this.jobLogs(target, done.metadata.name);
     return { tables: tablesLoaded(out), left: notLoaded(out) };
+  }
+
+  async holds(
+    appId: string,
+  ): Promise<{ tables: number; bytes: number } | null> {
+    const said = await this.resolveTarget(appId)
+      .then((target) => this.readFrom(target, holdsScript(this.family)))
+      .catch(() => undefined);
+    const [, tables, bytes] = /^(\d+)\s(\d+)$/.exec(said ?? '') ?? [];
+    return tables ? { tables: Number(tables), bytes: Number(bytes) } : null;
   }
 
   async forgetLoad(newAppId: string): Promise<void> {
