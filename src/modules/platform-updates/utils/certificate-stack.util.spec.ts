@@ -134,6 +134,38 @@ describe('unavailableParts', () => {
   });
 });
 
+describe('the DNS webhook of Flui', () => {
+  const FLUI = 'flui-certificate-webhook';
+  const REPOSITORY = 'ghcr.io/flui-cloud/certificate-webhook';
+  const withFlui = stackTargets(
+    `${MODULE}\n        -e 's#${REPOSITORY}:0.3.0#&@${D('7')}#' \\`,
+  );
+
+  it('is part of the release', () => {
+    expect(withFlui.get(FLUI)).toBe(`${REPOSITORY}:0.3.0@${D('7')}`);
+  });
+
+  it('is neither added to a cluster without it nor missed there', () => {
+    for (const cluster of [running(), running({ [FLUI]: null })]) {
+      expect(stackChanges(cluster, withFlui)).toEqual([]);
+      expect(unavailableParts(cluster, withFlui)).toEqual([]);
+    }
+  });
+
+  it('is brought to the release where it is, and has to answer', () => {
+    const old = running({ [FLUI]: `${REPOSITORY}:0.2.0@${D('6')}` });
+    expect(stackChanges(old, withFlui).map(describeChange)).toEqual([
+      'Flui DNS webhook 0.2.0 → 0.3.0',
+    ]);
+    const down = running({}, true).set(FLUI, {
+      image: `${REPOSITORY}:0.3.0@${D('7')}`,
+      available: false,
+    });
+    expect(stackChanges(down, withFlui)).toEqual([]);
+    expect(unavailableParts(down, withFlui)).toEqual(['Flui DNS webhook']);
+  });
+});
+
 describe('stackExitCode and logTail', () => {
   it('reads the status the module printed last, and the lines before it', () => {
     const logs = `LOG a\nWARNING: helm failed\n${STACK_EXIT_MARKER} 1\n`;

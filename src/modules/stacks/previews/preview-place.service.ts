@@ -81,10 +81,13 @@ export class PreviewPlaceService {
     const kubeconfig = this.encryption.decrypt(kubeconfigEncrypted);
     const held: DnsProvider[] = [];
     for (const provider of Object.values(DnsProvider)) {
-      if (!this.acme.supportsDns01(provider)) continue;
-      const { secretName } = this.acme.getDns01WebhookConfig(provider);
-      if (await this.k8s.secretExists(kubeconfig, secretName, 'cert-manager')) {
-        held.push(provider);
+      for (const { secretName } of this.acme.dns01WebhookConfigs(provider)) {
+        if (
+          await this.k8s.secretExists(kubeconfig, secretName, 'cert-manager')
+        ) {
+          held.push(provider);
+          break;
+        }
       }
     }
     return held;

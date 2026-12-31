@@ -13,6 +13,8 @@ export interface StackComponent {
   deployment: string;
   name: string;
   repository: string;
+  /** Only on some clusters: kept up to date there, never added to the others. */
+  optional?: boolean;
 }
 
 /** What the bootstrap's cert-manager module installs, by the Deployment that runs each part. */
@@ -41,6 +43,12 @@ export const CERTIFICATE_STACK: StackComponent[] = [
     deployment: 'scaleway-certmanager-webhook',
     name: 'Scaleway DNS webhook',
     repository: 'docker.io/scaleway/cert-manager-webhook-scaleway',
+  },
+  {
+    deployment: 'flui-certificate-webhook',
+    name: 'Flui DNS webhook',
+    repository: 'ghcr.io/flui-cloud/certificate-webhook',
+    optional: true,
   },
 ];
 
@@ -106,6 +114,13 @@ export function stackTargets(moduleText: string): Map<string, string> {
   return out;
 }
 
+function leftOut(
+  part: StackComponent,
+  running: Map<string, RunningPart | null>,
+): boolean {
+  return !!part.optional && !running.get(part.deployment);
+}
+
 /**
  * The parts a cluster has to move: missing, on another tag, or not on the
  * target's digest. A part already newer than the target is left alone, since
@@ -118,7 +133,7 @@ export function stackChanges(
   const out: StackChange[] = [];
   for (const part of CERTIFICATE_STACK) {
     const to = targets.get(part.deployment);
-    if (!to) continue;
+    if (!to || leftOut(part, running)) continue;
     const from = running.get(part.deployment)?.image ?? null;
     const want = imageParts(to);
     const have = from ? imageParts(from) : null;
@@ -146,7 +161,10 @@ export function unavailableParts(
   targets: Map<string, string>,
 ): string[] {
   return CERTIFICATE_STACK.filter(
-    (p) => targets.has(p.deployment) && !running.get(p.deployment)?.available,
+    (p) =>
+      targets.has(p.deployment) &&
+      !leftOut(p, running) &&
+      !running.get(p.deployment)?.available,
   ).map((p) => p.name);
 }
 

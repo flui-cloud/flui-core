@@ -29,6 +29,8 @@ export interface CertificateIssuerConfig {
 export interface Dns01SolverSpec {
   dnsProvider: DnsProvider;
   zoneNames: string[];
+  /** Answered by Flui's own webhook instead of the provider's. */
+  fluiWebhook?: boolean;
 }
 
 export type Dns01Credential =

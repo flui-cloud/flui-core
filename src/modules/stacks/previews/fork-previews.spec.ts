@@ -270,17 +270,23 @@ describe('pull requests of other repositories', () => {
 });
 
 describe('the cluster they run on', () => {
-  const places = (cluster: object | null, isolated = true) =>
+  const places = (
+    cluster: object | null,
+    isolated = true,
+    secret = 'key-hetzner',
+  ) =>
     new PreviewPlaceService(
       { findOne: async () => cluster } as never,
       { isIsolated: async () => isolated } as never,
       { decrypt: () => 'k' } as never,
       {
-        secretExists: async (_: string, name: string) => name === 'key-hetzner',
+        secretExists: async (_: string, name: string) => name === secret,
       } as never,
       {
-        supportsDns01: (p: string) => p !== 'none',
-        getDns01WebhookConfig: (p: string) => ({ secretName: `key-${p}` }),
+        dns01WebhookConfigs: (p: string) =>
+          p === 'none'
+            ? []
+            : [{ secretName: `key-${p}` }, { secretName: `flui-${p}` }],
       } as never,
     );
   const good = {
@@ -323,6 +329,9 @@ describe('the cluster they run on', () => {
       APART,
     );
     expect(await places(good).keysOn(cluster)).toEqual(['hetzner']);
+    expect(await places(good, true, 'flui-hetzner').keysOn(cluster)).toEqual([
+      'hetzner',
+    ]);
   });
 });
 

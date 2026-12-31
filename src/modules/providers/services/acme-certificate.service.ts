@@ -18,7 +18,7 @@ const ACME_SERVERS: Record<string, string> = {
     'https://acme-staging-v02.api.letsencrypt.org/directory',
 };
 
-interface Dns01WebhookConfig {
+export interface Dns01WebhookConfig {
   groupName: string;
   solverName: string;
   secretName: string;
@@ -51,6 +51,22 @@ const DNS01_WEBHOOK_CONFIGS: Partial<Record<DnsProvider, Dns01WebhookConfig>> =
       },
     },
   };
+
+/**
+ * The providers Flui's own webhook answers for, one webhook for all of them.
+ * The keys of each Secret are those of the connection form of the provider's
+ * module, and its Secret is the only one the webhook may read for it.
+ */
+const FLUI_DNS01_WEBHOOK_CONFIGS: Partial<
+  Record<DnsProvider, Dns01WebhookConfig>
+> = {
+  [DnsProvider.HETZNER]: {
+    groupName: 'acme.flui.cloud',
+    solverName: 'dns01',
+    secretName: 'flui-dns-hetzner',
+    credential: { kind: 'api_token', tokenKey: 'token' },
+  },
+};
 
 @Injectable()
 export class AcmeCertificateService implements ICertificateProvider {
@@ -170,22 +186,17 @@ export class AcmeCertificateService implements ICertificateProvider {
   }
 
   private renderDns01Solver(solver: Dns01SolverSpec): string {
-    const webhook = this.getDns01WebhookConfig(solver.dnsProvider);
-    const configBlock =
-      webhook.credential.kind === 'api_token'
-        ? [
-            '              tokenSecretKeyRef:',
-            `                name: ${webhook.secretName}`,
-            `                key: ${webhook.credential.tokenKey}`,
-          ]
-        : [
-            '              accessKeySecretRef:',
-            `                name: ${webhook.secretName}`,
-            `                key: ${webhook.credential.accessKeyKey}`,
-            '              secretKeySecretRef:',
-            `                name: ${webhook.secretName}`,
-            `                key: ${webhook.credential.secretKeyKey}`,
-          ];
+    const flui = solver.fluiWebhook
+      ? this.getFluiDns01WebhookConfig(solver.dnsProvider)
+      : null;
+    const webhook = flui ?? this.getDns01WebhookConfig(solver.dnsProvider);
+    const configBlock = flui
+      ? [
+          `              provider: ${solver.dnsProvider}`,
+          '              credentialSecretRef:',
+          `                name: ${flui.secretName}`,
+        ]
+      : this.renderProviderWebhookConfig(webhook);
     return [
       '      - dns01:',
       '          webhook:',
@@ -197,6 +208,23 @@ export class AcmeCertificateService implements ICertificateProvider {
       '          dnsZones:',
       ...solver.zoneNames.map((zone) => `            - "${zone}"`),
     ].join('\n');
+  }
+
+  private renderProviderWebhookConfig(webhook: Dns01WebhookConfig): string[] {
+    return webhook.credential.kind === 'api_token'
+      ? [
+          '              tokenSecretKeyRef:',
+          `                name: ${webhook.secretName}`,
+          `                key: ${webhook.credential.tokenKey}`,
+        ]
+      : [
+          '              accessKeySecretRef:',
+          `                name: ${webhook.secretName}`,
+          `                key: ${webhook.credential.accessKeyKey}`,
+          '              secretKeySecretRef:',
+          `                name: ${webhook.secretName}`,
+          `                key: ${webhook.credential.secretKeyKey}`,
+        ];
   }
 
   generateWildcardCertificateManifest(config: {
@@ -227,8 +255,8 @@ export class AcmeCertificateService implements ICertificateProvider {
   generateDnsCredentialSecretManifest(
     dnsProvider: DnsProvider,
     credential: Dns01Credential,
+    webhookConfig: Dns01WebhookConfig = this.getDns01WebhookConfig(dnsProvider),
   ): string {
-    const webhookConfig = this.getDns01WebhookConfig(dnsProvider);
     if (webhookConfig.credential.kind !== credential.kind) {
       throw new Error(
         `DNS-01 webhook for "${dnsProvider}" expects a ${webhookConfig.credential.kind} credential, got ${credential.kind}`,
@@ -269,6 +297,23 @@ export class AcmeCertificateService implements ICertificateProvider {
 
   supportsDns01(dnsProvider: DnsProvider): boolean {
     return DNS01_WEBHOOK_CONFIGS[dnsProvider] !== undefined;
+  }
+
+  getFluiDns01WebhookConfig(
+    dnsProvider: DnsProvider,
+  ): Dns01WebhookConfig | null {
+    return FLUI_DNS01_WEBHOOK_CONFIGS[dnsProvider] ?? null;
+  }
+
+  /** Every webhook a cluster may keep a copy of a provider's key for. */
+  dns01WebhookConfigs(dnsProvider: DnsProvider): Dns01WebhookConfig[] {
+    const flui = this.getFluiDns01WebhookConfig(dnsProvider);
+    return [
+      ...(this.supportsDns01(dnsProvider)
+        ? [this.getDns01WebhookConfig(dnsProvider)]
+        : []),
+      ...(flui ? [flui] : []),
+    ];
   }
 
   getDns01WebhookConfig(dnsProvider: DnsProvider): Dns01WebhookConfig {

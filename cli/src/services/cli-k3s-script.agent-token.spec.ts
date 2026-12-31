@@ -55,3 +55,24 @@ describe('the token workers join with, on a cluster the CLI creates', () => {
     }
   });
 });
+
+describe('the DNS webhook of Flui, on a cluster the CLI creates', () => {
+  const service = new CliK3sScriptService({ writeLog: jest.fn() } as never);
+  const before = process.env.FLUI_DNS_WEBHOOK_CLUSTER;
+
+  afterEach(() => {
+    if (before === undefined) delete process.env.FLUI_DNS_WEBHOOK_CLUSTER;
+    else process.env.FLUI_DNS_WEBHOOK_CLUSTER = before;
+  });
+
+  it('is asked for only when the cluster is the chosen one', async () => {
+    delete process.env.FLUI_DNS_WEBHOOK_CLUSTER;
+    const plain = await service.generateMasterScript(master);
+    expect(plain).not.toContain('FLUI_DNS_WEBHOOK');
+
+    process.env.FLUI_DNS_WEBHOOK_CLUSTER = 'control-cluster';
+    expect(await service.generateMasterScript(master)).toContain(
+      "export INSTALL_FLUI_DNS_WEBHOOK='true'",
+    );
+  });
+});

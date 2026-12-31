@@ -12,6 +12,7 @@ import {
   AGENT_TOKEN_CLEAR,
   AGENT_TOKEN_SETUP,
 } from '../utils/join-tokens.util';
+import { fluiDnsWebhookEnv } from '../utils/flui-dns-webhook-env.util';
 import { k3sArtifactEnv } from 'src/config/k3s-artifacts.config';
 import { FirewallRule } from 'src/modules/providers/interfaces/firewall-provider.interface';
 import { renderHostFirewallPreamble } from 'src/modules/providers/core/firewall/host-firewall-preamble';
@@ -451,6 +452,7 @@ export class K3sScriptService {
           K3S_VERSION: config.k3sVersion || K3S_DEFAULT_VERSION,
           ...k3sArtifactEnv(config.k3sVersion || K3S_DEFAULT_VERSION),
           ...installedReleaseEnv(BOOTSTRAP_CONFIG.scriptsBaseUrl),
+          ...fluiDnsWebhookEnv(config.clusterName),
           DEPLOY_OBSERVABILITY_STACK: config.deployObservabilityStack
             ? 'true'
             : 'false',

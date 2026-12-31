@@ -31,7 +31,15 @@ import {
 import { ReconciliationStatus } from '../../infrastructure/shared/enums/reconciliation-status.enum';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
-import { AcmeCertificateService } from '../../providers/services/acme-certificate.service';
+import {
+  AcmeCertificateService,
+  Dns01WebhookConfig,
+} from '../../providers/services/acme-certificate.service';
+import {
+  FluiDnsWebhookState,
+  readFluiDnsWebhook,
+  usesFluiWebhook,
+} from '../utils/flui-dns-webhook';
 import { CertificateProvider } from '../../providers/enums/certificate-provider.enum';
 import { ICredentialProvider } from '../../providers/interfaces/credential-provider.interface';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
@@ -1229,6 +1237,11 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
       if (!this.acmeCertificateService.supportsDns01(dnsProvider)) continue;
       try {
         await this.applyDnsCredentialSecret(clusterId, kubeconfig, dnsProvider);
+        await this.applyFluiDnsCredentialSecret(
+          clusterId,
+          kubeconfig,
+          dnsProvider,
+        );
         applied.push(dnsProvider);
       } catch (err) {
         this.logger.warn(
@@ -1243,17 +1256,19 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
     clusterId: string,
     kubeconfig: string,
     dnsProvider: DnsProvider,
+    webhook: Dns01WebhookConfig = this.acmeCertificateService.getDns01WebhookConfig(
+      dnsProvider,
+    ),
   ): Promise<void> {
     const credential = await this.resolveDnsCredential(dnsProvider);
     const manifest =
       this.acmeCertificateService.generateDnsCredentialSecretManifest(
         dnsProvider,
         credential,
+        webhook,
       );
     await this.kubernetesService.applyManifest(kubeconfig, manifest);
 
-    const webhook =
-      this.acmeCertificateService.getDns01WebhookConfig(dnsProvider);
     await this.kubernetesService.waitForSecret(
       kubeconfig,
       webhook.secretName,
@@ -1265,7 +1280,37 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
   }
 
   /**
-   * Writes the key in use today over the copy a cluster holds, after that key
+   * The copy Flui's own webhook reads, where the cluster has that webhook. It
+   * goes beside the provider's: challenges already open still name that one,
+   * and an issuer goes back to it when the webhook is gone.
+   */
+  private async applyFluiDnsCredentialSecret(
+    clusterId: string,
+    kubeconfig: string,
+    dnsProvider: DnsProvider,
+  ): Promise<void> {
+    const webhook =
+      this.acmeCertificateService.getFluiDns01WebhookConfig(dnsProvider);
+    if (!webhook) return;
+    const state = await readFluiDnsWebhook(this.kubernetesService, kubeconfig);
+    const needed =
+      state === 'available' ||
+      (await this.kubernetesService.secretExists(
+        kubeconfig,
+        webhook.secretName,
+        'cert-manager',
+      ));
+    if (!needed) return;
+    await this.applyDnsCredentialSecret(
+      clusterId,
+      kubeconfig,
+      dnsProvider,
+      webhook,
+    );
+  }
+
+  /**
+   * Writes the key in use today over every copy a cluster holds, after that key
    * changed. False when the cluster holds none: a cluster without wildcard
    * certificates is not given one here.
    */
@@ -1279,16 +1324,25 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
     });
     if (!cluster) throw new NotFoundException(`Cluster ${clusterId} not found`);
     const kubeconfig = await this.getKubeconfig(cluster);
-    const { secretName } =
-      this.acmeCertificateService.getDns01WebhookConfig(dnsProvider);
-    const held = await this.kubernetesService.secretExists(
-      kubeconfig,
-      secretName,
-      'cert-manager',
-    );
-    if (!held) return false;
-    await this.applyDnsCredentialSecret(clusterId, kubeconfig, dnsProvider);
-    return true;
+    let renewed = false;
+    for (const webhook of this.acmeCertificateService.dns01WebhookConfigs(
+      dnsProvider,
+    )) {
+      const held = await this.kubernetesService.secretExists(
+        kubeconfig,
+        webhook.secretName,
+        'cert-manager',
+      );
+      if (!held) continue;
+      await this.applyDnsCredentialSecret(
+        clusterId,
+        kubeconfig,
+        dnsProvider,
+        webhook,
+      );
+      renewed = true;
+    }
+    return renewed;
   }
 
   /** Reads the provider credential in the shape its cert-manager webhook expects. */
@@ -1345,60 +1399,138 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
     return byProvider;
   }
 
-  private async applyDnsClusterIssuers(
-    clusterId: string,
+  private answeredByFlui(
     kubeconfig: string,
-    acmeEmail: string,
-  ): Promise<Dns01SolverSpec[]> {
-    const zonesByProvider = await this.groupZonesByProvider(clusterId);
+    issuerName: string,
+    dnsProvider: DnsProvider,
+    fluiWebhook: FluiDnsWebhookState,
+  ): Promise<boolean> {
+    return usesFluiWebhook(
+      this.kubernetesService,
+      this.acmeCertificateService,
+      kubeconfig,
+      dnsProvider,
+      fluiWebhook,
+      () => this.readClusterIssuerResilient(kubeconfig, issuerName),
+    );
+  }
 
+  /** Why some wildcard issuer cannot cover a provider's zones, or null when all can. */
+  private async wildcardBlockReason(
+    kubeconfig: string,
+    dnsProvider: DnsProvider,
+    fluiWebhook: FluiDnsWebhookState,
+  ): Promise<string | null> {
+    for (const issuerName of this.dnsIssuerNames) {
+      const byFlui = await this.answeredByFlui(
+        kubeconfig,
+        issuerName,
+        dnsProvider,
+        fluiWebhook,
+      );
+      if (!byFlui) return this.dns01BlockReason(dnsProvider, kubeconfig);
+    }
+    return null;
+  }
+
+  /** The solvers one issuer can use, and why the other zones are left out. */
+  private async dns01SolversFor(
+    kubeconfig: string,
+    issuerName: string,
+    zonesByProvider: Map<DnsProvider, string[]>,
+    fluiWebhook: FluiDnsWebhookState,
+    blockReason: (dnsProvider: DnsProvider) => Promise<string | null>,
+  ): Promise<{ solvers: Dns01SolverSpec[]; blocked: string[] }> {
     const solvers: Dns01SolverSpec[] = [];
     const blocked: string[] = [];
     for (const [dnsProvider, zoneNames] of zonesByProvider) {
-      const reason = await this.dns01BlockReason(dnsProvider, kubeconfig);
+      const byFlui = await this.answeredByFlui(
+        kubeconfig,
+        issuerName,
+        dnsProvider,
+        fluiWebhook,
+      );
+      if (byFlui) {
+        solvers.push({ dnsProvider, zoneNames, fluiWebhook: true });
+        continue;
+      }
+      const reason = await blockReason(dnsProvider);
       if (reason) {
         blocked.push(`${zoneNames.join(', ')}: ${reason}`);
         continue;
       }
       solvers.push({ dnsProvider, zoneNames });
     }
+    return { solvers, blocked };
+  }
 
-    if (solvers.length === 0) {
-      throw new BadRequestException(
-        `No DNS zone assigned to cluster ${clusterId} can solve DNS-01 challenges. ` +
-          (blocked.join('; ') || 'No DNS zone is assigned to this cluster.'),
-      );
-    }
-    if (blocked.length > 0) {
-      this.logger.warn(
-        `[${clusterId}] wildcard issuers exclude some zones — ${blocked.join('; ')}`,
-      );
-    }
+  private async applyDnsClusterIssuers(
+    clusterId: string,
+    kubeconfig: string,
+    acmeEmail: string,
+  ): Promise<void> {
+    const zonesByProvider = await this.groupZonesByProvider(clusterId);
+    const fluiWebhook = await readFluiDnsWebhook(
+      this.kubernetesService,
+      kubeconfig,
+    );
+    const reasons = new Map<DnsProvider, Promise<string | null>>();
+    const blockReason = (dnsProvider: DnsProvider) => {
+      const reason =
+        reasons.get(dnsProvider) ??
+        this.dns01BlockReason(dnsProvider, kubeconfig);
+      reasons.set(dnsProvider, reason);
+      return reason;
+    };
 
-    const solverSummary = solvers
-      .map((s) => `${s.dnsProvider}[${s.zoneNames.join(',')}]`)
-      .join(' ');
-
+    const issuers = [];
+    const excluded = new Set<string>();
     for (const provider of [
       CertificateProvider.LETS_ENCRYPT_STAGING,
       CertificateProvider.LETS_ENCRYPT,
     ]) {
-      const acmeServerUrl =
-        this.acmeCertificateService.getAcmeServerUrl(provider);
-      const wildcardIssuerName =
-        this.acmeCertificateService.getWildcardIssuerName(acmeServerUrl);
+      const server = this.acmeCertificateService.getAcmeServerUrl(provider);
+      const name = this.acmeCertificateService.getWildcardIssuerName(server);
+      const { solvers, blocked } = await this.dns01SolversFor(
+        kubeconfig,
+        name,
+        zonesByProvider,
+        fluiWebhook,
+        blockReason,
+      );
+      if (solvers.length === 0) {
+        throw new BadRequestException(
+          `No DNS zone assigned to cluster ${clusterId} can solve DNS-01 challenges. ` +
+            (blocked.join('; ') || 'No DNS zone is assigned to this cluster.'),
+        );
+      }
+      blocked.forEach((zones) => excluded.add(zones));
+      issuers.push({ server, name, solvers });
+    }
+    if (excluded.size > 0) {
+      this.logger.warn(
+        `[${clusterId}] wildcard issuers exclude some zones — ${[...excluded].join('; ')}`,
+      );
+    }
+
+    for (const { server, name, solvers } of issuers) {
       const manifest =
         this.acmeCertificateService.generateCombinedClusterIssuerManifest({
           email: acmeEmail,
-          server: acmeServerUrl,
+          server,
           solvers,
         });
       await this.kubernetesService.applyManifest(kubeconfig, manifest);
+      const solverSummary = solvers
+        .map(
+          (s) =>
+            `${s.dnsProvider}[${s.zoneNames.join(',')}]${s.fluiWebhook ? ' through Flui' : ''}`,
+        )
+        .join(' ');
       this.logger.log(
-        `Applied ClusterIssuer ${wildcardIssuerName} (dns01+http01, solvers: ${solverSummary}) to cluster ${clusterId}`,
+        `Applied ClusterIssuer ${name} (dns01+http01, solvers: ${solverSummary}) to cluster ${clusterId}`,
       );
     }
-    return solvers;
   }
 
   /**
@@ -1440,11 +1572,16 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
       return;
     }
 
+    const fluiWebhook =
+      kubeconfig && assignments.some((a) => a.wildcardCertificate)
+        ? await readFluiDnsWebhook(this.kubernetesService, kubeconfig)
+        : 'absent';
     for (const assignment of assignments) {
       const { status, message } = await this.assignmentStatus(
         assignment,
         kubeconfig,
         wildcardIssuers,
+        fluiWebhook,
       );
       await this.updateReconciliationStatus(assignment.id, status, message);
     }
@@ -1455,6 +1592,7 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
     assignment: ClusterDnsZoneEntity,
     kubeconfig: string | null,
     wildcardIssuers: Awaited<ReturnType<typeof this.getIssuers>>,
+    fluiWebhook: FluiDnsWebhookState,
   ): Promise<{ status: ReconciliationStatus; message?: string }> {
     if (!assignment.wildcardCertificate) {
       return { status: ReconciliationStatus.IN_SYNC };
@@ -1464,7 +1602,7 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
     const dnsProvider = assignment.dnsZone?.dnsProvider;
     const reason =
       dnsProvider && kubeconfig
-        ? await this.dns01BlockReason(dnsProvider, kubeconfig)
+        ? await this.wildcardBlockReason(kubeconfig, dnsProvider, fluiWebhook)
         : `zone ${zoneName} has no DNS provider`;
     if (reason) {
       return {

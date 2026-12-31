@@ -23,6 +23,7 @@ import {
   AGENT_TOKEN_CLEAR,
   AGENT_TOKEN_SETUP,
 } from '../../../src/modules/infrastructure/clusters/utils/join-tokens.util';
+import { fluiDnsWebhookEnv } from '../../../src/modules/infrastructure/clusters/utils/flui-dns-webhook-env.util';
 import {
   agentTokenEnv,
   installedReleaseEnv,
@@ -231,6 +232,7 @@ export class CliK3sScriptService {
           FLUI_API_IMAGE_TAG: imageTags.fluiApi,
           FLUI_WEB_IMAGE_TAG: imageTags.fluiWeb,
           FLUI_AUTHZ_IMAGE_TAG: imageTags.fluiAuthz,
+          ...fluiDnsWebhookEnv(config.clusterName),
           DEPLOY_OBSERVABILITY_STACK: config.deployObservabilityStack
             ? 'true'
             : 'false',
