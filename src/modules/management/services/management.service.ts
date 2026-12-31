@@ -25,8 +25,10 @@ import { ProviderFactory } from 'src/modules/providers/services/provider.factory
 import { ICloudProvider } from 'src/modules/providers/interfaces/cloud-provider.interface';
 import { CapabilitiesProviderFactory } from 'src/modules/providers/core/factories/capabilities-provider.factory';
 import { NodeSizeOptionDto } from '../dto/node-size-option.dto';
+import { hasUnreadExtras } from '../../providers/pricing/server-price.core';
 import { PricingQueryDto } from '../dto/pricing-query.dto';
 import { PricingResponseDto } from '../dto/pricing-response.dto';
+import { RELEASE } from 'src/config/release.config';
 import { CacheService } from 'src/modules/common/cache/cache.service';
 import { CacheCategory } from 'src/modules/common/cache/enums/cache-category.enum';
 import {
@@ -632,11 +634,7 @@ export class ManagementService {
       );
     }
 
-    const cacheKey = this.cacheService.buildKey(
-      'provider',
-      provider,
-      'node-sizes-metadata',
-    );
+    const cacheKey = this.nodeSizesKey(provider);
 
     // Metadata (CPU, RAM, prices) is cached; real-time availability is always fresh
     const metadataNodeSizes = await this.cacheService.wrap(
@@ -649,7 +647,9 @@ export class ManagementService {
         category: CacheCategory.CONFIGURATION,
         skipCache,
         shouldCache: (nodeSizes) =>
-          nodeSizes.length > 0 && CacheService.shouldCacheResponse(nodeSizes),
+          nodeSizes.length > 0 &&
+          !nodeSizes.some(hasUnreadExtras) &&
+          CacheService.shouldCacheResponse(nodeSizes),
       },
     );
 
@@ -766,15 +766,23 @@ export class ManagementService {
     );
   }
 
+  /** An updated Flui or module never reads what the one before it kept. */
+  private nodeSizesKey(provider: CloudProvider): string {
+    const { catalogueVersion } = this.providerFactory.getProvider(provider);
+    return this.cacheService.buildKey(
+      'provider',
+      provider,
+      'node-sizes-metadata',
+      RELEASE.version,
+      catalogueVersion ?? 'built-in',
+    );
+  }
+
   /**
    * Clear node sizes cache for a specific provider
    */
   async clearNodeSizesCache(provider: CloudProvider): Promise<void> {
-    const cacheKey = this.cacheService.buildKey(
-      'provider',
-      provider,
-      'node-sizes-metadata',
-    );
+    const cacheKey = this.nodeSizesKey(provider);
     await this.cacheService.delete(cacheKey);
   }
 }

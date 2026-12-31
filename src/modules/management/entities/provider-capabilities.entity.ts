@@ -141,4 +141,8 @@ export interface ProviderCapabilities {
    * management.service.ts skips the redundant second fetch entirely.
    */
   hasLiveAvailability: boolean;
+  /** In GB. Absent where Flui knows of no such limit. */
+  smallestVolumeGb?: number;
+  /** Servers get addresses of the person's own network, public or not. */
+  ownAddresses?: boolean;
 }

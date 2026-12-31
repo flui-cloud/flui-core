@@ -45,6 +45,8 @@ export interface BillingRules {
   stoppedServersBilled: boolean;
   monthlyCap: boolean;
   vatIncluded: boolean;
+  addressBilled: boolean;
+  systemDiskBilled: boolean;
   minimumHourly?: string;
 }
 
@@ -242,6 +244,7 @@ export interface Descriptor {
 
 export interface Disk {
   gb: number;
+  smallestGb?: number;
   kind: string;
 }
 
@@ -586,6 +589,7 @@ export interface PricesResult {
   vatRate?: string;
   volumePerGbMonth?: Money;
   addressPerHour?: Money;
+  addressPerMonth?: Money;
   outboundTrafficPerGb?: Money;
 }
 
@@ -705,6 +709,7 @@ export interface ServerRules {
   addressSurvivesStop: boolean;
   addressChoices: PublicAddress[];
   stop: boolean;
+  stopCutsPower?: boolean;
   assignedNetworkAddress: boolean;
 }
 

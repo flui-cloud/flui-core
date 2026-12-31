@@ -204,6 +204,9 @@ withSimulators("servers on one's own computers", () => {
     expect(provider.deleteVolume).toBeUndefined();
     expect(provider.createVNet).toBeUndefined();
     expect(on.found.firewallOf('proxmox' as CloudProvider)).toBeUndefined();
+    expect(
+      on.found.capabilities[0].service.getStaticCapabilities().ownAddresses,
+    ).toBe(true);
 
     for (const { serverId } of made) {
       await provider.deleteServer({

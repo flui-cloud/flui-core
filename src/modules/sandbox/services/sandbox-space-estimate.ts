@@ -1,3 +1,8 @@
+import {
+  PriceRow,
+  monthlyPrice,
+} from '../../providers/pricing/server-price.core';
+
 /** The smallest server a first Flui runs on: its database, sign-in and monitoring included. */
 export const FLUI_ITSELF = { cores: 2, memoryGb: 4 } as const;
 
@@ -11,7 +16,7 @@ export interface SizeOffer {
   bareMetal: boolean;
   supportsHourlyBilling: boolean;
   deprecated?: boolean;
-  prices: Array<{ location: string; priceMonthly: { net: string } }>;
+  prices: PriceRow[];
 }
 
 export interface EstimateNeeds {
@@ -76,8 +81,11 @@ export function cheapestFit(
       continue;
     }
     for (const price of offer.prices ?? []) {
-      const monthly = Number.parseFloat(price.priceMonthly?.net ?? '');
-      if (!Number.isFinite(monthly) || monthly <= 0) continue;
+      const monthly = monthlyPrice(
+        { prices: [price], disk: offer.disk },
+        price.location,
+      )?.total;
+      if (!monthly) continue;
       if (!best || monthly < best.monthlyNet) {
         best = {
           provider,
@@ -101,7 +109,7 @@ export function offerFromList(type: {
   memory: number;
   disk: number;
   available: boolean;
-  pricing: { monthly: number };
+  pricing?: { monthly: number };
 }): SizeOffer {
   return {
     name: type.id,
@@ -112,8 +120,8 @@ export function offerFromList(type: {
     bareMetal: false,
     supportsHourlyBilling: true,
     deprecated: !type.available,
-    prices: [
-      { location: '', priceMonthly: { net: String(type.pricing.monthly) } },
-    ],
+    prices: type.pricing
+      ? [{ location: '', priceMonthly: { net: String(type.pricing.monthly) } }]
+      : [],
   };
 }

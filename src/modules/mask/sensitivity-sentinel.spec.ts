@@ -2814,7 +2814,6 @@ const MASK_EXEMPT: string[] = [
   'NodeSizeOptionDto.architecture', // modules/management/dto/node-size-option.dto.ts
   'NodeSizeOptionDto.availability', // modules/management/dto/node-size-option.dto.ts
   'NodeSizeOptionDto.bareMetal', // modules/management/dto/node-size-option.dto.ts
-  'NodeSizeOptionDto.blockStoragePricePerGbMonthly', // modules/management/dto/node-size-option.dto.ts
   'NodeSizeOptionDto.cores', // modules/management/dto/node-size-option.dto.ts
   'NodeSizeOptionDto.cpuType', // modules/management/dto/node-size-option.dto.ts
   'NodeSizeOptionDto.deprecated', // modules/management/dto/node-size-option.dto.ts

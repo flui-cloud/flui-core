@@ -5,6 +5,7 @@ import { ClusterEntity } from '../entities/cluster.entity';
 import { NodeBillableIntervalEntity } from '../entities/node-billable-interval.entity';
 import { VolumeBillableIntervalEntity } from '../entities/volume-billable-interval.entity';
 import { ProviderFactory } from 'src/modules/providers/services/provider.factory';
+import { HOURS_A_MONTH } from '../../../providers/pricing/server-price.core';
 import { HetznerProviderService } from 'src/modules/providers/services/hetzner-provider.service';
 import { CloudProvider } from 'src/modules/providers/enums/cloud-provider.enum';
 import {
@@ -106,6 +107,7 @@ export class ClusterBillingService {
     const runRateTotal = addAmount(runRate.compute, runRate.storage);
 
     return {
+      priced: true,
       clusterId: cluster.id,
       clusterName: cluster.name,
       provider: cluster.provider,
@@ -165,6 +167,7 @@ export class ClusterBillingService {
         cluster.region,
         iv.location,
         iv.metadata?.price as StampedNodePrice | undefined,
+        cluster.diskSizeGb,
       );
       if (!iv.endedAt) tally.activeNodes++;
       if (!rate) {
@@ -184,7 +187,7 @@ export class ClusterBillingService {
       if (!iv.endedAt) {
         tally.runRate.compute = addAmount(
           tally.runRate.compute,
-          nodeAmount(rate, month.hours, caps),
+          nodeAmount(rate, HOURS_A_MONTH, caps),
         );
       }
       if (accrual.spentHours > 0) {
@@ -202,7 +205,11 @@ export class ClusterBillingService {
   ): Promise<void> {
     for (const iv of intervals) {
       const stamped = iv.metadata?.price as StampedVolumePrice | undefined;
-      const rate = await this.rates.volumeRate(cluster.provider, stamped);
+      const rate = await this.rates.volumeRate(
+        cluster.provider,
+        iv.region ?? cluster.region,
+        stamped,
+      );
       if (!iv.endedAt) tally.activeVolumes++;
       if (!rate) {
         tally.unpriced++;
@@ -397,6 +404,7 @@ export class ClusterBillingService {
       trafficNet: '0.0000',
     };
     return {
+      priced: false,
       clusterId: cluster.id,
       clusterName: cluster.name,
       provider: cluster.provider,

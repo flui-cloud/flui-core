@@ -1,3 +1,4 @@
+import { HOURS_A_MONTH } from '../pricing/server-price.core';
 import { InstanceEntity } from '../../instances/entities/instance.entity';
 import { InstanceStatus } from '../../instances/entities/instance-status.enum';
 import { ServerResponseDto } from '../../infrastructure/servers/dto/server-response.dto';
@@ -127,7 +128,7 @@ export function toInstance(
   sizes: NodeSizeDto[],
 ): InstanceEntity {
   const size = sizes.find((one) => one.id === server.machine);
-  const { public4 } = server.addresses;
+  const address = server.addresses.public4 ?? server.addresses.private[0]?.ip;
   return Object.assign(new InstanceEntity(), {
     name: server.name,
     displayName: server.name,
@@ -143,7 +144,7 @@ export function toInstance(
     architecture: server.architecture ?? null,
     osType: null,
     ipConfig: {
-      v4: public4 ? { ip: public4, gateway: '', netmaskCidr: 32 } : undefined,
+      v4: address ? { ip: address, gateway: '', netmaskCidr: 32 } : undefined,
     },
     productType: server.machine || 'unknown',
     productName: size?.description ?? '',
@@ -155,8 +156,6 @@ export function toInstance(
     },
   });
 }
-
-const HOURS_A_MONTH = 730;
 
 const aMonthOf = (hourly: string) =>
   String(Math.round(Number(hourly) * HOURS_A_MONTH * 100) / 100);
@@ -182,13 +181,15 @@ export function toNodeSize(machine: Machine): NodeSizeDto {
   const offers = machine.offers.filter((offer) => offer.orderable);
   return {
     id: machine.id,
-    name: machine.name,
+    name: machine.id,
+    label: machine.name === machine.id ? undefined : machine.name,
     description:
       machine.description ||
       `${machine.vcpu} vCPU, ${machine.memoryGb} GB RAM, ${machine.disk.gb} GB ${machine.disk.kind}`,
     cores: machine.vcpu,
     memory: machine.memoryGb,
     disk: machine.disk.gb,
+    smallestDisk: machine.disk.smallestGb,
     storageType: machine.disk.kind === 'network' ? 'network' : 'local',
     cpuType: machine.cpu === 'dedicated' ? 'dedicated' : 'shared',
     architecture: machine.architecture,

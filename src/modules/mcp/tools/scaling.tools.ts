@@ -578,7 +578,7 @@ function spendNote(row: RowDto): string {
 }
 
 const NULL_PRICE_NOTE =
-  '`monthlyEur` and `monthlyCapEur` are in the row’s `currency`, which is not always euros; never add rows of different currencies. A `monthlyEur` of null is NOT zero: it means Flui has no bill to show for that fleet — the operator’s own machines (`capability.billing: "none"`, permanently), or nodes that carry no price yet. Never report it as free, and never add it up. Where `unpricedNodes` is above 0 the figure is a floor rather than the bill, and `monthlyEurMeans` says which case each row is in.';
+  '`monthlyEur` and `monthlyCapEur` count servers with their disk and public address, without VAT or traffic, in the row’s `currency`, which is not always euros; never add rows of different currencies. A `monthlyEur` of null is NOT zero: it means Flui has no bill to show for that fleet — the operator’s own machines (`capability.billing: "none"`, permanently), or nodes that carry no price yet. Never report it as free, and never add it up. Where `unpricedNodes` is above 0 the figure is a floor rather than the bill, and `monthlyEurMeans` says which case each row is in.';
 
 const NO_GROUP_NOTE =
   'Rows with `groupId: null` are clusters nobody configured. They are listed on purpose: a cluster with no group will not grow and will raise no alarm when it should have, which is exactly the case a filtered list would hide.';

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import {
   CreateFirewallConfig,
   FirewallCreationResult,
@@ -8,6 +9,7 @@ import {
 } from '../interfaces/firewall-provider.interface';
 import { Firewall, Rule } from './contract.generated';
 import { orNothing, record, savedRef, unpack } from './module-mappers';
+import { ModuleLeftovers } from './module-leftovers';
 import { ModuleGateway } from './provider-modules';
 
 const CLUSTER_LABEL = 'flui-cluster-id';
@@ -18,22 +20,31 @@ const CLUSTER_LABEL = 'flui-cluster-id';
  * alone never puts one behind it.
  */
 export class ModuleFirewall implements IFirewallProvider {
-  constructor(private readonly module: ModuleGateway) {}
+  private readonly leftovers: ModuleLeftovers;
+
+  constructor(private readonly module: ModuleGateway) {
+    this.leftovers = new ModuleLeftovers(
+      module,
+      new Logger(`${module.descriptor.name} module`),
+    );
+  }
 
   async createFirewall(
     config: CreateFirewallConfig,
   ): Promise<FirewallCreationResult> {
     const labels = record(config.labels) ?? {};
-    const { value } = await this.module.run(
-      'firewalls.create',
-      `firewall/${labels[CLUSTER_LABEL] ?? 'none'}/${config.name}`,
-      {
-        name: config.name,
-        location: config.location,
-        network: config.networkId ? unpack(config.networkId) : undefined,
-        rules: config.rules.map(toRule),
-        labels,
-      },
+    const key = `firewall/${labels[CLUSTER_LABEL] ?? 'none'}/${config.name}`;
+    const { value } = await this.leftovers.wholeOrNothing(
+      key,
+      config.name,
+      () =>
+        this.module.run('firewalls.create', key, {
+          name: config.name,
+          location: config.location,
+          network: config.networkId ? unpack(config.networkId) : undefined,
+          rules: config.rules.map(toRule),
+          labels,
+        }),
     );
     const firewallId = this.saved(value);
     if (config.applyToServerIds?.length) {

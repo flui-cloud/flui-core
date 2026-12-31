@@ -90,7 +90,6 @@ const NAMING: Record<string, number> = {
   'src/modules/management/dto/pricing-response.dto.ts': 1,
   'src/modules/mcp/tools/credential-handover.tools.ts': 3,
   'src/modules/mcp/tools/infrastructure-operations.tools.ts': 8,
-  'src/modules/observability/services/traffic-watch.config.ts': 2,
   'src/modules/providers/controllers/provider-firewalls.controller.ts': 3,
   'src/modules/providers/core/offered-providers.ts': 3,
   'src/modules/providers/data/region-coordinates.ts': 4,

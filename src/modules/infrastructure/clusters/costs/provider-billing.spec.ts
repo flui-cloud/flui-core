@@ -38,6 +38,8 @@ describe('the currency of a provider', () => {
     stoppedServersBilled: true,
     monthlyCap: true,
     vatIncluded: false,
+    addressBilled: false,
+    systemDiskBilled: false,
   };
 
   it('is the one its module publishes prices in', () => {

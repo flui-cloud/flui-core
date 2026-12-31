@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 import { MACRO_REGIONS, MacroRegion } from '@flui-cloud/infra';
 import { VNetScope } from '../entities/provider-capabilities.entity';
 
@@ -260,4 +261,21 @@ export class ProviderCapabilitiesDto {
     required: false,
   })
   supportsFluiManagedVNet?: boolean;
+
+  @ApiProperty({
+    description: 'The smallest network disk this provider makes, in GB',
+    example: 50,
+    required: false,
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  smallestVolumeGb?: number;
+
+  @ApiProperty({
+    description:
+      'Whether servers take addresses of the network the person runs them in, which may not be reachable from the internet',
+    example: false,
+    required: false,
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  ownAddresses?: boolean;
 }

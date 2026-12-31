@@ -1,3 +1,4 @@
+import { kubeconfigAt } from 'src/modules/infrastructure/networking/kubeconfig-demotion';
 import { serverIsolationChoice } from 'src/modules/node-maintenance/server-isolation.core';
 import { Injectable, Logger } from '@nestjs/common';
 import {
@@ -937,7 +938,7 @@ export class CliClusterCreatorService {
             user,
           );
           cluster.kubeconfigEncrypted = this.encryptionService.encrypt(
-            raw.replaceAll('127.0.0.1', publicIp),
+            kubeconfigAt(raw, publicIp),
           );
           await this.clusterRepository.save(cluster);
           this.log(opId, '✅ Kubeconfig fetched');
@@ -2205,8 +2206,7 @@ export class CliClusterCreatorService {
           keyPath,
         })
       : await this.sshService.sshExec(masterIp, command);
-    // K3s writes server: https://127.0.0.1:6443 — replace with real IP
-    return raw.replaceAll('127.0.0.1', masterIp);
+    return kubeconfigAt(raw, masterIp);
   }
 
   /**

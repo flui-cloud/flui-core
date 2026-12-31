@@ -182,6 +182,77 @@ describe('the Pricing tab of a cluster', () => {
     expect(billing.listPricedItems).toBe(0);
   });
 
+  it('says the same cost of a setup in a long month and in a short one, as at its creation', async () => {
+    const hourly = { ...HETZNER_SIZES[0].prices[0], priceMonthly: undefined };
+    const sizes = [{ ...HETZNER_SIZES[0], prices: [hourly] }];
+    const read = async (now: string) =>
+      (
+        await build(
+          'ovh',
+          [interval({ provider: 'ovh' })],
+          providerFactory('ovh', sizes),
+        ).getClusterBilling('c1', new Date(now))
+      ).runRate.monthlyNet;
+
+    const month = (730 * 0.014).toFixed(2);
+    expect(await read('2026-10-15T00:00:00Z')).toBe(month);
+    expect(await read('2026-11-15T00:00:00Z')).toBe(month);
+  });
+
+  describe('a server whose address and disk are charged apart', () => {
+    const month = { currency: 'EUR', vatRate: '19.00', serverTypes: [] };
+    const charged = [
+      {
+        ...HETZNER_SIZES[0],
+        disk: 40,
+        prices: [
+          {
+            ...HETZNER_SIZES[0].prices[0],
+            extras: {
+              address: { net: '0.50', gross: '0.60' },
+              diskPerGb: { net: '0.05', gross: '0.06' },
+            },
+          },
+        ],
+      },
+    ];
+    const read = (metadata = {}) =>
+      build(
+        'hetzner',
+        [interval({ metadata })],
+        providerFactory('hetzner', charged, month),
+      ).getClusterBilling('c1', NOW);
+    const server = {
+      hourlyNet: 0.01,
+      hourlyGross: 0.0119,
+      monthlyNet: 5,
+      monthlyGross: 5.95,
+      basis: 'recorded',
+      pricedAt: '2026-08-20T00:00:00Z',
+    };
+
+    it('costs all three', async () => {
+      const { forecast } = await read();
+      // 8.71 + 0.50 + 40 × 0.05, over the 720 hours of September.
+      expect(forecast.totalNet).toBe((8.71 + 2.5 * (720 / 730)).toFixed(2));
+    });
+
+    it('keeps the server at the price recorded before they were counted, and adds them as listed today', async () => {
+      const billing = await read({ price: server });
+      expect(billing.forecast.totalNet).toBe(
+        (5 + 2.5 * (720 / 730)).toFixed(2),
+      );
+      expect(billing.listPricedItems).toBe(1);
+    });
+
+    it('keeps all three as recorded when they were', async () => {
+      const besides = { net: 1, gross: 1.19 };
+      const billing = await read({ price: { ...server, besides } });
+      expect(billing.forecast.totalNet).toBe((5 + 720 / 730).toFixed(2));
+      expect(billing.listPricedItems).toBe(0);
+    });
+  });
+
   it('says a provider without a published VAT rate is excluding VAT', async () => {
     const factory = providerFactory('scaleway', [
       {
@@ -216,6 +287,17 @@ describe('the Pricing tab of a cluster', () => {
       factory,
     ).getClusterBilling('c1', NOW);
     expect(billing.unpricedItems).toBe(1);
+    expect(billing.priced).toBe(true);
     expect(billing.runRate.activeNodes).toBe(1);
+  });
+
+  it('tells a provider without a price list from one that costs nothing', async () => {
+    const billing = await build(
+      'byos',
+      [interval({ provider: 'byos' })],
+      providerFactory('hetzner', []),
+    ).getClusterBilling('c1', NOW);
+    expect(billing.priced).toBe(false);
+    expect(billing.runRate.monthlyNet).toBe('0.00');
   });
 });

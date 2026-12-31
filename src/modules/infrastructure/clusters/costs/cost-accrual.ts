@@ -1,3 +1,5 @@
+import { HOURS_A_MONTH } from '../../../providers/pricing/server-price.core';
+
 const HOUR_MS = 3_600_000;
 
 /** Excluding VAT, and including it where the provider states the rate; `gross` is null where it does not. */
@@ -20,6 +22,8 @@ export interface NodeRate {
   hourlyGross: number | null;
   monthlyNet: number | null;
   monthlyGross: number | null;
+  /** Its system disk and its public address, for a month, where they are charged apart. */
+  besides?: Amount;
   basis: PriceBasis;
 }
 
@@ -89,9 +93,12 @@ function capped(
   hourly: number,
   monthly: number | null,
   capsAtMonthly: boolean,
+  monthHours: number,
 ): number {
   const raw = hours * hourly;
-  return capsAtMonthly && monthly !== null ? Math.min(raw, monthly) : raw;
+  if (!capsAtMonthly || monthly === null) return raw;
+  // The hourly price is published rounded, so a whole month of it can miss the monthly one.
+  return hours >= monthHours ? monthly : Math.min(raw, monthly);
 }
 
 /** The hours of one lifetime inside one calendar month, priced. */
@@ -99,14 +106,33 @@ export function nodeAmount(
   rate: NodeRate,
   hours: number,
   capsAtMonthly: boolean,
+  monthHours = HOURS_A_MONTH,
 ): Amount {
-  return {
-    net: capped(hours, rate.hourlyNet, rate.monthlyNet, capsAtMonthly),
+  const server = {
+    net: capped(
+      hours,
+      rate.hourlyNet,
+      rate.monthlyNet,
+      capsAtMonthly,
+      monthHours,
+    ),
     gross:
       rate.hourlyGross === null
         ? null
-        : capped(hours, rate.hourlyGross, rate.monthlyGross, capsAtMonthly),
+        : capped(
+            hours,
+            rate.hourlyGross,
+            rate.monthlyGross,
+            capsAtMonthly,
+            monthHours,
+          ),
   };
+  const { besides = ZERO } = rate;
+  const share = Math.min(hours / HOURS_A_MONTH, 1);
+  return addAmount(server, {
+    net: share * besides.net,
+    gross: besides.gross === null ? null : share * besides.gross,
+  });
 }
 
 /** A volume is charged per GB for the share of the month it existed. */
@@ -179,8 +205,8 @@ export function accrueNode(
     ),
   );
   return {
-    spent: nodeAmount(rate, spentHours, capsAtMonthly),
-    forecast: nodeAmount(rate, forecastHours, capsAtMonthly),
+    spent: nodeAmount(rate, spentHours, capsAtMonthly, month.hours),
+    forecast: nodeAmount(rate, forecastHours, capsAtMonthly, month.hours),
     spentHours,
     forecastHours,
   };

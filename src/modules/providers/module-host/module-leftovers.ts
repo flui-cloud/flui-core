@@ -1,24 +1,67 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Logger } from '@nestjs/common';
 import { Resource, Server } from './contract.generated';
 import { OperationFailedError } from './operation-runner';
 import { ModuleGateway } from './provider-modules';
 
+/** Whoever waits is told why it failed, even while a provider still holds on to what it refused. */
+const LONGEST_CLEANING_MS = 30_000;
+
 /** What a creation left at the provider that nobody uses. */
 export class ModuleLeftovers {
+  private readonly cleaning = new Map<string, Promise<void>>();
+
   constructor(
     private readonly module: ModuleGateway,
     private readonly logger: Logger,
   ) {}
+
+  /** Makes one thing, or leaves nothing of it at the provider. */
+  async wholeOrNothing<T>(
+    key: string,
+    name: string,
+    make: () => Promise<T>,
+  ): Promise<T> {
+    await this.settled(key);
+    try {
+      return await make();
+    } catch (error) {
+      if (error instanceof OperationFailedError) {
+        await Promise.race([
+          this.cleanUp(key, name, error),
+          sleep(LONGEST_CLEANING_MS, undefined, { ref: false }),
+        ]);
+      }
+      throw error;
+    }
+  }
+
+  /** A second try takes the same names, so it waits for the first to be gone. */
+  async settled(key: string): Promise<void> {
+    await this.cleaning.get(key);
+  }
+
+  cleanUp(
+    key: string,
+    name: string,
+    failure: OperationFailedError,
+  ): Promise<void> {
+    const work = this.remove(key, name, failure).finally(() =>
+      this.cleaning.delete(key),
+    );
+    this.cleaning.set(key, work);
+    return work;
+  }
 
   /**
    * After a creation that failed. What cannot be deleted stays in the journal,
    * and is named here because it goes on costing money. What an earlier run
    * had finished is a server in use, and is left alone.
    */
-  async cleanUp(
+  private async remove(
     key: string,
     name: string,
-    { resources, before, startedAt }: OperationFailedError,
+    { resources, before, startedAt, method }: OperationFailedError,
   ): Promise<void> {
     let left = resources;
     try {
@@ -37,7 +80,7 @@ export class ModuleLeftovers {
         });
       }
       if (left.length === all.length) {
-        await this.module.forget(key, 'servers.create');
+        await this.module.forget(key, method);
       }
     } catch (error) {
       this.logger.error(

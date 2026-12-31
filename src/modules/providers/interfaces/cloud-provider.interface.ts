@@ -160,6 +160,8 @@ export interface ICloudProvider {
 
   listServersAsDto(): Promise<ServerResponseDto[]>;
   getServerDetailsAsDto(serverId: string): Promise<ServerResponseDto | null>;
+  /** What a server may send in a month at no extra cost; null when nobody says. */
+  includedTrafficBytes?(serverId: string): Promise<number | null>;
   createServer(config: CreateServerConfig): Promise<ServerCreationResult>;
   /**
    * Whether an earlier run started making this server and stopped half way.
@@ -174,6 +176,8 @@ export interface ICloudProvider {
   // Server power management
   powerOnServer?(serverId: string): Promise<void>;
   powerOffServer?(serverId: string): Promise<void>;
+  /** Set where turning a server off is the same as pulling its plug. */
+  readonly stopCutsPower?: boolean;
 
   /**
    * The instance's serial/virtual console, reachable through the provider's
@@ -207,6 +211,8 @@ export interface ICloudProvider {
   resolveSSHKeys?(keys: SshKeyInfo[]): Promise<string[]>;
 
   // Pricing and node sizes
+  /** Changes when what is read of the provider's machines changes shape. */
+  readonly catalogueVersion?: string;
   getNodeSizes?(includeAvailability?: boolean): Promise<NodeSizeDto[]>;
   getPricing?(query: PricingQueryDto): Promise<PricingDto>;
 

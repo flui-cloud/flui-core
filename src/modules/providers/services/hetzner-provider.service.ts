@@ -35,7 +35,11 @@ import {
   VolumeActionsApi,
   CreateVolumeRequest,
 } from 'src/modules/providers/implementations/hetzner/generated';
-import { NodeSizeDto } from '../dto/node-size.dto';
+import { NodeSizeDto, PriceDetailDto } from '../dto/node-size.dto';
+import {
+  addressPrices,
+  withAddress,
+} from '../implementations/hetzner/address-prices';
 import { allServerTypes } from '../implementations/hetzner/all-server-types';
 import { serverTypeAvailability } from '../implementations/hetzner/server-type-availability';
 import { serverLocation } from '../implementations/hetzner/server-location';
@@ -63,6 +67,7 @@ import {
   ServerVNetAttachmentResult,
   ChangeIpRangeConfig,
 } from '../interfaces/network-provider.interface';
+import { turnOff } from './hetzner-shutdown.util';
 
 @Injectable()
 export class HetznerProviderService implements ICloudProvider {
@@ -569,6 +574,10 @@ export class HetznerProviderService implements ICloudProvider {
     }
   }
 
+  async includedTrafficBytes(serverId: string): Promise<number | null> {
+    return (await this.getServerDetails(serverId))?.included_traffic ?? null;
+  }
+
   async getServerDetails(
     serverId: string,
   ): Promise<ListServers200ResponseServersInner | null> {
@@ -736,9 +745,14 @@ export class HetznerProviderService implements ICloudProvider {
 
     try {
       const actionsApi = await this.createServerActionsApi();
-      //serversIdActionsPoweroffPost
-      await actionsApi.poweroffServer(Number.parseInt(serverId));
-      this.logger.log(`Server ${serverId} poweroff action sent successfully`);
+      const id = Number.parseInt(serverId);
+      const how = await turnOff({
+        close: () => actionsApi.shutdownServer(id),
+        isOff: async () =>
+          (await this.getServerDetailsAsDto(serverId))?.status === 'off',
+        cut: () => actionsApi.poweroffServer(id),
+      });
+      this.logger.log(`Server ${serverId} is off (${how})`);
     } catch (error) {
       this.logger.error(
         `Failed to power off server ${serverId}: ${this.describeError(error)}`,
@@ -1101,8 +1115,10 @@ export class HetznerProviderService implements ICloudProvider {
       const serverTypesApi = await this.createServerTypesApi();
       const serverTypes = await allServerTypes(serverTypesApi);
 
-      let nodeSizes =
-        this.nodeSizeMapper.mapHetznerServerTypesToDtos(serverTypes);
+      const addresses = await this.readAddressPrices();
+      let nodeSizes = this.nodeSizeMapper
+        .mapHetznerServerTypesToDtos(serverTypes)
+        .map((size) => withAddress(size, addresses));
 
       if (includeAvailability) {
         const byId = new Map(
@@ -1141,6 +1157,18 @@ export class HetznerProviderService implements ICloudProvider {
       );
       error?.errors?.forEach((err) => this.logger.error(err));
       throw new Error(`Failed to fetch node sizes`);
+    }
+  }
+
+  private async readAddressPrices(): Promise<Map<string, PriceDetailDto>> {
+    try {
+      const pricing = await (await this.createPricingApi()).getPricing();
+      return addressPrices(pricing.data.pricing);
+    } catch (error) {
+      this.logger.warn(
+        `No price for public addresses: ${this.describeError(error)}`,
+      );
+      return new Map();
     }
   }
 
@@ -1217,7 +1245,9 @@ export class HetznerProviderService implements ICloudProvider {
         throw new Error(`SSH key with name ${name} already exists on Hetzner`);
       }
 
-      throw new Error(`Failed to create SSH key on Hetzner: ${error.message}`);
+      throw new Error(
+        `Failed to create SSH key on Hetzner: ${this.describeError(error)}`,
+      );
     }
   }
 

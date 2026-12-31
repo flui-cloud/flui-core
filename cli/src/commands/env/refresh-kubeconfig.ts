@@ -9,6 +9,7 @@ import { EncryptionService } from 'src/modules/shared/encryption/services/encryp
 import { ClusterStatus } from 'src/modules/infrastructure/clusters/entities/cluster.entity';
 import { printContextBanner } from '../../lib/context-banner';
 import { resolveClusterSshTarget } from '../../lib/cluster-ssh-target';
+import { kubeconfigAt } from 'src/modules/infrastructure/networking/kubeconfig-demotion';
 
 export default class EnvRefreshKubeconfig extends Command {
   static readonly description =
@@ -55,8 +56,7 @@ export default class EnvRefreshKubeconfig extends Command {
         t.port,
       );
 
-      // Replace localhost with real master IP
-      const kubeconfig = raw.replaceAll('127.0.0.1', masterIp);
+      const kubeconfig = kubeconfigAt(raw, masterIp);
 
       // Encrypt and save
       cluster.kubeconfigEncrypted = encryptionService.encrypt(kubeconfig);

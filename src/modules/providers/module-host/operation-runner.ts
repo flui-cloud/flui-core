@@ -138,6 +138,13 @@ export class OperationFailedError extends Error {
     this.before = record.before ?? [];
     this.startedAt = record.startedAt;
   }
+
+  /** The provider would only say it again: a machine it has no room for is not there a second later. */
+  get isFinal(): boolean {
+    return (
+      !!this.cause && (!this.cause.retryable || this.cause.code === 'capacity')
+    );
+  }
 }
 
 const DEFAULT_MAX_ATTEMPTS = 8;

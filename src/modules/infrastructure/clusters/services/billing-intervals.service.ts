@@ -19,6 +19,8 @@ interface OpenNodeIntervalInput {
   region: string;
   location?: string;
   serverType: string;
+  /** The system disk asked for, where a person chose its size. */
+  diskGb?: number | null;
   nodeType: NodeType;
   startedAt?: Date;
   metadata?: Record<string, any>;
@@ -125,6 +127,7 @@ export class BillingIntervalsService {
         input.region,
         input.location,
         'recorded',
+        input.diskGb,
       );
       return price ? { price } : {};
     } catch (err) {
@@ -135,10 +138,13 @@ export class BillingIntervalsService {
     }
   }
 
-  private async volumePrice(provider: string): Promise<{ price?: unknown }> {
+  private async volumePrice(
+    provider: string,
+    region: string,
+  ): Promise<{ price?: unknown }> {
     if (!this.rates) return {};
     try {
-      const price = await this.rates.stampVolume(provider, 'recorded');
+      const price = await this.rates.stampVolume(provider, region, 'recorded');
       return price ? { price } : {};
     } catch (err) {
       this.logger.warn(
@@ -181,7 +187,7 @@ export class BillingIntervalsService {
         endedAt: null,
         metadata: {
           ...input.metadata,
-          ...(await this.volumePrice(input.provider)),
+          ...(await this.volumePrice(input.provider, input.region)),
         },
       });
       await this.volumeIntervalRepo.save(entity);

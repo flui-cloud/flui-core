@@ -223,6 +223,14 @@ export class BillingVatDto {
 }
 
 export class ClusterBillingResponseDto {
+  @ApiProperty({
+    description:
+      'False when Flui has no price list for this provider: every amount is then zero because nothing is counted, not because it is free',
+    example: true,
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  priced: boolean;
+
   @ApiProperty()
   clusterId: string;
 

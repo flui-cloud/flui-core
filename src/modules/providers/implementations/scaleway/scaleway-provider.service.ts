@@ -37,6 +37,7 @@ import { InstanceType } from '../../../instances/entities/instance-type.enum';
 import { ServerResponseDto } from 'src/modules/infrastructure/servers/dto/server-response.dto';
 import { DeleteServerDto } from 'src/modules/infrastructure/servers/dto/delete-server.dto';
 import { NodeSizeDto, NodeSizePriceDto } from '../../dto/node-size.dto';
+import { HOURS_A_MONTH } from '../../pricing/server-price.core';
 import { LabelService } from '../../../common/services/label.service';
 import {
   ScalewayInstancesAdapter,
@@ -64,6 +65,10 @@ import {
 
 // Scaleway SBS (Scaleway Block Storage) pricing — not exposed by the instance types API, sourced from pricing page.
 const SBS_5K_PRICE_PER_GB_MONTHLY = '0.0993'; // €/GB/month — SBS 5K standard IOPS (2025)
+// 0.005 €/hour, from the same page.
+const FLEXIBLE_IP_PRICE_MONTHLY = '3.65';
+
+const priced = (value: string) => ({ net: value, gross: value });
 
 // Resource ID format: "instance:<zone>:<id>" or "baremetal:<zone>:<id>"
 type ScalewayResourceId = {
@@ -1630,14 +1635,21 @@ export class ScalewayProviderService implements ICloudProvider {
           for (const [region, p] of entry.pricesByRegion.entries()) {
             // Scaleway bills min(hourly * hours, monthly_cap). Prefer the
             // provider-declared monthly cap so estimates match what the
-            // customer actually pays. Fall back to hourly * 720 only when the
+            // customer actually pays. Fall back to hourly * 730 only when the
             // cap is missing or zero (some new types omit it).
             const monthly =
-              p.monthlyCap ?? Math.round(p.hourly * 720 * 1000) / 1000;
+              p.monthlyCap ??
+              Math.round(p.hourly * HOURS_A_MONTH * 1000) / 1000;
             prices.push({
               location: region,
               priceHourly: { net: String(p.hourly), gross: String(p.hourly) },
               priceMonthly: { net: String(monthly), gross: String(monthly) },
+              extras: {
+                address: priced(FLEXIBLE_IP_PRICE_MONTHLY),
+                ...(mapVolumeType(t) === 'network' && {
+                  diskPerGb: priced(SBS_5K_PRICE_PER_GB_MONTHLY),
+                }),
+              },
             });
           }
 
@@ -1664,10 +1676,6 @@ export class ScalewayProviderService implements ICloudProvider {
             bareMetal: false,
             managedFirewall: true, // Security Groups work on all Scaleway Instances
             supportsHourlyBilling: true,
-            blockStoragePricePerGbMonthly:
-              mapVolumeType(t) === 'network'
-                ? SBS_5K_PRICE_PER_GB_MONTHLY
-                : undefined,
             prices,
             locations: availability.map((av) => ({
               id: 0,

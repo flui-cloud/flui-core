@@ -81,6 +81,7 @@ export class CostRecordBackfillService implements OnApplicationBootstrap {
           row.region,
           row.location,
           'list',
+          clusters.find((c) => c.id === row.clusterId)?.diskSizeGb,
         ),
       );
       if (!outcome) continue;
@@ -96,7 +97,7 @@ export class CostRecordBackfillService implements OnApplicationBootstrap {
 
     for (const row of volumes) {
       const outcome = await this.complete(row, names.get(row.clusterId), () =>
-        this.rates.stampVolume(row.provider, 'list'),
+        this.rates.stampVolume(row.provider, row.region, 'list'),
       );
       if (!outcome) continue;
       await this.volumeIntervals.update(

@@ -191,6 +191,7 @@ export function exampleClusterBilling(
     },
     vat: { included: true, ratePercent: String(VAT_PERCENT) },
     billedAs: billingOf(PROVIDER)?.billedAs ?? null,
+    priced: true,
     unpricedItems: 0,
     listPricedItems: 0,
     calculatedAt: new Date(now).toISOString(),

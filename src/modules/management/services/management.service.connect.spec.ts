@@ -38,7 +38,7 @@ function setup(good = true, assertNotNeeded = async () => undefined) {
       getActiveCredentialMetadata: async () => null,
       getActiveApiToken: async () => keys[0],
     } as never,
-    {} as never,
+    { getProvider: () => ({}) } as never,
     {
       getCapabilitiesService: () => ({
         validateCredentials: async () =>

@@ -183,13 +183,9 @@ export default class ServerTypesList extends Command {
       const deprecatedTypes =
         serverTypes?.filter((type) => type.deprecated) || [];
 
-      // Missing/zero prices count as unknown — €0.00 means the provider
-      // didn't return a price (e.g. bare-metal types).
-      const priceOf = (type: (typeof activeTypes)[number]): number => {
-        const raw = validatorService.getFormattedPrice(type).monthly;
-        const n = raw ? Number.parseFloat(raw) : Number.NaN;
-        return Number.isFinite(n) && n > 0 ? n : Number.POSITIVE_INFINITY;
-      };
+      const priceOf = (type: (typeof activeTypes)[number]): number =>
+        validatorService.monthlyPrice(type, flags.region) ??
+        Number.POSITIVE_INFINITY;
 
       const cap = flags['max-price'];
       if (flags.fits) {
@@ -238,12 +234,6 @@ export default class ServerTypesList extends Command {
       this.log(chalk.bold(`Available Server Types (${flags.provider}):`));
       this.log('');
 
-      const formatPrice = (raw?: string): string => {
-        if (!raw) return '-';
-        const n = Number.parseFloat(raw);
-        return Number.isFinite(n) ? `€${n.toFixed(2)}` : '-';
-      };
-
       const computeAvailability = (
         type: (typeof activeTypes)[number],
       ): { label: string; color: (s: string) => string } => {
@@ -282,12 +272,18 @@ export default class ServerTypesList extends Command {
           disk: `${type.disk}GB`,
           architecture: type.architecture,
           availability: computeAvailability(type),
-          price: formatPrice(validatorService.getFormattedPrice(type).monthly),
+          price: validatorService.priceLabel(type, flags.region) ?? '-',
           regions: regionsStr,
         };
       });
 
       for (const line of serverTypeTable(rows)) this.log(line);
+      this.log('');
+      this.log(
+        chalk.dim(
+          `  ${flags.region ? '' : 'Prices are those of the cheapest region. '}Estimate. VAT and traffic not included.`,
+        ),
+      );
 
       // Show deprecated types if any
       if (deprecatedTypes.length > 0) {

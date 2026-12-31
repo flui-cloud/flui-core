@@ -1,5 +1,10 @@
 import { currencyOf } from '../costs/provider-billing';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClusterEntity } from '../entities/cluster.entity';
@@ -9,6 +14,8 @@ import { EncryptionService } from '../../../shared/encryption/services/encryptio
 import { ProviderFactory } from '../../../providers/services/provider.factory';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import { NodeSizeDto } from '../../../providers/dto/node-size.dto';
+import { monthlyPrice } from '../../../providers/pricing/server-price.core';
+import { CostRatesService } from './cost-rates.service';
 import {
   CapacityCandidateDto,
   CapacityMasterDto,
@@ -31,6 +38,7 @@ export class ClusterCapacityService {
     private readonly encryptionService: EncryptionService,
     private readonly providerFactory: ProviderFactory,
     private readonly clusterStorageService: ClusterStorageService,
+    @Optional() private readonly rates?: CostRatesService,
   ) {}
 
   async getPlan(clusterId: string): Promise<ClusterCapacityPlanDto> {
@@ -114,12 +122,14 @@ export class ClusterCapacityService {
           usedMemoryMi: cap.requested.memory,
           freeCpuMillicores: cap.allocatable.cpu - cap.requested.cpu,
           freeMemoryMi: cap.allocatable.memory - cap.requested.memory,
-          monthlyCostEur: this.pickFirstMonthlyPrice(currentSize),
+          monthlyCostEur: this.monthlyOf(currentSize, cluster.region)?.toFixed(
+            2,
+          ),
         };
       }
     }
 
-    const candidates = this.buildCandidates(sizes, currentSize);
+    const candidates = this.buildCandidates(sizes, currentSize, cluster.region);
 
     let storage: CapacityStorageDto | undefined;
     try {
@@ -130,7 +140,7 @@ export class ClusterCapacityService {
           volumeId: storageStatus.volume.volumeId,
           sizeGb: storageStatus.volume.sizeGb,
           requestedGb: storageStatus.pvcs?.requestedGb,
-          pricePerGbMonthlyEur: currentSize?.blockStoragePricePerGbMonthly,
+          pricePerGbMonthlyEur: await this.volumePrice(cluster),
         };
       }
     } catch (err) {
@@ -156,6 +166,7 @@ export class ClusterCapacityService {
   async candidatesFor(
     provider: string,
     serverType: string | null | undefined,
+    region?: string | null,
   ): Promise<CapacityCandidateDto[]> {
     let sizes: NodeSizeDto[] = [];
     try {
@@ -169,20 +180,22 @@ export class ClusterCapacityService {
     return this.buildCandidates(
       sizes,
       serverType ? sizes.find((s) => s.name === serverType) : undefined,
+      region,
     );
   }
 
   private buildCandidates(
     sizes: NodeSizeDto[],
     currentSize: NodeSizeDto | undefined,
+    region: string | null | undefined,
   ): CapacityCandidateDto[] {
     if (!sizes.length) return [];
 
-    const currentMonthly = this.parseMonthly(currentSize);
+    const currentMonthly = this.monthlyOf(currentSize, region);
     const candidates: CapacityCandidateDto[] = sizes
       .filter((s) => !s.deprecated)
       .map((s) => {
-        const monthly = this.parseMonthly(s);
+        const monthly = this.monthlyOf(s, region);
         let direction: 'upgrade' | 'downgrade' | 'current';
         if (s.name === currentSize?.name) {
           direction = 'current';
@@ -224,20 +237,19 @@ export class ClusterCapacityService {
     return candidates;
   }
 
-  private pickFirstMonthlyPrice(
+  private monthlyOf(
     size: NodeSizeDto | undefined,
-  ): string | undefined {
-    const price = size?.prices?.[0]?.priceMonthly?.net;
-    if (!price) return undefined;
-    const parsed = Number.parseFloat(price);
-    return Number.isFinite(parsed) ? parsed.toFixed(2) : undefined;
+    region: string | null | undefined,
+  ): number | null {
+    if (!size) return null;
+    return monthlyPrice(size, region)?.total ?? null;
   }
 
-  private parseMonthly(size: NodeSizeDto | undefined): number | null {
-    const raw = size?.prices?.[0]?.priceMonthly?.net;
-    if (!raw) return null;
-    const v = Number.parseFloat(raw);
-    return Number.isFinite(v) ? v : null;
+  private async volumePrice(
+    cluster: ClusterEntity,
+  ): Promise<string | undefined> {
+    const rate = await this.rates?.volumeRate(cluster.provider, cluster.region);
+    return rate ? String(rate.perGbMonthNet) : undefined;
   }
 
   private buildMessage(ctx: {

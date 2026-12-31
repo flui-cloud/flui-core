@@ -1,8 +1,10 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 import {
   NodeSizeDto,
   NodeSizePriceDto as ProviderNodeSizePriceDto,
   PriceDetailDto as ProviderPriceDetailDto,
+  PriceExtrasDto as ProviderPriceExtrasDto,
   NodeSizeLocationDto as ProviderNodeSizeLocationDto,
   DeprecationInfoDto as ProviderDeprecationInfoDto,
   NodeSizeLocationAvailabilityDto as ProviderNodeSizeLocationAvailabilityDto,
@@ -17,6 +19,26 @@ export class PriceDetailDto implements ProviderPriceDetailDto {
   gross: string;
 }
 
+export class PriceExtrasDto implements ProviderPriceExtrasDto {
+  @ApiPropertyOptional({
+    description:
+      'The public address of the server, for a month. Absent when the price of the server covers it, null when it is charged and its price could not be read',
+    type: PriceDetailDto,
+    nullable: true,
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  address?: PriceDetailDto | null;
+
+  @ApiPropertyOptional({
+    description:
+      'The system disk, for a GB and a month. Absent when the price of the server covers it, null when it is charged and its price could not be read',
+    type: PriceDetailDto,
+    nullable: true,
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  diskPerGb?: PriceDetailDto | null;
+}
+
 export class NodeSizePriceDto implements ProviderNodeSizePriceDto {
   @ApiProperty({ description: 'Location identifier', example: 'nbg1' })
   location: string;
@@ -26,6 +48,13 @@ export class NodeSizePriceDto implements ProviderNodeSizePriceDto {
 
   @ApiProperty({ type: PriceDetailDto })
   priceMonthly: PriceDetailDto;
+
+  @ApiPropertyOptional({
+    description: 'What the provider charges beside the server itself',
+    type: PriceExtrasDto,
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  extras?: PriceExtrasDto;
 }
 
 export class DeprecationInfoDto implements ProviderDeprecationInfoDto {
@@ -86,6 +115,14 @@ export class NodeSizeOptionDto implements NodeSizeDto {
   @ApiProperty({ description: 'Server type name', example: 'cx11' })
   name: string;
 
+  @ApiPropertyOptional({
+    description:
+      'How a person reads the size, where the name is a code that is hard to read',
+    example: 'B2als v2',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  label?: string;
+
   @ApiProperty({ description: 'Server type description', example: 'CX11' })
   description: string;
 
@@ -97,6 +134,14 @@ export class NodeSizeOptionDto implements NodeSizeDto {
 
   @ApiProperty({ description: 'Disk size in GB', example: 20 })
   disk: number;
+
+  @ApiPropertyOptional({
+    description:
+      'The smallest system disk the provider makes, in GB, where its size is chosen at creation',
+    example: 30,
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  smallestDisk?: number;
 
   @ApiProperty({
     description: 'Storage type',
@@ -145,15 +190,6 @@ export class NodeSizeOptionDto implements NodeSizeDto {
     example: true,
   })
   supportsHourlyBilling: boolean;
-
-  @ApiProperty({
-    description:
-      'Monthly price per GB for block/network storage. Only present for storageType=network types (e.g. Scaleway PRO2, ENT1). Absent for local SSD types.',
-    example: '0.0993',
-    required: false,
-    nullable: true,
-  })
-  blockStoragePricePerGbMonthly?: string;
 
   @ApiProperty({
     description: 'Prices per location',

@@ -4,10 +4,19 @@ export class PriceDetailDto {
   gross: string;
 }
 
+/** What a server is charged beside itself. Absent when its price covers it, null when it is charged and no price can be read. */
+export class PriceExtrasDto {
+  /** Its public address, for a month. */
+  address?: PriceDetailDto | null;
+  /** Its system disk, for a GB and a month. */
+  diskPerGb?: PriceDetailDto | null;
+}
+
 export class NodeSizePriceDto {
   location: string;
   priceHourly: PriceDetailDto;
   priceMonthly: PriceDetailDto;
+  extras?: PriceExtrasDto;
 }
 
 export class DeprecationInfoDto {
@@ -45,11 +54,16 @@ export class NodeSizeLocationAvailabilityDto {
 
 export class NodeSizeDto {
   id: string;
+  /** What Flui orders the size by and keeps on a cluster. */
   name: string;
+  /** How a person reads it, where the provider's code is hard to. */
+  label?: string;
   description: string;
   cores: number;
   memory: number; // GB
   disk: number; // GB
+  /** The least the provider makes, where a person chooses the size of the disk. */
+  smallestDisk?: number;
   storageType: 'local' | 'network';
   cpuType: 'shared' | 'dedicated';
   architecture: 'x86' | 'arm';
@@ -60,8 +74,6 @@ export class NodeSizeDto {
   managedFirewall: boolean;
   /** Pay-as-you-go hourly billing available. False = monthly commitment only → not suitable for autoscale. */
   supportsHourlyBilling: boolean;
-  /** Monthly price per GB for block/network storage. Only set when storageType='network'. Absent for local SSD types. */
-  blockStoragePricePerGbMonthly?: string;
   prices: NodeSizePriceDto[];
   locations: NodeSizeLocationDto[];
   availability?: NodeSizeLocationAvailabilityDto[];

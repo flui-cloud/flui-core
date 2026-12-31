@@ -649,6 +649,10 @@ describe('OvhProviderService.createServer — private NIC netplan injection', ()
       for (const dev of ['ens3', 'ens7']) {
         fs.mkdirSync(path.join(dir, 'sys', dev), { recursive: true });
         fs.writeFileSync(path.join(dir, 'sys', dev, 'device'), '');
+        fs.writeFileSync(
+          path.join(dir, 'sys', dev, 'address'),
+          `fa:16:3e:00:00:0${dev.slice(3)}\n`,
+        );
       }
       fs.mkdirSync(path.join(dir, 'sys', 'lo'), { recursive: true });
 
@@ -716,7 +720,7 @@ describe('OvhProviderService.createServer — private NIC netplan injection', ()
         );
         expect(
           fs.readFileSync(path.join(s.dir, 'netplan.yaml'), 'utf8'),
-        ).toContain('use-routes: false');
+        ).toMatch(/macaddress: "fa:16:3e:00:00:07"[\s\S]*use-routes: false/);
       } finally {
         fs.rmSync(s.dir, { recursive: true, force: true });
       }

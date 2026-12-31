@@ -47,6 +47,40 @@ describe('the shapes the engine chooses from', () => {
   });
 });
 
+describe('what a shape costs', () => {
+  const priced = (extras: unknown) => ({
+    ...size(true),
+    disk: 40,
+    prices: [
+      {
+        location: 'fsn1',
+        priceHourly: { net: '0.01' },
+        priceMonthly: { net: '5' },
+        extras,
+      },
+    ],
+  });
+  const read = async (extras: unknown) => {
+    const sizes = jest.fn().mockResolvedValue([priced(extras)]);
+    return (await withProvider(sizes).read('north')).shapes[0].prices[0];
+  };
+
+  it('has its disk and its address in it, since they are paid with it', async () => {
+    const extras = { address: { net: '0.5' }, diskPerGb: { net: '0.1' } };
+    const price = await read(extras);
+    expect(price.monthlyEur).toBeCloseTo(9.5);
+    expect(price.hourlyEur).toBeCloseTo(0.01 + 4.5 / 730);
+  });
+
+  it('is unknown when a part of it is', async () => {
+    expect(await read({ address: null })).toEqual({
+      region: 'fsn1',
+      hourlyEur: null,
+      monthlyEur: null,
+    });
+  });
+});
+
 describe('a provider slow to list its sizes', () => {
   afterEach(() => jest.useRealTimers());
 

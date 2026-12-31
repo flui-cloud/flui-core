@@ -16,6 +16,8 @@ export class ValidationResultDto {
     writePermissions?: boolean;
     regionsDiscovered?: number;
     models?: string[];
+    /** What works all the same but is worth telling, such as prices the key may not read. */
+    warnings?: string[];
     [key: string]: any;
   };
 

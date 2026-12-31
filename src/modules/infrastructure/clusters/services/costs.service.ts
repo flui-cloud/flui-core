@@ -93,7 +93,7 @@ export class CostsService {
     for (const row of volumes) {
       const stamped = row.metadata?.price as StampedVolumePrice | undefined;
       const rate = this.rates.isPriced(row.provider)
-        ? await this.rates.volumeRate(row.provider, stamped)
+        ? await this.rates.volumeRate(row.provider, row.region, stamped)
         : null;
       lifetimes.push({
         kind: 'volume',

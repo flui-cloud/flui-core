@@ -24,6 +24,17 @@ export interface IFirewallProvider {
     firewallId: string,
     rules: FirewallRule[],
   ): Promise<string | undefined>;
+
+  /**
+   * Lets a server that has just been made through on the others, where each of
+   * them holds the addresses it accepts. Without it they refuse the newcomer
+   * until the next sweep, and it waits minutes to join.
+   */
+  admitNode?(
+    firewallId: string,
+    rules: FirewallRule[],
+    nodeId: string,
+  ): Promise<void>;
 }
 
 export interface FirewallRule {

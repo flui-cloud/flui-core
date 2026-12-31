@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { HOURS_A_MONTH } from '../../pricing/server-price.core';
 import { Injectable, Inject, Logger } from '@nestjs/common';
 import {
   IProviderCapabilitiesService,
@@ -84,7 +85,7 @@ export class ScalewayCapabilitiesService
             monthly:
               typeof t.monthly_price === 'number' && t.monthly_price > 0
                 ? t.monthly_price
-                : (t.hourly_price ?? 0) * 730,
+                : (t.hourly_price ?? 0) * HOURS_A_MONTH,
             currency: 'EUR',
           },
           available: !t.end_of_service,

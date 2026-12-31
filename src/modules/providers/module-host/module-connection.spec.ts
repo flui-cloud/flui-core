@@ -130,6 +130,27 @@ describe('the account of a provider with its own field names', () => {
       message: expect.stringContaining('other'),
     });
   });
+
+  it('passes on what a working connection warns about', async () => {
+    const capabilities = new ModuleCapabilities({
+      descriptor: ownNames,
+      has: () => false,
+      check: async () => ({
+        locations: [],
+        warnings: [{ code: 'no_prices', message: 'It may not read prices.' }],
+      }),
+    } as never);
+    expect(
+      await capabilities.validateCredentials({
+        provider: 'north' as never,
+        type: CredentialType.FIELDS,
+        fields: { tenant: 't', clientSecret: 's' },
+      }),
+    ).toMatchObject({
+      success: true,
+      details: { warnings: ['It may not read prices.'] },
+    });
+  });
 });
 
 it('keeps the names Flui has always saved when every required field has one', () => {

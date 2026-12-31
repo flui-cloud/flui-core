@@ -631,10 +631,8 @@ export async function selectServerTypePrompt(
   message = 'Select a server type:',
 ): Promise<NodeSizeDto | null> {
   const items: ArrowSelectItem[] = serverTypes.map((type) => {
-    const price = validator.getFormattedPrice(type);
-    let priceStr = '';
-    if (price.monthly) priceStr = `€${price.monthly}/mo`;
-    else if (price.hourly) priceStr = `€${price.hourly}/hr`;
+    const price = validator.priceLabel(type);
+    const priceStr = price ? `from ${price}/mo` : '';
     return {
       label: `${type.name.padEnd(10)} — ${archLabel(type.architecture).padEnd(3)} ${type.cores} vCPU, ${type.memory}GB RAM, ${type.disk}GB ${type.storageType.padEnd(7)} ${priceStr}`,
     };
@@ -652,22 +650,17 @@ export async function selectServerTypePrompt(
 export function displayDeprecationWarning(
   deprecatedType: string,
   suggestedType: NodeSizeDto,
-  originalPrice?: string,
 ): void {
   console.log(`\n⚠️  Server type '${deprecatedType}' is no longer available\n`);
   console.log(
     `   Recommended alternative: ${suggestedType.name} (${archLabel(suggestedType.architecture)}, ${suggestedType.cores} vCPU, ${suggestedType.memory}GB RAM)`,
   );
 
-  const price = validator.getFormattedPrice(suggestedType);
-  if (price.monthly) {
-    const priceInfo = originalPrice
-      ? `€${price.monthly}/mo (was €${originalPrice}/mo)`
-      : `€${price.monthly}/mo`;
-    console.log(`   • Monthly cost: ${priceInfo}`);
-  }
-  if (price.hourly) {
-    console.log(`   • Hourly cost: €${price.hourly}`);
+  const price = validator.priceLabel(suggestedType);
+  if (price) {
+    console.log(
+      `   • Monthly cost: from ${price} (estimate, VAT and traffic not included)`,
+    );
   }
 
   const regions = validator.getAvailableRegions(suggestedType);
@@ -697,8 +690,7 @@ export function displayServerTypeNotFoundError(
 export async function confirmAlternativeServerType(
   deprecatedType: string,
   suggestedType: NodeSizeDto,
-  originalPrice?: string,
 ): Promise<boolean> {
-  displayDeprecationWarning(deprecatedType, suggestedType, originalPrice);
+  displayDeprecationWarning(deprecatedType, suggestedType);
   return confirmPrompt(`Proceed with ${suggestedType.name}?`, true);
 }

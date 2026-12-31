@@ -1,3 +1,4 @@
+import { monthlyPrice } from '../pricing/server-price.core';
 import { Logger } from '@nestjs/common';
 import { macroRegionOf } from '@flui-cloud/infra';
 import {
@@ -52,6 +53,7 @@ export class ModuleCapabilities implements IProviderCapabilitiesService {
     const { currency } = this.getStaticCapabilities().pricing;
     return machines.map((machine) => {
       const { prices, description, ...size } = toNodeSize(machine);
+      const month = monthlyPrice({ prices, disk: size.disk });
       return {
         id: size.id,
         name: size.name,
@@ -60,11 +62,13 @@ export class ModuleCapabilities implements IProviderCapabilitiesService {
         memory: size.memory,
         disk: size.disk,
         bandwidth: 0,
-        pricing: {
-          hourly: Number(prices[0]?.priceHourly.net ?? 0),
-          monthly: Number(prices[0]?.priceMonthly.net ?? 0),
-          currency,
-        },
+        pricing: month
+          ? {
+              hourly: Number(prices[0].priceHourly.net),
+              monthly: month.total,
+              currency,
+            }
+          : undefined,
         available: machine.offers.some((offer) => offer.orderable),
       };
     });
@@ -137,6 +141,7 @@ export class ModuleCapabilities implements IProviderCapabilitiesService {
         details: {
           apiAccess: true,
           regionsDiscovered: report.locations.length,
+          warnings: report.warnings.map((warning) => warning.message),
         },
         availableRegions: report.locations.map(toRegion),
       };
@@ -176,7 +181,7 @@ export class ModuleCapabilities implements IProviderCapabilitiesService {
   }
 
   getStaticCapabilities(): ProviderCapabilities {
-    const { networks, billing, firewall, machines, dns } =
+    const { networks, billing, firewall, machines, servers, dns, volumes } =
       this.module.descriptor;
     return {
       supportedInstanceTypes: [],
@@ -216,6 +221,8 @@ export class ModuleCapabilities implements IProviderCapabilitiesService {
       crossClusterAllowed: false,
       supportsFluiManagedVNet: false,
       hasLiveAvailability: machines.liveAvailability,
+      smallestVolumeGb: volumes?.minGb,
+      ownAddresses: servers?.publicAddress === 'none' || undefined,
     };
   }
 

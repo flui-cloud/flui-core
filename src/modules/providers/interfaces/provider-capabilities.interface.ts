@@ -48,7 +48,8 @@ export interface InstanceTypeInfo {
   memory: number;
   disk: number;
   bandwidth: number;
-  pricing: {
+  /** Absent when it cannot be read: zero would say it is free. */
+  pricing?: {
     hourly: number;
     monthly: number;
     currency: string;

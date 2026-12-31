@@ -1,4 +1,6 @@
 import { NodeSizeDto } from '../../../src/modules/providers/dto/node-size.dto';
+import { monthlyPrice } from '../../../src/modules/providers/pricing/server-price.core';
+import { money } from '../lib/money';
 import chalk from 'chalk';
 
 export interface ServerTypeValidationResult {
@@ -219,14 +221,14 @@ export class ServerTypeValidatorService {
     }
 
     // Price similarity (medium weight)
-    const refPrice = this.getMonthlyPrice(reference);
-    const candPrice = this.getMonthlyPrice(candidate);
+    const refPrice = this.monthlyPrice(reference);
+    const candPrice = this.monthlyPrice(candidate);
     if (refPrice && candPrice) {
       const priceDiffPercent = Math.abs(refPrice - candPrice) / refPrice;
       if (priceDiffPercent <= 0.2) {
         score += 15;
         reasons.push(
-          `Similar price (€${candPrice.toFixed(2)}/mo vs €${refPrice.toFixed(2)}/mo)`,
+          `Similar price (${this.priceLabel(candidate)}/mo vs ${this.priceLabel(reference)}/mo)`,
         );
       } else if (priceDiffPercent <= 0.5) {
         score += 10;
@@ -243,49 +245,23 @@ export class ServerTypeValidatorService {
   }
 
   /**
-   * Get monthly price for a server type
+   * What a server type costs for a month, disk and public address included,
+   * without VAT: in the region asked, or in the cheapest one that sells it.
    */
-  private getMonthlyPrice(serverType: NodeSizeDto): number | null {
-    // Get first available price (usually location-specific)
-    if (serverType.prices.length === 0) {
-      return null;
-    }
-
-    const price = serverType.prices[0];
-    if (price.priceMonthly) {
-      return Number.parseFloat(price.priceMonthly.gross);
-    }
-
-    // Fallback: calculate from hourly price
-    if (price.priceHourly) {
-      return Number.parseFloat(price.priceHourly.gross) * 730; // ~730 hours per month
-    }
-
-    return null;
+  monthlyPrice(type: NodeSizeDto, region?: string): number | null {
+    if (region) return monthlyPrice(type, region)?.total ?? null;
+    const sold = new Set(this.getAvailableRegions(type));
+    const rows = type.prices.filter(({ location }) => sold.has(location));
+    const totals = (rows.length > 0 ? rows : type.prices)
+      .map(({ location }) => monthlyPrice(type, location)?.total)
+      .filter((total): total is number => total !== undefined);
+    return totals.length > 0 ? Math.min(...totals) : null;
   }
 
-  /**
-   * Get formatted price information for a server type
-   */
-  getFormattedPrice(serverType: NodeSizeDto): {
-    monthly?: string;
-    hourly?: string;
-    currency: string;
-  } {
-    if (serverType.prices.length === 0) {
-      return {
-        currency: 'EUR',
-      };
-    }
-
-    const price = serverType.prices[0]; // Get first location price
-    const currency = 'EUR'; // Default currency for European providers
-
-    return {
-      monthly: price.priceMonthly ? price.priceMonthly.gross : undefined,
-      hourly: price.priceHourly ? price.priceHourly.gross : undefined,
-      currency,
-    };
+  /** The same, as it is written. Every provider the CLI creates on charges in euros. */
+  priceLabel(type: NodeSizeDto, region?: string): string | null {
+    const price = this.monthlyPrice(type, region);
+    return price === null ? null : money(price, 'EUR', 2);
   }
 
   /**
@@ -349,28 +325,6 @@ export class ServerTypeValidatorService {
     if (outOfStock.length > 0) {
       info += `\nOut of stock: ${outOfStock.join(', ')}`;
     }
-    return info;
-  }
-
-  /**
-   * Format server type info as string
-   */
-  formatServerTypeInfo(serverType: NodeSizeDto): string {
-    const price = this.getFormattedPrice(serverType);
-    const regions = this.getAvailableRegions(serverType);
-
-    let info = `${serverType.name} (${serverType.cores} vCPU, ${serverType.memory}GB RAM, ${serverType.disk}GB ${serverType.storageType})`;
-
-    if (price.monthly) {
-      info += `\n  • Monthly cost: €${price.monthly}`;
-    }
-    if (price.hourly) {
-      info += `\n  • Hourly cost: €${price.hourly}`;
-    }
-    if (regions.length > 0) {
-      info += `\n  • Available in: ${regions.join(', ')}`;
-    }
-
     return info;
   }
 

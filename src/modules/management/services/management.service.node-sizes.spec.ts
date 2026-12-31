@@ -9,7 +9,10 @@ import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 describe('ManagementService node sizes cache', () => {
   const nodeSize = { id: 'DEV1-S', architecture: 'x86', availability: [] };
 
-  function build(getNodeSizes: jest.Mock) {
+  function build(
+    getNodeSizes: jest.Mock,
+    versioned: { version?: string } = {},
+  ) {
     const store = new Map<string, unknown>();
     const cacheManager = {
       get: jest.fn(async (key: string) => store.get(key)),
@@ -22,7 +25,12 @@ describe('ManagementService node sizes cache', () => {
     };
     const cache = new CacheService(cacheManager as any, null);
     const providerFactory = {
-      getProvider: jest.fn(() => ({ getNodeSizes })),
+      getProvider: jest.fn(() => ({
+        getNodeSizes,
+        get catalogueVersion() {
+          return versioned.version;
+        },
+      })),
     };
     const capabilitiesFactory = {
       getCapabilitiesService: jest.fn(() => ({
@@ -66,6 +74,18 @@ describe('ManagementService node sizes cache', () => {
     await service.getNodeSizes(CloudProvider.SCALEWAY);
 
     expect(getNodeSizes).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the catalog again once the module of the provider is updated', async () => {
+    const getNodeSizes = jest.fn().mockResolvedValue([nodeSize]);
+    const module = { version: '0.1.0' };
+    const { service } = build(getNodeSizes, module);
+
+    await service.getNodeSizes('azure' as CloudProvider);
+    module.version = '0.1.1';
+    await service.getNodeSizes('azure' as CloudProvider);
+
+    expect(getNodeSizes).toHaveBeenCalledTimes(2);
   });
 
   it('drops the cached catalog when asked to', async () => {

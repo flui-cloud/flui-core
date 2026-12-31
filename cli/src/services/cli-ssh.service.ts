@@ -99,8 +99,7 @@ export class CliSshService {
     certificatePath: string;
     cleanup: () => void;
   }> {
-    const tempDir = path.join(os.tmpdir(), `flui-ephemeral-${Date.now()}`);
-    fs.mkdirSync(tempDir, { mode: 0o700 });
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flui-ephemeral-'));
 
     const privateKeyPath = path.join(tempDir, 'ephemeral_key');
     const publicKeyPath = `${privateKeyPath}.pub`;

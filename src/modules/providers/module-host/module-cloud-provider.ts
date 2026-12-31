@@ -29,7 +29,6 @@ import {
 import { ModuleMethod, Ref, SSHKey, Server } from './contract.generated';
 import { carriedKey, carriedKeyId } from './carried-key';
 import { ModuleCallError } from './module-error';
-import { OperationFailedError } from './operation-runner';
 import { ModuleLeftovers } from './module-leftovers';
 import {
   orNothing,
@@ -46,6 +45,8 @@ import {
   unpack,
 } from './module-mappers';
 import { serverParams } from './module-server-params';
+import { ModulePrices } from './module-prices';
+import { PricingDto, PricingQueryDto } from '../dto/pricing.dto';
 import { ModuleGateway } from './provider-modules';
 
 const OWNED = { 'managed-by': 'flui-cloud' };
@@ -55,6 +56,7 @@ const CLUSTER_LABEL = 'flui-cluster-id';
 const OPTIONAL: Partial<Record<keyof ModuleCloudProvider, ModuleMethod>> = {
   powerOnServer: 'servers.power',
   powerOffServer: 'servers.power',
+  includedTrafficBytes: 'usage.traffic',
   getConsoleOutput: 'console.output',
   consoleUrl: 'console.url',
   rescueForRecovery: 'rescue.enter',
@@ -73,25 +75,32 @@ const OPTIONAL: Partial<Record<keyof ModuleCloudProvider, ModuleMethod>> = {
   detachVolume: 'volumes.detach',
   deleteVolume: 'volumes.delete',
   listFluiManagedVolumes: 'volumes.list',
+  getPricing: 'catalogue.prices',
 };
 
 /** What Flui asks of a cloud provider, answered by its module. */
 export class ModuleCloudProvider implements ICloudProvider {
   readonly firstScriptOverSsh?: { user: string };
   readonly volumesGoWithServer?: boolean;
+  readonly stopCutsPower?: boolean;
+  readonly catalogueVersion: string;
   private readonly logger: Logger;
   private readonly provider: CloudProvider;
   private readonly leftovers: ModuleLeftovers;
+  private readonly prices: ModulePrices;
 
   constructor(private readonly module: ModuleGateway) {
     this.provider = module.descriptor.id as CloudProvider;
     this.logger = new Logger(`${module.descriptor.name} module`);
     const { servers, volumes } = module.descriptor;
     this.volumesGoWithServer = volumes?.independent === false;
+    this.stopCutsPower = servers?.stopCutsPower === true;
+    this.catalogueVersion = module.descriptor.version;
     if (servers?.bootstrap?.method === 'ssh') {
       this.firstScriptOverSsh = { user: servers.initialUser };
     }
     this.leftovers = new ModuleLeftovers(module, this.logger);
+    this.prices = new ModulePrices(module);
     for (const [name, method] of Object.entries(OPTIONAL)) {
       if (!module.has(method)) Object.assign(this, { [name]: undefined });
     }
@@ -134,6 +143,13 @@ export class ModuleCloudProvider implements ICloudProvider {
     return server ? toServerDto(this.provider, server) : null;
   }
 
+  async includedTrafficBytes(id: string): Promise<number | null> {
+    return (
+      (await this.module.call('usage.traffic', { ref: unpack(id) }))
+        .includedBytes || null
+    );
+  }
+
   async getServerStatus(serverId: string): Promise<string> {
     return (await this.findServer(serverId))?.status ?? 'not-found';
   }
@@ -146,23 +162,19 @@ export class ModuleCloudProvider implements ICloudProvider {
     config: CreateServerConfig,
   ): Promise<ServerCreationResult> {
     const key = serverKey(config);
-    const params = await serverParams(this.module, config, () => this.keys());
-    let server: Server;
-    try {
-      ({ value: server } = await this.module.run(
-        'servers.create',
-        key,
-        params,
-        {
-          onProgress: (text) => this.logger.log(`${config.name}: ${text}`),
-        },
-      ));
-    } catch (error) {
-      if (error instanceof OperationFailedError) {
-        await this.leftovers.cleanUp(key, config.name, error);
-      }
-      throw error;
-    }
+    const { value: server } = await this.leftovers.wholeOrNothing(
+      key,
+      config.name,
+      async () =>
+        this.module.run(
+          'servers.create',
+          key,
+          await serverParams(this.module, config, () => this.keys()),
+          {
+            onProgress: (text) => this.logger.log(`${config.name}: ${text}`),
+          },
+        ),
+    );
     await this.leftovers.reportExtras(key, config.name, server);
     return {
       serverId: server.id,
@@ -288,7 +300,11 @@ export class ModuleCloudProvider implements ICloudProvider {
     const { machines } = withoutCredential
       ? await this.module.callOpen('catalogue.machines', { live })
       : await this.module.call('catalogue.machines', { live });
-    return machines.map(toNodeSize);
+    return this.prices.completing(machines.map(toNodeSize));
+  }
+
+  async getPricing({ region }: PricingQueryDto): Promise<PricingDto> {
+    return this.prices.asPricing(region);
   }
 
   async createVNet(config: CreateVNetConfig): Promise<VNetCreationResult> {
@@ -299,19 +315,21 @@ export class ModuleCloudProvider implements ICloudProvider {
         message: 'Choose where the private network goes.',
       });
     }
-    const { value } = await this.module.run(
-      'networks.create',
-      `network/${location}/${config.name}`,
-      {
-        name: config.name,
-        range: config.ipRange,
-        location,
-        subnets: config.subnets?.map((subnet) => ({
-          range: subnet.ipRange || undefined,
-          location: subnet.networkZone,
-        })),
-        labels: record(config.labels),
-      },
+    const key = `network/${location}/${config.name}`;
+    const { value } = await this.leftovers.wholeOrNothing(
+      key,
+      config.name,
+      () =>
+        this.module.run('networks.create', key, {
+          name: config.name,
+          range: config.ipRange,
+          location,
+          subnets: config.subnets?.map((subnet) => ({
+            range: subnet.ipRange || undefined,
+            location: subnet.networkZone,
+          })),
+          labels: record(config.labels),
+        }),
     );
     return {
       vnetId: this.saved(value),

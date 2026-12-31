@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ProviderFactory } from '../../../providers/core/factories/provider.factory';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import { NodeSizeDto } from '../../../providers/dto/node-size.dto';
+import { monthlyPrice } from '../../../providers/pricing/server-price.core';
 import { withTimeout } from '../../shared/utils/with-timeout.util';
 import { ShapeFact, ShapeFactsReading } from './engine.core';
 
@@ -117,16 +118,13 @@ function toFact(size: NodeSizeDto): ShapeFact {
           up: entry.available,
         }))
       : null,
-    prices: (size.prices ?? []).map((price) => ({
-      region: price.location,
-      hourlyEur: euro(price.priceHourly?.net),
-      monthlyEur: euro(price.priceMonthly?.net),
-    })),
+    prices: (size.prices ?? []).map((price) => {
+      const whole = monthlyPrice({ prices: [price], disk: size.disk });
+      return {
+        region: price.location,
+        hourlyEur: whole?.hourly ?? null,
+        monthlyEur: whole?.total ?? null,
+      };
+    }),
   };
-}
-
-function euro(raw: string | undefined): number | null {
-  if (!raw) return null;
-  const parsed = Number.parseFloat(raw);
-  return Number.isFinite(parsed) ? parsed : null;
 }

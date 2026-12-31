@@ -1095,7 +1095,8 @@ function monthView(m: CostMonthWire) {
 export function costsForModel(data: CostsWire) {
   return {
     currency: data.currency,
-    amounts: 'estimates from list prices, excluding VAT unless named InclVat',
+    amounts:
+      'estimates from list prices, disks and public addresses included, excluding traffic, and VAT unless named InclVat',
     recordedSince: data.recordedSince ?? null,
     total: (data.totals ?? []).map(monthView),
     ...(data.others?.length

@@ -938,7 +938,6 @@ export default class EnvCreate extends Command {
               ),
             );
 
-            const oldPrice = nodeSize === 'cx22' ? '7.50' : undefined;
             refuseToAsk(
               `whether to accept ${validation.suggestedAlternative.name} instead of ${nodeSize}`,
               'Pass an available --node-size, or run "flui server-types list" to pick one.',
@@ -946,7 +945,6 @@ export default class EnvCreate extends Command {
             const confirmed = await confirmAlternativeServerType(
               nodeSize,
               validation.suggestedAlternative,
-              oldPrice,
             );
 
             if (confirmed) {

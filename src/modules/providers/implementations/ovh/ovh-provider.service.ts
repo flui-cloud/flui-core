@@ -116,6 +116,40 @@ flui_ovh_wait_for_egress() {
   return 0
 }
 
+flui_ovh_nic_of() {
+  for flui_path in /sys/class/net/*; do
+    [ -e "$flui_path/device" ] || continue
+    [ "$(cat "$flui_path/address" 2>/dev/null)" = "$1" ] || continue
+    echo "\${flui_path##*/}"
+    return 0
+  done
+}
+
+flui_ovh_write_card_plan() {
+  # Google's image registries refuse OVH's IPv6 addresses, and a server prefers
+  # IPv6 when it has it. With no way out over IPv6 it uses IPv4, which works.
+  cat > /etc/netplan/60-flui-private.yaml <<FLUI_NETPLAN_EOF
+network:
+  version: 2
+  ethernets:
+    flui-private:
+      match:
+        macaddress: "$flui_mac"
+$1
+      dhcp4: true
+      dhcp4-overrides:
+        use-routes: false
+        use-dns: false
+      accept-ra: false
+      optional: true
+      routes:
+        - to: "::/0"
+          type: unreachable
+          metric: 1
+FLUI_NETPLAN_EOF
+  chmod 600 /etc/netplan/60-flui-private.yaml
+}
+
 flui_ovh_configure_private_nic() {
   command -v netplan >/dev/null 2>&1 || return 0
 
@@ -137,6 +171,10 @@ flui_ovh_configure_private_nic() {
       [ "$flui_dev" = "$flui_primary" ] && continue
       [ -e "$flui_path/device" ] || continue
       ip -4 -o addr show dev "$flui_dev" 2>/dev/null | grep -q . && continue
+      # Kept by hardware address: a card joined to a running server appears as
+      # eth0 and gets its lasting name an instant later.
+      flui_mac=$(cat "$flui_path/address" 2>/dev/null)
+      [ -n "$flui_mac" ] || continue
       flui_nic=$flui_dev
       break
     done
@@ -155,23 +193,12 @@ flui_ovh_configure_private_nic() {
     return 1
   fi
 
-  cat > /etc/netplan/60-flui-private.yaml <<FLUI_NETPLAN_EOF
-network:
-  version: 2
-  ethernets:
-    $flui_nic:
-      dhcp4: true
-      dhcp4-overrides:
-        use-routes: false
-        use-dns: false
-      accept-ra: false
-      optional: true
-FLUI_NETPLAN_EOF
-  chmod 600 /etc/netplan/60-flui-private.yaml
+  flui_ovh_write_card_plan ''
   netplan apply || true
 
   flui_i=0
   while [ "$flui_i" -lt 60 ]; do
+    flui_nic=$(flui_ovh_nic_of "$flui_mac")
     ip -4 -o addr show dev "$flui_nic" 2>/dev/null | grep -q . && break
     # The hot-attached port is still DOWN at Neutron when networkd sends its
     # first DISCOVER, and the client's backoff can outlast this whole wait.
@@ -189,6 +216,10 @@ FLUI_NETPLAN_EOF
     echo "[Bootstrap] FATAL: OVH private NIC $flui_nic never received an address" >&2
     return 1
   fi
+  # The card is named after the slot it was joined in, which is another one once
+  # the server has been off. K3s is told this name, so the card has to keep it.
+  flui_ovh_write_card_plan "      set-name: \\"$flui_nic\\""
+  netplan generate || true
   echo "[Bootstrap] OVH private NIC $flui_nic: $flui_addr"
 
   flui_ovh_wait_for_egress

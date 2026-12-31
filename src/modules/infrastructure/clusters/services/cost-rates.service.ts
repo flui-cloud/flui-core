@@ -2,9 +2,20 @@ import { Injectable, Logger } from '@nestjs/common';
 import { CapabilitiesProviderFactory } from '../../../providers/core/factories/capabilities-provider.factory';
 import { ProviderFactory } from '../../../providers/core/factories/provider.factory';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
-import { NodeSizeDto } from '../../../providers/dto/node-size.dto';
+import {
+  NodeSizeDto,
+  NodeSizePriceDto,
+} from '../../../providers/dto/node-size.dto';
 import { PricingDto } from '../../../providers/dto/pricing.dto';
-import { NodeRate, PriceBasis, VolumeRate } from '../costs/cost-accrual';
+import {
+  Amount,
+  NodeRate,
+  PriceBasis,
+  VolumeRate,
+  ZERO,
+  addAmount,
+} from '../costs/cost-accrual';
+import { priceIn } from '../../../providers/pricing/server-price.core';
 import { VatSource, billingOf } from '../costs/provider-billing';
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
@@ -16,6 +27,8 @@ export interface StampedNodePrice {
   hourlyGross: number | null;
   monthlyNet: number | null;
   monthlyGross: number | null;
+  /** Missing from the prices recorded before Flui counted disks and addresses. */
+  besides?: Amount;
   basis: PriceBasis;
   pricedAt: string;
 }
@@ -38,6 +51,29 @@ function num(value: string | undefined | null): number | null {
   if (value === undefined || value === null || value === '') return null;
   const parsed = Number.parseFloat(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+/** Null when the disk or the address is charged and nobody can say how much. */
+function besidesOf(
+  { extras = {} }: NodeSizePriceDto,
+  diskGb: number,
+  withVat: boolean,
+): Amount | null {
+  let sum = ZERO;
+  for (const [price, times] of [
+    [extras.address, 1],
+    [extras.diskPerGb, diskGb],
+  ] as const) {
+    if (price === undefined) continue;
+    const net = num(price?.net);
+    if (net === null) return null;
+    const gross = withVat ? num(price?.gross) : null;
+    sum = addAmount(sum, {
+      net: net * times,
+      gross: gross === null ? null : gross * times,
+    });
+  }
+  return sum;
 }
 
 /**
@@ -102,27 +138,31 @@ export class CostRatesService {
     region: string | null | undefined,
     location: string | null | undefined,
     stamped?: StampedNodePrice | null,
+    diskGb?: number | null,
   ): Promise<NodeRate | null> {
+    const list = () =>
+      this.listNodePrice(provider, serverType, region, location, diskGb);
     if (stamped && Number.isFinite(stamped.hourlyNet)) {
+      const besides = stamped.besides ?? (await list())?.besides;
       return {
         hourlyNet: stamped.hourlyNet,
         hourlyGross: stamped.hourlyGross ?? null,
         monthlyNet: stamped.monthlyNet ?? null,
         monthlyGross: stamped.monthlyGross ?? null,
-        basis: stamped.basis ?? 'recorded',
+        besides,
+        basis:
+          stamped.besides || !besides?.net
+            ? (stamped.basis ?? 'recorded')
+            : 'list',
       };
     }
-    const list = await this.listNodePrice(
-      provider,
-      serverType,
-      region,
-      location,
-    );
-    return list ? { ...list, basis: 'list' } : null;
+    const today = await list();
+    return today ? { ...today, basis: 'list' } : null;
   }
 
   async volumeRate(
     provider: string,
+    region: string | null | undefined,
     stamped?: StampedVolumePrice | null,
   ): Promise<VolumeRate | null> {
     if (stamped && Number.isFinite(stamped.perGbMonthNet)) {
@@ -131,7 +171,7 @@ export class CostRatesService {
         perGbMonthGross: stamped.perGbMonthGross ?? null,
       };
     }
-    return this.listVolumePrice(provider);
+    return this.listVolumePrice(provider, region);
   }
 
   async stampNode(
@@ -140,21 +180,24 @@ export class CostRatesService {
     region: string | null | undefined,
     location: string | null | undefined,
     basis: PriceBasis,
+    diskGb?: number | null,
   ): Promise<StampedNodePrice | null> {
     const list = await this.listNodePrice(
       provider,
       serverType,
       region,
       location,
+      diskGb,
     );
     return list ? { ...list, basis, pricedAt: new Date().toISOString() } : null;
   }
 
   async stampVolume(
     provider: string,
+    region: string | null | undefined,
     basis: PriceBasis,
   ): Promise<StampedVolumePrice | null> {
-    const list = await this.listVolumePrice(provider);
+    const list = await this.listVolumePrice(provider, region);
     return list ? { ...list, basis, pricedAt: new Date().toISOString() } : null;
   }
 
@@ -163,6 +206,7 @@ export class CostRatesService {
     serverType: string,
     region: string | null | undefined,
     location: string | null | undefined,
+    diskGb?: number | null,
   ): Promise<Omit<NodeRate, 'basis'> | null> {
     const billing = billingOf(provider);
     if (!billing || !serverType || !this.isPriced(provider)) return null;
@@ -172,19 +216,20 @@ export class CostRatesService {
     );
     if (!size?.prices?.length) return null;
     const price =
-      (region ? size.prices.find((p) => p.location === region) : undefined) ??
-      (location
-        ? size.prices.find((p) => p.location === location)
-        : undefined) ??
+      (region ? priceIn(size.prices, region) : undefined) ??
+      (location ? priceIn(size.prices, location) : undefined) ??
       size.prices[0];
     const hourlyNet = num(price.priceHourly?.net);
     if (hourlyNet === null) return null;
     const withVat = billing.vat === VAT_FROM_ACCOUNT;
+    const besides = besidesOf(price, diskGb ?? size.disk, withVat);
+    if (!besides) return null;
     return {
       hourlyNet,
       hourlyGross: withVat ? num(price.priceHourly?.gross) : null,
       monthlyNet: num(price.priceMonthly?.net),
       monthlyGross: withVat ? num(price.priceMonthly?.gross) : null,
+      besides,
     };
   }
 
@@ -193,10 +238,13 @@ export class CostRatesService {
    * else from the block-storage price its catalogue declares on network-disk
    * sizes. A provider with neither has volumes Flui does not price.
    */
-  private async listVolumePrice(provider: string): Promise<VolumeRate | null> {
+  private async listVolumePrice(
+    provider: string,
+    region: string | null | undefined,
+  ): Promise<VolumeRate | null> {
     const billing = billingOf(provider);
     if (!billing || !this.isPriced(provider)) return null;
-    const pricing = await this.providerPricing(provider);
+    const pricing = await this.providerPricing(provider, region);
     const fromPricing = num(pricing?.volumePerGbMonth?.net);
     if (fromPricing !== null) {
       return {
@@ -209,8 +257,9 @@ export class CostRatesService {
     }
     const sizes = await this.catalogue(provider);
     const declared = num(
-      sizes.find((s) => s.blockStoragePricePerGbMonthly)
-        ?.blockStoragePricePerGbMonthly,
+      sizes
+        .map((s) => priceIn(s.prices, region)?.extras?.diskPerGb)
+        .find(Boolean)?.net,
     );
     if (declared === null) return null;
     return { perGbMonthNet: declared, perGbMonthGross: null };
@@ -237,8 +286,12 @@ export class CostRatesService {
     return sizes;
   }
 
-  private async providerPricing(provider: string): Promise<PricingDto | null> {
-    const cached = this.pricing.get(provider);
+  private async providerPricing(
+    provider: string,
+    region?: string | null,
+  ): Promise<PricingDto | null> {
+    const place = `${provider} ${region ?? ''}`;
+    const cached = this.pricing.get(place);
     if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
       return cached.pricing;
     }
@@ -247,14 +300,15 @@ export class CostRatesService {
       const service = this.providerFactory.getProvider(
         provider as CloudProvider,
       );
-      if (service.getPricing) pricing = await service.getPricing({});
+      if (service.getPricing)
+        pricing = await service.getPricing({ region: region ?? undefined });
     } catch (err) {
       this.logger.warn(
         `Pricing unavailable for ${provider}: ${(err as Error).message}`,
       );
       return cached?.pricing ?? null;
     }
-    this.pricing.set(provider, { fetchedAt: Date.now(), pricing });
+    this.pricing.set(place, { fetchedAt: Date.now(), pricing });
     return pricing;
   }
 }

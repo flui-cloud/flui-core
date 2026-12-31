@@ -45,6 +45,8 @@ describe('scalingCost', () => {
         stoppedServersBilled: true,
         monthlyCap: false,
         vatIncluded: false,
+        addressBilled: false,
+        systemDiskBilled: false,
       },
     });
     const cost = scalingCost(input({ provider: 'dollars' }));

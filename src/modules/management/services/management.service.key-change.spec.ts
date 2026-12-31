@@ -27,7 +27,7 @@ it('tells whoever copied the account key that it was replaced, once the new one 
       getActiveCredentialMetadata: async () => null,
       getActiveApiToken: async () => 'token',
     } as never,
-    {} as never,
+    { getProvider: () => ({}) } as never,
     {
       getCapabilitiesService: () => ({
         validateCredentials: async () => ({ success: true }),
@@ -65,7 +65,7 @@ it('keeps the fields a provider module asked for, together', async () => {
       createCredentialFields,
       getActiveCredentialMetadata: async () => null,
     } as never,
-    {} as never,
+    { getProvider: () => ({}) } as never,
     { getCapabilitiesService: () => ({ validateCredentials }) } as never,
     { buildKey: () => 'k', delete: async () => undefined } as never,
     {} as never,

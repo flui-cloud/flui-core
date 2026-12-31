@@ -1,3 +1,4 @@
+import { isUUID } from 'class-validator';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -46,20 +47,19 @@ export class InstancesService {
         const allInstances: InstanceEntity[] = [];
         const errors: ProviderError[] = [];
 
-        if (filters?.provider) {
+        const only = await this.onlyProvider(filters);
+
+        if (only) {
           try {
-            const provider = this.providerFactory.getProvider(filters.provider);
+            const provider = this.providerFactory.getProvider(only);
             const instances = await provider.listInstances(filters);
             allInstances.push(...instances);
           } catch (error) {
             this.logger.error(
-              `Error fetching ${filters.provider} instances: ${error.message}`,
+              `Error fetching ${only} instances: ${error.message}`,
             );
             errors.push(
-              new ProviderError(
-                filters.provider,
-                error.message || 'Unknown error',
-              ),
+              new ProviderError(only, error.message || 'Unknown error'),
             );
           }
         } else {
@@ -111,6 +111,21 @@ export class InstancesService {
         },
       },
     );
+  }
+
+  /** The servers of one cluster sit on one provider: the others need not be asked, nor waited for. */
+  private async onlyProvider(filters?: {
+    provider?: CloudProvider;
+    clusterId?: string;
+  }): Promise<CloudProvider | null> {
+    if (filters?.provider) return filters.provider;
+    if (!isUUID(filters?.clusterId)) return null;
+    const cluster = await this.clusterRepository.findOne({
+      where: { id: filters.clusterId },
+      select: ['id', 'provider'],
+    });
+    const provider = cluster?.provider as CloudProvider | undefined;
+    return provider && provider !== CloudProvider.BYOS ? provider : null;
   }
 
   private async getActiveConfiguredProviders(): Promise<CloudProvider[]> {
