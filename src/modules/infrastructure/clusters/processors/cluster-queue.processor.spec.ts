@@ -80,6 +80,15 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
         .fn()
         .mockResolvedValue({ at: '2026-11-08T12:00:00Z', problem: null }),
     };
+    const earlyWorkers = {
+      startBuying: jest.fn(
+        async (): Promise<{
+          settled: Promise<unknown>;
+          stop: () => void;
+        } | null> => null,
+      ),
+      join: jest.fn().mockResolvedValue([]),
+    };
     const capabilitiesFactory = {
       getCapabilitiesService: jest.fn().mockReturnValue({
         getStaticCapabilities: jest
@@ -106,6 +115,7 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
     const vnetsService = { ensureClusterIdLabel: jest.fn() };
     const clusterFirewallIntegrationService = {
       syncHostLayer: jest.fn().mockResolvedValue(undefined),
+      createAndReconcileFirewall: jest.fn().mockResolvedValue('fw-1'),
     };
 
     const processor = Object.create(
@@ -122,6 +132,7 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
       operationRepository,
       orchestrationService,
       haServerJoin,
+      earlyWorkers,
       capabilitiesFactory,
       clusterDnsZoneService,
       grafanaConfigService,
@@ -143,6 +154,7 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
       cluster,
       operation,
       orchestrationService,
+      earlyWorkers,
       haServerJoin,
       infraGateway,
       clusterFirewallIntegrationService,
@@ -204,6 +216,96 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
     expect(infraGateway.emitFailed).not.toHaveBeenCalled();
   });
 
+  it('buys the workers while the first server is made, and lets them in once it is there', async () => {
+    const { run, cluster, operation, orchestrationService, earlyWorkers } =
+      build(2);
+    const order: string[] = [];
+    const early = {
+      settled: Promise.resolve({ nodes: [] }),
+      stop: () => undefined,
+    };
+    earlyWorkers.startBuying.mockImplementation(async () => {
+      order.push('buy');
+      return early;
+    });
+    orchestrationService.createMasterNode.mockImplementation(async () => {
+      order.push('first');
+      return { id: 'node-master', ipAddress: '1.2.3.4' };
+    });
+    earlyWorkers.join.mockImplementation(async () => {
+      order.push('join');
+      return [];
+    });
+
+    await run();
+
+    expect(order).toEqual(['buy', 'first', 'join']);
+    expect(earlyWorkers.join).toHaveBeenCalledWith(
+      expect.objectContaining({ id: cluster.id }),
+      early,
+      operation.id,
+      expect.any(Function),
+    );
+    expect(orchestrationService.createWorkerNodes).not.toHaveBeenCalled();
+    expect(cluster.nodeCount).toBe(3);
+    expect(operation.status).toBe(OperationStatus.COMPLETED);
+  });
+
+  it('ends a creation whose first server failed only once the purchases beside it ended', async () => {
+    const { run, orchestrationService, earlyWorkers } = build(1);
+    let bought: () => void;
+    let ended = false;
+    const stop = jest.fn();
+    earlyWorkers.startBuying.mockResolvedValue({
+      stop,
+      settled: new Promise<void>((resolve) => {
+        bought = resolve;
+      }),
+    });
+    orchestrationService.createMasterNode.mockRejectedValue(
+      new Error('no first server'),
+    );
+
+    const made = Promise.resolve(run()).finally(() => {
+      ended = true;
+    });
+    made.catch(() => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(ended).toBe(false);
+    expect(stop).toHaveBeenCalled();
+
+    bought();
+    await expect(made).rejects.toThrow('no first server');
+    expect(earlyWorkers.join).not.toHaveBeenCalled();
+  });
+
+  it('says a cancelled creation ended only once nothing is being bought for it', async () => {
+    const { run, cluster, operation, orchestrationService, earlyWorkers } =
+      build(2);
+    let bought: () => void;
+    const stop = jest.fn();
+    earlyWorkers.startBuying.mockResolvedValue({
+      stop,
+      settled: new Promise<void>((resolve) => {
+        bought = resolve;
+      }),
+    });
+    orchestrationService.createMasterNode.mockImplementation(async () => {
+      cluster.status = ClusterStatus.DELETING;
+      return { id: 'node-master', ipAddress: '1.2.3.4' };
+    });
+
+    const made = Promise.resolve(run());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stop).toHaveBeenCalled();
+    expect(operation.status).not.toBe(OperationStatus.CANCELLED);
+
+    bought!();
+    await made;
+    expect(operation.status).toBe(OperationStatus.CANCELLED);
+    expect(earlyWorkers.join).not.toHaveBeenCalled();
+  });
+
   it('puts the host firewall on the master, then again once the workers exist', async () => {
     const { run, clusterFirewallIntegrationService, cluster } = build(2);
     await run();
@@ -212,6 +314,61 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
       [cluster.id],
     ]);
   });
+
+  it('lets Flui in to the new API server before waiting for the workers on it, and opens again once they are there', async () => {
+    const { run, processor, cluster, orchestrationService } = build(2);
+    const workersThere: number[] = [];
+    const admitControl = jest.fn(async () => {
+      expect(orchestrationService.createMasterNode).toHaveBeenCalled();
+      workersThere.push(
+        orchestrationService.createWorkerNodes.mock.calls.length,
+      );
+    });
+    Object.assign(processor, {
+      moduleRef: { get: () => ({ admitControl, reconcileNow: jest.fn() }) },
+    });
+
+    await run();
+
+    expect(admitControl).toHaveBeenCalledWith(cluster.id);
+    expect(workersThere).toEqual([0, 1]);
+    expect(processor['logger'].warn).not.toHaveBeenCalledWith(
+      expect.stringContaining('firewall sweep'),
+    );
+  });
+
+  it.each([
+    ['managed-api', 1],
+    ['host-nftables', 0],
+  ])(
+    'asks a %s firewall to let Flui in as soon as the first server has an address',
+    async (backend, early) => {
+      const { run, processor, orchestrationService } = build(0);
+      Object.assign(processor, {
+        capabilitiesFactory: {
+          getCapabilitiesService: () => ({
+            getStaticCapabilities: () => ({ firewall: { backend } }),
+          }),
+        },
+      });
+      const admitControl = jest.fn().mockResolvedValue(undefined);
+      Object.assign(processor, {
+        moduleRef: { get: () => ({ admitControl, reconcileNow: jest.fn() }) },
+      });
+      let askedBeforeReady = -1;
+      orchestrationService.createMasterNode.mockImplementation((async (
+        ...args: unknown[]
+      ) => {
+        (args[4] as () => void)();
+        askedBeforeReady = admitControl.mock.calls.length;
+        return { id: 'node-master', ipAddress: '1.2.3.4' };
+      }) as never);
+
+      await run();
+
+      expect(askedBeforeReady).toBe(early);
+    },
+  );
 
   it('buys nothing again when a retried creation finds its cluster destroyed', async () => {
     const { run, cluster, operation, orchestrationService } = build(0);
@@ -234,7 +391,7 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
       }),
       1,
     ],
-    ['is retried after any other failure', new Error('provider down'), 0],
+    ['fails for good after the last try', new Error('provider down'), 0],
   ])('%s', async (_what, error, discarded) => {
     const { processor, operation, cluster, orchestrationService } = build(0);
     orchestrationService.createMasterNode.mockRejectedValue(error);
@@ -254,6 +411,28 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
       errorMessage: error.message,
     });
     expect(cluster.status).toBe(ClusterStatus.ERROR);
+  });
+
+  it('says it tries again, not that it failed, while a try is left', async () => {
+    const { processor, operation, cluster, orchestrationService } = build(0);
+    orchestrationService.createMasterNode.mockRejectedValue(
+      new Error('provider down'),
+    );
+
+    await expect(
+      processor.handleCreateCluster({
+        id: 'job-1',
+        data: { operationId: operation.id, clusterId: cluster.id },
+        attemptsMade: 0,
+        opts: { attempts: 3 },
+      } as never),
+    ).rejects.toThrow('provider down');
+
+    expect(operation).toMatchObject({
+      status: OperationStatus.IN_PROGRESS,
+      metadata: { message: expect.stringMatching(/down\. Trying again/) },
+    });
+    expect(cluster.status).toBe(ClusterStatus.CREATING);
   });
 
   const PLAN = {

@@ -143,6 +143,10 @@ function setup(
     { resolveHourlyEur: jest.fn(async () => 0.01) } as never,
     queue as never,
     { candidatesFor: jest.fn(async () => []) } as never,
+    {
+      powerOff: async (p: any, _c: unknown, n: any) =>
+        p.powerOffServer(n.providerResourceId),
+    } as never,
     new NodeResizeHaService(
       operationRepository as never,
       kubernetes as never,

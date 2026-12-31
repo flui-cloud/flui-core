@@ -2780,16 +2780,29 @@ export class KubernetesService {
     await this.setNodeUnschedulable(kubeconfigContent, nodeName, false);
   }
 
+  /** Closes a node to new pods, or opens it again, and notes who did. */
+  async holdNode(
+    kubeconfigContent: string,
+    nodeName: string,
+    annotation: string,
+    held: boolean,
+  ): Promise<void> {
+    await this.setNodeUnschedulable(kubeconfigContent, nodeName, held, {
+      [annotation]: held ? 'true' : null,
+    });
+  }
+
   private async setNodeUnschedulable(
     kubeconfigContent: string,
     nodeName: string,
     unschedulable: boolean,
+    annotations?: Record<string, string | null>,
   ): Promise<void> {
     const client = this.objectApi(kubeconfigContent);
     const patch = {
       apiVersion: 'v1',
       kind: 'Node',
-      metadata: { name: nodeName },
+      metadata: { name: nodeName, annotations },
       spec: { unschedulable },
     } as k8s.KubernetesObject;
     await client.patch(

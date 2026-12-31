@@ -48,6 +48,8 @@ import { ClusterValidationService } from './services/cluster-validation.service'
 import { ClusterCreationService } from './services/cluster-creation.service';
 import { HaCreationPlanService } from './services/ha-creation-plan.service';
 import { HaServerJoinService } from './services/ha-server-join.service';
+import { JoinHandOverService } from './services/join-hand-over.service';
+import { EarlyWorkersService } from './services/early-workers.service';
 import { ClusterDeletionService } from './services/cluster-deletion.service';
 import { ClusterMapperService } from './services/cluster-mapper.service';
 import { ClusterOperationsService } from './services/cluster-operations.service';
@@ -72,6 +74,9 @@ import { KubeconfigEndpointPromoter } from './services/kubeconfig-endpoint.promo
 import { ApiServerFailoverService } from './services/api-server-failover.service';
 import { ApiServerFailoverScheduler } from './schedulers/api-server-failover.scheduler';
 import { KubeconfigEndpointScheduler } from './schedulers/kubeconfig-endpoint.scheduler';
+import { AppsStayService } from './services/apps-stay.service';
+import { ClusterAwakeService } from './services/cluster-awake.service';
+import { ServerClosingService } from './services/server-closing.service';
 import { ClusterPowerManagementService } from './services/cluster-power-management.service';
 import { ClusterSshCleanupService } from './services/cluster-ssh-cleanup.service';
 import { NodeAccessRecoveryService } from './services/node-access-recovery.service';
@@ -227,6 +232,8 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
     ClusterCreationService,
     HaCreationPlanService,
     HaServerJoinService,
+    JoinHandOverService,
+    EarlyWorkersService,
     ClusterDeletionService,
     OwnServerGiveBackService,
     ClusterOperationsService,
@@ -251,6 +258,9 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
     ApiServerFailoverService,
     ApiServerFailoverScheduler,
     KubeconfigEndpointScheduler,
+    ServerClosingService,
+    AppsStayService,
+    ClusterAwakeService,
     ClusterPowerManagementService,
     ClusterSshCleanupService,
     NodeAccessRecoveryService,

@@ -71,6 +71,11 @@ export async function endTogether<T>(work: Promise<T>[]): Promise<T[]> {
   return Promise.all(work);
 }
 
+/** Called between two steps of a long piece of work; throws when it has to stop. */
+export type StopCheck = () => Promise<void>;
+
+export const keepGoing: StopCheck = async () => undefined;
+
 /** Throws when the cluster is gone or going, so what builds it stops. */
 export async function stopIfDestroyed(
   clusters: Pick<Repository<ClusterEntity>, 'findOne'>,

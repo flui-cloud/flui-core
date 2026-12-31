@@ -31,7 +31,8 @@ export class ScaleNodeDto {
 
 export class ExpandSharedVolumeDto {
   @ApiProperty({
-    description: 'New size in GB. Must be greater than current size.',
+    description:
+      'New size in GB, never below the current one. The current size makes the server use space that an earlier growth left unused.',
   })
   @IsInt()
   @Min(1)

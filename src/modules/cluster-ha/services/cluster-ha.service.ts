@@ -19,6 +19,7 @@ import {
 } from '../../providers/core/ha-topology';
 import {
   OWN_SERVERS_NO_LAYOUT,
+  SINGLE_LOCATION_NO_LAYOUT,
   ClusterHaState,
   clusterHaNodesFrom,
   clusterHaRegion,
@@ -129,11 +130,17 @@ export class ClusterHaService {
     const haNodes = clusterHaNodesFrom(nodes);
     const provider = cluster.provider as CloudProvider;
     const ownServers = provider === CloudProvider.BYOS;
-    const declared = this.capabilities.isProviderSupported(provider)
-      ? this.capabilities.getCapabilitiesService(provider).haTopologies()
-      : [];
-    const resolution: HaTopologyResolution = ownServers
-      ? { topology: null, reason: OWN_SERVERS_NO_LAYOUT }
+    const known = this.capabilities.isProviderSupported(provider)
+      ? this.capabilities.getCapabilitiesService(provider)
+      : null;
+    const declared = known?.haTopologies() ?? [];
+    const singleLocation =
+      !ownServers && !!known && !known.nodeTopology(cluster.region);
+    const noLayout = ownServers
+      ? OWN_SERVERS_NO_LAYOUT
+      : singleLocation && SINGLE_LOCATION_NO_LAYOUT;
+    const resolution: HaTopologyResolution = noLayout
+      ? { topology: null, reason: noLayout }
       : resolveHaTopology(
           declared,
           clusterHaRegion(haNodes),

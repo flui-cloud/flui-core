@@ -131,12 +131,17 @@ export class InfrastructureOperationsService {
     }
 
     // Update metadata
+    const now = new Date().toISOString();
     operation.metadata = {
       ...operation.metadata,
       ...additionalMetadata,
+      stepStartedAt: {
+        [stepConfig.step]: now,
+        ...operation.metadata?.stepStartedAt,
+      },
       stepDescription: stepConfig.description,
       stepWeight: stepConfig.weight,
-      lastUpdated: new Date().toISOString(),
+      lastUpdated: now,
     };
 
     await this.operationRepository.save(operation);

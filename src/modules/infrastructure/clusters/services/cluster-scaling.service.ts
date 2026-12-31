@@ -29,6 +29,7 @@ import {
 import { ByosNodeRemovalService } from './byos-node-removal.service';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import { NodeLifeEventsService } from './node-life-events.service';
+import { nodesCanJoin } from '../utils/nodes-can-join';
 import { HaNodeRole } from '../utils/ha-node-role';
 import { ProviderFactory } from '../../../providers/core/factories/provider.factory';
 import {
@@ -181,8 +182,10 @@ export class ClusterScalingService {
       );
     }
 
-    const vnetId = cluster.metadata?.vnetConfig?.vnetId;
-    if (!vnetId) {
+    const { ownAddresses } = this.capabilitiesFactory
+      .getCapabilitiesService(cluster.provider as CloudProvider)
+      .getStaticCapabilities();
+    if (!nodesCanJoin(cluster, { ownAddresses })) {
       throw new BadRequestException(
         'Cluster has no VNet attached, so no node can join it. Attach one via PATCH /clusters/:id/vnet.',
       );

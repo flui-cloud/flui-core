@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { ClusterEntity } from '../entities/cluster.entity';
+import { ClusterEntity, ClusterStatus } from '../entities/cluster.entity';
 import { ClusterResponseDto } from '../dto/cluster-response.dto';
 
 /**
@@ -10,7 +10,10 @@ import { ClusterResponseDto } from '../dto/cluster-response.dto';
  * saw a word and no way forward.
  */
 function failureReasonOf(cluster: ClusterEntity): string | undefined {
-  const reason = cluster.metadata?.deletionError;
+  const reason =
+    cluster.status === ClusterStatus.ERROR
+      ? cluster.metadata?.error
+      : cluster.metadata?.deletionError;
   return typeof reason === 'string' && reason ? reason : undefined;
 }
 

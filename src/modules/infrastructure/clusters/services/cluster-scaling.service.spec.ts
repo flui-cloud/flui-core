@@ -29,6 +29,7 @@ describe('ClusterScalingService', () => {
   function makeService(
     overrides: {
       cluster?: any;
+      ownAddresses?: boolean;
       firewallId?: string | null;
       queueAdd?: jest.Mock;
       saveOp?: jest.Mock;
@@ -68,7 +69,10 @@ describe('ClusterScalingService', () => {
     const capabilitiesFactory = {
       isProviderSupported: jest.fn().mockReturnValue(true),
       getCapabilitiesService: jest.fn().mockReturnValue({
-        getStaticCapabilities: () => ({ features: { nodeProvisioning: true } }),
+        getStaticCapabilities: () => ({
+          features: { nodeProvisioning: true },
+          ownAddresses: overrides.ownAddresses,
+        }),
       }),
     };
     const nodeScalingService = {
@@ -230,6 +234,14 @@ describe('ClusterScalingService', () => {
       await expect(svc.addWorkers('c-1', 1)).rejects.toBeInstanceOf(
         BadRequestException,
       );
+    });
+
+    it('adds one without a VNet where the servers sit in a network of their own', async () => {
+      const { svc } = makeService({
+        cluster: baseCluster({ metadata: {} }),
+        ownAddresses: true,
+      });
+      await expect(svc.addWorkers('c-1', 1)).resolves.toBeDefined();
     });
 
     it('rejects when cluster status not READY', async () => {

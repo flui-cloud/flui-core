@@ -51,6 +51,9 @@ async function join(before: NodeRow[], isTemporary: boolean) {
       ],
     },
     clusterFirewallIntegrationService: { syncHostLayer: async () => null },
+    capabilitiesFactory: {
+      getCapabilitiesService: () => ({ getStaticCapabilities: () => ({}) }),
+    },
     nodeEvents: { record: async () => null },
     moduleRef: { get: () => null },
     admitOnControlTunnel: async () => null,

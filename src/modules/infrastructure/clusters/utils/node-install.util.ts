@@ -27,6 +27,8 @@ const BOUGHT_SERVER_INSTALL_STATE = [
   STILL_INSTALLING,
 ].join('; ');
 
+const INSTALL_ERRORS = String.raw`grep -aE '(ERROR|FATAL): |^\[Flui\] Running the installation again' ${CLOUD_INIT_LOG} | tail -n 40`;
+
 // On a server of the person's own, cloud-init is the provider's and ended long
 // before Flui arrived: only the install log Flui writes says it stopped.
 const OWN_SERVER_INSTALL_STATE = [
@@ -65,7 +67,7 @@ export function resumeInstallScript(): string {
     `state() { ${BOUGHT_SERVER_INSTALL_STATE}; }`,
     '[ "$(state)" = platform-stopped ] || { echo install-goes-on; exit 0; }',
     `mkdir -p /var/lib/flui && exec 9> ${RERUN_LOCK_FILE} && flock -n 9 && [ "$(state)" = platform-stopped ] || { echo install-goes-on; exit 0; }`,
-    `grep -aE '(ERROR|FATAL): |^\\[Flui\\] Running the installation again' ${CLOUD_INIT_LOG} | tail -n 40`,
+    INSTALL_ERRORS,
     'if [ -e /etc/rancher/k3s/k3s.yaml ]; then echo install-goes-on; exit 0; fi',
     'if [ -e /etc/systemd/system/k3s.service ] || [ -e /etc/systemd/system/k3s-agent.service ]; then echo install-has-k3s; exit 0; fi',
     `reruns=$(cat ${RERUN_COUNT_FILE} 2>/dev/null || echo 0)`,
@@ -85,6 +87,16 @@ export interface InstallCheck {
   reason: string;
   /** The run just started, or how many there were. */
   run: number;
+}
+
+/** Run on the first server once K3s answers: whether what follows K3s ended before the end, and why. */
+export function firstServerCheckScript(): string {
+  return [
+    `state=$(${BOUGHT_SERVER_INSTALL_STATE})`,
+    '[ "$state" = platform-stopped ] || { echo "$state"; exit 0; }',
+    INSTALL_ERRORS,
+    'echo install-has-k3s',
+  ].join('\n');
 }
 
 export function readInstallCheck(out: string | undefined): InstallCheck {

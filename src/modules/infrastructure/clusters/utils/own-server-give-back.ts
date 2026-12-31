@@ -110,7 +110,7 @@ if [ -f /etc/systemd/resolved.conf.d/99-flui-dns.conf ]; then
 fi
 rm -f /etc/rancher/flui-resolv.conf
 rmdir /etc/rancher >/dev/null 2>&1
-rm -f /etc/apt/apt.conf.d/52flui-unattended-upgrades
+rm -f /etc/apt/apt.conf.d/52flui-unattended-upgrades /etc/apt/apt.conf.d/99flui-archive
 if [ -f /root/.kube/config ] && grep -q ':6443' /root/.kube/config; then
   rm -f /root/.kube/config
   rmdir /root/.kube >/dev/null 2>&1

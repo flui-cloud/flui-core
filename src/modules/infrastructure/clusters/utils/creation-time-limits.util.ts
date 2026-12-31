@@ -9,6 +9,9 @@ export const JOIN_LIMIT_MS = 25 * MINUTE_MS;
 /** How long the first server has to answer as a cluster. */
 export const FIRST_SERVER_LIMIT_MS = 15 * MINUTE_MS;
 
+/** How long one install of a later server may take: slow package archives included. */
+export const LATER_SERVER_LIMIT_MS = 15 * MINUTE_MS;
+
 /** How long Flui has to finish installing itself on the first server. */
 export const PLATFORM_INSTALL_LIMIT_MS = 20 * MINUTE_MS;
 
@@ -52,6 +55,7 @@ export function createClusterTimeoutMs({
     (ownServer ? INSTALL_COMMAND_LIMIT_MS : SERVER_PURCHASE_LIMIT_MS) +
     FIRST_SERVER_LIMIT_MS +
     workersLimitMs(workers) +
+    Math.ceil(workers / WORKERS_AT_ONCE) * HAND_OVERS_MS +
     laterServers * (HAND_OVERS_MS + JOIN_LIMIT_MS) +
     PLATFORM_INSTALL_LIMIT_MS +
     MARGIN_MS

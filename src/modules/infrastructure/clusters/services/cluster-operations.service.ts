@@ -136,6 +136,7 @@ export class ClusterOperationsService {
         provider: cluster.provider,
         region: cluster.region,
         serverType: cluster.nodeSize,
+        diskGb: cluster.diskSizeGb,
         nodeType: saved.nodeType,
         startedAt: saved.createdAt,
       });

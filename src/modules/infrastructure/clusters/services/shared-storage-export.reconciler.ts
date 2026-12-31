@@ -18,6 +18,7 @@ import {
   readVnetSubnetRanges,
 } from '../../../providers/core/host/cluster-private-networks';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
+import { isPrivateIpv4 } from '../../networking/control-seen-at';
 import { nfsAllowedNetworks } from './k3s-script.service';
 import { NFS_EXPORT_OPTIONS } from '../constants/storage-conventions';
 
@@ -33,17 +34,6 @@ const UNCHANGED = 'FLUI_NFS_EXPORT_UNCHANGED';
 const ABSENT = 'FLUI_NFS_EXPORT_ABSENT';
 const NO_SERVER = 'FLUI_NFS_EXPORT_NO_SERVER';
 const ROLLED_BACK = 'FLUI_NFS_EXPORT_ROLLBACK';
-
-const IPV4_RE = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/;
-
-function isPrivateIpv4(ip: string): boolean {
-  const m = IPV4_RE.exec(ip);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
-  return (
-    a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
-  );
-}
 
 export type SharedStorageExportState =
   | 'applied'

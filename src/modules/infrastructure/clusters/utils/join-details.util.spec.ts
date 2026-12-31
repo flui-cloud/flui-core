@@ -53,15 +53,28 @@ describe('joinDetailsScript', () => {
     expect(joinDetailsScript(details)).not.toMatch(/agent.token/i);
   });
 
-  it('hands nothing to a server that already joined', () => {
-    const root = mkdtempSync(join(tmpdir(), 'join-'));
-    const script = joinDetailsScript(details)
-      .replaceAll('/var/lib/flui', `${root}/flui`)
-      .replace('/etc/systemd/system/k3s.service', root);
+  it.each(['k3s', 'k3s-agent'])(
+    'hands nothing to a server that already joined as %s',
+    (service) => {
+      const root = mkdtempSync(join(tmpdir(), 'join-'));
+      const script = joinDetailsScript(details)
+        .replaceAll('/var/lib/flui', `${root}/flui`)
+        .replace(`/etc/systemd/system/${service}.service`, root);
 
-    const out = execFileSync('bash', ['-c', script]).toString();
+      const out = execFileSync('bash', ['-c', script]).toString();
 
-    expect(out.trim()).toBe('join-details-already-joined');
-    expect(() => readFileSync(`${root}/flui/k3s-join.env`)).toThrow();
+      expect(out.trim()).toBe('join-details-already-joined');
+      expect(() => readFileSync(`${root}/flui/k3s-join.env`)).toThrow();
+    },
+  );
+
+  it('turns the shared storage off only for a server told there is none', () => {
+    const off = 'FLUI_SHARED_STORAGE_ENABLED=false';
+    expect(
+      joinDetailsScript({ ...details, sharedStorageMasterIp: null }),
+    ).toContain(off);
+    expect(
+      joinDetailsScript({ ...details, sharedStorageMasterIp: '10.0.0.2' }),
+    ).not.toContain(off);
   });
 });

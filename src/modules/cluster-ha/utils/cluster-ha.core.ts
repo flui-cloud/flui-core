@@ -93,6 +93,10 @@ export function zonesWithServers(nodes: ClusterHaNode[]): string[] {
   ].sort((a, b) => a.localeCompare(b));
 }
 
+/** Why a cluster in a region with one datacenter has no layout across locations. */
+export const SINGLE_LOCATION_NO_LAYOUT =
+  'This region has a single location, so a cluster here cannot be spread across several.';
+
 /** Why a cluster on the person's own servers has no layout across locations. */
 export const OWN_SERVERS_NO_LAYOUT =
   'Flui spreads a cluster across three locations on the providers it buys servers from. Your own servers do not tell Flui where they are, so it offers no such layout for them.';
@@ -146,8 +150,12 @@ export function clusterHaState(
 
   const topology = resolution.topology;
   if (!topology.validated) {
+    const unmeasured =
+      'Flui has not measured how far apart these locations are.';
     warnings.push(
-      'This layout was forced: Flui has not measured how far apart these locations are.',
+      base.servers.zones.length > 1
+        ? `This layout was forced: ${unmeasured}`
+        : unmeasured,
     );
   } else if (!topology.measured) {
     warnings.push(

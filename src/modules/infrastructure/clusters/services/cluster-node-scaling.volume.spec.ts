@@ -3,6 +3,7 @@ jest.mock('@kubernetes/client-node', () => ({}));
 import { ClusterNodeScalingService } from './cluster-node-scaling.service';
 
 function growing(volumes: object[] | null) {
+  const expandVolume = jest.fn(async () => ({}));
   const runResizeFsJob = jest.fn(async () => undefined);
   const service = Object.assign(
     Object.create(ClusterNodeScalingService.prototype),
@@ -25,7 +26,7 @@ function growing(volumes: object[] | null) {
       },
       providerFactory: {
         getProvider: () => ({
-          expandVolume: async () => ({}),
+          expandVolume,
           ...(volumes && {
             listFluiManagedVolumes: jest.fn(async () => volumes),
           }),
@@ -37,7 +38,9 @@ function growing(volumes: object[] | null) {
   ) as ClusterNodeScalingService;
   return {
     runResizeFsJob,
-    grow: () => service.expandSharedVolume('c1', { targetSizeGb: 30 } as never),
+    expandVolume,
+    grow: (targetSizeGb = 30) =>
+      service.expandSharedVolume('c1', { targetSizeGb } as never),
   };
 }
 
@@ -60,6 +63,39 @@ describe('growing the shared disk', () => {
     expect(t.runResizeFsJob).toHaveBeenCalledWith(
       expect.anything(),
       expect.stringContaining('v-1'),
+    );
+  });
+
+  it('at the size it already has, only makes the server use it all', async () => {
+    const t = growing(null);
+    await t.grow(20);
+    expect(t.expandVolume).not.toHaveBeenCalled();
+    expect(t.runResizeFsJob).toHaveBeenCalled();
+    await expect(t.grow(19)).rejects.toThrow('can only grow');
+  });
+
+  it('runs on a cluster that does not hold Flui itself', async () => {
+    const applyManifest = jest.fn(async (..._: string[]) => undefined);
+    const getResource = jest.fn(async () => ({ status: { succeeded: 1 } }));
+    const service = Object.assign(
+      Object.create(ClusterNodeScalingService.prototype),
+      {
+        logger: { log: jest.fn() },
+        encryptionService: { decrypt: () => 'kubeconfig' },
+        kubernetesService: { applyManifest, getResource },
+      },
+    );
+    await service.runResizeFsJob(
+      {
+        id: 'c1',
+        kubeconfigEncrypted: 'x',
+        sharedStorageVolumeId: 'v-1',
+        nodes: [{ nodeType: 'master', serverName: 'm' }],
+      },
+      '/dev/sdb',
+    );
+    expect(applyManifest.mock.calls[0][1]).toContain(
+      'namespace: flui-local-storage',
     );
   });
 });

@@ -121,6 +121,7 @@ describe('the give-back script on a server', () => {
     put('etc/systemd/resolved.conf.d/99-flui-dns.conf', '');
     put('etc/rancher/flui-resolv.conf', '');
     put('etc/apt/apt.conf.d/52flui-unattended-upgrades', '');
+    put('etc/apt/apt.conf.d/99flui-archive', '');
     put('etc/apt/apt.conf.d/20auto-upgrades', 'APT::Periodic "1";\n');
     put('root/.kube/config', 'server: https://127.0.0.1:6443\n');
     put('var/log/flui-install.log', '');
@@ -162,6 +163,7 @@ describe('the give-back script on a server', () => {
       'etc/systemd/resolved.conf.d/99-flui-dns.conf',
       'etc/rancher',
       'etc/apt/apt.conf.d/52flui-unattended-upgrades',
+      'etc/apt/apt.conf.d/99flui-archive',
       'root/.kube',
       'var/log/flui-install.log',
       'var/log/k3s-master-ready',

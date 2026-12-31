@@ -103,9 +103,18 @@ describe('what provisioning writes to the log', () => {
         }
       )
         .waitForOperation('op-1', 60_000)
-        .catch(() => undefined);
+        .catch((error: Error) =>
+          logged.push(`${error.constructor.name}: ${error.message}`),
+        );
       return logged.join('\n');
     };
+
+    it('tells a server the provider refuses from one that may go better', async () => {
+      expect(await report({ refused: true })).toContain(
+        'ServerRefused: provider refused',
+      );
+      expect(await report({})).toContain('Error: provider refused');
+    });
 
     it('does not print the blob it cannot vouch for', async () => {
       const logged = await report({

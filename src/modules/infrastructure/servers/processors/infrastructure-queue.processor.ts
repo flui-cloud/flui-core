@@ -1,6 +1,7 @@
 import { Processor, Process } from '@nestjs/bull';
 import { Logger } from '@nestjs/common';
 import { Job } from 'bull';
+import { refusedForGood } from '../utils/refused-server';
 import {
   ServersService,
   CreateServerJobData,
@@ -19,7 +20,10 @@ export class InfrastructureQueueProcessor {
 
     try {
       await job.progress(0);
-      await this.serversService.processCreateServer(job.data);
+      await this.serversService.processCreateServer(
+        job.data,
+        job.attemptsMade + 1 >= (job.opts.attempts ?? 1),
+      );
       await job.progress(100);
 
       this.logger.log(`Create server job completed: ${job.id}`);
@@ -27,6 +31,9 @@ export class InfrastructureQueueProcessor {
       this.logger.error(
         `Create server job failed: ${job.id} — ${error.message}`,
       );
+      if (refusedForGood(error)) {
+        await job.discard();
+      }
       throw error;
     }
   }

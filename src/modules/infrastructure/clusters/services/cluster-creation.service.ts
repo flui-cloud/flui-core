@@ -25,6 +25,7 @@ import {
   OperationType,
 } from '../../servers/entities/infrastructure-operations.entity';
 import { CreateClusterDto } from '../dto/create-cluster.dto';
+import { sharedVolumeGb } from '../utils/shared-volume-size';
 import { HaCreationPlan } from '../utils/ha-creation-plan.core';
 import { HaPlanResponseDto } from '../dto/ha-creation-plan.dto';
 import {
@@ -190,6 +191,12 @@ export class ClusterCreationService {
 
     assertOwnedHost(dto, clusterType);
     await this.enforceProviderPolicies(dto, clusterType, hasUsableSubnet);
+    const sharedStorageVolumeSizeGb = sharedVolumeGb(
+      dto.sharedStorageVolumeSizeGb,
+      this.capabilitiesFactory
+        .getCapabilitiesService(dto.provider)
+        .getStaticCapabilities().smallestVolumeGb,
+    );
     const haPlan = (await this.haPlans?.plan(dto)) ?? null;
     const ha = haCreationFacts(haPlan);
 
@@ -242,7 +249,7 @@ export class ClusterCreationService {
       sharedStorageEnabled:
         dto.provider !== CloudProvider.BYOS &&
         dto.sharedStorageEnabled !== false,
-      sharedStorageVolumeSizeGb: dto.sharedStorageVolumeSizeGb ?? 20,
+      sharedStorageVolumeSizeGb,
       metadata: {
         ...metadata,
         ...ha.clusterMetadata,

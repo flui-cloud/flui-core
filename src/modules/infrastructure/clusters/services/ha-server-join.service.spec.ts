@@ -3,6 +3,7 @@ jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
 
 import { HaServerJoinService, haJoinOutcome } from './ha-server-join.service';
+import { JoinHandOverService } from './join-hand-over.service';
 
 describe('HaServerJoinService', () => {
   const CLUSTER = {
@@ -24,28 +25,34 @@ describe('HaServerJoinService', () => {
     nodeRepository?: Record<string, unknown>;
     execCommand?: jest.Mock;
   } = {}) {
+    const nodes = {
+      prepareBootstrapKey: jest.fn(),
+      nodeCredentials: jest.fn(() => async () => ({
+        privateKey: 'ephemeral',
+        certificate: 'cert',
+      })),
+      execOnNode: (
+        host: string,
+        _access: unknown,
+        command: string,
+        timeoutMs: number,
+      ) => execCommand(host, 'root', 'ephemeral', command, timeoutMs),
+      nodeSshHost: (_c: unknown, n: { serverName: string }) => n.serverName,
+      clusterEncryptsSecrets: jest.fn().mockResolvedValue(true),
+      ...orchestration,
+    } as never;
+    const handOver = new JoinHandOverService(nodes, {
+      update: jest.fn().mockResolvedValue(undefined),
+    } as never);
+    Object.assign(handOver, { sleep: jest.fn().mockResolvedValue(undefined) });
     const service = new HaServerJoinService(
-      {
-        prepareBootstrapKey: jest.fn(),
-        nodeCredentials: jest.fn(() => async () => ({
-          privateKey: 'ephemeral',
-          certificate: 'cert',
-        })),
-        execOnNode: (
-          host: string,
-          _access: unknown,
-          command: string,
-          timeoutMs: number,
-        ) => execCommand(host, 'root', 'ephemeral', command, timeoutMs),
-        nodeSshHost: (_c: unknown, n: { serverName: string }) => n.serverName,
-        clusterEncryptsSecrets: jest.fn().mockResolvedValue(true),
-        ...orchestration,
-      } as never,
+      nodes,
       nodeRepository as never,
       {
         decrypt: (sealed: string) =>
           sealed === 'enc-agent' ? 'agent-x' : 'K10token::server:x',
       } as never,
+      handOver,
     );
     Object.assign(service, {
       logger: { log: jest.fn(), warn: jest.fn(), error: jest.fn() },

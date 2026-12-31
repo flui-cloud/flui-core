@@ -39,6 +39,7 @@ import {
 } from '../../servers/entities/infrastructure-operations.entity';
 import { CreateServerJobData } from '../../servers/services/servers.service';
 import { CreateServerDto } from '../../servers/dto/create-server.dto';
+import { ServerRefused } from '../../servers/utils/refused-server';
 import { LabelService } from '../../../common/services/label.service';
 import { AccessService } from 'src/modules/access/services/access.service';
 import { SSHKeyGeneratorService } from 'src/modules/access/services/ssh-key-generator.service';
@@ -56,12 +57,20 @@ import { KubernetesService } from '../../shared/services/kubernetes.service';
 import { ManagementAddressResolver } from '../../shared/services/management-address.resolver';
 import { WireGuardPeerService } from '../../networking/services/wireguard-peer.service';
 import { BootstrapPeer } from '../../networking/wireguard-config';
+import {
+  SEEN_AT_LINE,
+  controlSeenAt,
+  dialedAt,
+  readSeenAt,
+} from '../../networking/control-seen-at';
+import { kubeconfigAt } from '../../networking/kubeconfig-demotion';
 import { cidrContains } from '../../networking/wireguard-address-pool';
 import { VNetSubnetEntity } from '../../vnets/entities/vnet-subnet.entity';
 import { BillingIntervalsService } from './billing-intervals.service';
 import { VolumeBillableKind } from '../entities/volume-billable-interval.entity';
 import { NodePriceService } from './node-price.service';
 import { ByosMasterInstallService } from './byos-master-install.service';
+import { ClusterFirewallIntegrationService } from './cluster-firewall-integration.service';
 import { BYOS_INSTALL_LOG } from '../utils/byos-install.util';
 import * as crypto from 'node:crypto';
 import {
@@ -91,28 +100,25 @@ import {
   CLOUD_INIT_LOG,
   InstallCheck,
   InstallStopped,
+  firstServerCheckScript,
+  platformInstallState,
   MAX_INSTALL_RERUNS,
   NodeNotReady,
   readInstallCheck,
   resumeInstallScript,
 } from '../utils/node-install.util';
+import { answerWithin } from '../../shared/utils/with-timeout.util';
 import {
   FIRST_SERVER_LIMIT_MS,
+  LATER_SERVER_LIMIT_MS,
   INSTALL_COMMAND_LIMIT_MS,
   JOIN_LIMIT_MS,
   SERVER_PURCHASE_LIMIT_MS,
   WORKERS_AT_ONCE,
 } from '../utils/creation-time-limits.util';
 
-// A server first syncs etcd from the cluster, so it is given longer than a worker.
-const SERVER_JOIN_TIMEOUT_MS = 600_000;
 const SERVER_LABEL_WAIT_MS = 120_000;
-/**
- * Longer than everything the install script waits for on its own: up to three
- * minutes for the shared storage before it joins. Shorter, and a node is given
- * up on seconds before it turns Ready.
- */
-const JOIN_TIMEOUT_MS = 480_000;
+const NODE_ANSWER_LIMIT_MS = 8_000;
 const SERVER_LABEL_POLL_MS = 5_000;
 
 function installingAgain(serverName: string, install: InstallCheck): string {
@@ -204,6 +210,7 @@ export class ClusterOrchestrationService {
     private readonly capabilitiesFactory: CapabilitiesProviderFactory,
     private readonly certificateSigner: CertificateSignerService,
     private readonly byosMasterInstall: ByosMasterInstallService,
+    private readonly clusterFirewall: ClusterFirewallIntegrationService,
   ) {}
 
   /**
@@ -215,6 +222,7 @@ export class ClusterOrchestrationService {
     operationId: string,
     providerFirewallIds?: string[],
     location: string = cluster.region,
+    onAddressed: () => void = () => undefined,
   ): Promise<ClusterNodeEntity> {
     this.logger.log(`Creating master node for cluster ${cluster.name}`);
 
@@ -540,6 +548,7 @@ export class ClusterOrchestrationService {
       region: cluster.region,
       location: masterServer.location,
       serverType: cluster.nodeSize,
+      diskGb: cluster.diskSizeGb,
       nodeType: node.nodeType,
     });
 
@@ -559,6 +568,7 @@ export class ClusterOrchestrationService {
       );
     }
 
+    onAddressed();
     return this.finishMaster(cluster, node, operationId);
   }
 
@@ -667,6 +677,7 @@ export class ClusterOrchestrationService {
       `[createMasterNode] Kubeconfig fetched (${kubeconfig.length} bytes), encrypting and storing...`,
     );
     cluster.kubeconfigEncrypted = this.encryptionService.encrypt(kubeconfig);
+    await this.learnControlSeenAt(cluster, node, masterAccess);
 
     // Update cluster with master info
     cluster.masterNodeId = node.id;
@@ -691,6 +702,25 @@ export class ClusterOrchestrationService {
     );
 
     return node;
+  }
+
+  private async learnControlSeenAt(
+    cluster: ClusterEntity,
+    node: ClusterNodeEntity,
+    access: NodeCredentials,
+  ): Promise<void> {
+    const said = await this.execOnNode(
+      node.ipAddress,
+      access,
+      SEEN_AT_LINE,
+      20000,
+    ).catch(() => '');
+    const seenAt = readSeenAt(said, node);
+    if (!seenAt) return;
+    this.logger.log(
+      `[createMasterNode] ${node.serverName} sees Flui on ${seenAt}`,
+    );
+    cluster.metadata = { ...cluster.metadata, controlSeenAt: seenAt };
   }
 
   /**
@@ -837,8 +867,12 @@ export class ClusterOrchestrationService {
     // 1 every time makes the second purchase ask for a name the first one took,
     // which reuses that node's row and then asks the provider for a duplicate
     // server — harmless while a person adds workers by hand and rare, fatal on
-    // a loop that adds them by itself.
-    const nextIndex = await this.nextWorkerIndex(cluster);
+    // a loop that adds them by itself. While the cluster is still being created
+    // they are all this creation's: tried again, it takes back what it bought.
+    const nextIndex =
+      cluster.status === ClusterStatus.CREATING
+        ? 1
+        : await this.nextWorkerIndex(cluster);
 
     const batchSize = WORKERS_AT_ONCE;
     for (let i = 0; i < count; i += batchSize) {
@@ -953,13 +987,14 @@ export class ClusterOrchestrationService {
     await this.ensureBootstrapKey(cluster, 'master');
   }
 
-  /** Buys one server of a cluster across three locations that waits to be told where to join. */
+  /** Buys one server with its cluster; it prepares itself and waits to be told where to join. */
   async buyWorkerToJoinLater(
     cluster: ClusterEntity,
     index: number,
     server: PlannedServer,
     operationId: string,
     providerFirewallIds: string[],
+    haRole: HaNodeRole | null = 'server',
   ): Promise<ClusterNodeEntity> {
     return this.createWorkerNode(
       cluster,
@@ -971,14 +1006,14 @@ export class ClusterOrchestrationService {
         providerFirewallIds,
         serverType: server.shape,
         region: server.zone,
-        haRole: 'server',
+        haRole,
         joinLater: true,
       },
     );
   }
 
   /**
-   * Waits for a server told where to join to be in the control plane. It
+   * Waits for a server told where to join to be part of the cluster. It
    * forgets where once it has read it, so `onRestart` tells it again.
    */
   async awaitServerJoin(
@@ -986,10 +1021,14 @@ export class ClusterOrchestrationService {
     node: ClusterNodeEntity,
     operationId: string,
     onRestart?: () => Promise<void>,
+    {
+      k3sRole = 'server',
+      tailLog = false,
+    }: { k3sRole?: 'server' | 'agent'; tailLog?: boolean } = {},
   ): Promise<ClusterNodeEntity> {
-    return this.awaitJoin(cluster, node, 'server', operationId, {
-      timeoutMs: SERVER_JOIN_TIMEOUT_MS,
+    return this.awaitJoin(cluster, node, k3sRole, operationId, {
       onRestart,
+      tailLog,
     });
   }
 
@@ -1018,6 +1057,10 @@ export class ClusterOrchestrationService {
       this.logger.debug(
         `Could not ask ${node.serverName} about its install yet: ${err.message}`,
       );
+      const reason = /permission denied/i.test(err.message)
+        ? await this.stopReasonOnConsole(cluster, node)
+        : null;
+      if (reason) throw stoppedFor(node.serverName, reason);
       return null;
     }
     if (install.outcome === 'goes-on') return null;
@@ -1030,6 +1073,39 @@ export class ClusterOrchestrationService {
         : `${node.serverName} stopped installing after K3s was there: ${install.reason}`,
     );
     return install;
+  }
+
+  /**
+   * The first server goes on installing after K3s answers, while the others
+   * join. When that stops, they wait for things that will never be there.
+   */
+  private async firstServerWatch(
+    cluster: ClusterEntity,
+  ): Promise<(() => Promise<void>) | null> {
+    if (cluster.provider === CloudProvider.BYOS || !cluster.masterNodeId) {
+      return null;
+    }
+    const first = await this.nodeRepository.findOne({
+      where: { id: cluster.masterNodeId },
+    });
+    const host = first ? this.nodeSshHost(cluster, first) : null;
+    if (!first || !host) return null;
+    const access = this.nodeCredentials(host);
+    let installed = false;
+    return async () => {
+      if (installed) return;
+      const out = await this.execOnNode(
+        host,
+        access,
+        firstServerCheckScript(),
+        20000,
+      ).catch(() => undefined);
+      installed = platformInstallState(out) === 'installed';
+      const check = readInstallCheck(out);
+      if (check.outcome === 'has-k3s') {
+        throw new InstallStopped(first.serverName, check);
+      }
+    };
   }
 
   /** How a node being created is reached over SSH, until it has joined. */
@@ -1337,8 +1413,10 @@ export class ClusterOrchestrationService {
       region: location,
       location: workerServer.location,
       serverType: shape,
+      diskGb: cluster.diskSizeGb,
       nodeType: node.nodeType,
     });
+    await this.clusterFirewall.admitNode(cluster.id, node.id);
 
     if (joinLater) {
       this.logger.log(
@@ -1399,11 +1477,9 @@ export class ClusterOrchestrationService {
     operationId: string,
     {
       tailLog,
-      timeoutMs,
       onRestart,
     }: {
       tailLog?: boolean;
-      timeoutMs?: number;
       onRestart?: () => Promise<void>;
     } = {},
   ): Promise<ClusterNodeEntity> {
@@ -1419,8 +1495,13 @@ export class ClusterOrchestrationService {
       tailLog && access
         ? () => this.tailInstallLog(operationId, cluster.id, logHost, access)
         : undefined;
+    const refuseIfFirstServerStopped =
+      k3sRole === 'agent' && cluster.status === ClusterStatus.CREATING
+        ? await this.firstServerWatch(cluster)
+        : null;
     const resume = access
       ? async () => {
+          await refuseIfFirstServerStopped?.();
           const install = await this.resumeStoppedInstall(
             cluster,
             node,
@@ -1448,29 +1529,34 @@ export class ClusterOrchestrationService {
       joinedLabels = await this.waitForNodeReady(
         cluster,
         serverName,
-        timeoutMs,
+        undefined,
         undefined,
         tail,
         resume,
       );
     } catch (err) {
       if (err instanceof CreationCancelled) throw err;
+      const failure =
+        err instanceof Error && !(err instanceof InstallStopped)
+          ? await this.explainedByConsole(cluster, node, err)
+          : err;
       node.status = NodeStatus.ERROR;
       node.metadata = {
         ...node.metadata,
         joinError: {
-          message: err instanceof Error ? err.message : String(err),
+          message: failure instanceof Error ? failure.message : String(failure),
           timestamp: new Date().toISOString(),
           neverJoined: true,
         },
       };
       await this.nodeRepository.save(node);
-      // Clean up the half-joined K3s artifacts so a subsequent retry with the
-      // same hostname can register a fresh node-password. Without this the
-      // master rejects the second agent's password as a duplicate-hostname
-      // mismatch and the cluster ends up with a permanent NotReady ghost.
-      await this.cleanupK3sNodeArtifacts(cluster, serverName);
-      throw err;
+      // K3s refuses a new machine under a name it already knows. While the
+      // cluster is being created the same machine is tried again, and it is
+      // the one K3s knows.
+      if (cluster.status !== ClusterStatus.CREATING) {
+        await this.cleanupK3sNodeArtifacts(cluster, serverName);
+      }
+      throw failure;
     }
 
     await tail?.();
@@ -1480,6 +1566,8 @@ export class ClusterOrchestrationService {
       await this.labelsOnceServer(cluster, serverName, k3sRole, joinedLabels),
     );
     node.status = NodeStatus.READY;
+    const { joinError: _earlier, ...metadata } = node.metadata ?? {};
+    node.metadata = metadata;
     await this.nodeRepository.save(node);
     this.logger.log(`Worker node ${serverName} joined cluster and is Ready`);
     return node;
@@ -1533,8 +1621,8 @@ export class ClusterOrchestrationService {
   private async waitForNodeReady(
     cluster: ClusterEntity,
     nodeName: string,
-    timeoutMs = JOIN_TIMEOUT_MS,
-    intervalMs = 10000,
+    timeoutMs = LATER_SERVER_LIMIT_MS,
+    intervalMs = 5_000,
     onTick?: () => Promise<void>,
     resume?: () => Promise<InstallCheck | null>,
   ): Promise<Record<string, string>> {
@@ -1555,7 +1643,10 @@ export class ClusterOrchestrationService {
 
     while (Date.now() < deadline) {
       try {
-        const resp = await coreApi.readNode({ name: nodeName });
+        const resp = await answerWithin<unknown>(
+          coreApi.readNode({ name: nodeName }),
+          NODE_ANSWER_LIMIT_MS,
+        );
         const node = (resp as any).body ?? resp;
         const conditions = node?.status?.conditions ?? [];
         const ready = conditions.find((c: any) => c.type === 'Ready');
@@ -1837,7 +1928,10 @@ export class ClusterOrchestrationService {
               ? ` | other metadata keys: ${otherKeys.join(', ')}`
               : ''),
         );
-        throw new Error(`Operation failed: ${errorMsg}`);
+        if (meta.refused) {
+          throw new ServerRefused(errorMsg, meta.soldOut === true);
+        }
+        throw new Error(errorMsg);
       }
     }
 
@@ -2239,7 +2333,9 @@ export class ClusterOrchestrationService {
       ? {
           publicKey: handshake.publicKey,
           address: handshake.address,
-          endpoint: handshake.endpoint,
+          endpoint: handshake.others.length
+            ? handshake.endpoint
+            : dialedAt([handshake], controlSeenAt(cluster))[0].endpoint,
         }
       : undefined;
     const controlPeers = handshake?.others ?? [];
@@ -2468,7 +2564,7 @@ export class ClusterOrchestrationService {
   /** Bounded by wall clock, not attempt count: an attempt costs SSH time plus
    *  the delay, so a count-based budget shrinks as failures get faster. */
   private static readonly KUBECONFIG_FETCH_DEADLINE_MS = FIRST_SERVER_LIMIT_MS;
-  private static readonly KUBECONFIG_FETCH_INTERVAL_MS = 15000;
+  private static readonly KUBECONFIG_FETCH_INTERVAL_MS = 5_000;
   /** Measured on Hetzner hel1: cloud-init reaches k3s.yaml ~106s after the
    *  server answers. Only paces the progress bar — never gates the fetch. */
   private static readonly KUBECONFIG_TYPICAL_WAIT_MS = 110_000;
@@ -2489,37 +2585,33 @@ export class ClusterOrchestrationService {
     node: ClusterNodeEntity,
     err: Error,
   ): Promise<Error> {
+    const reason = await this.stopReasonOnConsole(cluster, node);
+    return reason
+      ? stoppedFor(node.serverName, `${reason} (then: ${err.message})`)
+      : err;
+  }
+
+  private async stopReasonOnConsole(
+    cluster: ClusterEntity,
+    node: ClusterNodeEntity,
+  ): Promise<string | null> {
+    const name = cluster.provider as CloudProvider;
     if (
-      !this.providerFactory
-        .getSupportedProviders()
-        .includes(cluster.provider as CloudProvider)
+      !node.providerResourceId ||
+      !this.providerFactory.getSupportedProviders().includes(name)
     ) {
-      return err;
+      return null;
     }
-    const provider = this.providerFactory.getProvider(
-      cluster.provider as CloudProvider,
-    ) as {
+    const provider = this.providerFactory.getProvider(name) as {
       getConsoleOutput?: (serverId: string, length?: number) => Promise<string>;
     };
-    if (
-      typeof provider.getConsoleOutput !== 'function' ||
-      !node.providerResourceId
-    ) {
-      return err;
-    }
+    if (typeof provider.getConsoleOutput !== 'function') return null;
     try {
-      const console = await provider.getConsoleOutput(
-        node.providerResourceId,
-        80,
+      return fatalFromConsole(
+        await provider.getConsoleOutput(node.providerResourceId, 80),
       );
-      const fatal = fatalFromConsole(console);
-      return fatal
-        ? new Error(
-            `${node.serverName} stopped installing: ${fatal} (then: ${err.message})`,
-          )
-        : err;
     } catch {
-      return err;
+      return null;
     }
   }
 
@@ -2564,7 +2656,7 @@ export class ClusterOrchestrationService {
 
         // serverIp is the private VNet IP by default; resolveKubeconfigServerIp
         // supplies the public IP for cross-network workloads (see its doc).
-        const kubeconfig = raw.replaceAll('127.0.0.1', serverIp);
+        const kubeconfig = kubeconfigAt(raw, serverIp);
         this.logger.log('✅ Kubeconfig fetched successfully from master');
         return kubeconfig;
       } catch (err) {
@@ -2698,6 +2790,14 @@ export class ClusterOrchestrationService {
 }
 
 /** The reason a bootstrap gave up with, as it wrote it on the console. */
+function stoppedFor(serverName: string, reason: string): InstallStopped {
+  return new InstallStopped(serverName, {
+    outcome: 'given-up',
+    reason,
+    run: 1,
+  });
+}
+
 export function fatalFromConsole(console: string): string | null {
   const lines = console
     .split('\n')

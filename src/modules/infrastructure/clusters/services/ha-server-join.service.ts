@@ -8,14 +8,15 @@ import {
   NodeType,
 } from '../entities/cluster-node.entity';
 import { EncryptionService } from '../../../shared/encryption/services/encryption.service';
+import {
+  CreationCancelled,
+  keepGoing,
+  StopCheck,
+} from '../utils/cluster-lifecycle.util';
 import { ClusterOrchestrationService } from './cluster-orchestration.service';
 import { HaCreationPlan, PlannedServer } from '../utils/ha-creation-plan.core';
-import {
-  JOIN_DETAILS_ALREADY_JOINED,
-  JOIN_DETAILS_HANDED_OVER,
-  JoinDetails,
-  joinDetailsScript,
-} from '../utils/join-details.util';
+import { JoinDetails } from '../utils/join-details.util';
+import { JoinHandOverService } from './join-hand-over.service';
 import { joinTokensOf } from '../utils/join-tokens.util';
 import {
   installStateScript,
@@ -23,9 +24,7 @@ import {
 } from '../utils/node-install.util';
 import { PLATFORM_INSTALL_LIMIT_MS } from '../utils/creation-time-limits.util';
 
-const HAND_OVER_ATTEMPTS = 30;
-const HAND_OVER_INTERVAL_MS = 10_000;
-const PLATFORM_INSTALL_POLL_MS = 15_000;
+const PLATFORM_INSTALL_POLL_MS = 5_000;
 
 export interface HaPurchase {
   zone: string;
@@ -40,11 +39,6 @@ export interface HaJoined {
   joinedMessage: string;
   readyMessage: string;
 }
-
-/** Throws when the creation must stop; checked between servers and while waiting. */
-export type StopCheck = () => Promise<void>;
-
-const keepGoing: StopCheck = async () => undefined;
 
 /** Writes a step of the creation's operation; the job owns the operation. */
 export type OperationStepWriter = (
@@ -85,6 +79,7 @@ export class HaServerJoinService {
     @InjectRepository(ClusterNodeEntity)
     private readonly nodeRepository: Repository<ClusterNodeEntity>,
     private readonly encryptionService: EncryptionService,
+    private readonly joinHandOver: JoinHandOverService,
   ) {}
 
   /**
@@ -272,8 +267,17 @@ export class HaServerJoinService {
     for (const node of waiting) {
       await stop();
       try {
-        const sayWhereToJoin = () =>
-          this.handOverJoinDetails(cluster, node, details);
+        const sayWhereToJoin = async () =>
+          this.joinHandOver.tell(
+            cluster,
+            node,
+            {
+              ...details,
+              secretsEncryption:
+                await this.orchestration.clusterEncryptsSecrets(cluster),
+            },
+            stop,
+          );
         await sayWhereToJoin();
         joined.push(
           await this.orchestration.awaitServerJoin(
@@ -284,6 +288,7 @@ export class HaServerJoinService {
           ),
         );
       } catch (err) {
+        if (err instanceof CreationCancelled) throw err;
         failed.push({
           name: node.serverName,
           zone: node.region ?? null,
@@ -337,45 +342,6 @@ export class HaServerJoinService {
       await this.sleep(PLATFORM_INSTALL_POLL_MS);
     }
     return 'timeout';
-  }
-
-  private async handOverJoinDetails(
-    cluster: ClusterEntity,
-    node: ClusterNodeEntity,
-    details: JoinDetails,
-  ): Promise<void> {
-    const host = this.orchestration.nodeSshHost(cluster, node);
-    if (!host) throw new Error(`${node.serverName} has no address to reach`);
-    const access = this.orchestration.nodeCredentials(host);
-    const script = joinDetailsScript({
-      ...details,
-      secretsEncryption:
-        await this.orchestration.clusterEncryptsSecrets(cluster),
-    });
-    let lastError = '';
-    for (let attempt = 1; attempt <= HAND_OVER_ATTEMPTS; attempt++) {
-      try {
-        const out = await this.orchestration.execOnNode(
-          host,
-          access,
-          script,
-          20000,
-        );
-        if (
-          out?.includes(JOIN_DETAILS_HANDED_OVER) ||
-          out?.includes(JOIN_DETAILS_ALREADY_JOINED)
-        ) {
-          return;
-        }
-        lastError = 'the server did not confirm';
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
-      await this.sleep(HAND_OVER_INTERVAL_MS);
-    }
-    throw new Error(
-      `Could not tell ${node.serverName} where to join: ${lastError}`,
-    );
   }
 
   private sleep(ms: number): Promise<void> {

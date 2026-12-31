@@ -35,6 +35,7 @@ import {
   type CloudServer,
   type LeftAtProvider,
 } from '../utils/left-at-provider';
+import { nodesCanJoin } from '../utils/nodes-can-join';
 import { providerName } from '../utils/provider-name';
 import { asSentence } from 'src/common/utils/as-sentence';
 import {
@@ -97,12 +98,17 @@ import {
   stopIfDestroyed,
 } from '../utils/cluster-lifecycle.util';
 import { InstallStopped } from '../utils/node-install.util';
+import { ServerRefused } from '../../servers/utils/refused-server';
 
 import {
   HaJoined,
   HaPurchase,
   HaServerJoinService,
 } from '../services/ha-server-join.service';
+import {
+  EarlyPurchase,
+  EarlyWorkersService,
+} from '../services/early-workers.service';
 
 function isSingleNodeCreation(
   workerCount: number,
@@ -135,6 +141,7 @@ export class ClusterQueueProcessor {
     @InjectQueue('infrastructure') private readonly infrastructureQueue: Queue,
     private readonly orchestrationService: ClusterOrchestrationService,
     private readonly haServerJoin: HaServerJoinService,
+    private readonly earlyWorkers: EarlyWorkersService,
     private readonly serversService: ServersService,
     private readonly clusterDeletionService: ClusterDeletionService,
     private readonly clusterPowerManagementService: ClusterPowerManagementService,
@@ -321,6 +328,8 @@ export class ClusterQueueProcessor {
       `Processing create cluster job: ${job.id} (cluster: ${clusterId})`,
     );
 
+    let early: EarlyPurchase | null = null;
+    let bought: { purchases: Promise<HaPurchase[]> } | null = null;
     try {
       // Load operation to get metadata and steps
       const operation = await this.operationRepository.findOne({
@@ -406,17 +415,36 @@ export class ClusterQueueProcessor {
         timestamp: new Date(),
       } as InfrastructureOperationProgressDto);
 
-      const bought = await this.haServerJoin.startBuying(
+      bought = await this.haServerJoin.startBuying(
         cluster,
         haPlan,
         operationId,
         providerFirewallIds,
       );
+      early = haPlan
+        ? null
+        : await this.earlyWorkers.startBuying(
+            cluster,
+            workerCount,
+            operationId,
+            providerFirewallIds,
+            () => this.stopIfDestroyed(clusterId),
+          );
+      const firewallBackend = this.capabilitiesFactory
+        .getCapabilitiesService(cluster.provider as CloudProvider)
+        .getStaticCapabilities().firewall.backend;
       const masterNode = await this.orchestrationService.createMasterNode(
         cluster,
         operationId,
         providerFirewallIds,
         haPlan?.first.zone,
+        // A provider can take a minute or two to apply a new rule, and the wait
+        // is over by the time K3s answers.
+        () => {
+          if (firewallBackend === 'managed-api') {
+            void this.openFirewallNow(cluster);
+          }
+        },
       );
       const k3sReadyAt = new Date().toISOString();
 
@@ -445,9 +473,6 @@ export class ClusterQueueProcessor {
       // reconciled until a node exists to SSH into — cluster-creation.service
       // skips it up front for these and leaves the desired rules on the
       // operation for us to pick up now that the master is actually there.
-      const firewallBackend = this.capabilitiesFactory
-        .getCapabilitiesService(cluster.provider as CloudProvider)
-        .getStaticCapabilities().firewall.backend;
       if (firewallBackend === 'host-nftables') {
         const desiredRules =
           (operation.metadata as CreateClusterOperationMetadata)
@@ -476,6 +501,7 @@ export class ClusterQueueProcessor {
       } else if (firewallBackend === 'managed-api') {
         await this.clusterFirewallIntegrationService.syncHostLayer(clusterId);
       }
+      await this.openFirewallNow(cluster);
 
       // === STEP 2 (all topologies): KUBECONFIG ===
       await this.updateOperationStep(operationId, 2, 50, {
@@ -585,7 +611,7 @@ export class ClusterQueueProcessor {
           workerCount,
           operationId,
           providerFirewallIds,
-          { plan: haPlan, bought, k3sReadyAt },
+          { plan: haPlan, bought, early, k3sReadyAt },
         );
         await this.updateOperationStep(operationId, 3, 100, initial.stepResult);
         this.infraGateway.emitProgress(operationId, clusterId, {
@@ -604,6 +630,7 @@ export class ClusterQueueProcessor {
         cluster.nodeCount = initial.nodeCount;
         await this.clusterRepository.save(cluster);
         await this.clusterFirewallIntegrationService.syncHostLayer(clusterId);
+        await this.openFirewallNow(cluster);
         const completion = await this.completionOf(
           cluster,
           operationId,
@@ -660,6 +687,9 @@ export class ClusterQueueProcessor {
         );
       }
     } catch (error) {
+      // Until these end, a deletion would miss servers and a retry would buy them twice.
+      early?.stop();
+      await Promise.allSettled([early?.settled, bought?.purchases]);
       if (error instanceof CreationCancelled) {
         this.logger.warn(`Creation of ${clusterId} stopped: ${error.message}`);
         await this.updateOperationStatus(
@@ -669,13 +699,25 @@ export class ClusterQueueProcessor {
         );
         return;
       }
+      if (error instanceof InstallStopped || error instanceof ServerRefused) {
+        await job.discard();
+      } else if ((job.attemptsMade ?? 0) + 1 < (job.opts?.attempts ?? 1)) {
+        this.logger.warn(
+          `Creation of ${clusterId} is tried again: ${error.message}`,
+        );
+        await this.updateOperationStatus(
+          operationId,
+          OperationStatus.IN_PROGRESS,
+          { message: `${asSentence(error.message)} Trying again...` },
+        );
+        throw error;
+      }
       await this.recordCreationFailure(operationId, clusterId, error);
-      if (error instanceof InstallStopped) await job.discard();
-      throw error; // Re-throw for Bull to handle retries
+      throw error;
     }
   }
 
-  /** The operation and the cluster say why the creation failed, before Bull retries it. */
+  /** The operation and the cluster say why the creation failed. */
   private async recordCreationFailure(
     operationId: string,
     clusterId: string,
@@ -1504,6 +1546,24 @@ export class ClusterQueueProcessor {
   }
 
   /**
+   * To Flui once there is an API server, and between the nodes once they are
+   * all there. The periodic sweep does it too, minutes later: a refusal costs
+   * the wait.
+   */
+  private async openFirewallNow(cluster: ClusterEntity): Promise<void> {
+    if (cluster.clusterType !== ClusterType.WORKLOAD) return;
+    try {
+      await this.moduleRef
+        ?.get(CrossProviderFirewallService, { strict: false })
+        ?.admitControl(cluster.id);
+    } catch (error) {
+      this.logger.warn(
+        `${cluster.name} is opened at the next firewall sweep: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /**
    * The control's tunnel port admits only its members, so a new node is let
    * through as soon as it has an address. A refusal stays on the operation:
    * it is why the node will not reach the control.
@@ -2130,7 +2190,10 @@ export class ClusterQueueProcessor {
       if (!cluster) {
         throw new Error(`Cluster ${clusterId} not found`);
       }
-      if (!cluster.metadata?.vnetConfig?.vnetId) {
+      const capabilities = this.capabilitiesFactory
+        .getCapabilitiesService(cluster.provider as CloudProvider)
+        .getStaticCapabilities();
+      if (!nodesCanJoin(cluster, capabilities)) {
         throw new Error('Cluster has no VNet attached');
       }
 
@@ -2176,6 +2239,7 @@ export class ClusterQueueProcessor {
 
       const admission = await this.admitOnControlTunnel(clusterId);
       await this.clusterFirewallIntegrationService.syncHostLayer(clusterId);
+      await this.openFirewallNow(cluster);
       const completionWarnings = operationWarnings(
         admission,
         await joinControlHub(cluster, this.moduleRef, this.logger),
@@ -2283,7 +2347,10 @@ export class ClusterQueueProcessor {
         );
       }
 
-      await this.markOperationFailed(operationId, error, { orphansRemoved });
+      await this.markOperationFailed(operationId, error, {
+        orphansRemoved,
+        soldOut: error instanceof ServerRefused && error.soldOut,
+      });
       await this.nodeEvents.record({
         event: 'purchase-failed',
         clusterId,
@@ -2978,6 +3045,7 @@ export class ClusterQueueProcessor {
     ha: {
       plan: HaCreationPlan | undefined;
       bought: { purchases: Promise<HaPurchase[]> } | null;
+      early: EarlyPurchase | null;
       k3sReadyAt: string;
     },
   ): Promise<{
@@ -2986,12 +3054,18 @@ export class ClusterQueueProcessor {
     ha: HaJoined | null;
   }> {
     if (!ha.plan || !ha.bought) {
-      await this.orchestrationService.createWorkerNodes(
-        cluster,
-        workerCount,
-        operationId,
-        providerFirewallIds,
-      );
+      if (ha.early) {
+        await this.earlyWorkers.join(cluster, ha.early, operationId, () =>
+          this.stopIfDestroyed(cluster.id),
+        );
+      } else {
+        await this.orchestrationService.createWorkerNodes(
+          cluster,
+          workerCount,
+          operationId,
+          providerFirewallIds,
+        );
+      }
       return {
         nodeCount: 1 + workerCount,
         stepResult: { message: `All ${workerCount} worker nodes created` },

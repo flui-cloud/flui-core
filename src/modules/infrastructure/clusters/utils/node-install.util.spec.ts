@@ -7,6 +7,7 @@ import {
   installStateScript,
   platformInstallState,
   readInstallCheck,
+  firstServerCheckScript,
   resumeInstallScript,
 } from './node-install.util';
 
@@ -94,6 +95,21 @@ describe('an install that ended in error on a bought server', () => {
     expect(server.read('/var/log/cloud-init-output.log')).toContain(
       '[Flui] Running the installation again (2 of 3)',
     );
+  });
+
+  it('on the first server is reported, never run again, once K3s is there', () => {
+    server.write('/etc/rancher/k3s/k3s.yaml', '');
+    const check = () => server.run(firstServerCheckScript());
+
+    expect(readInstallCheck(check())).toMatchObject({
+      outcome: 'has-k3s',
+      reason: 'K3s v1.34.1+k3s1 could not be downloaded and verified',
+    });
+    expect(server.starts()).toBe(0);
+
+    server.write('/var/log/flui-bootstrap-complete', '');
+    expect(platformInstallState(check())).toBe('installed');
+    expect(readInstallCheck(check()).outcome).toBe('goes-on');
   });
 
   it('is run again twice at most, whoever asks', () => {

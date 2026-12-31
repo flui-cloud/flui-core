@@ -38,6 +38,7 @@ import { CacheService } from 'src/modules/common/cache/cache.service';
 import { asSentence } from 'src/common/utils/as-sentence';
 import { FirewallProviderFactory } from '../../../providers/core/factories/firewall-provider.factory';
 import { ServerRef } from '../utils/provider-server-ref';
+import { refusedForGood, soldOutNow } from '../utils/refused-server';
 import {
   ARM_SERVER_WARNING_CODE,
   providerServerTypeWarning,
@@ -420,7 +421,35 @@ export class ServersService {
     };
   }
 
-  async processCreateServer(jobData: CreateServerJobData): Promise<void> {
+  private async providerKeysFor(
+    providerService: ICloudProvider,
+    config: CreateServerJobData['config'],
+  ): Promise<string[]> {
+    if (!config.ssh_keys?.length) return [];
+    this.logger.log(
+      `Syncing ${config.ssh_keys.length} SSH keys with ${config.provider}`,
+    );
+    const { infos, entities } =
+      await this.accessService.getSSHKeysAsProviderInfo(
+        config.ssh_keys,
+        config.provider,
+      );
+    if (!providerService.resolveSSHKeys) return [];
+    const ids = await providerService.resolveSSHKeys(infos);
+    await this.accessService.saveSSHKeyProviderMappings(
+      entities,
+      ids,
+      config.provider,
+    );
+    this.logger.log(`SSH keys resolved. Provider IDs: ${ids.join(', ')}`);
+    return ids;
+  }
+
+  /** Whoever waits on the operation is told it failed only when nobody tries again. */
+  async processCreateServer(
+    jobData: CreateServerJobData,
+    lastAttempt = true,
+  ): Promise<void> {
     const { operationId, config } = jobData;
 
     try {
@@ -486,37 +515,18 @@ export class ServersService {
           },
         );
       } else {
-        // Resolve SSH keys to provider-specific IDs
-        let providerSSHKeyIds: string[] = [];
-        if (config.ssh_keys && config.ssh_keys.length > 0) {
-          this.logger.log(
-            `Syncing ${config.ssh_keys.length} SSH keys with ${config.provider}`,
-          );
-          const { infos, entities } =
-            await this.accessService.getSSHKeysAsProviderInfo(
-              config.ssh_keys,
-              config.provider,
-            );
-          if (providerService.resolveSSHKeys) {
-            providerSSHKeyIds = await providerService.resolveSSHKeys(infos);
-            await this.accessService.saveSSHKeyProviderMappings(
-              entities,
-              providerSSHKeyIds,
-              config.provider,
-            );
-          }
-          this.logger.log(
-            `SSH keys resolved. Provider IDs: ${providerSSHKeyIds.join(', ')}`,
-          );
-        }
+        const providerSSHKeyIds = await this.providerKeysFor(
+          providerService,
+          config,
+        );
 
         // Generate Flui labels for the server
-        const labels = config.labels
-          ? config.labels
-          : this.labelService.generateServerLabels({
-              resourceType: 'server',
-              environment: config.environment,
-            });
+        const labels =
+          config.labels ||
+          this.labelService.generateServerLabels({
+            resourceType: 'server',
+            environment: config.environment,
+          });
 
         const serverConfig = {
           name: config.name,
@@ -592,10 +602,21 @@ export class ServersService {
       this.logger.error(
         `Server creation failed for ${config.name}: ${error.message}${errDetails}`,
       );
-      await this.updateOperationStatus(operationId, OperationStatus.FAILED, {
-        message: `Server creation failed: ${error.message}`,
-        error: error.message,
-      });
+      const refused = refusedForGood(error);
+      if (lastAttempt || refused) {
+        await this.updateOperationStatus(operationId, OperationStatus.FAILED, {
+          message: `Server creation failed: ${error.message}`,
+          error: error.message,
+          refused,
+          soldOut: soldOutNow(error),
+        });
+      } else {
+        await this.updateOperationStatus(
+          operationId,
+          OperationStatus.IN_PROGRESS,
+          { message: `${asSentence(error.message)} Trying again...` },
+        );
+      }
       throw error;
     }
   }

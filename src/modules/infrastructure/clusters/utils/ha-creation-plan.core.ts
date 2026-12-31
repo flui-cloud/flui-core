@@ -1,4 +1,8 @@
 import { money } from '../costs/provider-billing';
+import {
+  PriceRow,
+  monthlyPrice,
+} from '../../../providers/pricing/server-price.core';
 import { HaTopology, locationList } from '../../../providers/core/ha-topology';
 
 /** A size as the provider's catalogue reports it, live for availability. */
@@ -10,7 +14,8 @@ export interface CatalogueShape {
     available: boolean;
     zones?: string[];
   }>;
-  prices?: Array<{ location: string; priceMonthly?: { net?: string } }>;
+  disk?: number;
+  prices?: PriceRow[];
 }
 
 export interface PlannedServer {
@@ -68,10 +73,9 @@ function monthlyIn(
   zone: string,
   region: string,
 ): number | null {
-  const net = shape.prices?.find((p) => coversZone(p.location, zone, region))
-    ?.priceMonthly?.net;
-  const value = net === undefined ? Number.NaN : Number(net);
-  return Number.isFinite(value) ? value : null;
+  const there = shape.prices?.find((p) => coversZone(p.location, zone, region));
+  if (!there) return null;
+  return monthlyPrice({ prices: [there], disk: shape.disk })?.total ?? null;
 }
 
 function everywhere(

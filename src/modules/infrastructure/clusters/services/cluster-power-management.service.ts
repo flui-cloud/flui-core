@@ -13,7 +13,12 @@ import { Queue } from 'bull';
 import { ClusterEntity, ClusterStatus } from '../entities/cluster.entity';
 import { ClusterNodeEntity } from '../entities/cluster-node.entity';
 import { costWhileStopped } from '../costs/provider-billing';
+import { asleepMessage } from '../utils/cluster-awake.core';
+import { closingOrder } from '../utils/server-closing.core';
 import { isOff, isRunning, rereadAddress } from '../utils/server-power.util';
+import { AppsStayService } from './apps-stay.service';
+import { ClusterAwakeService } from './cluster-awake.service';
+import { ServerClosingService } from './server-closing.service';
 import {
   ClusterStopResponseDto,
   ClusterStartResponseDto,
@@ -58,6 +63,9 @@ export class ClusterPowerManagementService {
     private readonly operationRepository: Repository<InfrastructureOperationEntity>,
     @InjectQueue('infrastructure') private readonly infrastructureQueue: Queue,
     private readonly providerFactory: ProviderFactory,
+    private readonly closing: ServerClosingService,
+    private readonly awake: ClusterAwakeService,
+    private readonly appsStay: AppsStayService,
     @Optional() private readonly encryption?: EncryptionService,
   ) {}
 
@@ -201,7 +209,7 @@ export class ClusterPowerManagementService {
         type: 'exponential',
         delay: 2000,
       },
-      timeout: 600000, // 10 minutes
+      timeout: 1_200_000,
     });
 
     this.logger.log(
@@ -256,7 +264,7 @@ export class ClusterPowerManagementService {
 
     // Stop all servers
     let stoppedCount = 0;
-    for (const node of cluster.nodes) {
+    for (const node of closingOrder(cluster.nodes)) {
       try {
         // Check current server status
         const serverDto = await provider.getServerDetailsAsDto(
@@ -267,7 +275,7 @@ export class ClusterPowerManagementService {
           this.logger.log(
             `Powering off server ${node.serverName} (${node.providerResourceId})`,
           );
-          await provider.powerOffServer(node.providerResourceId);
+          await this.closing.powerOff(provider, cluster, node);
           stoppedCount++;
         } else {
           this.logger.log(`Server ${node.serverName} is already off`);
@@ -446,6 +454,9 @@ export class ClusterPowerManagementService {
     );
 
     if (reconciled.newStatus !== cluster.status) {
+      if (reconciled.newStatus === ClusterStatus.READY) {
+        await this.appsStay.release(cluster);
+      }
       cluster.status = reconciled.newStatus;
       await this.clusterRepository.save(cluster);
     }
@@ -730,10 +741,12 @@ export class ClusterPowerManagementService {
       });
 
       let stoppedCount = 0;
-      const totalNodes = cluster.nodes.length;
+      const nodes = closingOrder(cluster.nodes);
+      const totalNodes = nodes.length;
+      await this.appsStay.hold(cluster);
 
-      for (let i = 0; i < cluster.nodes.length; i++) {
-        const node = cluster.nodes[i];
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
 
         this.logger.log(
           `Stopping server ${i + 1}/${totalNodes}: ${node.serverName}`,
@@ -761,7 +774,7 @@ export class ClusterPowerManagementService {
             this.logger.log(
               `Powering off server ${node.serverName} (${node.providerResourceId})`,
             );
-            await provider.powerOffServer(node.providerResourceId);
+            await this.closing.powerOff(provider, cluster, node);
             stoppedCount++;
           }
 
@@ -776,6 +789,7 @@ export class ClusterPowerManagementService {
           this.logger.error(
             `Failed to stop server ${node.serverName}: ${error.message}`,
           );
+          await this.appsStay.release(cluster);
           throw error;
         }
       }
@@ -849,6 +863,7 @@ export class ClusterPowerManagementService {
       });
 
       let startedCount = 0;
+      const startedAt = new Map<string, number>();
       const totalNodes = cluster.nodes.length;
 
       for (let i = 0; i < cluster.nodes.length; i++) {
@@ -878,9 +893,11 @@ export class ClusterPowerManagementService {
             this.logger.log(
               `Powering on server ${node.serverName} (${node.providerResourceId})`,
             );
+            startedAt.set(node.serverName, Date.now());
             await provider.powerOnServer(node.providerResourceId);
             startedCount++;
           } else {
+            startedAt.set(node.serverName, 0);
             this.logger.log(`Server ${node.serverName} is already running`);
           }
           await this.follow(provider, cluster, node);
@@ -902,11 +919,27 @@ export class ClusterPowerManagementService {
 
       // Step 2: CLUSTER_START_WAIT_READY (15%)
       await this.updateOperationStep(operationId, 2, 0, {
-        message: 'Waiting for servers to become ready',
+        message: 'Waiting for the cluster to answer',
       });
+      const asleep = await this.awake.waitFor(cluster, startedAt);
+      await this.appsStay.release(cluster);
+      if (asleep.length > 0) {
+        // The servers are on, which is all the status of a cluster says.
+        cluster.status = ClusterStatus.READY;
+        await this.clusterRepository.save(cluster);
+        const message = asleepMessage(asleep, totalNodes);
+        this.logger.warn(`${cluster.name}: ${message}`);
+        await this.updateOperationStep(operationId, 2, 0, {
+          status: OperationStatus.FAILED,
+          message,
+          error: message,
+          failedAt: new Date().toISOString(),
+        });
+        return;
+      }
 
       await this.updateOperationStep(operationId, 2, 100, {
-        message: 'Servers are starting up',
+        message: 'The cluster answers',
       });
 
       // Step 3: CLUSTER_START_UPDATE_STATUS (10%)

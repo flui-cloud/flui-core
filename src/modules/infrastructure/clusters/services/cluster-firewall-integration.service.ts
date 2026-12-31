@@ -76,6 +76,17 @@ export class ClusterFirewallIntegrationService {
     }
   }
 
+  /** Never throws: the periodic sweep lets the node in too, minutes later. */
+  async admitNode(clusterId: string, nodeId: string): Promise<void> {
+    try {
+      await this.firewallReconciliationService.admitNode(clusterId, nodeId);
+    } catch (error) {
+      this.logger.warn(
+        `The other nodes of ${clusterId} let ${nodeId} in at the next firewall sweep: ${error.message}`,
+      );
+    }
+  }
+
   /** Puts the host firewall on the nodes that now exist; never throws. */
   async syncHostLayer(clusterId: string): Promise<void> {
     try {

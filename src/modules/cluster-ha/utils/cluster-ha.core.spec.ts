@@ -171,6 +171,21 @@ describe('cluster HA state', () => {
     expect(s.warnings.join(' ')).toContain('was forced');
   });
 
+  it('a cluster with one server was not forced into anything', () => {
+    const s = clusterHaState([n('a', 'z1', true), n('w', 'z1')], {
+      topology: {
+        region: 'r',
+        zones: ['z1', 'z2', 'z3'],
+        dataZones: ['z1', 'z2', 'z3'],
+        validated: false,
+        measured: false,
+      },
+    });
+    expect(s.level).toBe('standard');
+    expect(s.warnings.join(' ')).toContain('has not measured');
+    expect(s.warnings.join(' ')).not.toContain('forced');
+  });
+
   it('nodes without a known location are reported', () => {
     const s = clusterHaState([n('master', undefined, true, false)], layout);
     expect(s.warnings.join(' ')).toContain('No node reports its location');

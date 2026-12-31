@@ -1,3 +1,5 @@
+jest.mock('@kubernetes/client-node', () => ({}));
+
 import { ClusterStatus } from '../entities/cluster.entity';
 import { NodeType } from '../entities/cluster-node.entity';
 import { ClusterPowerManagementService } from './cluster-power-management.service';
@@ -34,6 +36,8 @@ function setup() {
     save: jest.fn(),
   };
   const nodes = { save: jest.fn() };
+  const awake = { waitFor: jest.fn(async (): Promise<string[]> => []) };
+  const appsStay = { hold: jest.fn(), release: jest.fn() };
   const service = new ClusterPowerManagementService(
     clusters as never,
     nodes as never,
@@ -43,11 +47,17 @@ function setup() {
       getSupportedProviders: () => ['aws'],
       getProvider: () => provider,
     } as never,
+    {
+      powerOff: async (p: any, _c: unknown, n: any) =>
+        p.powerOffServer(n.providerResourceId),
+    } as never,
+    awake as never,
+    appsStay as never,
   );
-  jest
+  const steps = jest
     .spyOn(service as any, 'updateOperationStep')
     .mockResolvedValue(undefined);
-  return { service, provider, cluster, nodes, server };
+  return { service, provider, cluster, nodes, server, awake, appsStay, steps };
 }
 
 describe('turning a cluster off and on', () => {
@@ -67,6 +77,54 @@ describe('turning a cluster off and on', () => {
       servers_started: 1,
     });
     expect(t.cluster.nodes[0].ipAddress).toBe('203.0.113.9');
+  });
+
+  it('is started only once the cluster answers', async () => {
+    const t = setup();
+    await t.service.executeStartCluster('c1', 'op');
+    expect(t.awake.waitFor).toHaveBeenCalledWith(
+      t.cluster,
+      new Map([['main-1', expect.any(Number)]]),
+    );
+    expect(t.steps.mock.calls.at(-1)?.[3]).toMatchObject({
+      status: 'COMPLETED',
+    });
+  });
+
+  it('says so when the servers are on and the cluster does not answer', async () => {
+    const t = setup();
+    t.awake.waitFor.mockResolvedValue(['main-1']);
+    await t.service.executeStartCluster('c1', 'op');
+    expect(t.steps.mock.calls.at(-1)?.[3]).toMatchObject({
+      status: 'FAILED',
+      error: expect.stringContaining('does not answer yet'),
+    });
+    expect(t.cluster.status).toBe(ClusterStatus.READY);
+    expect(t.appsStay.release).toHaveBeenCalledWith(t.cluster);
+  });
+
+  it('keeps the apps where they are, from before the first server closes', async () => {
+    const t = setup();
+    t.server.status = 'running';
+    t.appsStay.hold.mockImplementation(() =>
+      expect(t.provider.powerOffServer).not.toHaveBeenCalled(),
+    );
+    await t.service.executeStopCluster('c1', 'op');
+    expect(t.appsStay.hold).toHaveBeenCalledWith(t.cluster);
+    expect(t.appsStay.release).not.toHaveBeenCalled();
+
+    await t.service.executeStartCluster('c1', 'op');
+    expect(t.appsStay.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets apps in again when the provider refuses to stop a server', async () => {
+    const t = setup();
+    t.server.status = 'running';
+    t.provider.powerOffServer.mockRejectedValue(new Error('busy'));
+    await expect(t.service.executeStopCluster('c1', 'op')).rejects.toThrow(
+      'busy',
+    );
+    expect(t.appsStay.release).toHaveBeenCalledWith(t.cluster);
   });
 
   it('stops it once', async () => {

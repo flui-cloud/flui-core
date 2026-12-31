@@ -33,6 +33,7 @@ import {
   ARM_SERVER_WARNING_CODE,
   providerServerTypeWarning,
 } from '../../../providers/core/catalogue/server-architecture';
+import { ServerClosingService } from './server-closing.service';
 import { ClusterCapacityService } from './cluster-capacity.service';
 import { CapacityCandidateDto } from '../dto/cluster-capacity-plan.dto';
 import {
@@ -108,6 +109,9 @@ function refusedOn(provider: string, what: string): string {
   return `Flui cannot ${what} at ${providerName(provider)}: the provider gives it no way to.`;
 }
 
+/** `flui-system` exists only on the cluster that runs Flui. */
+const JOB_NAMESPACE = 'flui-local-storage';
+
 @Injectable()
 export class ClusterNodeScalingService {
   private readonly logger = new Logger(ClusterNodeScalingService.name);
@@ -128,6 +132,7 @@ export class ClusterNodeScalingService {
     private readonly nodePriceService: NodePriceService,
     @InjectQueue('infrastructure') private readonly infrastructureQueue: Queue,
     private readonly capacity: ClusterCapacityService,
+    private readonly closing: ServerClosingService,
     // Absent in the CLI's own container, which resizes the control cluster's
     // master in process: a resize there works as it always has.
     @Optional() private readonly resizeHa?: NodeResizeHaService,
@@ -177,6 +182,7 @@ export class ClusterNodeScalingService {
       candidates: await this.capacity.candidatesFor(
         cluster.provider,
         details?.server_type ?? node.serverType,
+        cluster.region,
       ),
       highAvailability: await this.haReadiness(cluster, node),
       warning:
@@ -376,7 +382,7 @@ export class ClusterNodeScalingService {
     });
     if (before?.server_type !== meta.targetServerType) {
       if (!isOff(before?.status)) {
-        await provider.powerOffServer!(node.providerResourceId);
+        await this.closing.powerOff(provider, run.cluster, node);
       }
       run.poweredOff = true;
       await this.waitForServerStatus(provider, node.providerResourceId, 'off');
@@ -489,6 +495,7 @@ export class ClusterNodeScalingService {
       provider: cluster.provider,
       region,
       serverType: meta.targetServerType,
+      diskGb: cluster.diskSizeGb,
       nodeType: node.nodeType,
     });
   }
@@ -545,9 +552,9 @@ export class ClusterNodeScalingService {
       );
     }
     const currentSize = cluster.sharedStorageVolumeSizeGb ?? 0;
-    if (request.targetSizeGb <= currentSize) {
+    if (request.targetSizeGb < currentSize) {
       throw new BadRequestException(
-        `Target size (${request.targetSizeGb} GB) must be greater than current size (${currentSize} GB). Volumes can only grow.`,
+        `Target size (${request.targetSizeGb} GB) must not be below the current size (${currentSize} GB). Volumes can only grow.`,
       );
     }
 
@@ -600,7 +607,9 @@ export class ClusterNodeScalingService {
         volumeZone,
         cluster.sharedStorageVolumeId,
       );
-      await provider.expandVolume(volumeRef, request.targetSizeGb);
+      if (request.targetSizeGb > currentSize) {
+        await provider.expandVolume(volumeRef, request.targetSizeGb);
+      }
       await this.advanceStep(saved.id, 1, 100);
 
       // Step 2: resize2fs via privileged k8s Job on the master
@@ -892,7 +901,7 @@ export class ClusterNodeScalingService {
     const kubeconfig = this.encryptionService.decrypt(
       cluster.kubeconfigEncrypted,
     );
-    const namespace = 'flui-system';
+    const namespace = JOB_NAMESPACE;
     const jobName = `flui-fs-resize-${Date.now()}`;
     const script =
       `set -e; apk add --no-cache e2fsprogs e2fsprogs-extra; ` +

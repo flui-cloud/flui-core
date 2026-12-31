@@ -12,11 +12,14 @@ import { ClusterEntity } from '../entities/cluster.entity';
  */
 describe('why a cluster is in the state it is', () => {
   const mapper = new ClusterMapperService();
-  const cluster = (metadata: Record<string, unknown>) =>
+  const cluster = (
+    metadata: Record<string, unknown>,
+    status = 'deletion_failed',
+  ) =>
     ({
       id: 'c1',
       name: 'wl-test',
-      status: 'deletion_failed',
+      status,
       nodes: [],
       metadata,
     }) as unknown as ClusterEntity;
@@ -29,6 +32,16 @@ describe('why a cluster is in the state it is', () => {
       }),
     );
     expect(dto.statusReason).toMatch(/running server is not deleted/);
+  });
+
+  it('serves the reason a cluster was not created, and only while it is in error', () => {
+    const metadata = { error: 'This subscription of Azure may have 0.' };
+    expect(mapper.mapToDto(cluster(metadata, 'error')).statusReason).toBe(
+      metadata.error,
+    );
+    expect(
+      mapper.mapToDto(cluster(metadata, 'ready')).statusReason,
+    ).toBeUndefined();
   });
 
   it('says nothing when there is nothing to say', () => {

@@ -2,6 +2,7 @@ jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
 
 import { ClusterStatus } from '../entities/cluster.entity';
+import { InstallStopped } from '../utils/node-install.util';
 import { ClusterOrchestrationService } from './cluster-orchestration.service';
 
 const SAID = [
@@ -159,6 +160,26 @@ describe('a server whose install ended in error while its cluster is created', (
       expect(messages.join('\n')).toContain('attempt 2 of 3');
     });
 
+    it('remembers where a server on a private network sees Flui', async () => {
+      const { service, cluster, node, execOnNode } = build({
+        checks: [],
+        kubeconfigAfter: 0,
+      });
+      node.ipAddress = '192.168.1.50';
+      const answer = execOnNode.getMockImplementation()!;
+      execOnNode.mockImplementation(async (host, access, command) =>
+        command.includes('SSH_CONNECTION')
+          ? 'FLUI_SEEN_AT=10.8.0.1\n'
+          : answer(host, access, command),
+      );
+
+      await service.finishMaster(cluster, node, 'op-1');
+
+      expect(cluster).toMatchObject({
+        metadata: { controlSeenAt: '10.8.0.1' },
+      });
+    });
+
     it('fails with the server’s own sentence once it may not be installed again, without waiting', async () => {
       const { service, cluster, node } = build({
         checks: [`${SAID}\ninstall-given-up 3`],
@@ -258,11 +279,38 @@ describe('a server whose install ended in error while its cluster is created', (
     });
   });
 
+  it.each([
+    ['a creation tried again takes back the servers it bought', 'creating', 1],
+    ['a server added later gets the next number', 'ready', 2],
+  ])('%s', async (_what, status, index) => {
+    const { service, cluster } = build();
+    const createWorkerNode = jest.fn(async () => ({}));
+    Object.assign(service, {
+      nextWorkerIndex: async () => 2,
+      createWorkerNode,
+    });
+
+    await service.createWorkerNodes(
+      { ...cluster, status, masterIpAddress: '203.0.113.2' },
+      1,
+      'op-1',
+    );
+
+    expect(createWorkerNode).toHaveBeenCalledWith(
+      expect.anything(),
+      index,
+      expect.anything(),
+      '203.0.113.2',
+      'op-1',
+      expect.anything(),
+    );
+  });
+
   describe('a server that joins', () => {
     it('is installed again in place, with the whole time to join from then', async () => {
-      const checks = Array.from({ length: 40 }, () => 'install-goes-on');
+      const checks = Array.from({ length: 80 }, () => 'install-goes-on');
       checks.push(`${SAID}\ninstall-restarted 2`);
-      const { service, cluster, node } = build({ checks, joinsAfter: 70 });
+      const { service, cluster, node } = build({ checks, joinsAfter: 140 });
       const onRestart = jest.fn();
 
       await service.awaitJoin(cluster, node, 'agent', 'op-1', { onRestart });
@@ -340,8 +388,80 @@ describe('a server whose install ended in error while its cluster is created', (
       expect(nodeRepository.save).not.toHaveBeenCalled();
     });
 
+    it('is not waited for once the first server stopped installing', async () => {
+      const { service, cluster, node, nodeRepository } = build();
+      Object.assign(cluster, { status: 'creating', masterNodeId: 'first' });
+      Object.assign(nodeRepository, {
+        findOne: jest.fn(async () => ({
+          serverName: 'wl-first',
+          ipAddress: '203.0.113.1',
+        })),
+      });
+      Object.assign(service, {
+        nodeSshHost: (_c: unknown, n: { ipAddress: string }) => n.ipAddress,
+        execOnNode: jest.fn(async (host: string) =>
+          host === '203.0.113.1'
+            ? '[2026-01-01 10:00:00] ERROR: Failed to install nfs-kernel-server\ninstall-has-k3s'
+            : 'install-goes-on',
+        ),
+      });
+
+      const failed = service.awaitJoin(cluster, node, 'agent', 'op-1', {});
+
+      await expect(failed).rejects.toBeInstanceOf(InstallStopped);
+      await expect(failed).rejects.toThrow(
+        'wl-first stopped installing: Failed to install nfs-kernel-server',
+      );
+      expect(minutes()).toBeLessThan(1);
+    });
+
+    describe('that never let Flui in', () => {
+      const refused = (console: string) => {
+        const built = build();
+        Object.assign(built.node, { providerResourceId: 'srv-1' });
+        Object.assign(built.service, {
+          execOnNode: jest.fn(async () => {
+            throw new Error('root@203.0.113.2: Permission denied (publickey).');
+          }),
+          providerFactory: {
+            getSupportedProviders: () => ['hetzner'],
+            getProvider: () => ({ getConsoleOutput: async () => console }),
+          },
+        });
+        return built;
+      };
+
+      it('ends the creation at once with what it wrote on its console', async () => {
+        const { service, cluster, node } = refused(
+          '[Bootstrap] FATAL: no private network',
+        );
+
+        const failed = service.awaitJoin(cluster, node, 'agent', 'op-1', {});
+
+        await expect(failed).rejects.toBeInstanceOf(InstallStopped);
+        await expect(failed).rejects.toThrow(/no private network$/);
+        expect(minutes()).toBeLessThan(1);
+        expect(node).toMatchObject({
+          status: 'error',
+          metadata: {
+            joinError: {
+              message: expect.stringContaining('no private network'),
+            },
+          },
+        });
+      });
+
+      it('is waited for while its console says nothing', async () => {
+        const { service, cluster, node } = refused('login:');
+
+        await expect(
+          service.awaitJoin(cluster, node, 'agent', 'op-1', {}),
+        ).rejects.toThrow('did not become Ready');
+      });
+    });
+
     it('is not started again on the way out of a timeout', async () => {
-      const checks = Array.from({ length: 48 }, () => 'install-goes-on');
+      const checks = Array.from({ length: 180 }, () => 'install-goes-on');
       checks.push(`${SAID}\ninstall-restarted 2`);
       const { service, cluster, node, resumed } = build({ checks });
 
