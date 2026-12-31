@@ -1,8 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import Ajv, { type ErrorObject } from 'ajv';
 import * as yaml from 'js-yaml';
+import { stackSchema } from '@flui-cloud/spec';
 import { yamlProblem } from '../../../common/utils/untrusted-yaml.util';
-import { stackManifestSchema } from './stack-manifest.schema';
 
 export const DEFAULT_MANIFEST_PATH = 'flui.yaml';
 export const MAX_MANIFEST_LENGTH = 200_000;
@@ -50,9 +50,7 @@ export interface StackManifest {
   sharedDependencies?: StackManifestDependency[];
 }
 
-const check = new Ajv({ allErrors: true, strict: false }).compile(
-  stackManifestSchema,
-);
+const check = new Ajv({ allErrors: true, strict: false }).compile(stackSchema);
 
 /** Reads a stack file, or refuses it with everything that is wrong at once. */
 export function parseStackManifest(raw: string): StackManifest {

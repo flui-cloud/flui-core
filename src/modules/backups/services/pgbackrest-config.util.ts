@@ -332,7 +332,7 @@ export function lastChangeScript(target: PgBackrestTarget): string {
     'LABEL="$PGDATA/backup_label.old"',
     'TAKEN_UP="$(stat -c %Z "$LABEL" 2>/dev/null)" || exit 0',
     `[ -n "$UP" ] && [ "$UP" -le "$TAKEN_UP" ] || exit 0`,
-    String.raw`BASE="$(sed -n 's/^START TIME: //p' "$LABEL")"`,
+    `BASE="$(sed -n 's/^START TIME: //p' "$LABEL")"`,
     'BASE="$(date -d "${BASE:-none}" +%s 2>/dev/null)" || exit 0',
     `echo "${NONE_SINCE_MARKER}$BASE"`,
   ].join('\n');

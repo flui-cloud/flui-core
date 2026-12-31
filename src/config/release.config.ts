@@ -113,7 +113,7 @@ export const KNOWLEDGE_SOURCES: KnowledgeSources = {
   docsRepo: 'dawit-io/flui-docs',
   docsRef: '788455337810c509f87e05cd1380f188599521e3',
   specRepo: 'flui-cloud/flui-spec',
-  specRef: 'v0.13.0',
+  specRef: 'v0.14.0',
 };
 
 /** Docker image tags to deploy. `useLatest` → all `latest`. */
