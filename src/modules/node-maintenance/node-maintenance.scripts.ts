@@ -64,6 +64,9 @@ ${ISOLATION_CHECK_SHELL}{
 `;
 
 const LINK_LOCAL = '169.254.0.0/16';
+/** Where Azure answers its agent on the server. Port 53 is left: it is also a
+ * resolver. Dropped after translation too, since a Service may point at it. */
+const AZURE_AGENT = { address: '168.63.129.16/32', ports: '80 32526' };
 
 /**
  * Pods reach the provider's metadata service through the node, and it answers
@@ -83,6 +86,13 @@ iptables -D FORWARD -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP 2>/dev/null || 
 iptables -t raw -D PREROUTING -s ${POD_CIDR} -d 169.254.169.254/32 -j DROP 2>/dev/null || true
 iptables -t raw -C PREROUTING -s ${POD_CIDR} -d ${LINK_LOCAL} -j DROP 2>/dev/null ||
   iptables -t raw -I PREROUTING 1 -s ${POD_CIDR} -d ${LINK_LOCAL} -j DROP
+for chain in "raw PREROUTING" "mangle FORWARD"; do
+  for port in ${AZURE_AGENT.ports}; do
+    set -- -s ${POD_CIDR} -d ${AZURE_AGENT.address} -p tcp --dport "$port" -j DROP
+    iptables -t "\${chain% *}" -C "\${chain#* }" "$@" 2>/dev/null ||
+      iptables -t "\${chain% *}" -I "\${chain#* }" 1 "$@"
+  done
+done
 `;
 
 /**

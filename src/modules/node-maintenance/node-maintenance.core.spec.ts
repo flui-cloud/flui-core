@@ -79,6 +79,26 @@ describe('the scripts a node runs', () => {
     expect(nodeBaselineScript()).toContain('flui-metadata-guard.timer');
   });
 
+  it('keep pods away from what Azure tells its agent, and leave its resolver', () => {
+    const run = (present: boolean) =>
+      execFileSync(
+        'sh',
+        [
+          '-c',
+          `iptables() { case " $* " in *" -C "*) return ${present ? 0 : 1};; *" -I "*) echo "$*";; esac; }\n${METADATA_GUARD_SCRIPT}`,
+        ],
+        { encoding: 'utf8' },
+      );
+    const added = run(false);
+    for (const port of [80, 32526]) {
+      const drop = `1 -s 10.42.0.0/16 -d 168.63.129.16/32 -p tcp --dport ${port} -j DROP`;
+      expect(added).toContain(`-t raw -I PREROUTING ${drop}`);
+      expect(added).toContain(`-t mangle -I FORWARD ${drop}`);
+    }
+    expect(added).not.toContain('--dport 53');
+    expect(run(true)).toBe('');
+  });
+
   it('reboot only when an update asked for it', () => {
     expect(rebootScript()).toMatch(
       /if \[ -f \/run\/reboot-required \]; then[\s\S]*systemctl reboot/,
