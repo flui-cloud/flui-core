@@ -1,10 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
 import {
   ClusterEntity,
   ClusterStatus,
 } from '../../infrastructure/clusters/entities/cluster.entity';
+import {
+  InfrastructureOperationEntity,
+  OperationStatus,
+  OperationType,
+} from '../../infrastructure/servers/entities/infrastructure-operations.entity';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
 import { ApplicationAccessService } from '../../applications/services/application-access.service';
 import {
@@ -33,6 +38,8 @@ export class FleetAttentionService {
   constructor(
     @InjectRepository(ClusterEntity)
     private readonly clusters: Repository<ClusterEntity>,
+    @InjectRepository(InfrastructureOperationEntity)
+    private readonly operations: Repository<InfrastructureOperationEntity>,
     private readonly access: ApplicationAccessService,
     private readonly coverage: AppCoverageService,
     private readonly credentials: CredentialsStatusService,
@@ -62,11 +69,29 @@ export class FleetAttentionService {
     ]);
 
     const items: NeedsYouItem[] = [
-      ...clusterItems(clusters),
+      ...clusterItems(clusters, await this.creationsOf(clusters)),
       ...credentialItems(credentials?.items ?? []),
     ];
     const backups = backupItem(coverage.applications);
     if (backups) items.push(backups);
     return assembleNeedsYou(items, now);
+  }
+
+  private async creationsOf(
+    clusters: ClusterEntity[],
+  ): Promise<Map<string, string>> {
+    const ids = clusters
+      .filter((c) => c.status === ClusterStatus.CREATING)
+      .map((c) => c.id);
+    if (ids.length === 0) return new Map();
+    const running = await this.operations.find({
+      where: {
+        resourceId: In(ids),
+        operationType: OperationType.CREATE_CLUSTER,
+        status: In([OperationStatus.PENDING, OperationStatus.IN_PROGRESS]),
+      },
+      order: { createdAt: 'ASC' },
+    });
+    return new Map(running.map((o) => [o.resourceId, o.id]));
   }
 }

@@ -12,6 +12,9 @@ import { WebhooksService } from './webhooks.service';
 import { GitHubAppWebhookService } from './services/github-app-webhook.service';
 import { AlertsWebhookService } from './services/alerts-webhook.service';
 import { MovingCopiesService } from './services/moving-copies.service';
+import { ExpectedAlertsService } from './services/expected-alerts.service';
+import { ClusterNodeEntity } from '../infrastructure/clusters/entities/cluster-node.entity';
+import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
 import { DbMigrationEntity } from '../db-lifecycle/entities/db-migration.entity';
 import { AppMigrationEntity } from '../app-migration/entities/app-migration.entity';
 import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
@@ -24,6 +27,8 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
       ApplicationEntity,
       DbMigrationEntity,
       AppMigrationEntity,
+      ClusterEntity,
+      ClusterNodeEntity,
     ]),
     ApplicationsModule,
     ImageRegistryModule,
@@ -37,6 +42,7 @@ import { FluiRegistryModule } from '../flui-registry/flui-registry.module';
     GitHubAppWebhookService,
     AlertsWebhookService,
     MovingCopiesService,
+    ExpectedAlertsService,
   ],
 })
 export class WebhooksModule {}

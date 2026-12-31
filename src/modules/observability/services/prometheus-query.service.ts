@@ -733,29 +733,6 @@ export class PrometheusQueryService {
       this.queryInstant(`time() - node_boot_time_seconds{${lf}}`),
     ]);
 
-    // Debug: log all available network devices (uses a lightweight instant query)
-    this.queryInstant(`node_network_receive_bytes_total{${lf}}`)
-      .then((devicesRes) => {
-        if (
-          devicesRes.status === 'success' &&
-          devicesRes.data?.result?.length
-        ) {
-          const devices = [
-            ...new Set(
-              devicesRes.data.result
-                .map((r) => r.metric.device)
-                .filter(Boolean),
-            ),
-          ];
-          this.logger.debug(
-            `Network devices found for cluster ${clusterId}: [${devices.join(', ')}] (using eth0 only)`,
-          );
-        }
-      })
-      .catch(() => {
-        /* best-effort debug log */
-      });
-
     const cpuMap = this.extractPerInstance(cpuRes);
     const memUsageMap = this.extractPerInstance(memUsageRes);
     const memTotalMap = this.extractPerInstance(memTotalRes);

@@ -8,16 +8,15 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { UnauthorizedException } from '@nestjs/common';
 import { getRepositoryToken } from '@nestjs/typeorm';
-import {
-  AlertsWebhookService,
-  namedAfterApplication,
-} from './alerts-webhook.service';
+import { AlertsWebhookService } from './alerts-webhook.service';
+import { namedAfterApplication } from './alert-annotations.core';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
 import { ApplicationTrafficService } from '../../observability/services/application-traffic.service';
 import { AlertEventsService } from '../../observability/services/alert-events.service';
 import { AlertRoutingService } from '../../observability/services/alert-routing.service';
 import { AlertmanagerWebhookDto } from '../dto/alertmanager-webhook.dto';
 import { MovingCopiesService } from './moving-copies.service';
+import { ExpectedAlertsService } from './expected-alerts.service';
 
 const TOKEN = 'super-secret-token';
 
@@ -71,6 +70,10 @@ describe('AlertsWebhookService', () => {
         {
           provide: MovingCopiesService,
           useValue: { windowsFor: jest.fn().mockResolvedValue([]) },
+        },
+        {
+          provide: ExpectedAlertsService,
+          useValue: { unexpected: async (raised: unknown[]) => raised },
         },
       ],
     }).compile();

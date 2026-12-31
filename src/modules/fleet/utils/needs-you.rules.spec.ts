@@ -73,6 +73,17 @@ describe('clusterItems', () => {
     });
     expect(items[3].action).toBeNull();
   });
+
+  it('leads to the progress of a creation that is under way', () => {
+    const [item] = clusterItems(
+      [cluster(ClusterStatus.CREATING, 'new')],
+      new Map([['id-new', 'op-1']]),
+    );
+    expect(item.action).toEqual({
+      label: 'Follow it',
+      path: '/cluster/create/op-1',
+    });
+  });
 });
 
 describe('credentialItems', () => {

@@ -66,12 +66,18 @@ describe('FleetAttentionService', () => {
         };
       }),
     };
+    const operations = {
+      find: jest.fn(async () => [{ id: 'op-9', resourceId: 'c-new' }]),
+    };
     return {
+      clusters,
+      operations,
       access,
       coverage,
       credentials,
       service: new FleetAttentionService(
         clusters as never,
+        operations as never,
         access as never,
         coverage as never,
         credentials as never,
@@ -112,5 +118,18 @@ describe('FleetAttentionService', () => {
       'cluster_broken',
       'apps_without_backup',
     ]);
+  });
+
+  it('leads to the creation under way, and asks for none otherwise', async () => {
+    const { service, clusters, operations } = build();
+    await service.needsYou(user);
+    expect(operations.find).not.toHaveBeenCalled();
+    clusters.find.mockResolvedValue([
+      { id: 'c-new', name: 'new', provider: 'vultr', status: 'creating' },
+    ] as never);
+    const result = await service.needsYou(user);
+    expect(
+      result.items.find((i) => i.kind === 'cluster_operation')?.action,
+    ).toEqual({ label: 'Follow it', path: '/cluster/create/op-9' });
   });
 });

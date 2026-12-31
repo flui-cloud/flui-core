@@ -1,6 +1,9 @@
 export interface TrafficWatchConfig {
-  /** Public network interfaces, as a regular expression: private networks are not billed. */
-  publicInterfaces: string;
+  /**
+   * Public network interfaces, as a regular expression: private networks are
+   * not billed. Unset = the public card of each server, whatever its name.
+   */
+  publicInterfaces: string | null;
   /** Sustained Mbit/s in either direction on one node's public interface. */
   nodeMbps: number;
   /** Share of the provider's included monthly traffic the current pace may reach. */
@@ -33,7 +36,7 @@ export function trafficWatchConfigFrom(
 ): TrafficWatchConfig {
   const included = get('FLUI_ALERT_INCLUDED_TRAFFIC_TB');
   return {
-    publicInterfaces: get('FLUI_ALERT_PUBLIC_INTERFACES')?.trim() || 'eth0',
+    publicInterfaces: get('FLUI_ALERT_PUBLIC_INTERFACES')?.trim() || null,
     nodeMbps: positive(get('FLUI_ALERT_NODE_MBPS'), 500),
     monthlyTrafficPercent: positive(
       get('FLUI_ALERT_MONTHLY_TRAFFIC_PERCENT'),
@@ -52,25 +55,4 @@ export function trafficWatchConfigFrom(
     appErrorPercent: positive(get('FLUI_ALERT_APP_ERROR_PERCENT'), 10),
     appSlowSeconds: positive(get('FLUI_ALERT_APP_SLOW_SECONDS'), 1),
   };
-}
-
-/**
- * Outgoing traffic a server includes each month, in TB, as each provider
- * published it on 2026-10-09; null where it is not metered or not known.
- * Hetzner bills what goes over (about 1 EUR per TB); Contabo slows the port
- * instead; Scaleway instances and OVH in Europe do not meter it.
- */
-export function includedMonthlyTrafficTb(
-  provider: string,
-  region: string,
-): number | null {
-  const p = provider.toLowerCase();
-  const r = region.toLowerCase();
-  if (p === 'hetzner') {
-    if (r.startsWith('sin')) return 0.5;
-    if (r.startsWith('ash') || r.startsWith('hil')) return 1;
-    return 20;
-  }
-  if (p === 'contabo') return 32;
-  return null;
 }

@@ -1,9 +1,6 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
-import {
-  includedMonthlyTrafficTb,
-  trafficWatchConfigFrom,
-} from './traffic-watch.config';
+import { trafficWatchConfigFrom } from './traffic-watch.config';
 import {
   fingerprintOf,
   findingsFor,
@@ -125,14 +122,69 @@ describe('watching traffic for the launch', () => {
     expect(fp.length).toBeLessThanOrEqual(64);
     expect(fp.startsWith('flui-traffic:bandwidth:')).toBe(true);
   });
+});
 
-  it('knows what each provider includes, and nothing it does not', () => {
-    expect(includedMonthlyTrafficTb('hetzner', 'fsn1')).toBe(20);
-    expect(includedMonthlyTrafficTb('hetzner', 'ash')).toBe(1);
-    expect(includedMonthlyTrafficTb('hetzner', 'sin')).toBe(0.5);
-    expect(includedMonthlyTrafficTb('contabo', 'eu')).toBe(32);
-    expect(includedMonthlyTrafficTb('scaleway', 'fr-par')).toBeNull();
-    expect(includedMonthlyTrafficTb('ovh', 'gra')).toBeNull();
+describe('reading what leaves each server', () => {
+  const read = async (env: Record<string, string>) => {
+    const asked: string[] = [];
+    const series = (instance: string, device: string, bytes: number) => ({
+      metric: { cluster_id: 'c1', instance, device },
+      value: [0, String(bytes)],
+    });
+    const service = new TrafficWatchService(
+      { get: (key: string) => env[key] } as never,
+      {
+        queryInstant: async (query: string) => {
+          asked.push(query);
+          return {
+            data: {
+              result: query.includes('node_network')
+                ? [
+                    series('hetzner-1', 'eth0', 1e6),
+                    series('hetzner-1', 'enp7s0', 9e6),
+                    series('google-1', 'ens4', 2e6),
+                  ]
+                : [],
+            },
+          };
+        },
+      } as never,
+      {} as never,
+      {} as never,
+      { byServer: async () => new Map([['c1|google-1', 2e12]]) } as never,
+    );
+    const { nodes } = await service.read();
+    return {
+      asked,
+      out: new Map(nodes.map((n) => [n.node, n.mbpsOut])),
+      included: nodes.map((n) => n.includedTb),
+    };
+  };
+
+  it('counts the public card of each server, whatever the provider calls it', async () => {
+    const { asked, out } = await read({});
+    expect(out).toEqual(
+      new Map([
+        ['hetzner-1', 8],
+        ['google-1', 16],
+      ]),
+    );
+    expect(asked[0]).toContain('device!~"lo|');
+  });
+
+  it('takes what each server includes from its provider, or from the settings for all of them', async () => {
+    expect((await read({})).included).toEqual([null, 2]);
+    expect(
+      (await read({ FLUI_ALERT_INCLUDED_TRAFFIC_TB: '5' })).included,
+    ).toEqual([5, 5]);
+  });
+
+  it('counts the cards the settings name when they do', async () => {
+    const { asked, out } = await read({
+      FLUI_ALERT_PUBLIC_INTERFACES: 'eth0|enp7s0',
+    });
+    expect(asked[0]).toContain('device=~"eth0|enp7s0"');
+    expect(out.get('hetzner-1')).toBe(80);
   });
 });
 

@@ -104,7 +104,17 @@ const IN_PROGRESS: Partial<Record<string, { title: string; detail: string }>> =
     },
   };
 
-export function clusterItems(clusters: NeedsYouCluster[]): NeedsYouItem[] {
+function followCreation(operationId?: string): NeedsYouItem['action'] {
+  return operationId
+    ? { label: 'Follow it', path: `/cluster/create/${operationId}` }
+    : null;
+}
+
+/** `creations` names the operation that is creating each cluster. */
+export function clusterItems(
+  clusters: NeedsYouCluster[],
+  creations: ReadonlyMap<string, string> = new Map(),
+): NeedsYouItem[] {
   const items: NeedsYouItem[] = [];
   for (const c of clusters) {
     const cluster = {
@@ -134,7 +144,7 @@ export function clusterItems(clusters: NeedsYouCluster[]): NeedsYouItem[] {
         level: 'info',
         title: running.title.replace('{name}', c.name),
         detail: running.detail,
-        action: null,
+        action: followCreation(creations.get(c.id)),
         cluster,
       });
     }

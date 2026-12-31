@@ -14,6 +14,8 @@ import {
   MoveWindow,
   MovingCopiesService,
 } from './moving-copies.service';
+import { namedAfterApplication } from './alert-annotations.core';
+import { ExpectedAlertsService } from './expected-alerts.service';
 import { AlertRoutingService } from '../../observability/services/alert-routing.service';
 import {
   AlertEventsService,
@@ -78,6 +80,7 @@ export class AlertsWebhookService {
     private readonly alertEvents: AlertEventsService,
     private readonly routing: AlertRoutingService,
     private readonly movingCopies: MovingCopiesService,
+    private readonly expected: ExpectedAlertsService,
   ) {}
 
   async handle(
@@ -123,7 +126,11 @@ export class AlertsWebhookService {
     }
 
     const transitions = await this.alertEvents.record(incoming);
-    this.announce(transitions, context, await this.moveWindows(transitions));
+    this.announce(
+      await this.expected.unexpected(transitions).catch(() => transitions),
+      context,
+      await this.moveWindows(transitions),
+    );
 
     return { received: true, alerts: alerts.length, resolved: resolvedCount };
   }
@@ -470,22 +477,4 @@ export class AlertsWebhookService {
       'unresolved'
     );
   }
-}
-
-/**
- * The rules name the edge route (`flui-system-flui-api-3000@kubernetes`); once
- * the alert is matched to its application, people read the application's name.
- */
-export function namedAfterApplication(
-  annotations: Record<string, string>,
-  service?: string,
-  slug?: string,
-): Record<string, string> {
-  if (!service || !slug) return annotations;
-  return Object.fromEntries(
-    Object.entries(annotations).map(([key, value]) => [
-      key,
-      typeof value === 'string' ? value.replaceAll(service, slug) : value,
-    ]),
-  );
 }

@@ -2,17 +2,15 @@ import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import { Cron } from '@nestjs/schedule';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { AlertEventsService, IncomingAlert } from './alert-events.service';
 import { AlertRoutingService } from './alert-routing.service';
 import { PrometheusQueryService } from './prometheus-query.service';
+import { IncludedTrafficService } from './included-traffic.service';
 import {
-  includedMonthlyTrafficTb,
   TrafficWatchConfig,
   trafficWatchConfigFrom,
 } from './traffic-watch.config';
+import { publicCardOf, SOFTWARE_CARDS } from '../utils/public-card.core';
 
 const TB = 1e12;
 const PREFIX = 'flui-traffic:';
@@ -63,8 +61,7 @@ export class TrafficWatchService {
     private readonly prometheus: PrometheusQueryService,
     private readonly alerts: AlertEventsService,
     private readonly routing: AlertRoutingService,
-    @InjectRepository(ClusterEntity)
-    private readonly clusters: Repository<ClusterEntity>,
+    private readonly included: IncludedTrafficService,
   ) {
     this.config = trafficWatchConfigFrom((key) =>
       configService.get<string>(key),
@@ -83,16 +80,19 @@ export class TrafficWatchService {
   }
 
   async read(): Promise<TrafficReading> {
-    const nic = `device=~"${this.config.publicInterfaces}"`;
+    const { publicInterfaces } = this.config;
+    const nic = publicInterfaces
+      ? `device=~"${publicInterfaces}"`
+      : `device!~"${SOFTWARE_CARDS}"`;
     const perNode = (metric: string) =>
-      `avg_over_time(sum by (cluster_id, instance) (rate(${metric}{${nic}}[5m]))[10m:1m])`;
+      `avg_over_time(sum by (cluster_id, instance, device) (rate(${metric}{${nic}}[5m]))[10m:1m])`;
     const entry = 'traefik_entrypoint_requests_total{entrypoint="websecure"}';
-    const [out, inn, pace, now, before, limited, total, failed, clusters] =
+    const [out, inn, pace, now, before, limited, total, failed, included] =
       await Promise.all([
-        this.byLabels(perNode('node_network_transmit_bytes_total')),
-        this.byLabels(perNode('node_network_receive_bytes_total')),
-        this.byLabels(
-          `sum by (cluster_id, instance) (increase_pure(node_network_transmit_bytes_total{${nic}}[7d])) / 7 * 30`,
+        this.byPublicCard(perNode('node_network_transmit_bytes_total')),
+        this.byPublicCard(perNode('node_network_receive_bytes_total')),
+        this.byPublicCard(
+          `sum by (cluster_id, instance, device) (increase_pure(node_network_transmit_bytes_total{${nic}}[7d])) / 7 * 30`,
         ),
         this.byLabels(`sum by (cluster_id) (rate(${entry}[5m]))`),
         this.byLabels(
@@ -105,14 +105,13 @@ export class TrafficWatchService {
         this.byLabels(
           `sum by (cluster_id) (increase_pure(traefik_entrypoint_requests_total{entrypoint="websecure",code=~"5.."}[10m]))`,
         ),
-        this.clusters.find({
-          select: { id: true, provider: true, region: true },
-        }),
+        this.config.includedTrafficTb === null
+          ? this.included.byServer()
+          : new Map<string, number | null>(),
       ]);
-    const where = new Map(clusters.map((c) => [c.id, c]));
     const nodes = [...out.keys()].map((key) => {
       const [clusterId, node] = key.split('|');
-      const cluster = where.get(clusterId);
+      const bytes = included.get(key) ?? null;
       return {
         clusterId,
         node,
@@ -120,10 +119,7 @@ export class TrafficWatchService {
         mbpsIn: ((inn.get(key) ?? 0) * 8) / 1e6,
         monthPaceBytes: pace.get(key) ?? 0,
         includedTb:
-          this.config.includedTrafficTb ??
-          (cluster
-            ? includedMonthlyTrafficTb(cluster.provider, cluster.region)
-            : null),
+          this.config.includedTrafficTb ?? (bytes === null ? null : bytes / TB),
       };
     });
     const edges = [...total.keys()].map((clusterId) => ({
@@ -165,6 +161,32 @@ export class TrafficWatchService {
     for (const { kind, event } of await this.alerts.record(incoming)) {
       await this.routing.deliver(kind, event, { ownerUserId: null });
     }
+  }
+
+  /** One figure per server: its public card's, or the sum of those the settings name. */
+  private async byPublicCard(query: string): Promise<Map<string, number>> {
+    const response = await this.prometheus.queryInstant(query);
+    const servers = new Map<string, Map<string, number>>();
+    for (const { metric: m = {}, value } of response.data?.result ?? []) {
+      const bytes = Number(value?.[1]);
+      if (!Number.isFinite(bytes)) continue;
+      const key = `${m.cluster_id ?? ''}|${m.instance ?? ''}`;
+      const cards = servers.get(key) ?? new Map<string, number>();
+      servers.set(key, cards.set(m.device ?? '', bytes));
+    }
+    const values = new Map<string, number>();
+    for (const [key, cards] of servers) {
+      const card = publicCardOf(cards.keys());
+      if (this.config.publicInterfaces) {
+        values.set(
+          key,
+          [...cards.values()].reduce((sum, bytes) => sum + bytes, 0),
+        );
+      } else if (card) {
+        values.set(key, cards.get(card) ?? 0);
+      }
+    }
+    return values;
   }
 
   private async byLabels(query: string): Promise<Map<string, number>> {

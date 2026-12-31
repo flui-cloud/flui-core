@@ -13,6 +13,7 @@ import { AlertEventsService } from './services/alert-events.service';
 // Schedulers
 import { AlertMaintenanceScheduler } from './schedulers/alert-maintenance.scheduler';
 import { TrafficWatchService } from './services/traffic-watch.service';
+import { IncludedTrafficService } from './services/included-traffic.service';
 import { AppTrafficWatchService } from './services/app-traffic-watch.service';
 import { TrafficWatchController } from './controllers/traffic-watch.controller';
 import { InstallationNowService } from './services/installation-now.service';
@@ -113,6 +114,7 @@ import { ApplicationsModule } from '../applications/applications.module';
   ],
   providers: [
     TrafficWatchService,
+    IncludedTrafficService,
     AppTrafficWatchService,
     InstallationNowService,
     AppHealthChecksService,
