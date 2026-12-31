@@ -3,9 +3,11 @@ import { Observable } from 'rxjs';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import {
   LiveSample,
+  PROBE_NAMESPACE,
   Place,
   ProbeSpan,
   linkId,
+  parseSample,
   probeJob,
   probeJobName,
 } from '../utils/live-measure.core';
@@ -61,11 +63,15 @@ export class NetworkProbeService {
   ): Promise<Observable<LiveSample>[]> {
     const { places } = await this.places.read(run.scope);
     return sourcesOf(places).map(({ place }) =>
-      this.logs.follow({
-        kubeconfig: place.kubeconfig,
-        job: jobNameOf(run, place),
-        until,
-      }),
+      this.logs.follow(
+        {
+          kubeconfig: place.kubeconfig,
+          namespace: PROBE_NAMESPACE,
+          job: jobNameOf(run, place),
+          until,
+        },
+        parseSample,
+      ),
     );
   }
 

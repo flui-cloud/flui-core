@@ -1,5 +1,6 @@
-import { Args, Command, Flags } from '@oclif/core';
+import { Args, Command, Errors, Flags } from '@oclif/core';
 import chalk from 'chalk';
+import ora from 'ora';
 import { ApiClient } from '../../lib/api-client';
 import { ConfigStorage } from '../../lib/config-storage';
 import {
@@ -8,6 +9,7 @@ import {
   linkLines,
   linkRows,
 } from '../../lib/network-speed';
+import { linkNamed, runSpeedTest, testLines } from '../../lib/network-test';
 import { resolveClusterRef } from '../../lib/resolve-cluster';
 
 export default class NetworkSpeed extends Command {
@@ -17,6 +19,7 @@ export default class NetworkSpeed extends Command {
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> shop',
+    '<%= config.bin %> <%= command.id %> --test shop,shop-edge',
     '<%= config.bin %> <%= command.id %> --json',
   ];
 
@@ -28,6 +31,10 @@ export default class NetworkSpeed extends Command {
   };
 
   static readonly flags = {
+    test: Flags.string({
+      description:
+        'Test how much the link between two of them carries, as <one>,<other>. Moves up to 200 MB, which your provider may charge for',
+    }),
     json: Flags.boolean({ description: 'Print the measures as JSON' }),
   };
 
@@ -42,6 +49,10 @@ export default class NetworkSpeed extends Command {
       const of = args.cluster
         ? `?cluster=${(await resolveClusterRef(args.cluster)).id}`
         : '';
+      if (flags.test) {
+        await this.test(api, of, flags.test, flags.json);
+        return;
+      }
       const [speed, history] = await Promise.all([
         api.get<Speed>(`/infrastructure/network-speed${of}`),
         api.get<NetworkSample[]>(`/infrastructure/network-speed/history${of}`),
@@ -63,7 +74,25 @@ export default class NetworkSpeed extends Command {
       }
       this.log('');
     } catch (error) {
+      if (error instanceof Errors.ExitError) throw error;
       this.error(error instanceof Error ? error.message : String(error));
     }
+  }
+
+  private async test(
+    api: ApiClient,
+    of: string,
+    names: string,
+    json: boolean,
+  ): Promise<void> {
+    const speed = await api.get<Speed>(`/infrastructure/network-speed${of}`);
+    const pair = linkNamed(speed, names);
+    const spinner = json ? null : ora('Testing…').start();
+    const result = await runSpeedTest(api, of, pair.id).finally(() =>
+      spinner?.stop(),
+    );
+    if (json) this.log(JSON.stringify(result, null, 2));
+    else for (const line of testLines(pair, result)) this.log(`  ${line}`);
+    if (result.problem) this.exit(1);
   }
 }

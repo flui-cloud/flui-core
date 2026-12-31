@@ -112,6 +112,7 @@ describe('MigrationMeasures1790000000029', () => {
       'ProviderOperations1790000000200',
       'ProviderNames1790000000210',
       'NetworkSpeed1790000000300',
+      'NetworkSpeedTests1790000000310',
     ]);
   });
 });
