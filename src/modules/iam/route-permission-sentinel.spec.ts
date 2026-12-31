@@ -665,6 +665,7 @@ describe('a route that writes', () => {
     // already open, bound to the credential it is asked with.
     // The installation's own keys: `installation:keys` on top of the permission,
     // and no agent tool calls them.
+    // Measuring opens a few connections and ends by itself within ten minutes.
     withoutAsking: [
       ...personal,
       'POST /agent/proposals/:id/check',
@@ -674,6 +675,8 @@ describe('a route that writes', () => {
       'POST /management/providers/:provider/dns-key',
       'DELETE /management/providers/:provider/dns-key',
       'POST /projects/:projectId/stack-instances/:instanceId/address-keys',
+      'POST /infrastructure/network-speed/live',
+      'POST /infrastructure/network-speed/live/renew',
     ],
   };
   const known: typeof ON_PURPOSE = JSON.parse(

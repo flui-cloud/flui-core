@@ -163,6 +163,7 @@ import { EmailMutes1790000000109 } from './1790000000109-EmailMutes';
 import { PreviewDataVouched1790000000110 } from './1790000000110-PreviewDataVouched';
 import { NotificationTopics1790000000190 } from './1790000000190-NotificationTopics';
 import { ProviderNames1790000000210 } from './1790000000210-ProviderNames';
+import { NetworkSpeed1790000000300 } from './1790000000300-NetworkSpeed';
 import { ProviderOperations1790000000200 } from './1790000000200-ProviderOperations';
 
 // Explicit array, not a dist glob: nest build webpack-bundles to one file,
@@ -335,4 +336,5 @@ export const migrations = [
   NotificationTopics1790000000190,
   ProviderOperations1790000000200,
   ProviderNames1790000000210,
+  NetworkSpeed1790000000300,
 ];

@@ -12,8 +12,8 @@ const run = async (direction: 'up' | 'down') => {
 };
 
 describe('ProviderNames1790000000210', () => {
-  it('is applied, and last', () => {
-    expect(migrations.at(-1)).toBe(ProviderNames1790000000210);
+  it('is applied', () => {
+    expect(migrations).toContain(ProviderNames1790000000210);
   });
 
   it('keeps what the columns hold', async () => {

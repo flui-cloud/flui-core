@@ -19,6 +19,7 @@
     "spec_validate": "90a416472e302572",
     "cluster_list": "4e9b1c959a82d1bc",
     "cluster_resources": "c1b766bfe31664a9",
+    "network_speed": "b7c8aab0c7b4ab10",
     "cluster_orphaned_volumes": "5c2daadf74e5683e",
     "cluster_leftovers": "ab4de17868c59578",
     "topology_get": "32c686aefc3f4f0b",

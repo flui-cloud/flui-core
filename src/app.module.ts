@@ -71,6 +71,7 @@ import { DbLifecycleModule } from './modules/db-lifecycle/db-lifecycle.module';
 import { PostgresHaModule } from './modules/postgres-ha/postgres-ha.module';
 import { ReplicatedVolumesModule } from './modules/replicated-volumes/replicated-volumes.module';
 import { ClusterHaModule } from './modules/cluster-ha/cluster-ha.module';
+import { NetworkSpeedModule } from './modules/network-speed/network-speed.module';
 import { StorageModule } from './modules/storage/storage.module';
 import { AppMigrationModule } from './modules/app-migration/app-migration.module';
 import { FullMigrationModule } from './modules/full-migration/full-migration.module';
@@ -203,6 +204,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     PostgresHaModule,
     ReplicatedVolumesModule,
     ClusterHaModule,
+    NetworkSpeedModule,
     AppMigrationModule,
     FullMigrationModule,
     DemoModule,

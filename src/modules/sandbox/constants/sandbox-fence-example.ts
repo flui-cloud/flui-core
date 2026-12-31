@@ -59,6 +59,18 @@ export const SANDBOX_ALLOW_EXAMPLE: SandboxAllowRule[] = [
   },
   {
     verbs: ['GET'],
+    pattern: '/infrastructure/network-speed',
+    level: 'stand-in',
+    why: 'See how quickly the clusters of an example fleet reach each other.',
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/infrastructure/network-speed/history',
+    level: 'stand-in',
+    why: 'See how that changed over a day.',
+  },
+  {
+    verbs: ['GET'],
     pattern: '/vnets',
     level: 'stand-in',
     why: 'See how private networking is laid out.',

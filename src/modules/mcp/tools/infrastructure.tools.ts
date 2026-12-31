@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import type {
+  NetworkSampleDto,
+  NetworkSpeedDto,
+} from '../../network-speed/dto/network-speed.dto';
 import { MCP_SCOPE } from '../constants/mcp-scopes';
 import { defineTool, resolveClusterId, ToolDef } from './mcp-tool.util';
 
@@ -98,6 +102,50 @@ export const INFRASTRUCTURE_TOOLS: ToolDef[] = [
         total: d.total,
         available: d.available,
         ...(warning ? { warning } : {}),
+      };
+    },
+  }),
+  defineTool({
+    name: 'network_speed',
+    summary:
+      'How many milliseconds an answer takes between clusters, or between the servers of one.',
+    routes: [
+      'GET /infrastructure/network-speed',
+      'GET /infrastructure/network-speed/history',
+    ],
+    description:
+      'How long an answer takes on each link between the clusters, or between the servers of one cluster when clusterId is given, as measured every 15 minutes: the last measure in milliseconds and what was lost over 24 hours. Under 10 ms two places work as one; from 40 ms up they are too far apart for high availability and still fine for backups. READ ONLY: it starts no measure.',
+    // The same bar as the listing below: it answers for the whole instance.
+    scope: MCP_SCOPE.BACKUP_READ,
+    inputSchema: { clusterId: z.string().optional() },
+    run: async (args, ctx) => {
+      const of = args.clusterId ? { cluster: args.clusterId } : {};
+      const [speed, history] = await Promise.all([
+        ctx.api.get('/infrastructure/network-speed', of),
+        ctx.api.get('/infrastructure/network-speed/history', of),
+      ]);
+      return { speed, history };
+    },
+    forModel: (data) => {
+      const { speed, history } = data as {
+        speed: NetworkSpeedDto;
+        history: NetworkSampleDto[];
+      };
+      const name = (id: string) =>
+        speed.places.find((place) => place.id === id)?.name ?? id;
+      return {
+        links: speed.links.map((link) => {
+          const day = history.filter((sample) => sample.link === link.id);
+          const last = day.at(-1);
+          return {
+            between: [name(link.from), name(link.to)],
+            ms: last?.ms ?? null,
+            measuredAt: last?.at ?? null,
+            sent: day.reduce((sum, s) => sum + s.sent, 0),
+            lost: day.reduce((sum, s) => sum + s.lost, 0),
+          };
+        }),
+        notMeasured: speed.left,
       };
     },
   }),

@@ -47,6 +47,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   cluster_list: {},
   topology_get: {},
   cluster_resources: {},
+  network_speed: {},
   cluster_orphaned_volumes: {},
   cluster_leftovers: {},
   control_restore_plan: {},
@@ -532,6 +533,9 @@ function replyFor(path: string): unknown {
   if (/\/scaling-groups$/.test(path)) return [SCALING_GROUP];
   if (ARRAY_PATHS.some((re) => re.test(path))) return [];
   if (path === '/infrastructure/leftovers') return { clusters: [] };
+  if (path === '/infrastructure/network-speed')
+    return { places: [], links: [], left: [] };
+  if (path === '/infrastructure/network-speed/history') return [];
   if (path.endsWith('/storage/orphaned-claims')) {
     return {
       clusterId: 'c1',
@@ -825,6 +829,7 @@ describe('strada B — the whole tool catalogue goes over the wire', () => {
       'GET /infrastructure/clusters/c1/storage/orphaned-claims',
     ],
     ['cluster_leftovers', 'GET /infrastructure/leftovers'],
+    ['network_speed', 'GET /infrastructure/network-speed/history'],
     [
       'control_restore_plan',
       'GET /infrastructure/clusters/control-restore/plan',

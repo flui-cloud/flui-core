@@ -24,6 +24,10 @@ import {
   exampleClusterNodes,
   exampleFleetHistory,
 } from './sandbox-world-scaling-fleet';
+import {
+  exampleNetworkHistory,
+  exampleNetworkSpeed,
+} from './sandbox-world-network-speed';
 
 /**
  * The stand-ins behind the tabs of a cluster page and the Scaling section,
@@ -31,6 +35,16 @@ import {
  * rules hold, and the list there includes these.
  */
 export const SANDBOX_CLUSTER_STAND_INS: SandboxStandInRule[] = [
+  {
+    verbs: ['GET'],
+    pattern: '/infrastructure/network-speed',
+    build: exampleNetworkSpeed,
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/infrastructure/network-speed/history',
+    build: exampleNetworkHistory,
+  },
   // The machine-room tabs of a cluster page (see `sandbox-world-cluster.ts`).
   {
     verbs: ['GET'],

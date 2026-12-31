@@ -48,6 +48,8 @@ import { GithubUserTokenEntity } from '../modules/repositories/entities/github-u
 import { GithubAppManifestStateEntity } from '../modules/repositories/entities/github-app-manifest-state.entity';
 import { ClusterFirewallEntity } from '../modules/infrastructure/firewalls/entities/cluster-firewall.entity';
 import { WireGuardPeerEntity } from '../modules/infrastructure/networking/entities/wireguard-peer.entity';
+import { NetworkLiveSessionEntity } from '../modules/network-speed/entities/network-live-session.entity';
+import { NetworkSampleEntity } from '../modules/network-speed/entities/network-sample.entity';
 import { WireGuardLinkEntity } from '../modules/infrastructure/networking/entities/wireguard-link.entity';
 import { FirewallEntity } from '../modules/infrastructure/firewalls/entities/firewall.entity';
 import { VNetEntity } from '../modules/infrastructure/vnets/entities/vnet.entity';
@@ -277,6 +279,8 @@ export const entities = [
   InfrastructureOperationLogEntity,
   WireGuardPeerEntity,
   WireGuardLinkEntity,
+  NetworkLiveSessionEntity,
+  NetworkSampleEntity,
   DeferredActionEntity,
   RegistryCredentialEntity,
   RegistrySigningKeyEntity,
