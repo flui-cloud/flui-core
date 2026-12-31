@@ -20,6 +20,7 @@ import {
   coversVersion,
   datastoreOf,
   DescribedApp,
+  proofFor,
   versionOfImage,
 } from './data-capabilities.core';
 import {
@@ -243,5 +244,25 @@ describe('live proofs', () => {
       expect(proof.release).toBeTruthy();
       expect(proof.note).toBeTruthy();
     }
+  });
+
+  // Without one, a copy of a stack starts with an empty broker.
+  it.each([
+    ['kafka', 'definitions'],
+    ['nats', 'definitions'],
+    ['rabbitmq', 'definitions'],
+    ['debezium', 'definitions'],
+    ['openbao', 'seeded'],
+  ] as const)('cover the version of %s in the catalog', (key, mode) => {
+    const { app } = seed(key);
+    const version = versionOfImage(app.imageRef);
+    const proof = proofFor(
+      LIVE_PROOFS,
+      datastoreOf(app)!,
+      version,
+      mode,
+      'same_cluster',
+    );
+    expect({ version, proven: !!proof }).toEqual({ version, proven: true });
   });
 });

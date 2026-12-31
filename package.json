@@ -106,7 +106,7 @@
     "@flui-cloud/infra": "^0.6.4",
     "@flui-cloud/mail": "^0.1.0",
     "@flui-cloud/semantic-surface": "^0.1.0",
-    "@flui-cloud/spec": "^0.13.0",
+    "@flui-cloud/spec": "^0.14.0",
     "@kubernetes/client-node": "^1.4.0",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.4.0",

@@ -34,7 +34,7 @@ export interface ReleaseManifest {
 }
 
 export const RELEASE: ReleaseManifest = {
-  version: '0.18.0-rc.3',
+  version: '0.18.0-rc.4',
   // A commit ref, not a tag: the manifests pinned by digest, nodes kept patched
   // with pods off the metadata service, the updated platform components,
   // cert-manager with its DNS webhooks in a module the platform update runs on
@@ -45,15 +45,16 @@ export const RELEASE: ReleaseManifest = {
   // failing image downloads, a final marker the CLI waits for before it calls
   // an installation ready, new servers that keep their pods apart over IPv6 from
   // the first boot, a sign-in page where nobody can register on their own,
-  // workers that join with a token of their own instead of the server's, and
-  // Loki and vmagent without a line for each query and each repeated target.
-  bootstrapRef: '23b247c',
+  // workers that join with a token of their own instead of the server's,
+  // Loki and vmagent without a line for each query and each repeated target, and
+  // kube-state-metrics that asks only for objects it can read.
+  bootstrapRef: 'e8ce9ad',
   images: {
     // Release tags: the tag build is what makes an image exist under the
-    // release's own name. Both repositories are tagged `v0.18.0-rc.3`, so a
+    // release's own name. Both repositories are tagged `v0.18.0-rc.4`, so a
     // rollout never waits on a pull that cannot succeed.
-    fluiApi: '0.18.0-rc.3',
-    fluiWeb: '0.18.0-rc.3',
+    fluiApi: '0.18.0-rc.4',
+    fluiWeb: '0.18.0-rc.4',
     // Pinned by its own version, not the platform's: 0.8.x is the sign-in
     // relay that asks the API and serves the trial notice page, which this
     // API's gateway and sandbox installs expect.
@@ -113,7 +114,7 @@ export const KNOWLEDGE_SOURCES: KnowledgeSources = {
   docsRepo: 'dawit-io/flui-docs',
   docsRef: '788455337810c509f87e05cd1380f188599521e3',
   specRepo: 'flui-cloud/flui-spec',
-  specRef: 'v0.13.0',
+  specRef: 'v0.14.0',
 };
 
 /** Docker image tags to deploy. `useLatest` → all `latest`. */

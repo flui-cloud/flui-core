@@ -3,7 +3,7 @@ import * as yaml from 'js-yaml';
 import { validate, type FluiValidationWarning } from '@flui-cloud/spec';
 import { readUntrustedYaml } from '../../../common/utils/untrusted-yaml.util';
 import { ApplicationManifest } from '../interfaces/application-manifest.interface';
-import { INIT_NOT_RUN, takeInit } from './application-init.util';
+import { INIT_NOT_RUN } from './application-init.util';
 
 export interface ApplicationManifestResult {
   manifest: ApplicationManifest;
@@ -32,11 +32,10 @@ export function validateApplicationManifest(
     throw new BadRequestException(`Invalid YAML: ${err.message}`);
   }
 
-  const { rest, init, errors } = takeInit(parsed);
-  const result = validate(rest);
-  if (!result.valid || errors.length) {
+  const result = validate(parsed);
+  if (!result.valid) {
     throw new BadRequestException(
-      [...result.errors.map((e) => `${e.path}: ${e.message}`), ...errors].join(
+      [...new Set(result.errors.map((e) => `${e.path}: ${e.message}`))].join(
         '; ',
       ),
     );
@@ -47,10 +46,10 @@ export function validateApplicationManifest(
     );
   }
 
-  if (!init) return { manifest: result.manifest, warnings: result.warnings };
+  const { manifest, warnings } = result;
   return {
-    manifest: { ...result.manifest, init },
-    warnings: [...result.warnings, INIT_NOT_RUN],
+    manifest,
+    warnings: manifest.init ? [...warnings, INIT_NOT_RUN] : warnings,
   };
 }
 

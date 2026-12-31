@@ -1,10 +1,10 @@
-ARG PROVIDER_MODULES=ghcr.io/flui-cloud/provider-modules:0.2.1@sha256:11bf04c9d426e9c91acda9f5bb1e3cf86b2fa1714ec3cfc17390612399e9576e
+ARG PROVIDER_MODULES=ghcr.io/flui-cloud/provider-modules:0.2.2@sha256:83939c455a380e0877e33af6eb2516202d09533343330f05f327d56f3306da9f
 
-FROM ghcr.io/flui-cloud/kopia:0.23.1@sha256:c6562c28250b8bfa5c0e1ca15f18df76725cdf0ff1f3fbf9acfaa9341d68af9d AS kopia
+FROM ghcr.io/flui-cloud/kopia:0.23.1@sha256:92505b03a2a85d2df9c4be42648d845568de6e7afc47e8535cf2e70385cd3738 AS kopia
 
 FROM ${PROVIDER_MODULES} AS provider-modules
 
-FROM node:22.23-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS builder
+FROM node:22.24-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS builder
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml .npmrc* ./
@@ -14,13 +14,13 @@ RUN pnpm run build
 # It travels as an asset, so the compiler does not notice a file left out of it.
 RUN node dist/modules/workspaces/agent-chat/agent-chat list
 
-FROM node:22.23-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS deps
+FROM node:22.24-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS deps
 WORKDIR /app
 RUN corepack enable
 COPY package.json pnpm-lock.yaml .npmrc* ./
 RUN pnpm install --frozen-lockfile --shamefully-hoist --prod --ignore-scripts
 
-FROM node:22.23-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+FROM node:22.24-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400 AS runner
 LABEL org.opencontainers.image.title="Flui API" \
       org.opencontainers.image.description="Flui API: open source PaaS for European cloud providers and your own servers." \
       org.opencontainers.image.source="https://github.com/flui-cloud/flui-core" \
