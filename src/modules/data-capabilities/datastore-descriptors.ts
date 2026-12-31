@@ -131,9 +131,13 @@ export const DATASTORES = {
       ...POSTGRES_COMMON,
       seeded: NO_EXAMPLES,
       restore: anywhere(
-        missing(
-          'flui',
-          'Flui does not load a dump of the PostgreSQL behind FerretDB into another one.',
+        partial(
+          'A scheduled dump loaded into a new database of the same version.',
+          'The new database comes without a FerretDB in front of it, and a dump taken before 0.18.0 does not load.',
+          {
+            sourceImpact: READS_BACKUPS_ONLY,
+            requirements: [OFF_CLUSTER_BACKUP],
+          },
         ),
       ),
       pitr: NO_PITR_IN_IMAGE,
