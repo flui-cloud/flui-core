@@ -846,6 +846,10 @@ export class HetznerProviderService implements ICloudProvider {
   async detachVolume(volumeId: string): Promise<{ actionId?: number }> {
     this.logger.log(`Hetzner detach volume=${volumeId}`);
     try {
+      const volume = await (
+        await this.createVolumesApi()
+      ).getVolume(Number.parseInt(volumeId));
+      if (!volume.data.volume.server) return {};
       const volumeActionsApi = await this.createVolumeActionsApi();
       const res = await volumeActionsApi.detachVolume(
         Number.parseInt(volumeId),
