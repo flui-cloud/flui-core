@@ -2,6 +2,7 @@ import { Injectable, Logger, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ClusterEntity } from 'src/modules/infrastructure/clusters/entities/cluster.entity';
+import { NodeStatus } from 'src/modules/infrastructure/clusters/entities/cluster-node.entity';
 import { VNetSubnetEntity } from 'src/modules/infrastructure/vnets/entities/vnet-subnet.entity';
 import {
   IFirewallProvider,
@@ -12,7 +13,7 @@ import {
   FirewallFilters,
 } from '../../interfaces/firewall-provider.interface';
 import { createHash } from 'node:crypto';
-import { deriveHostTargets, HostTarget } from '../host/host-targets';
+import { deriveBootedHostTargets, HostTarget } from '../host/host-targets';
 import {
   declaredNodeNetworks,
   readVnetSubnetRanges,
@@ -89,6 +90,26 @@ export class NftablesFirewallBackend implements IFirewallProvider {
       clusterId,
       rules,
       targets,
+      await this.deriveInternalCidrs(cluster),
+    );
+  }
+
+  async admitNode(
+    firewallId: string,
+    rules: FirewallRule[],
+    nodeId: string,
+  ): Promise<void> {
+    const cluster = await this.loadClusterOrThrow(
+      this.parseFirewallId(firewallId),
+    );
+    const others = (cluster.nodes ?? []).filter(
+      (node) => node.id !== nodeId && node.status === NodeStatus.READY,
+    );
+    if (!others.length || (await this.knownRanges(cluster)).length) return;
+    await this.applyRuleset(
+      cluster.id,
+      rules,
+      this.deriveTargets({ ...cluster, nodes: others } as ClusterEntity),
       await this.deriveInternalCidrs(cluster),
     );
   }
@@ -185,11 +206,7 @@ export class NftablesFirewallBackend implements IFirewallProvider {
     }
     if (targets.length === 0) return 'The cluster has no reachable node yet.';
 
-    const privateRanges = [
-      ...this.declaredNodeNetworks(cluster),
-      ...(await this.resolveVnetSubnetCidrs(cluster)),
-    ].filter((cidr) => !ANYWHERE_CIDRS.has(cidr));
-    if (privateRanges.length === 0) {
+    if ((await this.knownRanges(cluster)).length === 0) {
       return (
         'Flui does not know the private network of this cluster, so the host ' +
         'firewall would cut traffic between its nodes.'
@@ -303,13 +320,13 @@ export class NftablesFirewallBackend implements IFirewallProvider {
   }
 
   private deriveTargets(cluster: ClusterEntity): SshTarget[] {
-    return deriveHostTargets(cluster);
+    return deriveBootedHostTargets(cluster);
   }
 
   private async deriveInternalCidrs(cluster: ClusterEntity): Promise<string[]> {
     const cidrs = new Set<string>(DEFAULT_INTERNAL_CIDRS);
 
-    for (const cidr of this.declaredNodeNetworks(cluster)) cidrs.add(cidr);
+    for (const cidr of declaredNodeNetworks(cluster)) cidrs.add(cidr);
 
     for (const node of cluster.nodes ?? []) {
       const ip = node.privateIp?.trim();
@@ -329,8 +346,12 @@ export class NftablesFirewallBackend implements IFirewallProvider {
     return [...cidrs];
   }
 
-  private declaredNodeNetworks(cluster: ClusterEntity): string[] {
-    return declaredNodeNetworks(cluster);
+  /** With a range in hand every node is let in already, the ones to come too. */
+  private async knownRanges(cluster: ClusterEntity): Promise<string[]> {
+    return [
+      ...declaredNodeNetworks(cluster),
+      ...(await this.resolveVnetSubnetCidrs(cluster)),
+    ].filter((cidr) => !ANYWHERE_CIDRS.has(cidr));
   }
 
   private async resolveVnetSubnetCidrs(
@@ -372,19 +393,11 @@ export class NftablesFirewallBackend implements IFirewallProvider {
       // The anti-lockout rule has to name the port Flui actually reaches these
       // hosts on, or reconciling a custom-port host locks us out of it.
       sshPorts: targets.map((t) => t.port),
-      // Naming the interface does two things no source-address rule can: the
-      // API server stays reachable over the tunnel whatever address the control
-      // dials from, and this host stops forwarding between overlay peers. A
-      // rule that names an address cannot follow the control when the path
-      // moves, and the policy here is drop — so the address form is the one
-      // that silently closes 6443 against the path just chosen.
-      // The API server, and the telemetry a workload pushes back. Both arrive
-      // on the tunnel, and without naming them here both are dropped: the
-      // ingest ports sit inside the NodePort range this ruleset refuses on
-      // principle — right for a public address, wrong for a peer the tunnel has
-      // already authenticated. Shared with the fingerprint that decides when a
-      // host needs the ruleset again, so the two cannot disagree about what it
-      // contains.
+      // By interface, not by address: the API server stays reachable over the
+      // tunnel whatever address the control dials from, and this host stops
+      // forwarding between overlay peers. The ingest ports a workload pushes
+      // telemetry to are named with it, since the ruleset refuses NodePorts.
+      // Shared with the fingerprint, so the two cannot disagree.
       ...overlayRulesetOptions(),
     });
     const b64 = Buffer.from(ruleset, 'utf-8').toString('base64');

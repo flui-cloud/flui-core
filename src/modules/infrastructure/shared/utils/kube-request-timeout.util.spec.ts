@@ -1,5 +1,6 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 
+import { execFileSync } from 'node:child_process';
 import {
   KUBE_REQUEST_TIMEOUT_MS,
   withRequestTimeout,
@@ -97,6 +98,42 @@ describe('withRequestTimeout', () => {
     client.configuration.httpApi.send(request());
 
     expect(h.sent).toHaveLength(1);
+  });
+
+  it('reaches the library of the typed clients, which hold it one level down', () => {
+    const { httpApi, sent } = kubeConfig();
+    const kc = {
+      makeApiClient: () => ({ api: { configuration: { httpApi } } }),
+    };
+    withRequestTimeout(kc as never).makeApiClient(class {} as never);
+    const r = request();
+
+    httpApi.send(r);
+
+    expect(sent).toEqual([r]);
+    expect(r.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('finds that library where the installed client really keeps it', () => {
+    const script = `
+      import * as k8s from '@kubernetes/client-node';
+      const kc = new k8s.KubeConfig();
+      kc.loadFromClusterAndUser(
+        { name: 'c', server: 'https://192.0.2.1:6443' },
+        { name: 'u' },
+      );
+      const typed = kc.makeApiClient(k8s.CoreV1Api);
+      const objects = k8s.KubernetesObjectApi.makeApiClient(kc);
+      console.log(
+        typeof typed.api?.configuration?.httpApi?.send,
+        typeof objects.configuration?.httpApi?.send,
+      );`;
+    const said = execFileSync(
+      process.execPath,
+      ['--input-type=module', '-e', script],
+      { cwd: process.cwd(), encoding: 'utf8' },
+    );
+    expect(said.trim()).toBe('function function');
   });
 
   it('stays under the ninety seconds the liveness probe allows', () => {

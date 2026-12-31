@@ -11,6 +11,7 @@ import { apiServerAnswers } from '../../networking/api-server-probe';
 import {
   SERVER_LINE,
   overlayDemotionOf,
+  serverNameOf,
   withServerHost,
 } from '../../networking/kubeconfig-demotion';
 import {
@@ -73,14 +74,15 @@ export class ApiServerFailoverService {
     if (!line || !ca) return;
     const current = line[2];
     const port = (line[3] ?? ':6443').slice(1);
+    const name = serverNameOf(kubeconfig);
 
-    if (await apiServerAnswers(current, port, ca)) {
+    if (await apiServerAnswers(current, port, ca, name)) {
       await this.learn(cluster, kubeconfig, current, port, ca);
       return;
     }
     const known = knownOf(cluster);
     for (const server of known.filter((s) => s.address !== current)) {
-      if (await apiServerAnswers(server.address, port, ca)) {
+      if (await apiServerAnswers(server.address, port, ca, name)) {
         await this.clusters.update(cluster.id, {
           kubeconfigEncrypted: this.encryption.encrypt(
             withServerHost(kubeconfig, server.address),
@@ -118,7 +120,12 @@ export class ApiServerFailoverService {
     for (const server of servers) {
       if (
         server.address === current ||
-        (await apiServerAnswers(server.address, port, ca))
+        (await apiServerAnswers(
+          server.address,
+          port,
+          ca,
+          serverNameOf(kubeconfig),
+        ))
       ) {
         reachable.push(server);
         continue;

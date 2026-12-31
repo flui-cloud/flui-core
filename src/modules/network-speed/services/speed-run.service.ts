@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { V1Job } from '@kubernetes/client-node';
 import { lastValueFrom, map, takeUntil, tap, timer } from 'rxjs';
+import { ingressAddresses } from '../../dns/utils/ingress-addresses.core';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import { KUBE_REQUEST_TIMEOUT_MS } from '../../infrastructure/shared/utils/kube-request-timeout.util';
 import {
@@ -74,7 +75,7 @@ export class SpeedRunService {
         from,
         sendJob({
           name: names.send,
-          node: from.node ?? (await this.wayIn(from)),
+          node: await this.serverOf(from),
           token,
           until,
         }),
@@ -86,7 +87,7 @@ export class SpeedRunService {
         to,
         receiveJob({
           name: names.receive,
-          node: to.node,
+          node: await this.serverOf(to),
           token,
           until,
           host,
@@ -121,12 +122,15 @@ export class SpeedRunService {
   }
 
   /** The server that answers at the address, so that no other link is measured with this one. */
-  private async wayIn(place: MeasuredPlace): Promise<string | null> {
+  private async serverOf(place: MeasuredPlace): Promise<string | null> {
+    if (place.node) return place.node;
     const nodes = await this.kubernetes
       .listIngressNodeStates(place.kubeconfig)
       .catch(() => []);
-    const node = nodes.find((n) => n.externalIps.includes(place.address!));
-    return node?.ready ? node.name : null;
+    const node = nodes.find((n) =>
+      ingressAddresses([n], place.servers ?? []).includes(place.address!),
+    );
+    return node?.name ?? null;
   }
 
   private create(place: MeasuredPlace, body: V1Job): Promise<V1Job> {

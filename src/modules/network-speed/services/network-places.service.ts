@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
 import {
+  RecordedNode,
   clusterIngressValues,
   isPublicIpv4,
 } from '../../dns/utils/ingress-addresses.core';
@@ -23,6 +24,8 @@ const NODE_PORT = 10250;
 export interface MeasuredPlace extends Place {
   /** How the measuring program is started there. */
   kubeconfig: string;
+  /** The servers of a cluster, for finding the one behind its address. */
+  servers?: RecordedNode[];
 }
 
 export interface PlacesRead {
@@ -48,6 +51,7 @@ export class NetworkPlacesService {
   private async ofClusters(): Promise<PlacesRead> {
     const clusters = await this.clusters.find({
       where: { deletedAt: IsNull(), kubeconfigEncrypted: Not(IsNull()) },
+      relations: ['nodes'],
       order: { createdAt: 'ASC' },
     });
     const places = clusters.map((cluster) => {
@@ -63,12 +67,14 @@ export class NetworkPlacesService {
         port: WEB_PORT,
         node: null,
         kubeconfig: this.encryption.decrypt(cluster.kubeconfigEncrypted!),
+        servers: cluster.nodes ?? [],
       };
     });
-    return firstOf([
+    const { places: some, left } = firstOf([
       ...places.filter((place) => place.running),
       ...places.filter((place) => !place.running),
     ]);
+    return { places: reachingOutFirst(some), left };
   }
 
   private async ofServers(clusterId: string): Promise<PlacesRead> {
@@ -103,6 +109,15 @@ export class NetworkPlacesService {
       .sort((a, b) => a.name.localeCompare(b.name));
     return firstOf(servers);
   }
+}
+
+/**
+ * A place measures the ones after it, so those nobody reaches from outside go
+ * first: they can still reach the others.
+ */
+function reachingOutFirst(places: MeasuredPlace[]): MeasuredPlace[] {
+  const outward = places.filter((place) => place.running && !place.address);
+  return [...outward, ...places.filter((place) => !outward.includes(place))];
 }
 
 function firstOf(all: MeasuredPlace[]): PlacesRead {

@@ -18,3 +18,15 @@ export function withTimeout<T>(
       .finally(() => clearTimeout(timer));
   });
 }
+
+/** The answer or its own error; an error too when none comes in time. */
+export function answerWithin<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`no answer within ${ms / 1000} s`)),
+      ms,
+    );
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}

@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { ClusterEntity } from 'src/modules/infrastructure/clusters/entities/cluster.entity';
 import {
   ClusterNodeEntity,
+  NodeStatus,
   NodeType,
 } from 'src/modules/infrastructure/clusters/entities/cluster-node.entity';
 import { CloudProvider } from '../../enums/cloud-provider.enum';
@@ -24,6 +25,26 @@ export function deriveHostTargets(cluster: ClusterEntity): HostTarget[] {
   return cluster.provider === CloudProvider.BYOS
     ? deriveByosTargets(cluster)
     : deriveProvisionedTargets(cluster);
+}
+
+const BOOTING = new Set<string>([NodeStatus.CREATING, NodeStatus.JOINING]);
+
+/**
+ * The same, without the servers bought with their cluster that nobody told yet
+ * where to join: they carry the rules from their first boot and may not answer.
+ */
+export function deriveBootedHostTargets(cluster: ClusterEntity): HostTarget[] {
+  return deriveHostTargets({
+    ...cluster,
+    nodes: (cluster.nodes ?? []).filter(
+      (node) =>
+        !(
+          node.metadata?.joinLater &&
+          !node.metadata.joinToldAt &&
+          BOOTING.has(node.status)
+        ),
+    ),
+  } as ClusterEntity);
 }
 
 /** Where Flui reaches the cluster's master, by the same rules as every node. */

@@ -22,6 +22,7 @@ import {
   withLinks,
 } from '../wireguard-config';
 import { ControlPeerStore } from './wireguard-control-peers';
+import { dialedAt } from '../control-seen-at';
 
 /**
  * Turns the peer table into the config each node should run. Reads only; what
@@ -73,7 +74,7 @@ export class WireGuardPeerRenderer {
    * than no config, because the interface comes up and looks healthy. Another
    * control node that is not ready yet is left out and joins on a later pass.
    */
-  async renderMemberConfig(nodeId: string): Promise<string> {
+  async renderMemberConfig(nodeId: string, seenAt?: string): Promise<string> {
     const peer = await this.peers.findOne({
       where: { nodeId, revokedAt: IsNull() },
     });
@@ -102,7 +103,7 @@ export class WireGuardPeerRenderer {
         peer,
         memberInterface({
           address: peer.managementIp,
-          controls: controlEnds(controls),
+          controls: dialedAt(controlEnds(controls), seenAt),
         }),
       ),
     );
@@ -117,7 +118,7 @@ export class WireGuardPeerRenderer {
    * cluster would make that cluster a bandwidth bottleneck and a single point
    * of failure for traffic that has nothing to do with management.
    */
-  async renderMeshConfig(nodeId: string): Promise<string> {
+  async renderMeshConfig(nodeId: string, seenAt?: string): Promise<string> {
     const self = await this.peers.findOne({
       where: { nodeId, revokedAt: IsNull() },
     });
@@ -151,7 +152,7 @@ export class WireGuardPeerRenderer {
       // Only the control nodes that are ready: the mesh carries this cluster's
       // own traffic and must come up even where management still runs the old
       // way.
-      controls: controlEnds(await this.controls.all()),
+      controls: dialedAt(controlEnds(await this.controls.all()), seenAt),
       listenPort: self.listenPort ?? WG_DEFAULT_PORT,
     });
     return renderWireGuardConfig(await this.withLinksOf(self, mesh));

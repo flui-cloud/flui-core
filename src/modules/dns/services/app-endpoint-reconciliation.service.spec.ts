@@ -668,3 +668,34 @@ describe('AppEndpointReconciliationService.reconcile, the message it leaves behi
     expect(h.completed[0][4]).toBe('no ready wildcard ClusterIssuer');
   });
 });
+
+describe('AppEndpointReconciliationService, a test address inside a private network', () => {
+  const providerFor = (fqdn: string) =>
+    (
+      Object.create(AppEndpointReconciliationService.prototype) as {
+        resolveCertProvider(endpoint: unknown): unknown;
+      }
+    ).resolveCertProvider({ fqdn, certificateRequired: true });
+
+  it('asks no authority for a certificate it could never check', () => {
+    expect(providerFor('umami.10-77-0-50.nip.io')).toBeUndefined();
+    expect(providerFor('umami.162-55-157-62.nip.io')).toBe('lets_encrypt');
+  });
+
+  it('withdraws the promise of one, which would hold the address back', async () => {
+    const statusFor = (fqdn: string) =>
+      (
+        Object.create(AppEndpointReconciliationService.prototype) as {
+          resolveReconciledCertStatus(
+            endpoint: unknown,
+            facts: unknown,
+          ): Promise<unknown>;
+        }
+      ).resolveReconciledCertStatus(
+        { fqdn, certificateRequired: true, certificateStatus: 'pending' },
+        { usesWildcardBinding: false, usesSanBinding: false },
+      );
+    expect(await statusFor('umami.10-77-0-50.nip.io')).toBeNull();
+    expect(await statusFor('umami.162-55-157-62.nip.io')).toBeUndefined();
+  });
+});

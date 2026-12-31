@@ -2,6 +2,7 @@ jest.mock('@kubernetes/client-node', () => ({}));
 
 import { ClusterStatus } from '../../infrastructure/clusters/entities/cluster.entity';
 import { CLUSTERS_SCOPE, NetworkPlacesService } from './network-places.service';
+import { sourcesOf } from './network-probe.service';
 
 const cluster = (id: string, more: object = {}) => ({
   id,
@@ -36,10 +37,24 @@ describe('the places between which Flui measures', () => {
     ]);
     const read = await places.read(CLUSTERS_SCOPE);
     expect(read.places.map((p) => [p.id, p.address])).toEqual([
+      ['hidden', null],
       ['one', '88.0.0.1'],
       ['many', '88.0.0.7'],
-      ['hidden', null],
     ]);
+  });
+
+  it('measures from the cluster nobody reaches towards the others', async () => {
+    const { places } = setup([
+      cluster('one', { masterIpAddress: '88.0.0.1' }),
+      cluster('hidden', { masterIpAddress: '10.0.0.4' }),
+    ]);
+    const read = await places.read(CLUSTERS_SCOPE);
+    expect(
+      sourcesOf(read.places).map(({ place, others }) => [
+        place.id,
+        others.map((other) => other.id),
+      ]),
+    ).toEqual([['hidden', ['one']]]);
   });
 
   it('leaves the room to the clusters that are running', async () => {

@@ -13,6 +13,8 @@ import { WireGuardPeerService } from './wireguard-peer.service';
 import { pairNodesWithTargets } from './wireguard-node-targets';
 import { WireGuardHubService } from './wireguard-hub.service';
 import { CrossProviderFirewallService } from '../../firewalls/services/cross-provider-firewall.service';
+import { controlSeenAt, readSeenAt } from '../control-seen-at';
+import { mergeClusterMetadata } from '../../clusters/utils/cluster-metadata-merge.util';
 import {
   APPLIED_MARKER,
   buildApplyScript,
@@ -149,6 +151,7 @@ export class WireGuardReconciler {
     const cluster = await this.loadCluster(clusterId);
     const script = buildKeyEnrolmentScript();
     const outcomes: NodeEnrolmentOutcome[] = [];
+    let seenAt: string | undefined;
 
     for (const { node, target } of pairNodesWithTargets(cluster, this.logger)) {
       const outcome: NodeEnrolmentOutcome = {
@@ -161,6 +164,7 @@ export class WireGuardReconciler {
           // default; a timeout here would leave a half-installed host.
           timeoutMs: 180_000,
         });
+        seenAt ??= readSeenAt(out, node);
         if (out.includes(UNSUPPORTED_MARKER)) {
           outcome.unsupported = true;
           this.logger.warn(
@@ -189,6 +193,11 @@ export class WireGuardReconciler {
         );
       }
       outcomes.push(outcome);
+    }
+    if (seenAt && seenAt !== controlSeenAt(cluster)) {
+      await mergeClusterMetadata(this.clusters, clusterId, {
+        controlSeenAt: seenAt,
+      });
     }
     return outcomes;
   }
@@ -221,7 +230,10 @@ export class WireGuardReconciler {
         host: target.host,
       };
       try {
-        const config = await this.peerService.renderConfigFor(node.id);
+        const config = await this.peerService.renderConfigFor(
+          node.id,
+          controlSeenAt(cluster),
+        );
         const out = await this.hostCommand.apply(
           target,
           buildApplyScript(config),

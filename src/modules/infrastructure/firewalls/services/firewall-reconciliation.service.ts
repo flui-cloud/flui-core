@@ -146,6 +146,18 @@ export class FirewallReconciliationService {
     );
   }
 
+  async admitNode(clusterId: string, nodeId: string): Promise<void> {
+    const firewall = await this.findFirewallByClusterId(clusterId);
+    if (!firewall?.providerFirewallId || !firewall.cluster) return;
+    await this.firewallProviderFactory
+      .getFirewallProvider(firewall.cluster.provider as CloudProvider)
+      .admitNode?.(
+        firewall.providerFirewallId,
+        this.desiredStateService.canonicalizeRules(firewall.desiredRules),
+        nodeId,
+      );
+  }
+
   async reconcileClusterFirewallIfExists(
     clusterId: string,
   ): Promise<ClusterFirewallEntity | null> {

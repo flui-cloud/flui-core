@@ -187,6 +187,64 @@ describe('WireGuardReconciler', () => {
     });
   });
 
+  describe('servers Flui comes to over a private network', () => {
+    const answered = (from: string) =>
+      `${KEY_MARKER}=${KEY_A}\nFLUI_SEEN_AT=${from}\n${READY_MARKER}`;
+
+    const enrolled = async (from: string, ipAddress: string, metadata = {}) => {
+      const row = cluster([{ id: 'n1', ipAddress, metadata: {} }]);
+      row.metadata = metadata;
+      const svc = build(row, {
+        apply: jest.fn().mockResolvedValue(answered(from)),
+      });
+      const kept: unknown[] = [];
+      const query: any = {
+        update: () => query,
+        set: () => query,
+        setParameter: (_: string, value: string) => {
+          kept.push(JSON.parse(value));
+          return query;
+        },
+        where: () => query,
+        execute: jest.fn(),
+      };
+      (svc as any).clusters.createQueryBuilder = () => query;
+      await svc.enrolCluster('c1');
+      return kept;
+    };
+
+    it('remembers where they see Flui, and only when it changes', async () => {
+      expect(await enrolled('10.8.0.1', '192.168.1.50')).toEqual([
+        { controlSeenAt: '10.8.0.1' },
+      ]);
+      expect(
+        await enrolled('10.8.0.1', '192.168.1.50', {
+          controlSeenAt: '10.8.0.1',
+        }),
+      ).toEqual([]);
+    });
+
+    it('asks nothing of the others', async () => {
+      expect(await enrolled('10.8.0.1', '203.0.113.7')).toEqual([]);
+      expect(await enrolled('203.0.113.1', '192.168.1.50')).toEqual([]);
+    });
+
+    it('has them dial Flui there', async () => {
+      const renderConfigFor = jest.fn().mockResolvedValue('[Interface]\n');
+      const row = cluster([
+        { id: 'n1', ipAddress: '192.168.1.50', metadata: {} },
+      ]);
+      row.metadata = { controlSeenAt: '10.8.0.1' };
+      const svc = build(
+        row,
+        { apply: jest.fn().mockResolvedValue('FLUI_WG_APPLIED') },
+        { renderConfigFor },
+      );
+      await svc.applyCluster('c1');
+      expect(renderConfigFor).toHaveBeenCalledWith('n1', '10.8.0.1');
+    });
+  });
+
   describe('applyCluster', () => {
     it('renders per node, so two nodes never share an identity', async () => {
       const apply = jest.fn().mockResolvedValue('FLUI_WG_APPLIED');
@@ -203,8 +261,8 @@ describe('WireGuardReconciler', () => {
       await svc.applyCluster('c1');
 
       expect(renderConfigFor).toHaveBeenCalledTimes(2);
-      expect(renderConfigFor).toHaveBeenCalledWith('n1');
-      expect(renderConfigFor).toHaveBeenCalledWith('n2');
+      expect(renderConfigFor).toHaveBeenCalledWith('n1', undefined);
+      expect(renderConfigFor).toHaveBeenCalledWith('n2', undefined);
     });
 
     it('can rewrite only the nodes that already have a key, for a control change between sweeps', async () => {
@@ -228,7 +286,7 @@ describe('WireGuardReconciler', () => {
       const outcomes = await svc.applyCluster('c1', { enrolledOnly: true });
 
       expect(renderConfigFor).toHaveBeenCalledTimes(1);
-      expect(renderConfigFor).toHaveBeenCalledWith('n1');
+      expect(renderConfigFor).toHaveBeenCalledWith('n1', undefined);
       expect(outcomes).toHaveLength(1);
     });
   });
@@ -283,7 +341,7 @@ describe('WireGuardReconciler', () => {
       const result = await svc.reconcileCluster('c1');
 
       expect(peerSvc.revokeMember).toHaveBeenCalledWith('gone');
-      expect(peerSvc.revokeMember).not.toHaveBeenCalledWith('n1');
+      expect(peerSvc.revokeMember).not.toHaveBeenCalledWith('n1', undefined);
       expect(result.revoked).toBe(1);
     });
 

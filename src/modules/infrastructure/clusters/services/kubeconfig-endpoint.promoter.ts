@@ -11,6 +11,7 @@ import { apiServerAnswers } from '../../networking/api-server-probe';
 import {
   SERVER_LINE,
   overlayDemotionOf,
+  serverNameOf,
 } from '../../networking/kubeconfig-demotion';
 
 const CA_DATA = /certificate-authority-data:\s*(\S+)/;
@@ -122,7 +123,14 @@ export class KubeconfigEndpointPromoter {
     }
 
     const port = current[3] ?? ':6443';
-    if (!(await apiServerAnswers(overlay.nodeAddress, port.slice(1), ca))) {
+    if (
+      !(await apiServerAnswers(
+        overlay.nodeAddress,
+        port.slice(1),
+        ca,
+        serverNameOf(kubeconfig),
+      ))
+    ) {
       this.logger.log(
         `[kubeconfig] ${cluster.name}: ${overlay.nodeAddress} not answering yet — leaving ${current[2]} in place`,
       );

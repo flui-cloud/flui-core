@@ -30,6 +30,7 @@ import {
 } from '../../networking/observability-ingest';
 import { FirewallDesiredStateService } from './firewall-desired-state.service';
 import { FirewallReconciliationService } from './firewall-reconciliation.service';
+import { controlSeenAt } from '../../networking/control-seen-at';
 import { managementNetworkOn } from '../../networking/management-network.state';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
 import {
@@ -173,6 +174,18 @@ export class CrossProviderFirewallService {
    */
   async admitLinks(clusterId: string): Promise<void> {
     if (!this.overlayEnabled()) return;
+    await this.rederive(clusterId);
+  }
+
+  /**
+   * Lets the control reach the API server of a cluster as soon as it has one,
+   * rather than at the next sweep, minutes later.
+   */
+  async admitControl(clusterId: string): Promise<void> {
+    await this.rederive(clusterId);
+  }
+
+  private async rederive(clusterId: string): Promise<void> {
     const control = await this.resolveControlCluster();
     if (!control) return;
     const fw = (await this.desiredState.listFirewalls()).find(
@@ -376,12 +389,14 @@ export class CrossProviderFirewallService {
 
     const controlIp = this.managementAddress.publicAddressOf(control);
     if (!controlIp) return [];
+    const seenAt = controlSeenAt(cluster);
     // The API can run on any control node, so any of them is where the call
     // to this API server comes from — the same set the SSH rule admits.
     const sources = [
       ...new Set([
         controlIp,
         ...FirewallReconciliationService.controlEgressIps(control),
+        ...(seenAt ? [seenAt] : []),
       ]),
     ];
     return [
@@ -445,7 +460,9 @@ export class CrossProviderFirewallService {
    * address is let in (the tunnel itself never shows on a provider firewall,
    * and a host firewall admits it by interface). The moment any of its nodes
    * goes quiet this rule is not produced and the public rule comes back on the
-   * same pass. Never on servers a person brought, unless the installation asks.
+   * same pass. Never on servers a person brought, unless the installation asks,
+   * nor on those Flui comes to over a private network, whose address there can
+   * change under it.
    */
   private async sshViaControlRule(
     cluster: ClusterEntity,
@@ -453,6 +470,7 @@ export class CrossProviderFirewallService {
   ): Promise<FirewallRuleDto | null> {
     if (!this.overlayEnabled() || isControlClusterType(cluster.clusterType))
       return null;
+    if (controlSeenAt(cluster)) return null;
     if (
       cluster.provider === CloudProvider.BYOS &&
       !ownServersSshThroughControl()

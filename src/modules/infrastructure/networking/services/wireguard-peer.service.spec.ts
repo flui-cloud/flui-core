@@ -202,6 +202,15 @@ describe('WireGuardPeerService', () => {
       expect(cfg).toContain('PersistentKeepalive = 25');
     });
 
+    it('points it where the member sees Flui, when that is a private network', async () => {
+      await enrolControl();
+      await svc.enrolMember({ clusterId: 'w', nodeId: 'n1', publicKey: KEY_B });
+      const cfg = await svc.renderConfigFor('n1', '10.8.0.1');
+      expect(cfg).toContain('Endpoint = 10.8.0.1:51821');
+      expect(cfg).not.toContain('1.2.3.4');
+      expect(cfg).toContain('AllowedIPs = 10.250.0.1/32');
+    });
+
     it('refuses to render a member config before the control is enrolled', async () => {
       // An interface that comes up against an undiallable peer looks healthy
       // and carries nothing — worse than having no config at all.

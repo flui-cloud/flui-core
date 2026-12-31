@@ -20,6 +20,7 @@ import {
 } from '../entities/wireguard-link.entity';
 import { WireGuardPeerEntity } from '../entities/wireguard-peer.entity';
 import { WG_DEFAULT_PORT } from '../wireguard-config';
+import { controlSeenAt } from '../control-seen-at';
 import {
   APPLIED_MARKER,
   UNSUPPORTED_MARKER,
@@ -42,6 +43,7 @@ interface LinkEnd {
   clusterId: string;
   peer?: WireGuardPeerEntity;
   target?: HostTarget;
+  seenAt?: string;
 }
 
 const HANDSHAKE_TIMEOUT_MS = 120_000;
@@ -316,7 +318,10 @@ export class WireGuardLinkService {
   }
 
   private async applyOn(end: LinkEnd): Promise<void> {
-    const config = await this.peerService.renderConfigFor(end.nodeId);
+    const config = await this.peerService.renderConfigFor(
+      end.nodeId,
+      end.seenAt,
+    );
     const out = await this.hostCommand.apply(
       end.target as HostTarget,
       buildApplyScript(config),
@@ -354,7 +359,7 @@ export class WireGuardLinkService {
         target = undefined;
       }
     }
-    return { nodeId, clusterId, peer, target };
+    return { nodeId, clusterId, peer, target, seenAt: controlSeenAt(cluster) };
   }
 
   private async freeServicePort(listenerNodeId: string): Promise<number> {

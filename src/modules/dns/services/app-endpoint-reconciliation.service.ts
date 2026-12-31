@@ -40,6 +40,7 @@ import {
   ingressRecordTtl,
   sameValues,
 } from '../utils/ingress-addresses.core';
+import { leadsToPrivateNetwork } from '../utils/nip-hostname.util';
 import { recordsOf } from '../utils/dns-release.core';
 import { resolveRecordName } from '../utils/resolve-record-name.util';
 import { GatewayMiddlewareCompilerService } from './gateway-middleware-compiler.service';
@@ -114,6 +115,7 @@ export class AppEndpointReconciliationService {
     const explicit =
       endpoint.certificateProvider ??
       endpoint.clusterDnsZone?.certificateProvider;
+    if (leadsToPrivateNetwork(endpoint.fqdn)) return undefined;
     if (explicit) return explicit;
     // Default-on per-host LE cert for nip.io endpoints; opt out with FLUI_NIPIO_TLS=false.
     if (
@@ -476,6 +478,7 @@ export class AppEndpointReconciliationService {
       usesSanBinding: boolean;
     },
   ): Promise<CertificateStatus | null | undefined> {
+    if (leadsToPrivateNetwork(endpoint.fqdn)) return null;
     if (deferral) {
       return deferral.status === 'failed'
         ? CertificateStatus.FAILED

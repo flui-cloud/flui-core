@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { POD_NETWORK } from '../infrastructure/clusters/constants';
+import { CLOSING_STEP } from './closing-step.core';
+import { FIRST_CONNECTIONS_STEP } from './first-connections-step.core';
 import { K3S_RESTART_CHECK_SHELL } from './memory-protection.core';
+import { PRIVATE_CARD_STEP } from './private-card-step.core';
 import {
   ISOLATION_CHECK_SHELL,
   ISOLATION_METRIC,
@@ -265,6 +268,9 @@ systemctl enable --now flui-metadata-guard.timer >/dev/null 2>&1 || log "could n
 
 ${IPV6_RESOLVERS_STEP}
 ${SHARED_STORAGE_STEP}
+${FIRST_CONNECTIONS_STEP}
+${CLOSING_STEP}
+${PRIVATE_CARD_STEP}
 EXPORTER=/etc/systemd/system/node-exporter.service
 if [ -f "$EXPORTER" ] && ! grep -qE -- '--collector.textfile.directory=${NODE_STATUS_DIR}( |$)' "$EXPORTER"; then
   if grep -q -- '--collector.textfile.directory=' "$EXPORTER"; then

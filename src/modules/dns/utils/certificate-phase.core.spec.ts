@@ -33,6 +33,13 @@ describe('certificatePhaseOf', () => {
     });
   });
 
+  it('promises nothing for an address only a private network reaches', () => {
+    const p = certificatePhaseOf({ ...base, privateAddress: true });
+    expect(p.step).toBe('none');
+    expect(p.label).toBe('No trusted certificate');
+    expect(p.detail).toContain('Give the app a domain');
+  });
+
   it('turns an hour without the name into an error with its cause', () => {
     const p = certificatePhaseOf({
       ...base,

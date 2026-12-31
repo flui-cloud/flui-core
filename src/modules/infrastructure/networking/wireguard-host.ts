@@ -1,3 +1,4 @@
+import { SEEN_AT_LINE } from './control-seen-at';
 import {
   PRIVATE_KEY_PLACEHOLDER,
   WG_INTERFACE,
@@ -83,6 +84,7 @@ export function buildKeyEnrolmentScript(
     `if [ ! -s ${pub} ]; then wg pubkey < ${key} > ${pub}; fi`,
     `chmod 600 ${key}`,
     `echo ${KEY_MARKER}=$(cat ${pub})`,
+    SEEN_AT_LINE,
     ...(options.capture ? [`echo ${PRIVATE_KEY_MARKER}=$(cat ${key})`] : []),
     `echo ${READY_MARKER}`,
     // Trailing newline: piped into a shell, a script without one runs its last

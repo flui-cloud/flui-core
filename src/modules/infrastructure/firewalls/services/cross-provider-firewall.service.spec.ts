@@ -228,6 +228,24 @@ describe('CrossProviderFirewallService', () => {
     ]);
   });
 
+  it('opens 6443 of one new cluster at once, and touches no other firewall', async () => {
+    const workload = cluster({
+      id: 'w',
+      provider: 'proxmox',
+      clusterType: ClusterType.WORKLOAD,
+      nodes: [{ ipAddress: '1.2.3.4' }] as any,
+    });
+    list.mockResolvedValue([
+      firewall('fw-ctl', control()),
+      firewall('fw-w', workload),
+    ]);
+
+    await service.admitControl('w');
+
+    expect(peerOf(rulesFor('fw-w')).map((r) => r.port)).toEqual(['6443']);
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
   it('does NOT open the unauthenticated obs ingest ports by default (vnet-only)', async () => {
     const workload = cluster({
       id: 'w',
@@ -778,6 +796,30 @@ describe('CrossProviderFirewallService', () => {
         BASE_RULES[0],
       ]);
       expect(fw.metadata).toEqual({});
+    });
+
+    it('stays open where Flui comes from a private network, which is also let in to 6443', async () => {
+      process.env.FLUI_WG_ENABLED = 'true';
+      const own = workload();
+      own.metadata = { controlSeenAt: '10.8.0.1' };
+      wgLivePeers.mockResolvedValue([
+        peer('n1', 'active'),
+        peer('n2', 'active'),
+      ]);
+      list.mockResolvedValue([
+        firewall('fw-ctl', control()),
+        firewall('fw-w', own),
+      ]);
+      await service.reconcileAllPeers();
+      const rules = rulesFor('fw-w');
+      expect(
+        rules.some((r) => r.description === 'flui:xprovider:ssh-via-control'),
+      ).toBe(false);
+      expect(rules.filter((r) => r.port === '22')).toEqual([BASE_RULES[0]]);
+      expect(
+        rules.find((r) => r.description === 'flui:xprovider:apiserver')
+          ?.sourceIps,
+      ).toEqual(['5.6.7.8/32', '10.8.0.1/32']);
     });
 
     it('stays open while a node is not on the tunnel at all', async () => {

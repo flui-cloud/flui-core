@@ -22,6 +22,28 @@ export function overlayDemotionOf(cluster: {
   return hold?.at ? hold : undefined;
 }
 
+/** A name every K3s certificate carries, whatever addresses it lists. */
+export const API_SERVER_NAME = 'kubernetes.default.svc';
+
+/**
+ * The kubeconfig K3s writes for itself, made to work from elsewhere. Some
+ * providers translate the public address outside the server, so the certificate
+ * cannot list it, and give another one at every start. The certificate is
+ * checked against its fixed name instead, and still has to come from the
+ * cluster's own authority.
+ */
+export function kubeconfigAt(ownKubeconfig: string, host: string): string {
+  return withServerHost(ownKubeconfig, host).replace(
+    /^([ \t]*)(server:[^\n]*)$/m,
+    (_line, indent: string, server: string) =>
+      `${indent}${server}\n${indent}tls-server-name: ${API_SERVER_NAME}`,
+  );
+}
+
+export function serverNameOf(kubeconfig: string): string | undefined {
+  return /^[ \t]*tls-server-name:[ \t]*(\S+)/m.exec(kubeconfig)?.[1];
+}
+
 export function serverHostOf(kubeconfig: string): string | undefined {
   return SERVER_LINE.exec(kubeconfig)?.[2];
 }

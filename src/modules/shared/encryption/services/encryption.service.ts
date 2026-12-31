@@ -174,39 +174,15 @@ export class EncryptionService {
   }
 
   /**
-   * Generate a secure K3s token for cluster authentication
-   *
-   * K3s accepts "short token" format: a simple password (minimum 10 characters)
-   * We generate 128 characters using a mix of:
-   * - Lowercase letters (a-z)
-   * - Uppercase letters (A-Z)
-   * - Numbers (0-9)
-   * - Safe special characters (-_@.+:=)
-   *
-   * These characters are safe for use in bash scripts, YAML, and K3s configuration.
-   *
-   * Provides ~778 bits of entropy (practically unbreakable)
-   *
-   * @returns A 128-character secure token
+   * Letters and digits only: the token is passed to K3s as an argument and
+   * written into YAML, where a leading `-` or `@` stops a server from joining.
    */
   generateK3sToken(): string {
-    // Character set: lowercase + uppercase + numbers + safe specials (70 chars total)
     const charset =
-      'abcdefghijklmnopqrstuvwxyz' + // 26 chars
-      'ABCDEFGHIJKLMNOPQRSTUVWXYZ' + // 26 chars
-      '0123456789' + // 10 chars
-      '-_@.+:='; // 7 safe special chars (no problematic bash/shell chars)
-
-    const tokenLength = 128;
-    const randomBytes = crypto.randomBytes(tokenLength);
-
-    let token = '';
-    for (let i = 0; i < tokenLength; i++) {
-      // Use modulo to map random byte to charset index
-      token += charset[randomBytes[i] % charset.length];
-    }
-
-    return token;
+      'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+    return Array.from({ length: 128 }, () =>
+      charset.charAt(crypto.randomInt(charset.length)),
+    ).join('');
   }
 
   hashPassword(password: string): string {

@@ -21,8 +21,15 @@ interface HttpLibraryLike {
   }): unknown;
 }
 
-interface ClientWithConfiguration {
+interface WithConfiguration {
   configuration?: { httpApi?: HttpLibraryLike };
+}
+
+/** `KubernetesObjectApi` holds its library itself, `CoreV1Api` and its like one level down. */
+type ClientWithConfiguration = WithConfiguration & { api?: WithConfiguration };
+
+function libraryOf(client: ClientWithConfiguration) {
+  return client.configuration?.httpApi ?? client.api?.configuration?.httpApi;
 }
 
 /**
@@ -45,7 +52,7 @@ export function withRequestTimeout(
     new (config: unknown): T;
   }): T {
     const client = original(apiClientType as never) as T;
-    const httpApi = (client as ClientWithConfiguration).configuration?.httpApi;
+    const httpApi = libraryOf(client as ClientWithConfiguration);
     const marked = httpApi as { __fluiTimeout?: boolean } | undefined;
 
     // Clients made from one KubeConfig share the library, so wrapping per call

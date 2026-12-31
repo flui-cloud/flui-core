@@ -49,6 +49,7 @@ import { EndpointHostGuardService } from './endpoint-host-guard.service';
 import { TenancySubdomainService } from './tenancy-subdomain.service';
 import { SandboxSubdomainService } from './sandbox-subdomain.service';
 import { EndpointDiagnosisService } from '../../scaling/services/endpoint-diagnosis.service';
+import { leadsToPrivateNetwork } from '../utils/nip-hostname.util';
 import { certificatePhaseOf } from '../utils/certificate-phase.core';
 import {
   mayShareHost,
@@ -995,6 +996,7 @@ export function phaseOf(endpoint: AppEndpointEntity) {
     certificateDeferredSince: endpoint.certificateDeferredSince ?? null,
     sharedCertificate:
       !!endpoint.wildcardCertificateId || !!endpoint.sanCertificateId,
+    privateAddress: leadsToPrivateNetwork(endpoint.fqdn ?? ''),
   });
 }
 

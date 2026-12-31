@@ -28,6 +28,8 @@ export interface CertificatePhaseFacts {
   certificateMessage: string | null;
   certificateDeferredSince: Date | null;
   sharedCertificate: boolean;
+  /** A test address that leads to a private network. */
+  privateAddress?: boolean;
 }
 
 export function certificatePhaseOf(
@@ -39,6 +41,16 @@ export function certificatePhaseOf(
       step: 'none',
       label: 'No certificate',
       detail: null,
+      technical: null,
+    };
+  }
+
+  if (facts.privateAddress) {
+    return {
+      step: 'none',
+      label: 'No trusted certificate',
+      detail:
+        'Only your network reaches this address, so nobody can check it from outside. Browsers show a warning. Give the app a domain to get a certificate.',
       technical: null,
     };
   }

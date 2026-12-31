@@ -391,8 +391,8 @@ export class WireGuardPeerService {
     return this.renderer.renderControlConfig(nodeId);
   }
 
-  async renderMemberConfig(nodeId: string): Promise<string> {
-    return this.renderer.renderMemberConfig(nodeId);
+  async renderMemberConfig(nodeId: string, seenAt?: string): Promise<string> {
+    return this.renderer.renderMemberConfig(nodeId, seenAt);
   }
 
   /**
@@ -443,8 +443,8 @@ export class WireGuardPeerService {
     };
   }
 
-  async renderMeshConfig(nodeId: string): Promise<string> {
-    return this.renderer.renderMeshConfig(nodeId);
+  async renderMeshConfig(nodeId: string, seenAt?: string): Promise<string> {
+    return this.renderer.renderMeshConfig(nodeId, seenAt);
   }
 
   /**
@@ -455,7 +455,7 @@ export class WireGuardPeerService {
    * management-overlay config onto a node whose K3s is bound to the mesh —
    * taking the cluster's own network away from it.
    */
-  async renderConfigFor(nodeId: string): Promise<string> {
+  async renderConfigFor(nodeId: string, seenAt?: string): Promise<string> {
     const peer = await this.peers.findOne({
       where: { nodeId, revokedAt: IsNull() },
     });
@@ -463,8 +463,8 @@ export class WireGuardPeerService {
       throw new BadRequestException(`Node ${nodeId} is not enrolled`);
     }
     return peer.subnetId
-      ? this.renderMeshConfig(nodeId)
-      : this.renderMemberConfig(nodeId);
+      ? this.renderMeshConfig(nodeId, seenAt)
+      : this.renderMemberConfig(nodeId, seenAt);
   }
 
   controlHandshakeDetails(): ReturnType<

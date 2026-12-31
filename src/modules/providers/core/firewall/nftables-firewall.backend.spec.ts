@@ -26,6 +26,31 @@ describe('NftablesFirewallBackend.resolveTargets', () => {
     >;
   };
 
+  it('leaves out a server bought with its cluster that still prepares itself', async () => {
+    const node = (ipAddress: string, status: string, metadata = {}) => ({
+      ipAddress,
+      status,
+      metadata,
+    });
+    const targets = await build({
+      provider: CloudProvider.OVH,
+      masterIpAddress: '203.0.113.1',
+      nodes: [
+        node('203.0.113.1', 'ready'),
+        node('203.0.113.2', 'joining', { joinLater: true }),
+        node('203.0.113.3', 'ready', { joinLater: true }),
+        node('203.0.113.4', 'joining'),
+        node('203.0.113.5', 'joining', { joinLater: true, joinToldAt: 'now' }),
+      ],
+    });
+    expect(targets.map((t) => t.host)).toEqual([
+      '203.0.113.1',
+      '203.0.113.3',
+      '203.0.113.4',
+      '203.0.113.5',
+    ]);
+  });
+
   it('BYOS: uses byos.port/user with the node IP as host (no byos.host)', async () => {
     const targets = await build({
       provider: CloudProvider.BYOS,
@@ -234,6 +259,52 @@ describe('the fingerprint of what a host would be sent', () => {
       { run: jest.fn() } as any,
     );
     expect(await backend.payloadFingerprint('nft-c1', rules)).toBeUndefined();
+  });
+});
+
+describe('a server that has just been made', () => {
+  const node = (id: string, ip: string, status = 'ready') => ({
+    id,
+    ipAddress: ip,
+    privateIp: ip,
+    status,
+  });
+
+  const admit = async (subnets: any[] = []) => {
+    const backend = new NftablesFirewallBackend(
+      {
+        findOne: jest.fn().mockResolvedValue({
+          id: 'c1',
+          provider: 'proxmox',
+          nodes: [
+            node('m', '10.77.0.50'),
+            node('w1', '10.77.0.51'),
+            node('w2', '10.77.0.52', 'joining'),
+          ],
+          metadata: subnets.length ? { vnetConfig: { subnetId: 's' } } : {},
+        }),
+      } as any,
+      { find: jest.fn().mockResolvedValue(subnets) } as any,
+      { run: jest.fn() } as any,
+    );
+    const sent: Array<[string, string]> = [];
+    (backend as any).sshExec = async (target: any, script: string) => {
+      const [, coded] = /echo '([^']+)' \| base64 -d/.exec(script)!;
+      sent.push([target.host, Buffer.from(coded, 'base64').toString()]);
+      return 'FLUI_NFT_APPLIED';
+    };
+    await backend.admitNode('nft-c1', [], 'w2');
+    return sent;
+  };
+
+  it('is let in by the others, and is left alone while it installs', async () => {
+    const sent = await admit();
+    expect(sent.map(([host]) => host)).toEqual(['10.77.0.50', '10.77.0.51']);
+    for (const [, ruleset] of sent) expect(ruleset).toContain('10.77.0.52');
+  });
+
+  it('needs nothing where they accept their whole private network', async () => {
+    expect(await admit([{ id: 's', ipRange: '10.77.0.0/24' }])).toEqual([]);
   });
 });
 

@@ -1,3 +1,5 @@
+import { blockedReason } from '../../../common/net/egress-guard';
+
 /**
  * Centralized nip.io hostname builders. Keep these in sync between bootstrap
  * (system services) and user-facing endpoints so cluster-wide hostname
@@ -27,4 +29,15 @@ export function buildSystemNipHostname(
 
 export function buildAppNipHostname(slug: string, masterIp: string): string {
   return `${slug}.${encodeNipIp(masterIp)}.nip.io`;
+}
+
+const NIP_ADDRESS = /(?:^|[.-])(\d{1,3}(?:-\d{1,3}){3})\.nip\.io$/;
+
+/**
+ * Whether a test address leads to a private network. No certificate authority
+ * can reach it to check the name, so none can be asked for a certificate.
+ */
+export function leadsToPrivateNetwork(fqdn: string): boolean {
+  const address = NIP_ADDRESS.exec(fqdn)?.[1].replaceAll('-', '.');
+  return !!address && blockedReason(address) !== null;
 }

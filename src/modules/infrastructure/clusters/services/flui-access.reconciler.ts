@@ -12,6 +12,7 @@ import {
   buildFluiAccessScript,
   fluiAccessSources,
 } from '../../networking/flui-access';
+import { controlSeenAt } from '../../networking/control-seen-at';
 import { liveControlWhere } from '../utils/live-control-cluster.util';
 
 /** The control's addresses as they are now, read the same way for a boot script and for a running node. */
@@ -60,7 +61,10 @@ export class FluiAccessReconciler {
     cluster: ClusterEntity,
     sources: string[],
   ): Promise<FluiAccessResult> {
-    const script = buildFluiAccessScript(sources);
+    const seenAt = controlSeenAt(cluster);
+    const script = buildFluiAccessScript(
+      seenAt && !sources.includes(seenAt) ? [...sources, seenAt] : sources,
+    );
     const result: FluiAccessResult = {
       updated: 0,
       unchanged: 0,

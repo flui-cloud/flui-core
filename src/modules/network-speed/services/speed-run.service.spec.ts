@@ -11,6 +11,10 @@ const place = (id: string, node: string | null) =>
     port: 443,
     node,
     kubeconfig: id,
+    servers: [
+      { serverName: 'other', ipAddress: '88.0.0.2' },
+      { serverName: 'door', ipAddress: '88.0.0.1' },
+    ],
   }) as any;
 
 function setup(
@@ -19,8 +23,8 @@ function setup(
   const did: [string, string, any][] = [];
   const kubernetes = {
     listIngressNodeStates: async () => [
-      { name: 'other', ready: true, externalIps: ['88.0.0.2'] },
-      { name: 'door', ready: true, externalIps: ['88.0.0.1'] },
+      { name: 'other', ready: true, servesIngress: true, externalIps: [] },
+      { name: 'door', ready: true, servesIngress: true, externalIps: [] },
     ],
     ensureNamespaceExists: async (where: string, name: string) =>
       did.push([where, 'opened', name]),
@@ -75,7 +79,7 @@ describe('one way of a speed test', () => {
     const [[, , ingress]] = all('ingress');
     expect(where).toBe('b');
     expect(send.spec.template.spec.nodeName).toBe('door');
-    expect(receive.spec.template.spec).not.toHaveProperty('tolerations');
+    expect(receive.spec.template.spec.nodeName).toBe('door');
     const [rule] = ingress.spec.rules;
     expect(rule.host).toMatch(/^speed-[0-9a-f]{12}\.flui\.invalid$/);
     expect(rule.http.paths).toHaveLength(1);
@@ -91,6 +95,15 @@ describe('one way of a speed test', () => {
       PORT: '443',
       SECURE: 'yes',
     });
+  });
+
+  it('goes where new work goes when no server answers at the address', async () => {
+    const { runs, of: all } = setup();
+    const moved = { ...place('a', null), address: '88.0.0.9' };
+    await runs.measure(moved, place('b', null), () => undefined);
+    expect(all('job')[0][2].spec.template.spec).not.toHaveProperty(
+      'tolerations',
+    );
   });
 
   it('between servers goes straight from one to the other, and opens nothing', async () => {
