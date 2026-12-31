@@ -8,7 +8,6 @@ import {
   withAdvisoryLockWaiting,
 } from '../../common/leadership/advisory-lock';
 import { KeyStorageService } from '../../access/services/key-storage.service';
-import { IN_CLUSTER_API_URL } from '../../dns/utils/gateway-forward-auth-address.util';
 import {
   IDENTITY_EMAIL_ROW_ID,
   IdentityEmailProviderEntity,
@@ -20,6 +19,7 @@ import {
   identityProviderConnection,
   systemEmailAdmin,
 } from './identity-provider-email.client';
+import { identityEmailApiUrl } from '../utils/identity-email-address.util';
 import { convergeEmailProvider } from '../utils/identity-email-provider.util';
 import { MailProviderResolver } from './mail-provider.resolver';
 import { MailReadinessService } from './mail-readiness.service';
@@ -56,20 +56,14 @@ export interface IdentitySender {
   provider: string;
 }
 
-/**
- * Where the identity provider should post its mail: the API's in-cluster
- * address when this copy runs inside the cluster (the identity provider runs
- * beside it and accepts plain http), an explicit override otherwise, and
- * nothing at all from a workstation, so a local API never repoints a live
- * identity provider at itself.
- */
+/** Where the identity provider posts its mail: Flui's path, or the override. */
 export function identityEmailEndpoint(
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
   const override = (env.IDENTITY_EMAIL_ENDPOINT ?? '').trim();
   if (override) return override;
-  if (!env.KUBERNETES_SERVICE_HOST) return null;
-  return `${IN_CLUSTER_API_URL}${IDENTITY_EMAIL_PATH}`;
+  const base = identityEmailApiUrl(true, env);
+  return base ? `${base}${IDENTITY_EMAIL_PATH}` : null;
 }
 
 /**

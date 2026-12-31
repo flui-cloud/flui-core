@@ -227,6 +227,10 @@ describe('sign-in mail for identity installs', () => {
     process.env.KUBERNETES_SERVICE_HOST = 'kubernetes.default.svc';
     delete process.env.MAIL_IDENTITY_APP_INSTALLS;
     delete process.env.IDENTITY_EMAIL_APP_ENDPOINT_BASE;
+    delete process.env.PUBLIC_API_URL;
+    delete process.env.FLUI_API_ENDPOINT;
+    delete process.env.API_BASE_URL;
+    delete process.env.WEBHOOK_BASE_URL;
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
   });
@@ -412,16 +416,21 @@ describe('sign-in mail for identity installs', () => {
 });
 
 describe('where an identity install posts its mail', () => {
-  it('uses the in-cluster address beside the API, the public one elsewhere, and none from a workstation', () => {
+  it('uses the public address of the API wherever the install runs', () => {
+    for (const onControlCluster of [true, false]) {
+      expect(
+        appIdentityEmailEndpoint(A, onControlCluster, {
+          KUBERNETES_SERVICE_HOST: 'x',
+          PUBLIC_API_URL: 'https://api.example.com/',
+        }),
+      ).toBe(`https://api.example.com/api/v1/identity/email/installs/${A}`);
+    }
+  });
+
+  it('uses the in-cluster address only beside an API with no public one, and none from a workstation', () => {
     expect(
       appIdentityEmailEndpoint(A, true, { KUBERNETES_SERVICE_HOST: 'x' }),
     ).toBe(`${IN_CLUSTER}/api/v1/identity/email/installs/${A}`);
-    expect(
-      appIdentityEmailEndpoint(A, false, {
-        KUBERNETES_SERVICE_HOST: 'x',
-        PUBLIC_API_URL: 'https://api.example.com/',
-      }),
-    ).toBe(`https://api.example.com/api/v1/identity/email/installs/${A}`);
     expect(
       appIdentityEmailEndpoint(A, false, { KUBERNETES_SERVICE_HOST: 'x' }),
     ).toBeNull();

@@ -13,7 +13,6 @@ import {
   ClusterEntity,
   isControlClusterType,
 } from '../../infrastructure/clusters/entities/cluster.entity';
-import { IN_CLUSTER_API_URL } from '../../dns/utils/gateway-forward-auth-address.util';
 import {
   AppIdentityEmailProviderEntity,
   AppIdentityEmailReason,
@@ -32,6 +31,10 @@ import {
   IdentityMailSource,
 } from '../../mail/services/identity-email.service';
 import { appIdentityEmailLimits } from '../../mail/services/identity-email-limit.service';
+import {
+  identityEmailApiUrl,
+  withoutTrailingSlash,
+} from '../../mail/utils/identity-email-address.util';
 import { convergeEmailProvider } from '../../mail/utils/identity-email-provider.util';
 import { describeError } from '../../mail/utils/mail-error.util';
 import {
@@ -63,36 +66,17 @@ export function appIdentityEmailEnabled(
   );
 }
 
-/**
- * Where an identity install posts its mail. Beside the API (the control
- * cluster) the in-cluster address; on another cluster the API's public
- * address, which the signature alone protects. Never from a workstation
- * unless asked, so a local API does not repoint a live install at itself.
- */
+/** Where an identity install posts its mail: its own path, or the override. */
 export function appIdentityEmailEndpoint(
   installId: string,
   onControlCluster: boolean,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
-  const path = `${APP_IDENTITY_EMAIL_PATH}/${installId}`;
   const override = (env.IDENTITY_EMAIL_APP_ENDPOINT_BASE ?? '').trim();
-  if (override) return `${withoutTrailingSlash(override)}${path}`;
-  if (!env.KUBERNETES_SERVICE_HOST) return null;
-  if (onControlCluster) return `${IN_CLUSTER_API_URL}${path}`;
-  const publicApi = withoutTrailingSlash(
-    env.PUBLIC_API_URL ||
-      env.FLUI_API_ENDPOINT ||
-      env.API_BASE_URL ||
-      env.WEBHOOK_BASE_URL ||
-      '',
-  );
-  return publicApi ? `${publicApi}${path}` : null;
-}
-
-function withoutTrailingSlash(url: string): string {
-  let end = url.length;
-  while (end > 0 && url[end - 1] === '/') end--;
-  return url.slice(0, end);
+  const base = override
+    ? withoutTrailingSlash(override)
+    : identityEmailApiUrl(onControlCluster, env);
+  return base ? `${base}${APP_IDENTITY_EMAIL_PATH}/${installId}` : null;
 }
 
 function iso(value: Date | null | undefined): string | null {
