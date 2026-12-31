@@ -1,3 +1,4 @@
+import { rcloneS3Provider } from '../../storage/utils/s3-dialect';
 import { BackupDestinationEntity } from '../entities/backup-destination.entity';
 import { trimSlashes } from '../utils/destination-layout.util';
 import {
@@ -176,6 +177,9 @@ export function buildRestoreEnv(
     FLUI_MARIADB_S3_PATH: `${prefix ? prefix + '/' : ''}${artifactObjectPrefix(sourceAppId, generation ?? undefined)}`,
     ...(crypt ? cryptEnv(crypt, RESTORE_CRYPT_ENV_PREFIX) : {}),
   };
+  // Only where it differs: without it `restore.sh` keeps its own default.
+  const provider = rcloneS3Provider(dest.endpoint);
+  if (provider !== 'Other') env.FLUI_MARIADB_S3_PROVIDER = provider;
   // A time and a label are alternatives, and the time wins: asking for an
   // instant means the logs are replayed up to it, while a label alone means
   // that base as it stood, with nothing replayed onto it.
@@ -212,7 +216,7 @@ export function renderShipperConfig(args: {
     `export FLUI_S3_REMOTE=${q(remote)}`,
     `export FLUI_APP_ID=${q(args.appId)}`,
     'export RCLONE_CONFIG_FLUI_TYPE=s3',
-    'export RCLONE_CONFIG_FLUI_PROVIDER=Other',
+    `export RCLONE_CONFIG_FLUI_PROVIDER=${rcloneS3Provider(args.dest.endpoint)}`,
     `export RCLONE_CONFIG_FLUI_ACCESS_KEY_ID=${q(args.accessKey)}`,
     `export RCLONE_CONFIG_FLUI_SECRET_ACCESS_KEY=${q(args.secretKey)}`,
     `export RCLONE_CONFIG_FLUI_ENDPOINT=${q(args.dest.endpoint)}`,

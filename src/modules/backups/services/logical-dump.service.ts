@@ -76,6 +76,7 @@ import {
   restorePasswords,
 } from '../utils/rclone-crypt.util';
 import { assertArchiveMayEnter } from '../../stacks/stack-errors';
+import { rcloneS3Provider } from '../../storage/utils/s3-dialect';
 
 interface StoredDump {
   remote: string;
@@ -458,7 +459,7 @@ abstract class LogicalDumpEngine implements ContinuousBackupEngine {
   ): Record<string, string> {
     return {
       RCLONE_CONFIG_FLUI_TYPE: 's3',
-      RCLONE_CONFIG_FLUI_PROVIDER: 'Other',
+      RCLONE_CONFIG_FLUI_PROVIDER: rcloneS3Provider(dest.endpoint),
       RCLONE_CONFIG_FLUI_ACCESS_KEY_ID: this.encryption.decrypt(
         dest.accessKeyEncrypted,
       ),

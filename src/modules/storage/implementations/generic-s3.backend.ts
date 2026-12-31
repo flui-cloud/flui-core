@@ -26,6 +26,11 @@ import {
 } from '../interfaces/backup-storage-backend.interface';
 import { StorageBackendProvider } from '../enums/storage-backend-provider.enum';
 import { errorText } from '../../shared/utils/error.util';
+import {
+  rcloneS3Provider,
+  s3BulkDeleteOptions,
+  s3ClientOptions,
+} from '../utils/s3-dialect';
 
 @Injectable()
 export class GenericS3Backend implements IBackupStorageBackend {
@@ -41,6 +46,7 @@ export class GenericS3Backend implements IBackupStorageBackend {
         secretAccessKey: creds.secretKey,
       },
       forcePathStyle: creds.forcePathStyle ?? true,
+      ...s3ClientOptions(creds.endpoint),
     });
   }
 
@@ -191,6 +197,7 @@ export class GenericS3Backend implements IBackupStorageBackend {
         new DeleteObjectsCommand({
           Bucket: creds.bucket,
           Delete: { Objects: chunk.map((Key) => ({ Key })) },
+          ...s3BulkDeleteOptions(creds.endpoint),
         }),
       );
     }
@@ -313,12 +320,13 @@ export class GenericS3Backend implements IBackupStorageBackend {
   }
 
   toRcloneRemote(creds: StorageBackendCredentials): RcloneRemoteConfig {
+    const provider = rcloneS3Provider(creds.endpoint);
     return {
       type: 's3',
-      provider: 'Other',
+      provider,
       env: {
         type: 's3',
-        provider: 'Other',
+        provider,
         endpoint: creds.endpoint,
         region: creds.region,
         access_key_id: creds.accessKey,

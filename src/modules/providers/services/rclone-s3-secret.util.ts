@@ -7,6 +7,7 @@ import {
   cryptSetupScript,
   remoteName,
 } from '../../backups/utils/rclone-crypt.util';
+import { rcloneS3Provider } from '../../storage/utils/s3-dialect';
 import { assertArchiveMayEnter } from '../../stacks/stack-errors';
 
 export type RcloneS3Credentials = NonNullable<DeleteExportInput['s3']>;
@@ -45,7 +46,7 @@ export function renderRcloneS3Secret(
     type: 'Opaque',
     stringData: {
       RCLONE_CONFIG_FLUI_TYPE: 's3',
-      RCLONE_CONFIG_FLUI_PROVIDER: 'Other',
+      RCLONE_CONFIG_FLUI_PROVIDER: rcloneS3Provider(args.s3.endpoint),
       RCLONE_CONFIG_FLUI_ACCESS_KEY_ID: args.s3.accessKeyId,
       RCLONE_CONFIG_FLUI_SECRET_ACCESS_KEY: args.s3.secretAccessKey,
       RCLONE_CONFIG_FLUI_ENDPOINT: args.s3.endpoint,

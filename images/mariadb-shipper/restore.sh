@@ -69,7 +69,7 @@ BASE_LABEL="${FLUI_MARIADB_BASE_LABEL:-}"
 # control plane strips again once the restore is done. A credential under a
 # name the strip step does not know would outlive the boot that needed it.
 export RCLONE_CONFIG_FLUI_TYPE=s3
-export RCLONE_CONFIG_FLUI_PROVIDER=Other
+export RCLONE_CONFIG_FLUI_PROVIDER="${FLUI_MARIADB_S3_PROVIDER:-Other}"
 export RCLONE_CONFIG_FLUI_ACCESS_KEY_ID="${FLUI_MARIADB_S3_KEY:-}"
 export RCLONE_CONFIG_FLUI_SECRET_ACCESS_KEY="${FLUI_MARIADB_S3_KEY_SECRET:-}"
 export RCLONE_CONFIG_FLUI_ENDPOINT="${FLUI_MARIADB_S3_ENDPOINT:-}"

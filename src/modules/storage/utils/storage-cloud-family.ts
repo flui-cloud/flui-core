@@ -1,4 +1,5 @@
 import { StorageBackendProvider } from '../enums/storage-backend-provider.enum';
+import { s3DialectOf, s3EndpointHostname } from './s3-dialect';
 
 const ENDPOINT_FAMILIES: ReadonlyArray<readonly [string, string]> = [
   ['amazonaws.com', 'aws'],
@@ -27,23 +28,14 @@ export function cloudFamilyOfStorage(
 }
 
 export function familyOfEndpoint(endpoint?: string | null): string | null {
-  const host = hostOf(endpoint);
+  const host = s3EndpointHostname(endpoint);
   if (!host) return null;
+  const dialect = s3DialectOf(endpoint);
+  if (dialect) return dialect.family;
   const found = ENDPOINT_FAMILIES.find(
     ([suffix]) => host === suffix || host.endsWith(`.${suffix}`),
   );
   return found?.[1] ?? null;
-}
-
-function hostOf(endpoint?: string | null): string | null {
-  const value = endpoint?.trim();
-  if (!value) return null;
-  try {
-    const url = new URL(value.includes('://') ? value : `https://${value}`);
-    return url.hostname.replace(/\.$/, '') || null;
-  } catch {
-    return null;
-  }
 }
 
 function familyOf(provider: StorageBackendProvider): string | null {

@@ -24,6 +24,7 @@ import {
   RCLONE_IMAGE,
 } from '../backups.constants';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
+import { rcloneS3Provider } from '../../storage/utils/s3-dialect';
 import { kopiaBucketPrefix } from '../utils/destination-layout.util';
 import { BackupDestinationEntity } from '../entities/backup-destination.entity';
 import { BackupArtifactLocationEntity } from '../entities/backup-artifact-location.entity';
@@ -53,13 +54,13 @@ interface RcloneRemoteCreds {
  */
 function rcloneConf(
   remotes: { src: RcloneRemoteCreds; dst: RcloneRemoteCreds },
-  rcloneProvider: (provider: StorageBackendProvider) => string,
+  rcloneProvider: (remote: RcloneRemoteCreds) => string,
 ): string {
   const section = (name: string, c: RcloneRemoteCreds): string =>
     [
       `[${name}]`,
       'type = s3',
-      `provider = ${rcloneProvider(c.provider)}`,
+      `provider = ${rcloneProvider(c)}`,
       `endpoint = ${c.endpoint}`,
       `region = ${c.region}`,
       `access_key_id = ${c.accessKey}`,
@@ -199,8 +200,8 @@ export class ReplicateBackupProcessor {
       },
       type: 'Opaque',
       stringData: {
-        'rclone.conf': rcloneConf({ src: srcCreds, dst: dstCreds }, (p) =>
-          this.rcloneProvider(p),
+        'rclone.conf': rcloneConf({ src: srcCreds, dst: dstCreds }, (c) =>
+          rcloneS3Provider(c.endpoint, this.rcloneProvider(c.provider)),
         ),
       },
     });

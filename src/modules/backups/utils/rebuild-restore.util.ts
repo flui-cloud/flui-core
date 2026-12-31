@@ -25,6 +25,7 @@ import {
   kopiaRebuildRestoreScript,
 } from './kopia-rebuild-restore.util';
 import { VOLUME_RCLONE_IMAGE } from '../../../config/platform-images.config';
+import { rcloneS3Provider } from '../../storage/utils/s3-dialect';
 
 type AppEnv = NonNullable<ApplicationEntity['env']>;
 
@@ -317,7 +318,11 @@ export function withRcloneRestoreEnv(
 ): ApplicationEntity['env'] {
   const values: Array<[string, string, boolean]> = [
     ['RCLONE_CONFIG_FLUI_TYPE', 's3', false],
-    ['RCLONE_CONFIG_FLUI_PROVIDER', 'Other', false],
+    [
+      'RCLONE_CONFIG_FLUI_PROVIDER',
+      rcloneS3Provider(destination.endpoint),
+      false,
+    ],
     ['RCLONE_CONFIG_FLUI_ENDPOINT', destination.endpoint, false],
     ['RCLONE_CONFIG_FLUI_REGION', destination.region || 'auto', false],
     ['RCLONE_CONFIG_FLUI_ACCESS_KEY_ID', accessKey, true],
