@@ -10,6 +10,7 @@ import { EncryptionModule } from '../shared/encryption/encryption.module';
 import { PreviewBuildEntity } from './entities/preview-build.entity';
 import { PreviewWorkflowEntity } from './entities/preview-workflow.entity';
 import { PreviewReportsController } from './preview-reports.controller';
+import { DepartedPreviewsService } from './services/departed-previews.service';
 import { ForkBuildsService } from './services/fork-builds.service';
 import { PreviewBuildProgressService } from './services/preview-build-progress.service';
 import { PreviewBuildRowsService } from './services/preview-build-rows.service';
@@ -51,8 +52,10 @@ import { PreviewedApplicationsService } from './services/previewed-applications.
     PreviewWorkflowFilesService,
     PreviewWorkflowRemovalService,
     PreviewedApplicationsService,
+    DepartedPreviewsService,
   ],
   exports: [
+    DepartedPreviewsService,
     PreviewBuildsService,
     PreviewGithubService,
     PreviewWorkflowsService,

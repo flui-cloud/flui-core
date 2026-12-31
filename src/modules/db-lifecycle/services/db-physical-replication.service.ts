@@ -9,7 +9,7 @@ import {
   DbReplicationKind,
   DbReplicationStatus,
 } from '../enums/db-replication-status.enum';
-import { DbPodExecService } from './db-pod-exec.service';
+import { DbPodExecService, ResolvedApp } from './db-pod-exec.service';
 import {
   DbOverlayTransportService,
   STANDBY_DIR,
@@ -248,6 +248,7 @@ export class DbPhysicalReplicationService {
         `Architecture differs: source ${srcArch || '?'}, destination ${dstArch || '?'} — data files are not portable`,
       );
     }
+    await this.assertSameCollations(src, dst, srcMajor);
     const warnings: string[] = [];
     const a = placements?.src?.imageId;
     const b = placements?.dst?.imageId;
@@ -264,6 +265,35 @@ export class DbPhysicalReplicationService {
       await this.linkRepo.save(link);
     }
     return warnings;
+  }
+
+  /**
+   * `verifyCopy` finds the same drift once everything has been copied. Text is
+   * sorted by the C library, whose version the source writes down.
+   */
+  private async assertSameCollations(
+    src: ResolvedApp,
+    dst: ResolvedApp,
+    major: number,
+  ): Promise<void> {
+    if (major < 15) return;
+    const recorded = (
+      await this.exec.execSql(
+        src,
+        `SELECT coalesce(string_agg(DISTINCT datcollversion, ','), '') FROM pg_database WHERE datlocprovider = 'c' AND datcollversion IS NOT NULL;`,
+      )
+    )
+      .trim()
+      .split(',')
+      .filter(Boolean);
+    if (!recorded.length) return;
+    const installed = /glibc\s+(\S+)/.exec(
+      await this.exec.execRaw(dst, 'getconf GNU_LIBC_VERSION || true'),
+    )?.[1];
+    if (!installed || recorded.every((v) => v === installed)) return;
+    throw new BadRequestException(
+      `The two databases sort text differently (system library ${recorded.join(', ')} on the source, ${installed} on the destination), so the files of one do not work in the other. Restore a backup of it there instead.`,
+    );
   }
 
   async attachStandby(link: DbReplicationLinkEntity): Promise<void> {

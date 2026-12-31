@@ -137,4 +137,29 @@ describe('logical dump layout and job', () => {
     });
     expect(job.spec.backoffLimit).toBe(0);
   });
+
+  it("checks the storage with the certificates it brings, as the database's image may hold none", () => {
+    const job: any = renderDumpJob({
+      jobName: 'flui-dump-x',
+      namespace: 'ns',
+      appId: 'app-1',
+      image: 'pgvector/pgvector:pg17',
+      rcloneImage: 'rclone/rclone:1.68',
+      secretName: 'flui-dump-x-s3',
+      script: 'true',
+      env: [{ name: 'POSTGRES_USER', value: 'app' }],
+      envFrom: [],
+      imagePullSecrets: [],
+      tolerations: [],
+      timeoutSeconds: 60,
+    });
+    const { initContainers, containers } = job.spec.template.spec;
+    const told = containers[0].env.find(
+      (e: any) => e.name === 'RCLONE_CA_CERT',
+    );
+    expect(told.value).toMatch(/^\/flui\//);
+    expect(initContainers[0].command.at(-1)).toContain(
+      `cp /etc/ssl/certs/ca-certificates.crt ${told.value}`,
+    );
+  });
 });

@@ -12,7 +12,7 @@ import { OperationStatus } from '../../infrastructure/servers/entities/infrastru
 
 type Moment = 'before' | 'dependencies' | 'deploying' | 'configuring' | 'never';
 
-function harness(removedAt: Moment) {
+function harness(removedAt: Moment, already: object[] = []) {
   const install: Record<string, any> = {
     id: 'i1',
     slug: 'shop',
@@ -82,13 +82,14 @@ function harness(removedAt: Moment) {
     },
     placementOf: async () => ({ namespace: 'p-web', project: { id: 'p1' } }),
     allowMasterPlacementFor: async () => false,
+    isTrialArea: async () => false,
     resolveEnv: () => [],
     buildTemplateContext: () => ({ env: {} }),
     substituteEnvValuesWithDeps: () => [],
     buildCreateApplicationDto: () => ({}),
     buildImageRef: () => 'x:1',
     applicationRepo: {
-      findByCatalogInstall: async () => [],
+      findByCatalogInstall: async () => already,
       update: jest.fn(),
     },
     applicationService: { create },
@@ -166,4 +167,25 @@ describe('an install removed while it is being set up', () => {
     expect(t.operation.status).toBe(OperationStatus.COMPLETED);
     expect(t.uninstalls.clearLate).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['once it was deployed', { imageRef: 'x:0' }, 'x:0'],
+    ['before it was deployed', { sourceConfig: { imageRef: 'x:0' } }, 'x:0'],
+    ['with nothing recorded', {}, 'x:1'],
+  ])(
+    'goes on with the image it began with when it is taken up again %s',
+    async (_when, recorded, image) => {
+      const t = harness('never', [
+        { id: 'app-1', name: 'Shop', slug: 's', ...recorded },
+      ]);
+      await t.run();
+      expect(t.create).not.toHaveBeenCalled();
+      expect(t.proc.deployService.triggerDeployWithImage).toHaveBeenCalledWith(
+        'app-1',
+        image,
+        undefined,
+        expect.anything(),
+      );
+    },
+  );
 });

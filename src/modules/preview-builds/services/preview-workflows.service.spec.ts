@@ -6,6 +6,7 @@ jest.mock('@kubernetes/client-node', () => ({}));
 import { ConfigService } from '@nestjs/config';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { PreviewWorkflowEntity } from '../entities/preview-workflow.entity';
+import type { PreviewWorkflowRemovalService } from './preview-workflow-removal.service';
 import { wirePreviewWorkflows } from '../testing/wire-preview-builds';
 
 const APP = '3f6d1a2b-8c4e-4f7a-9b1d-2e5c7a9f0b31';
@@ -80,12 +81,20 @@ function harness({ host = null }: { host?: string | null } = {}) {
     },
     connected: true,
     file: true,
+    closes: true,
+    /** The branches that have the files, when it is not all of them. */
+    on: null as string[] | null,
+    proposals: { add: [], remove: [] } as Record<
+      'add' | 'remove',
+      Array<{ number: number; files: string[]; base?: string }>
+    >,
   };
   const service = wirePreviewWorkflows(
     workflows as never,
     { find: async () => images } as never,
     {
       findById: async () => app,
+      findEvenDeleted: async () => app,
       withRepositorySecrets: async (_: string, work: () => Promise<unknown>) =>
         work(),
     } as never,
@@ -110,7 +119,22 @@ function harness({ host = null }: { host?: string | null } = {}) {
     } as never,
     {
       identify: async () => github.identity,
-      hasFile: async () => github.file,
+      hasFile: async (_: unknown, __: string, branch: string) =>
+        github.file && (github.on?.includes(branch) ?? true),
+      branchHead: async (_: unknown, branch: string) =>
+        (github.on?.includes(branch) ?? true) ? 'sha' : null,
+      proposals: async (
+        _: unknown,
+        what: 'add' | 'remove',
+        touches: (files: string[], base?: string) => boolean,
+      ) =>
+        github.proposals[what].filter(({ files, base = 'main' }) =>
+          touches(files, base),
+        ),
+      withdraw: async (_: unknown, { number }: { number: number }) => {
+        steps.push(`close #${number}`);
+        return github.closes;
+      },
       forgetSecret: async (_: unknown, name: string) =>
         steps.push(`delete ${name}`),
     } as never,
@@ -145,6 +169,8 @@ function harness({ host = null }: { host?: string | null } = {}) {
     github,
     images,
     paths,
+    removal: (service as unknown as { removal: PreviewWorkflowRemovalService })
+      .removal,
   };
 }
 
@@ -399,6 +425,143 @@ describe('taking previews away', () => {
       expect(steps).toEqual(['revoke', 'forget']);
     },
   );
+
+  const MAIN = '.github/workflows/preview-flui-shop.yml';
+
+  it('looks on the default branch of now, whatever it was called before', async () => {
+    const { service, github, commit, row } = await installed();
+    Object.assign(github, {
+      identity: { ...github.identity, defaultBranch: 'trunk' },
+      on: ['trunk'],
+    });
+    await service.remove(APP);
+    expect(commit.mock.calls.map((c) => c[3])).toEqual(['trunk']);
+    expect(row.current).toBeNull();
+  });
+
+  it('cleans the branch they were put on too, when another one is the default now', async () => {
+    const { service, github, commit } = await installed();
+    github.identity = { ...github.identity, defaultBranch: 'trunk' };
+    await service.remove(APP);
+    expect(commit.mock.calls.map((c) => c[3])).toEqual(['trunk', 'main']);
+  });
+
+  it('proposes nothing twice', async () => {
+    const { service, github, commit } = await installed();
+    github.proposals.remove = [
+      { number: 8, files: ['.github/workflows/preview-flui-other.yml'] },
+      { number: 9, files: [MAIN] },
+    ];
+    expect(
+      await service.remove(APP, { delivery: 'pull-request' }),
+    ).toMatchObject({
+      removed: false,
+      pullRequestUrl: 'https://github.com/Acme/shop/pull/9',
+    });
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('proposes on every branch that has them, whatever is open on another', async () => {
+    const { service, github, commit } = await installed();
+    github.identity = { ...github.identity, defaultBranch: 'trunk' };
+    github.proposals.remove = [{ number: 9, files: [MAIN], base: 'trunk' }];
+    await service.remove(APP, { delivery: 'pull-request' });
+    expect(commit.mock.calls.map((c) => c[3])).toEqual(['main']);
+  });
+
+  it('does not take a proposal to remove everything for one about forks', async () => {
+    const { service, github, commit } = await installed();
+    await service.installForks(APP);
+    commit.mockClear();
+    github.proposals.remove = [
+      {
+        number: 9,
+        files: [MAIN, '.github/workflows/preview-flui-shop.forks.yml'],
+      },
+    ];
+    await service.removeForks(APP, { delivery: 'pull-request' });
+    expect(commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the proposal to remove them when they are set up again', async () => {
+    const { service, github, steps } = await installed();
+    github.proposals.remove = [{ number: 9, files: [MAIN] }];
+    github.closes = false;
+    await service.install(APP);
+    expect(steps).toContain('close #9');
+  });
+
+  it('closes the proposal to add them that nobody merged', async () => {
+    const { service, github, steps } = await installed();
+    github.file = false;
+    github.proposals.add = [
+      { number: 4, files: [MAIN] },
+      { number: 5, files: ['.github/workflows/preview-flui-other.yml'] },
+    ];
+    await service.remove(APP);
+    expect(steps[0]).toBe('close #4');
+    expect(steps).not.toContain('close #5');
+  });
+
+  describe('of an application that left, by Flui itself', () => {
+    it('takes nothing from one that is back while it waited for its turn', async () => {
+      const { removal, steps, row } = await installed();
+      expect(await removal.takeAwayLeft(APP, 'push')).toEqual({
+        removed: false,
+        left: null,
+      });
+      expect(await removal.letGo(APP)).toBeNull();
+      expect(steps).toEqual([]);
+      expect(row.current).not.toBeNull();
+    });
+
+    it.each([
+      ['is not connected', { connected: false }],
+      ['is somewhere else', { identity: { id: '42', owner: 'Other' } }],
+    ])('forgets nothing while the repository %s', async (_, now) => {
+      const { removal, app, github, steps, row } = await installed();
+      app.stackId = null;
+      Object.assign(github, now);
+      expect(await removal.takeAwayLeft(APP, 'push')).toEqual({
+        removed: false,
+        left: null,
+      });
+      expect(steps).toEqual([]);
+      expect(row.current).not.toBeNull();
+      expect(await removal.letGo(APP)).toMatchObject({ secrets: NAMES });
+      expect(row.current).toBeNull();
+    });
+
+    it('says in its proposal that nobody has to come back to Flui', async () => {
+      const { removal, app, commit, github, row } = await installed();
+      app.stackId = OTHER_STACK;
+      await removal.takeAwayLeft(APP, 'pull-request');
+      const { proposal } = commit.mock.calls[0][5] as {
+        proposal: { body: string };
+      };
+      expect(proposal.body).toContain('Flui also deletes the secrets');
+      expect(await removal.takeAwayLeft(APP, 'merged')).toMatchObject({
+        removed: false,
+      });
+      github.file = false;
+      expect(await removal.takeAwayLeft(APP, 'merged')).toMatchObject({
+        removed: true,
+      });
+      expect(row.current).toBeNull();
+    });
+
+    it('closes its own proposal once it is back, and only that one', async () => {
+      const { removal, github, steps } = await installed();
+      github.proposals.remove = [
+        { number: 8, files: ['.github/workflows/preview-flui-other.yml'] },
+        { number: 9, files: [MAIN] },
+      ];
+      await removal.withdrawRemoval(APP);
+      expect(steps).toEqual(['close #9']);
+      github.closes = false;
+      await expect(removal.withdrawRemoval(APP)).rejects.toThrow('#9');
+    });
+  });
 
   it('lists what stays in the repository without touching it', async () => {
     const { service, steps, app } = await installed({ host: null });

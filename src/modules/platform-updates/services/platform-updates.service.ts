@@ -338,19 +338,12 @@ export class PlatformUpdatesService {
 
     if (!release) return out;
 
-    // Deliberately a warning, not a blocker. An in-app update cannot apply a
-    // host-level change, but it does not break one either: a feature that needs
-    // the new manifests reports itself unsupported and leaves the node alone
-    // (see NodeStorageQuotaService). Refusing the whole release would hold back
-    // the component images too, which is the larger harm — so this says what
-    // will not arrive, and names the command that carries the half of it that
-    // can be carried.
     if (release.requiresBootstrap) {
       out.push({
-        level: 'warning',
-        title: 'This release changes the bootstrap manifests',
+        level: 'info',
+        title: 'This release changes system components',
         detail:
-          'An in-app update moves image tags only. The manifests this cluster restarts from are brought forward separately, with `flui env refresh-manifests`. What a bootstrap script does while a node is being built cannot be brought forward at all — only a node created on this release gets it.',
+          'The update brings them to this release on every cluster. What Flui sets up while it builds a server applies only to servers created after the update.',
       });
     }
     if (

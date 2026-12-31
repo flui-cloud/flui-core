@@ -72,6 +72,9 @@ function run(s: Scenario) {
     buildRestoreEnv,
     identityEnv: jest.fn().mockReturnValue({}),
     endedBeforeTarget: jest.fn().mockResolvedValue(!!s.endedBeforeTarget),
+    lastChangeOf: jest
+      .fn()
+      .mockResolvedValue({ at: BASE_AT, beforeCopy: true }),
     ...(s.stored === undefined
       ? {}
       : {
@@ -96,14 +99,14 @@ function run(s: Scenario) {
         }),
   };
   let looks = s.installLooks ?? 0;
-  const install = {
+  const install: Record<string, unknown> = {
     id: 'inst-1',
     userId: 'u1',
     status: s.installEnds ?? CatalogInstallStatus.RUNNING,
     errorMessage: s.installError,
     applicationIds: ['new-app'],
   };
-  const second = {
+  const second: Record<string, unknown> = {
     id: 'inst-2',
     userId: 'u1',
     status: s.secondInstallEnds ?? CatalogInstallStatus.RUNNING,
@@ -112,8 +115,12 @@ function run(s: Scenario) {
   const installer = {
     install: jest
       .fn()
-      .mockResolvedValueOnce({ install })
-      .mockResolvedValueOnce({ install: second }),
+      .mockImplementationOnce(async (...asked: unknown[]) => ({
+        install: Object.assign(install, { restored: asked[5] }),
+      }))
+      .mockImplementationOnce(async (...asked: unknown[]) => ({
+        install: Object.assign(second, { restored: asked[5] }),
+      })),
     uninstall: jest.fn().mockResolvedValue({}),
   };
   const row: Record<string, unknown> = {

@@ -4,13 +4,14 @@ export const CNPG_NAMESPACE = 'cnpg-system';
 export const CNPG_DEPLOYMENT = 'cnpg-controller-manager';
 export const CNPG_API_VERSION = 'postgresql.cnpg.io/v1';
 /**
- * The same Postgres major and Debian base as Flui's own `flui-postgres`, so a
- * single instance can be copied into a highly available one. The operator's
- * own default is a newer major, which cannot start on that data. Fixed by
- * digest: CloudNativePG rebuilds its images under the same tag.
+ * The same Postgres major, Debian base and pgvector as Flui's own
+ * `flui-postgres`, so a single instance can be copied into a highly available
+ * one: its files name the version of an extension the image has to hold. The
+ * operator's own default is a newer major, which cannot start on that data.
+ * Fixed by digest: CloudNativePG rebuilds its images under the same tag.
  */
 export const CNPG_POSTGRES_IMAGE =
-  'ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie@sha256:034bc0737e924b25221dacf499905f5775f4a5bcfc97e39558180bfad345b758';
+  'ghcr.io/cloudnative-pg/postgresql:17.12-standard-trixie@sha256:7952707d4da68ed4ae7d2cc4e2d6f773536aac128409c09f55f4a1108b084ba1';
 export const POSTGRES_HA_QUEUE = 'postgres-ha';
 export const POSTGRES_HA_JOB_ACTIVATE = 'activate-database-ha';
 /** The only range the copy may stream from. */

@@ -123,7 +123,7 @@ export const STACK_TOOLS: ToolDef[] = [
     name: 'stack_set_components',
     routes: ['PUT /projects/:projectId/stacks/:stackId/components'],
     description:
-      'Replace the whole list of components of a stack: read it with stack_get and send every one that has to stay. One left out leaves the stack and keeps running. sharedDependencies is replaced too when given, and left as it is when omitted.',
+      'Replace the whole list of components of a stack: read it with stack_get and send every one that has to stay. One left out leaves the stack and keeps running; the files Flui added to its repository for previews are then taken out, or a pull request is opened to do it. sharedDependencies is replaced too when given, and left as it is when omitted.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       projectId,
@@ -151,7 +151,7 @@ export const STACK_TOOLS: ToolDef[] = [
     name: 'stack_dissolve',
     routes: ['DELETE /projects/:projectId/stacks/:stackId'],
     description:
-      'Remove the group and nothing else: every application of the stack keeps running, with its data. This does not delete applications; app_delete does, one at a time. A stack with temporary instances is refused and the refusal names them: only if the user says those may go too, with the data inside them, send all their ids in removeInstances.',
+      'Remove the group and nothing else: every application of the stack keeps running, with its data. Files Flui added to their repositories for previews are taken out, or a pull request is opened to do it. This does not delete applications; app_delete does, one at a time. A stack with temporary instances is refused and the refusal names them: only if the user says those may go too, with the data inside them, send all their ids in removeInstances.',
     scope: MCP_SCOPE.APP_WRITE,
     inputSchema: {
       projectId,

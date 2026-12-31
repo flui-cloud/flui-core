@@ -50,6 +50,8 @@ export interface Stack {
 
 export interface StackDetail extends Stack {
   notices: Array<{ kind: string; message: string }>;
+  /** Absent from an API older than this. */
+  previewFiles?: Array<{ applicationId: string; repository: string }>;
 }
 
 export interface StackSuggestion {

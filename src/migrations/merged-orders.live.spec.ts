@@ -4,7 +4,8 @@ import { migrations } from './index';
 
 /**
  * Temporary instances (071–096, 110) and Workspaces (100–190) were written apart,
- * and an installation may have the second without the first. Point
+ * and an installation may have the second without the first. From 191 on they
+ * were written on top of both. Point
  * `FLUI_COMMANDS_PG_URL` at a throwaway database: this makes two of its own.
  */
 const url = process.env.FLUI_COMMANDS_PG_URL;
@@ -18,10 +19,11 @@ const isBetween = (from: number, to: number) => (m: { name: string }) =>
 const VOUCHED = isBetween(110, 110);
 const instances = migrations.filter((m) => isBetween(71, 99)(m) || VOUCHED(m));
 const workspaces = migrations.filter(
-  (m) => isBetween(100, 199)(m) && !VOUCHED(m),
+  (m) => isBetween(100, 190)(m) && !VOUCHED(m),
 );
+const after = migrations.filter(isBetween(191, 999));
 const base = migrations.filter(
-  (m) => ![...instances, ...workspaces].includes(m),
+  (m) => ![...instances, ...workspaces, ...after].includes(m),
 );
 const names = (list: { name: string }[]) => list.map(({ name }) => name);
 
@@ -102,13 +104,15 @@ live('the migrations of both lines on Postgres', () => {
     expect(await migrate(stacksFirst, [...base, ...instances])).toEqual(
       names(instances),
     );
-    expect(await migrate(stacksFirst, migrations)).toEqual(names(workspaces));
+    expect(await migrate(stacksFirst, migrations)).toEqual(
+      names([...workspaces, ...after]),
+    );
 
     expect(await migrate(workspacesFirst, [...base, ...workspaces])).toEqual(
       names(workspaces),
     );
     expect(await migrate(workspacesFirst, migrations)).toEqual(
-      names(instances),
+      names([...instances, ...after]),
     );
 
     const [one, other] = [

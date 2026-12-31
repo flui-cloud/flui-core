@@ -120,6 +120,34 @@ describe('GitHubWorkflowService delivery', () => {
     expect(result.pullRequestUrl).toBe('https://github.com/o/r/pull/7');
   });
 
+  it('leaves no branch behind when the pull request cannot be opened', async () => {
+    const { service, calls } = build();
+    const { getOctokit } = (
+      service as unknown as {
+        tokenResolver: { getOctokit(): Promise<Record<string, object>> };
+      }
+    ).tokenResolver;
+    const octokit = await getOctokit();
+    Object.assign(octokit.pulls, {
+      create: async () => {
+        throw new Error('refused');
+      },
+    });
+    Object.assign(octokit.git, {
+      deleteRef: async ({ ref }: { ref: string }) =>
+        calls.push(`deleteRef ${ref}`),
+    });
+    await expect(
+      service.commitWorkflowOnly('u', 'o', 'r', 'main', 'yaml', {
+        delivery: 'pull-request',
+      }),
+    ).rejects.toThrow('refused');
+    expect(calls.map((c) => c.split(' ')[0])).toEqual([
+      'createRef',
+      'deleteRef',
+    ]);
+  });
+
   it('puts the commit on a branch named after it, so two attempts do not collide', async () => {
     const { service, calls } = build();
     await service.commitWorkflowFiles(

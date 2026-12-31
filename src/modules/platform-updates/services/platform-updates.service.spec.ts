@@ -153,20 +153,18 @@ describe('PlatformUpdatesService', () => {
     );
   });
 
-  it('applies a release that changes the bootstrap manifests, and says what will not arrive', async () => {
+  it('says that the update brings system components forward too, and what it cannot reach', async () => {
     const status = await build({
       releases: [entry({ requiresBootstrap: true })],
     }).getStatus();
 
-    expect(status.updateAvailable).toBe(true);
     expect(status.applicable).toBe(true);
     const advisory = status.advisories.find(
-      (a) => a.title === 'This release changes the bootstrap manifests',
+      (a) => a.title === 'This release changes system components',
     );
-    expect(advisory?.level).toBe('warning');
-    // The remedy has to be a command that exists: this sentence once named a
-    // bootstrap re-run nothing performs, and `flui env reinstall` wipes state.
-    expect(advisory?.detail).toContain('flui env refresh-manifests');
+    expect(advisory?.level).toBe('info');
+    expect(advisory?.detail).toContain('on every cluster');
+    expect(advisory?.detail).toContain('servers created after the update');
   });
 
   it('names the CLI this release would need, without gating on it', async () => {

@@ -44,7 +44,7 @@ export function factsOf(data: {
   created_at: string;
   closed_at?: string | null;
   head: { sha: string; ref: string; repo: { id: number } | null };
-  base: { repo: { id: number } };
+  base: { ref?: string; repo: { id: number } };
 }): PullRequestFacts {
   const { head, base } = data;
   return {
@@ -52,6 +52,7 @@ export function factsOf(data: {
     open: data.state === 'open',
     headSha: head.sha,
     headBranch: head.ref,
+    baseBranch: base.ref,
     fork: isAnother(head.repo, base.repo),
     headRepositoryId: head.repo ? String(head.repo.id) : null,
     openedAt: new Date(data.created_at),

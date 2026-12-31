@@ -50,6 +50,7 @@ export function removalImpact(preview: RemovalPreview | null): ImpactLine[] {
   }
   if (preview?.keptNote) add('warning', preview.keptNote);
   if (preview?.backupNote) add('quiet', preview.backupNote);
+  if (preview?.previewNote) add('quiet', preview.previewNote);
   return lines;
 }
 

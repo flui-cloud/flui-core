@@ -162,6 +162,7 @@ import { DiagnosisClosedByPerson1790000000108 } from './1790000000108-DiagnosisC
 import { EmailMutes1790000000109 } from './1790000000109-EmailMutes';
 import { PreviewDataVouched1790000000110 } from './1790000000110-PreviewDataVouched';
 import { NotificationTopics1790000000190 } from './1790000000190-NotificationTopics';
+import { PreviewFilesLeaving1790000000191 } from './1790000000191-PreviewFilesLeaving';
 import { ProviderNames1790000000210 } from './1790000000210-ProviderNames';
 import { NetworkSpeed1790000000300 } from './1790000000300-NetworkSpeed';
 import { NetworkSpeedTests1790000000310 } from './1790000000310-NetworkSpeedTests';
@@ -335,6 +336,7 @@ export const migrations = [
   EmailMutes1790000000109,
   PreviewDataVouched1790000000110,
   NotificationTopics1790000000190,
+  PreviewFilesLeaving1790000000191,
   ProviderOperations1790000000200,
   ProviderNames1790000000210,
   NetworkSpeed1790000000300,

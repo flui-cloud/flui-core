@@ -145,6 +145,13 @@ export interface LoadedDump {
   left?: string | null;
 }
 
+export interface LastChange {
+  /** None was made after this. */
+  at: Date;
+  /** The base copy began at `at` and no change after it was replayed: the last one may be older. */
+  beforeCopy: boolean;
+}
+
 export interface ContinuousBackupEngine {
   /** Matches the catalog's declared `engine:`. */
   readonly engine: string;
@@ -203,9 +210,6 @@ export interface ContinuousBackupEngine {
 
   /** Take a base backup and return its engine-side reference. */
   baseBackup(appId: string, type?: 'full' | 'incr' | 'diff'): Promise<string>;
-
-  /** Why this installation cannot bring one of its backups back at all, or null. */
-  restoreProblem?(): string | null;
 
   /**
    * Which kind of base backup to take right now.
@@ -337,6 +341,13 @@ export interface ContinuousBackupEngine {
    * out.
    */
   endedBeforeTarget?(restoredAppId: string): Promise<boolean>;
+
+  /**
+   * When the last change a restored instance has was made, asked before its
+   * keys are taken back; null when it cannot tell. Only for engines that
+   * replay to the end of the archive.
+   */
+  lastChangeOf?(restoredAppId: string): Promise<LastChange | null>;
 
   /**
    * Why a restored instance never started, in words a person can act on, read

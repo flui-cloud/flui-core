@@ -76,7 +76,7 @@ export const VERIFY_PHASE: UpgradePlanPhase = {
 
 /** Status advisories the plan states itself, for the release it targets. */
 const REPLACED_BY_THE_PLAN = [
-  /^This release changes the bootstrap/,
+  /^This release changes system components$/,
   /^\d+ database migrations? will run$/,
 ];
 

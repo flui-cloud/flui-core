@@ -320,6 +320,28 @@ describe('flui stack dissolve', () => {
     expect(out).toContain('keep running, with their data');
   });
 
+  it('says first which repositories lose the files of its previews', async () => {
+    jest.mocked(confirmPrompt).mockResolvedValue(false);
+    const { get } = api;
+    const before = get.getMockImplementation();
+    get.mockImplementation(async (path: string) => {
+      const found = await before(path);
+      return path.endsWith('/stacks/s1')
+        ? {
+            ...found,
+            previewFiles: [
+              { applicationId: 'id-front', repository: 'acme/web' },
+              { applicationId: 'id-back', repository: 'acme/web' },
+            ],
+          }
+        : found;
+    });
+    const { out } = await run(StackDissolve, ['shop']);
+    get.mockImplementation(before);
+    expect(out).toContain('out of acme/web, or opens a pull request');
+    expect(wrote()).toEqual([]);
+  });
+
   it('changes nothing when the answer is no', async () => {
     jest.mocked(confirmPrompt).mockResolvedValue(false);
     expect((await run(StackDissolve, ['shop'])).out).toContain(

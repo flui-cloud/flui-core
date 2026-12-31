@@ -11,7 +11,11 @@ import { confirmPrompt } from '../../lib/prompts';
 import { StackClient } from '../../lib/stack-client';
 import { projectFlag } from '../../lib/stack-flags';
 import { findSavedStack } from '../../lib/stack-refs';
-import { KEEPS_RUNNING, dissolveQuestion } from '../../lib/stack-view';
+import {
+  KEEPS_RUNNING,
+  dissolveQuestion,
+  previewFilesGo,
+} from '../../lib/stack-view';
 
 export default class StackDissolve extends Command {
   static readonly description =
@@ -46,6 +50,10 @@ export default class StackDissolve extends Command {
     const client = StackClient.fromConfig();
     const project = await client.project(flags.project);
     const stack = findSavedStack(await client.list(project.id), args.stack);
+    const files = flags.json
+      ? null
+      : previewFilesGo(await client.get(project.id, stack.id));
+    if (files) this.log(`\n   ${files}`);
     if (!flags.yes && !(await confirmPrompt(dissolveQuestion(stack), false))) {
       this.log('\n   Nothing changed.\n');
       return;

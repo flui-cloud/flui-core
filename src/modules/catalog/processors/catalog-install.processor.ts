@@ -57,7 +57,11 @@ import {
   CompanionsSpec,
   SidecarSpec,
 } from '../../applications/services/application-manifest-generator.service';
-import { buildImageRef } from '../utils/image-ref.util';
+import {
+  mariadbShipperImage,
+  shipperPullPolicy,
+} from '../../backups/utils/mariadb-shipper-image';
+import { buildImageRef, imageAlreadyChosen } from '../utils/image-ref.util';
 import { CatalogAppDefinitionRepository } from '../repositories/catalog-app-definition.repository';
 import { CatalogInstallRepository } from '../repositories/catalog-install.repository';
 import { removeOidcClient } from '../utils/oidc-client-removal.util';
@@ -265,10 +269,21 @@ export class CatalogInstallProcessor {
     if (process.env.FLUI_ALLOW_MASTER !== 'true') return false;
 
     if (!install.userId) return false;
-    const sandbox = await this.sandboxTenants.exists({
+    return !(await this.isTrialArea(install));
+  }
+
+  /** One filled from a backup needs what reads it, wherever it is. */
+  private async isWithoutBackups(
+    install: CatalogInstallEntity,
+  ): Promise<boolean> {
+    return !install.restored && (await this.isTrialArea(install));
+  }
+
+  private async isTrialArea(install: CatalogInstallEntity): Promise<boolean> {
+    if (!install.userId) return false;
+    return this.sandboxTenants.exists({
       where: { clusterId: install.clusterId, userId: install.userId },
     });
-    return !sandbox;
   }
 
   @Process({ name: CATALOG_INSTALL_JOB, concurrency: 5 })
@@ -425,6 +440,7 @@ export class CatalogInstallProcessor {
         finalEnv,
         ctx,
         await this.allowMasterPlacementFor(install),
+        await this.isWithoutBackups(install),
       );
       dto.projectId = placement.project.id;
       dto.slug = applicationSlug;
@@ -498,7 +514,8 @@ export class CatalogInstallProcessor {
         OperationStep.CATALOG_INSTALL_DEPLOY_COMPONENTS,
       );
 
-      const imageRef = this.buildImageRef(spec.image);
+      const imageRef =
+        imageAlreadyChosen(alreadyCreated[0]) ?? this.buildImageRef(spec.image);
       const deployOp = await this.deployService.triggerDeployWithImage(
         application.id,
         imageRef,
@@ -950,6 +967,7 @@ export class CatalogInstallProcessor {
     env: ResolvedEnv[],
     ctx: TemplateContext,
     allowMasterPlacement: boolean,
+    withoutBackups = false,
   ): CreateApplicationDto {
     const primaryPort = spec.ports[0];
     const imageRef = this.buildImageRef(spec.image);
@@ -1024,6 +1042,8 @@ export class CatalogInstallProcessor {
         this.continuousBackupCompanions(
           (spec as CatalogSpecBuildingBlock).engine,
           spec.volumes,
+          spec.image,
+          withoutBackups,
         ),
       labels: {
         'flui.cloud/catalog-app': definition.slug,
@@ -1189,6 +1209,7 @@ export class CatalogInstallProcessor {
   private componentFootprint(
     component: CatalogComponent,
     install: CatalogInstallEntity,
+    withoutBackups = false,
   ) {
     return {
       resources: this.applyResourceOverrides(
@@ -1204,7 +1225,12 @@ export class CatalogInstallProcessor {
           (component as { companions?: CatalogCompanions }).companions,
           install,
         ) ??
-        this.continuousBackupCompanions(component.engine, component.volumes),
+        this.continuousBackupCompanions(
+          component.engine,
+          component.volumes,
+          component.image,
+          withoutBackups,
+        ),
     };
   }
 
@@ -1214,13 +1240,14 @@ export class CatalogInstallProcessor {
     index: number,
     existing: Map<string, unknown>,
     install: CatalogInstallEntity,
+    withoutBackups = false,
   ): StackMember[] {
     return order
       .slice(index + 1)
       .filter((c) => !existing.has(c.name))
       .map((c) => ({
         id: `pending:${c.name}`,
-        ...this.componentFootprint(c, install),
+        ...this.componentFootprint(c, install, withoutBackups),
       }));
   }
 
@@ -1423,24 +1450,22 @@ export class CatalogInstallProcessor {
    * entry. And `companions` is not in the published spec, so keeping it out of
    * the seeds avoids fixing a public vocabulary before it has been lived with.
    *
-   * The configured image is also the gate. Unset, no companion is attached and
-   * `requireTooling` refuses continuous backup with a message that is true.
-   * Set, every MariaDB installed afterwards is born able to be backed up.
-   * That ordering matters: an image reference that cannot be pulled would put
-   * every new install of the engine into ImagePullBackOff, and a pod whose
-   * companion cannot start is not Ready, which takes the database out of its
-   * own Service — a backup companion causing the outage it exists to insure
-   * against.
+   * An image that cannot be pulled keeps the pod from being Ready, and the
+   * database out of its own Service: the one a release names is published
+   * before it, and pinned by its content.
    */
   private continuousBackupCompanions(
     engine: string | undefined,
     volumes: Array<{ name: string; mountPath: string }> | undefined,
+    server: CatalogImageSource,
+    withoutBackups: boolean,
   ): CompanionsSpec | undefined {
-    if (engine !== 'mariadb') {
+    // Nothing is backed up in a trial area, and its memory is counted.
+    if (engine !== 'mariadb' || withoutBackups) {
       return undefined;
     }
-    const image = process.env.MARIADB_SHIPPER_IMAGE?.trim();
-    if (!image) return undefined;
+    const image = mariadbShipperImage(this.buildImageRef(server));
+    const imagePullPolicy = shipperPullPolicy(image);
     // By where it is mounted, not by name: a bundle names its database volume
     // as it likes, and a mount of a volume the pod does not have is a pod the
     // cluster refuses to create.
@@ -1461,7 +1486,7 @@ export class CatalogInstallProcessor {
         {
           name: 'flui-mariadb-restore',
           image,
-          imagePullPolicy: 'Always',
+          imagePullPolicy,
           command: ['/usr/local/bin/restore.sh'],
           inheritAppEnv: true,
           // Writable here: this one exists to put a recovered data directory
@@ -1474,7 +1499,7 @@ export class CatalogInstallProcessor {
         {
           name: 'flui-binlog-shipper',
           image,
-          imagePullPolicy: 'Always',
+          imagePullPolicy,
           inheritAppEnv: true,
           mounts: [
             ...mounts(true),
@@ -1749,6 +1774,7 @@ export class CatalogInstallProcessor {
     const existingApps = await this.applicationRepo.findByCatalogInstall(
       install.id,
     );
+    const withoutBackups = await this.isWithoutBackups(install);
     const existingByComponent = new Map(
       existingApps
         .map((a) => [a.labels?.['flui.cloud/composed-component'], a] as const)
@@ -1800,6 +1826,7 @@ export class CatalogInstallProcessor {
           componentSlug,
           substituted,
           await this.allowMasterPlacementFor(install),
+          withoutBackups,
         );
         Object.assign(dto, this.configFilesOf(component, componentCtx));
         dto.projectId = placement.project.id;
@@ -1835,7 +1862,8 @@ export class CatalogInstallProcessor {
         OperationStep.CATALOG_INSTALL_DEPLOY_COMPONENTS,
       );
 
-      const imageRef = this.buildImageRef(component.image);
+      const imageRef =
+        imageAlreadyChosen(reused) ?? this.buildImageRef(component.image);
       const deployOp = await this.deployService.triggerDeployWithImage(
         application.id,
         imageRef,
@@ -1846,6 +1874,7 @@ export class CatalogInstallProcessor {
             i,
             existingByComponent,
             install,
+            withoutBackups,
           ),
           restored: !!install.restored?.job,
         },
@@ -2021,6 +2050,7 @@ export class CatalogInstallProcessor {
     componentSlug: string,
     env: ResolvedEnv[],
     allowMasterPlacement: boolean,
+    withoutBackups = false,
   ): CreateApplicationDto {
     const imageRef = this.buildImageRef(component.image);
     const primaryPort = component.ports?.[0];
@@ -2053,7 +2083,7 @@ export class CatalogInstallProcessor {
       // cluster got the manifest's own numbers instead. The ceiling applies to
       // every component alike — a per-component form would need a per-component
       // field, which the request shape does not carry.
-      ...this.componentFootprint(component, install),
+      ...this.componentFootprint(component, install, withoutBackups),
       port: primaryPort?.internal,
       portProtocol: primaryPort?.protocol,
       extraPorts: extraServicePorts(component.ports),
@@ -2287,7 +2317,8 @@ export class CatalogInstallProcessor {
       ...(configFiles ? { configFiles } : {}),
     });
 
-    const imageRef = this.buildImageRef(targetComponent.image);
+    const imageRef =
+      imageAlreadyChosen(entity) ?? this.buildImageRef(targetComponent.image);
     const op = await this.deployService.triggerDeployWithImage(
       targetAppId,
       imageRef,

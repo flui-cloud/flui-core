@@ -114,10 +114,9 @@ export const DATASTORES = {
       pitr: NO_PITR_IN_IMAGE,
       live_clone: {
         same_cluster: POSTGRES_LIVE_CLONE.same_cluster,
-        other_cluster: partial(
-          POSTGRES_LIVE_CLONE.other_cluster.method,
-          'The steps exist for moving a database, not for making an independent copy of one, and they install a plain PostgreSQL without the vector extension, where the tables that use it cannot be created.',
-          POSTGRES_LIVE_CLONE.other_cluster,
+        other_cluster: missing(
+          'version',
+          'The files of the image it runs do not work in the one Flui installs. A backup restores it on another cluster.',
         ),
       },
     },

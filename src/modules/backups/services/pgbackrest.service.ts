@@ -16,6 +16,7 @@ import {
   ArtifactEngineFacts,
   RestorePointMark,
   ContinuousBackupEngine,
+  LastChange,
   EngineEnableOptions,
   RestoreRefusal,
   StoredBase,
@@ -67,7 +68,9 @@ import {
   infoJsonCommand,
   infoScript,
   manifestCompressionCommand,
+  lastChangeScript,
   markRestorePointScript,
+  parseLastChange,
   parsePgbackrestInfo,
   pgRestoreEnv,
   pgbackrestTargetFor,
@@ -464,6 +467,20 @@ export class PgBackrestService implements ContinuousBackupEngine {
       (l) => (RECOVERY_ENDED_BEFORE_TARGET.test(l) ? true : null),
     );
     return ended ?? false;
+  }
+
+  async lastChangeOf(restoredAppId: string): Promise<LastChange | null> {
+    const target = await this.resolveTarget(restoredAppId);
+    let last: LastChange | null = null;
+    await this.patiently(
+      async () => {
+        last = parseLastChange(
+          await this.exec(target, lastChangeScript(target)),
+        );
+      },
+      () => '',
+    );
+    return last;
   }
 
   async restoreFailure(restoredAppId: string): Promise<string | null> {

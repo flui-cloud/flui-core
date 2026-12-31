@@ -55,6 +55,7 @@ function removalPreviewView(raw: unknown): unknown {
     }[];
     keptNote?: string | null;
     backupNote?: string | null;
+    previewNote?: string | null;
   };
   const servicesRemoved = serviceNames(p.snapshotOffer);
   return {
@@ -78,6 +79,7 @@ function removalPreviewView(raw: unknown): unknown {
     services: (p.snapshotOffer ?? []).flatMap((s) => s.installId ?? []),
     keptNote: p.keptNote ?? undefined,
     backupNote: p.backupNote ?? undefined,
+    previewNote: p.previewNote ?? undefined,
     note: p.note,
   };
 }

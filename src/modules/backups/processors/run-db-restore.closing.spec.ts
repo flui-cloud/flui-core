@@ -64,6 +64,10 @@ function build(world: World = {}) {
     })),
     buildRestoreEnv: jest.fn().mockReturnValue({}),
     identityEnv: jest.fn().mockReturnValue({}),
+    lastChangeOf: jest.fn(async () => ({
+      at: artifact.createdAt,
+      beforeCopy: true,
+    })),
     reconcileAfterRestore: jest.fn(async () => {
       calls.push('primary');
     }),

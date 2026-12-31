@@ -7,7 +7,7 @@ import {
 import { GitHubTokenResolverService } from '../../repositories/services/github-token-resolver.service';
 import { GithubRun, factsOf, runOf } from '../core/github-facts.core';
 import { PreviewRun, PullRequestFacts } from '../core/preview-build.core';
-import { previewRunTitle } from '../core/preview-workflow.core';
+import { isProposalTo, previewRunTitle } from '../core/preview-workflow.core';
 import {
   Octokit,
   PAGE,
@@ -74,6 +74,45 @@ export class PreviewGithubService {
         return data.map(factsOf);
       }),
     );
+  }
+
+  /** The open ones of Flui that touch these files. Those of a fork are of somebody else. */
+  async proposals(
+    repository: PreviewRepository,
+    what: 'add' | 'remove',
+    touches: (files: string[], baseBranch?: string) => boolean,
+  ): Promise<PullRequestFacts[]> {
+    const ours: PullRequestFacts[] = [];
+    for (const pullRequest of await this.openPullRequests(repository)) {
+      if (pullRequest.fork || !isProposalTo(what, pullRequest.headBranch)) {
+        continue;
+      }
+      const files = await this.changedFiles(repository, pullRequest.number);
+      if (files && touches(files, pullRequest.baseBranch))
+        ours.push(pullRequest);
+    }
+    return ours;
+  }
+
+  /** Closes one of Flui, or false. Its branch goes too, unless somebody added to it. */
+  async withdraw(
+    repository: PreviewRepository,
+    { number, headBranch, headSha }: PullRequestFacts,
+  ): Promise<boolean> {
+    const done = await write(this.tokens, repository, async (github, place) => {
+      await github.pulls.update({
+        ...place,
+        pull_number: number,
+        state: 'closed',
+      });
+      if (headBranch.endsWith(`-${headSha.slice(0, 7)}`)) {
+        await github.git
+          .deleteRef({ ...place, ref: `heads/${headBranch}` })
+          .catch(() => undefined);
+      }
+      return true;
+    });
+    return done !== 'refused';
   }
 
   /** What it changes, under the old name too. Null when it is more than GitHub lists. */

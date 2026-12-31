@@ -18,6 +18,7 @@ import { PgBackrestService } from './pgbackrest.service';
 import {
   ArtifactEngineFacts,
   ContinuousBackupEngine,
+  LastChange,
   EngineEnableOptions,
   RestorePointMark,
   RestoreRefusal,
@@ -501,6 +502,10 @@ export class PgBackrestHaService implements ContinuousBackupEngine {
 
   endedBeforeTarget(restoredAppId: string): Promise<boolean> {
     return this.single.endedBeforeTarget(restoredAppId);
+  }
+
+  lastChangeOf(restoredAppId: string): Promise<LastChange | null> {
+    return this.single.lastChangeOf(restoredAppId);
   }
 
   restoreRefused(

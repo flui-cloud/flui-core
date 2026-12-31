@@ -137,6 +137,14 @@ export class DbRestorePlanner {
     return plan;
   }
 
+  /** When the newest copy there is was finished, with every change until then saved. */
+  async lastCopyAt({ sourceAppId }: DbRestoreContext): Promise<Date | null> {
+    const newest = await this.artifactRepo
+      .findLatestDbArtifactForApp(sourceAppId)
+      .catch(() => null);
+    return newest?.createdAt ?? null;
+  }
+
   /** Read from the storage itself, for a database that is not there to say it. */
   private async changesInStorage(
     ctx: DbRestoreContext,

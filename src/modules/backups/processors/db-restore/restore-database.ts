@@ -107,6 +107,9 @@ export class DbRestoreDatabase {
       await this.restoreRepo.update(restoreJobId, {
         previewResult: { ...preview },
       });
+      // A copy that is restored alone was taken before the moment.
+      const until =
+        p.recoveryTargetTime ?? (p.restoreSet && ctx.requestedTarget);
       const { install } = await this.installer.install(
         entry.slug,
         {
@@ -126,7 +129,11 @@ export class DbRestoreDatabase {
         restore.userId,
         triggeringUser?.email,
         undefined,
-        { job: restoreJobId, ...entry.takes },
+        {
+          job: restoreJobId,
+          ...entry.takes,
+          ...(until ? { until: until.toISOString() } : {}),
+        },
       );
       await this.restoreRepo.update(restoreJobId, {
         previewResult: { ...preview, createdInstallId: install.id },
@@ -140,34 +147,73 @@ export class DbRestoreDatabase {
       60,
     );
     let plan = initial;
-    let made = standing
-      ? await this.untilThere(engine, standing.id)
-      : await attempt(plan, firstEnv);
-    // Past the last archived commit, Postgres stops with an error instead of
-    // at the end: it is the one reply that proves nothing archived came after
-    // the moment, so "everything archived" is that moment's state.
-    if (made.failed && (await this.installs.isDeleted(made.install.id))) {
-      throw new Error(DELETED);
+    let copiedBefore: Date | null = null;
+    let made: Attempt;
+    if (standing) {
+      made = await this.untilThere(engine, standing.id);
+    } else {
+      copiedBefore = await this.planner.lastCopyAt(ctx);
+      made = await attempt(plan, firstEnv);
     }
-    if (
-      made.failed &&
-      plan.mode === 'point-in-time' &&
-      (await this.endedBeforeTarget(engine, made.install))
-    ) {
-      this.logger.log(
-        `[run-db-restore] restoreJob=${restoreJobId}: nothing archived after ${plan.recoveryTargetTime?.toISOString()} — restoring everything archived instead`,
-      );
+    for (let again = true; ; again = false) {
+      if (made.failed && (await this.installs.isDeleted(made.install.id))) {
+        throw new Error(DELETED);
+      }
+      // Past the last archived commit, Postgres stops with an error instead of
+      // at the end: nothing archived by then came after the moment.
+      let endsBefore = false;
+      if (
+        made.failed &&
+        plan.mode === 'point-in-time' &&
+        (await this.endedBeforeTarget(engine, made.install))
+      ) {
+        this.logger.log(
+          `[run-db-restore] restoreJob=${restoreJobId}: nothing archived after ${plan.recoveryTargetTime?.toISOString()} — restoring everything archived instead`,
+        );
+        await this.ledger.assertTurn(mine);
+        await discard(made.install);
+        plan = {
+          ...everythingArchivedPlan(
+            ctx.artifact.engineRef ?? null,
+            engine.replaysToEndWithoutTarget,
+          ),
+          endsBeforeMoment: true,
+          savedUpTo: plan.savedUpTo,
+          unasked: plan.unasked,
+        };
+        endsBefore = true;
+        made = await attempt(plan);
+      }
+      // Changes go on reaching the storage while a database is made of it, so
+      // "everything archived" may have come to mean more than it did. By now
+      // one of them is after the moment, and this time the recovery meets it.
+      if (
+        made.failed ||
+        (await this.keepsTheMoment(
+          ctx,
+          engine,
+          made,
+          endsBefore ? copiedBefore : null,
+        ))
+      ) {
+        break;
+      }
       await this.ledger.assertTurn(mine);
       await discard(made.install);
+      if (!again) {
+        throw new NoDataError(
+          'Flui could not make sure that the new database has nothing from after the moment you chose, so it removed it. Restore again, or restore without a time.',
+        );
+      }
+      this.logger.log(
+        `[run-db-restore] restoreJob=${restoreJobId}: it has changes made after ${ctx.requestedTarget.toISOString()}, or cannot say — restoring again up to then`,
+      );
       plan = {
-        ...everythingArchivedPlan(
-          ctx.artifact.engineRef ?? null,
-          engine.replaysToEndWithoutTarget,
-        ),
-        endsBeforeMoment: true,
-        savedUpTo: plan.savedUpTo,
+        mode: 'point-in-time',
+        recoveryTargetTime: ctx.requestedTarget,
         unasked: plan.unasked,
       };
+      copiedBefore = await this.planner.lastCopyAt(ctx);
       made = await attempt(plan);
     }
     if (made.failed && (await this.onlyItsLogIsLost(ctx, engine, plan, made))) {
@@ -195,6 +241,37 @@ export class DbRestoreDatabase {
         (!reason && plan.mode === 'point-in-time'
           ? ` If nothing was written after ${plan.recoveryTargetTime?.toISOString()}, restore without a time to recover everything that was archived.`
           : ''),
+    );
+  }
+
+  /**
+   * Whether what came back ends by the moment that was chosen. One that was
+   * told to stop there does; of one that replayed all there was, only the
+   * database itself can say, and one of an earlier run may be either. A copy
+   * taken after the moment is as good when it was finished before a recovery
+   * that looked for a change after the moment, and found none.
+   */
+  private async keepsTheMoment(
+    { requestedTarget }: DbRestoreContext,
+    engine: ContinuousBackupEngine,
+    { install }: Attempt,
+    nothingAfterItUntil: Date | null,
+  ): Promise<boolean> {
+    if (
+      !requestedTarget ||
+      engine.pointInTime === false ||
+      engine.loadIntoRestored ||
+      install.restored?.until === requestedTarget.toISOString()
+    ) {
+      return true;
+    }
+    const last = await engine.lastChangeOf?.(install.applicationIds?.[0]);
+    if (!last) return false;
+    return (
+      last.at <= requestedTarget ||
+      (last.beforeCopy &&
+        !!nothingAfterItUntil &&
+        last.at <= nothingAfterItUntil)
     );
   }
 

@@ -16,6 +16,15 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     note: 'Copied into a temporary instance on a test cluster of one server: 900,000 rows, vectors and their index, extensions, views and large objects equal, the source unchanged. It ended the same after Flui was killed during the copy, the anonymization and the re-encryption.',
   },
   {
+    descriptor: 'postgres',
+    version: '17',
+    mode: 'live_clone',
+    reach: 'same_cluster',
+    testedAt: '2026-12-30',
+    release: '0.18.0',
+    note: 'PostgreSQL with pgvector, in the image Flui makes, copied into a temporary instance on a test cluster of one server: 4,698 rows, vectors and their index, the nearest neighbours and the extensions equal, a new password, the source unchanged.',
+  },
+  {
     descriptor: 'postgres-vendor',
     version: '17',
     mode: 'live_clone',
@@ -112,7 +121,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     reach: 'same_cluster',
     testedAt: '2026-12-27',
     release: '0.18.0',
-    note: 'A continuous backup brought back on a test cluster of one server as a new database of the same version: rows and owners equal, a new password, no access to the backups left in it, the source unchanged.',
+    note: 'A continuous backup brought back on a test cluster of one server as a new database of the same version: rows and owners equal, a new password, no access to the backups left in it, the source unchanged. A dump of a PostgreSQL that ran the pgvector image, with 7,337 rows, was loaded into the one Flui installs now: rows, vectors and nearest neighbours equal, and the index used.',
   },
   {
     descriptor: 'postgres',
@@ -121,7 +130,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     reach: 'same_cluster',
     testedAt: '2026-12-27',
     release: '0.18.0',
-    note: 'Brought back on a test cluster of one server to a moment between two writes, with the first and without the second. It ended the same after Flui was killed during the restore.',
+    note: 'Brought back on a test cluster of one server to a moment between two writes, with the first and without the second. It ended the same after Flui was killed during the restore. Asked for a moment a few seconds old while later changes were still being saved, 4,915 rows came back as they were at that moment and none of the later ones.',
   },
   {
     descriptor: 'pgvector',
@@ -148,7 +157,7 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     reach: 'same_cluster',
     testedAt: '2026-12-27',
     release: '0.18.0',
-    note: 'Brought back on a test cluster of one server to a moment between two writes, with the first and without the second.',
+    note: 'Brought back on a test cluster of one server to a moment between two writes, with the first and without the second. The same for a moment a few seconds old, with 3,489 rows.',
   },
   {
     descriptor: 'mariadb-other-version',

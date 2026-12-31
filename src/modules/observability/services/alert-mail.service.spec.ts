@@ -61,9 +61,11 @@ const build = (
       (await users.find()).map((a) => ({ id: a.id ?? '', email: a.email })),
   };
   const kept: unknown[][] = [];
+  const asked: string[][] = [];
   return {
     sent,
     kept,
+    asked,
     service: new AlertMailService(
       config as never,
       sender as never,
@@ -71,14 +73,16 @@ const build = (
       clusters as never,
       audience as never,
       {
-        heldBack: async (topic: string, kind: string) =>
-          new Map([
+        heldBack: async (topic: string, kind: string, people: string[]) => {
+          asked.push(people);
+          return new Map([
             ...(over.muted?.[topic] ?? []).map((id) => [id, 'never'] as const),
             ...(over.daily?.[topic] ?? []).map((id) => [id, 'daily'] as const),
             ...(kind === 'resolved' ? (over.quietWhenSolved ?? []) : []).map(
               (id) => [id, 'never'] as const,
             ),
-          ]),
+          ]);
+        },
       } as never,
       { keep: async (...args: unknown[]) => kept.push(args) } as never,
     ),
@@ -261,10 +265,11 @@ describe('AlertMailService', () => {
   });
 
   it('does not say it is over to who wants that only in the Inbox', async () => {
-    const { service, sent } = build({ quietWhenSolved: ['admin'] });
+    const { service, sent, asked } = build({ quietWhenSolved: ['admin'] });
     await service.deliver('fired', event());
     await service.deliver('resolved', event());
     expect(sent).toHaveLength(1);
+    expect(asked).toEqual([['admin'], ['admin']]);
   });
 
   it('links to where emails like it are turned off', async () => {

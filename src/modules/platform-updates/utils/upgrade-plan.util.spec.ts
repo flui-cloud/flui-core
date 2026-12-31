@@ -29,7 +29,7 @@ describe('planning a platform update', () => {
           { level: 'warning', title: 'Careful', detail: 'Now.' },
           {
             level: 'info',
-            title: 'This release changes the bootstrap manifests',
+            title: 'This release changes system components',
             detail: '',
           },
           {

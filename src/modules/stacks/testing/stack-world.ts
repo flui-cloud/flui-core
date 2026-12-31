@@ -9,6 +9,7 @@ import { IAM_ROLE } from '../../iam/constants/iam-roles';
 import { PolicyEngineService } from '../../iam/services/policy-engine.service';
 import { ProjectEntity } from '../../projects/entities/project.entity';
 import { MemoryRepository } from '../../sandbox/testing/memory-repository';
+import { PreviewWorkflowEntity } from '../../preview-builds/entities/preview-workflow.entity';
 import { StackEntity } from '../entities/stack.entity';
 import { VolumePauseLeaseService } from '../../applications/services/volume-pause-lease.service';
 import { PAUSED_AT_ANNOTATION } from '../../infrastructure/shared/utils/volume-pause-marks';
@@ -62,6 +63,7 @@ export function stackWorld(bindings: object[] = []) {
     [StackEntity, stacks],
     [StackInstanceEntity, instances],
     [ProjectEntity, projects],
+    [PreviewWorkflowEntity, new MemoryRepository<PreviewWorkflowEntity>()],
   ]);
   const of = (entity: EntityTarget<ObjectLiteral>) => tables.get(entity)!;
   const locked: unknown[] = [];

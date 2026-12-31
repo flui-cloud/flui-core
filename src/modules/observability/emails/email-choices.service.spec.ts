@@ -5,7 +5,7 @@ import { emailAddressPath, emailsPath, topicOf } from './email-topics';
 const build = (
   hears: boolean,
   rows: { userId: string; topic: string; daily?: boolean }[] = [],
-  quiet: string[] = [],
+  told: string[] = [],
 ) => {
   const table = (kept: typeof rows) => ({
     find: jest.fn(async ({ where }: { where: object }) =>
@@ -22,7 +22,7 @@ const build = (
   const daily = table(rows.filter((row) => row.daily));
   const waiting = { delete: jest.fn() };
   const settings = {
-    find: jest.fn(async () => quiet.map((userId) => ({ userId }))),
+    find: jest.fn(async () => told.map((userId) => ({ userId }))),
     findOne: jest.fn(async () => null),
     upsert: jest.fn(),
   };
@@ -80,7 +80,7 @@ describe('what a person is emailed about', () => {
   it('silences nobody when the choices cannot be read', async () => {
     const { service, mutes } = build(true);
     mutes.find.mockRejectedValue(new Error('down'));
-    expect((await service.heldBack('servers', 'fired')).size).toBe(0);
+    expect((await service.heldBack('servers', 'fired', ['u1'])).size).toBe(0);
   });
 
   it('has one email a day, but not for the report of the week', async () => {
@@ -108,19 +108,30 @@ describe('what a person is emailed about', () => {
     ).rejects.toThrow('once a week');
   });
 
-  it('holds back what is over only from who wants it in the Inbox', async () => {
+  it('writes that it is over only to who asked for that by email', async () => {
     const { service } = build(
       true,
-      [{ userId: 'u1', topic: 'servers', daily: true }],
-      ['u2'],
+      [
+        { userId: 'u1', topic: 'servers', daily: true },
+        { userId: 'u4', topic: 'servers' },
+      ],
+      ['u3', 'u4'],
     );
-    expect([...(await service.heldBack('servers', 'fired'))]).toEqual([
+    const people = ['u1', 'u2', 'u3', 'u4'];
+    const fired = await service.heldBack('servers', 'fired', people);
+    expect([...fired]).toEqual([
       ['u1', 'daily'],
+      ['u4', 'never'],
     ]);
-    expect([...(await service.heldBack('servers', 'resolved'))]).toEqual([
-      ['u1', 'daily'],
-      ['u2', 'never'],
-    ]);
+    const over = await service.heldBack('servers', 'resolved', people);
+    expect(people.filter((id) => !over.has(id))).toEqual(['u3']);
+  });
+
+  it('says that it is over in the Inbox only, until the person chooses', async () => {
+    const { service, settings } = build(true);
+    expect(await service.solvedFor('u1')).toBe('inbox');
+    settings.findOne.mockResolvedValue({ solved: 'email' } as never);
+    expect(await service.solvedFor('u1')).toBe('email');
   });
 });
 

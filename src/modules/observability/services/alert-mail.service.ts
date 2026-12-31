@@ -83,10 +83,14 @@ export class AlertMailService {
     if (!this.emailed(event, subject)) return false;
 
     const topic = topicOf(event);
-    const held = await this.choices.heldBack(topic, kind);
     const { people, audience } = await this.recipients(
       subject.ownerUserId ?? null,
       event.alertname,
+    );
+    const held = await this.choices.heldBack(
+      topic,
+      kind,
+      people.map(({ id }) => id),
     );
     const daily = people.filter(({ id }) => held.get(id) === 'daily');
     if (kind === 'fired' && daily.length > 0) {

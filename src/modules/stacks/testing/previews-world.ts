@@ -310,6 +310,7 @@ export function previewsWorld(settings: Partial<StackPreviewSettings> | null) {
       previews,
       builds,
       pullRequests,
+      { settle: async () => undefined } as never,
     );
     return { previews, rounds };
   };

@@ -189,4 +189,13 @@ export class RemovalPreviewDto {
       'What happens to the backups of what is removed. Null when it has none.',
   })
   backupNote?: string | null;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiPropertyOptional({
+    example:
+      'Flui also takes the files it added for previews out of acme/shop, or opens a pull request there to do it.',
+    description:
+      'What happens to the files previews of it have in its repository. Null when it has none.',
+  })
+  previewNote?: string | null;
 }

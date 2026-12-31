@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ApplicationEntity } from '../../applications/entities/application.entity';
@@ -10,6 +10,7 @@ import {
   GitHubWorkflowService,
   WorkflowDelivery,
 } from '../../repositories/services/github-workflow.service';
+import { describeError } from '../../shared/utils/error.util';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { forkWorkflowFileName } from '../core/fork-workflow.core';
 import {
@@ -74,6 +75,8 @@ export interface PreviewSubject {
 /** Puts the workflow that builds previews in the repository of an application, and takes it away. */
 @Injectable()
 export class PreviewWorkflowsService {
+  private readonly logger = new Logger(PreviewWorkflowsService.name);
+
   constructor(
     @InjectRepository(PreviewWorkflowEntity)
     private readonly workflows: Repository<PreviewWorkflowEntity>,
@@ -174,7 +177,15 @@ export class PreviewWorkflowsService {
           registryHost: plan.registryHost,
           automatic: choice.automatic ?? false,
           forks,
+          delivery,
         });
+        await this.removal
+          .withdrawRemoval(applicationId)
+          .catch((error) =>
+            this.logger.warn(
+              `Pull request that removes previews may still be open in ${now.fullName}: ${describeError(error)}`,
+            ),
+          );
         return {
           workflowUrl: commit.workflowUrl,
           ...(commit.pullRequestUrl
@@ -230,7 +241,13 @@ export class PreviewWorkflowsService {
               onlyIfChanged: true,
             },
           );
-        await this.workflows.update({ applicationId }, { forks: true });
+        await this.workflows.update(
+          { applicationId },
+          {
+            forks: true,
+            ...(delivery === 'pull-request' ? { delivery } : {}),
+          },
+        );
         return { workflowUrl, ...(pullRequestUrl ? { pullRequestUrl } : {}) };
       },
     );

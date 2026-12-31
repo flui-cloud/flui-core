@@ -82,6 +82,48 @@ function setup(
   return { svc, calls, exec, transport, wgLinks, link, linkRepo };
 }
 
+describe('whether the files of one database work in another', () => {
+  const between = (recorded: string, installed: string, major = 17) =>
+    setup(
+      (_side, q) =>
+        q.includes('server_version_num')
+          ? `${major}0005`
+          : q.includes('datcollversion')
+            ? recorded
+            : '',
+      (_side, c) => {
+        if (c.includes('--version')) return `postgres (PostgreSQL) ${major}.5`;
+        if (c.includes('uname')) return 'x86_64';
+        return c.includes('GNU_LIBC_VERSION') ? installed : '';
+      },
+    );
+
+  it.each([
+    ['the same system library', '2.41', 'glibc 2.41'],
+    ['a source that records none', '', 'glibc 2.41'],
+    ['a destination that has another kind', '2.41', ''],
+  ])('starts with %s', async (_case, recorded, installed) => {
+    const { svc, link } = between(recorded, installed);
+    await expect(svc.checkCompatibility(link)).resolves.toEqual([]);
+  });
+
+  it.each(['2.36', '2.36,2.41'])(
+    'refuses before copying when text was sorted by %s',
+    async (recorded) => {
+      const { svc, link } = between(recorded, 'glibc 2.41');
+      await expect(svc.checkCompatibility(link)).rejects.toThrow(
+        /sort text differently.*Restore a backup/,
+      );
+    },
+  );
+
+  it('does not ask a version that does not record it', async () => {
+    const { svc, link, calls } = between('2.36', 'glibc 2.41', 14);
+    await expect(svc.checkCompatibility(link)).resolves.toEqual([]);
+    expect(calls.some((c) => c.includes('datcollversion'))).toBe(false);
+  });
+});
+
 describe('DbPhysicalReplicationService', () => {
   it('admits the per-link role from the destination node only, over TLS', () => {
     const script = replicationHbaScript(

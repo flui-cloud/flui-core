@@ -27,8 +27,11 @@ export interface DbRestorePlan {
  * repository — the promise of continuous backup — not the base alone. A moment
  * at or after the newest archived change is the same thing: nothing archived
  * happened after it, and asking a recovery to stop at a moment it never meets
- * is an error for Postgres rather than "the end". Only a backup chosen on
- * purpose that is not the newest means that backup as it stood.
+ * is an error for Postgres rather than "the end". That is true only when it is
+ * planned, and changes go on arriving: an engine that ends quietly is given the
+ * moment all the same, and the others are asked afterwards where they ended.
+ * Only a backup chosen on purpose that is not the newest means that backup as
+ * it stood.
  */
 export function planDbRestore(input: {
   requestedTarget: Date | null;
@@ -45,7 +48,11 @@ export function planDbRestore(input: {
     if (input.noChangesArchived && input.artifactEngineRef) {
       return { mode: 'latest', restoreSet: input.artifactEngineRef, note };
     }
-    return { mode: 'latest', recoveryTargetTime: input.now, note };
+    return {
+      mode: 'latest',
+      recoveryTargetTime: input.requestedTarget ?? input.now,
+      note,
+    };
   };
 
   const target = input.requestedTarget;

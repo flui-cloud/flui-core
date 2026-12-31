@@ -28,12 +28,13 @@ describe('who may schedule on the control plane', () => {
   const PERSON = 'person-user-id';
 
   /** Stands in for the repository: true when the installer holds a tenancy. */
-  const withTenancies = (userIds: string[]) => ({
-    sandboxTenants: {
-      exists: ({ where }: { where: { userId: string } }) =>
-        Promise.resolve(userIds.includes(where.userId)),
-    },
-  });
+  const withTenancies = (userIds: string[]) =>
+    Object.assign(Object.create(CatalogInstallProcessor.prototype), {
+      sandboxTenants: {
+        exists: ({ where }: { where: { userId: string } }) =>
+          Promise.resolve(userIds.includes(where.userId)),
+      },
+    });
 
   const resolve = (
     self: unknown,

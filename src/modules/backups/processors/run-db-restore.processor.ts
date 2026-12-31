@@ -263,8 +263,6 @@ export class RunDbRestoreProcessor {
         `[run-db-restore] restoreJob=${restoreJobId}: ${entry.unchecked}`,
       );
     }
-    const refused = engine.restoreProblem?.();
-    if (refused) throw new Error(`${refused} Nothing was created.`);
     const plan = await this.planner.initialPlan(ctx, engine);
     const envFor = this.planner.restoreEnvBuilder(ctx, engine, entry);
     const firstEnv = envFor(plan);
