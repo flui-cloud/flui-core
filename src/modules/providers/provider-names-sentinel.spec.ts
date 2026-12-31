@@ -47,7 +47,7 @@ const NAMING: Record<string, number> = {
   'cli/src/lib/repositories/cli-firewall.repository.ts': 4,
   'cli/src/lib/services/vnet-provisioning.service.ts': 6,
   'cli/src/services/cli-cluster-creator.service.ts': 11,
-  'cli/src/services/cli-clusters.service.ts': 3,
+  'cli/src/services/cli-clusters.service.ts': 1,
   'cli/src/services/cli-k3s-script.service.ts': 2,
   'src/modules/access/access.controller.ts': 1,
   'src/modules/access/dto/api-token.dto.ts': 1,

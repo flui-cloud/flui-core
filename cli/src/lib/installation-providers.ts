@@ -31,7 +31,16 @@ export interface ProviderConfiguration {
 
 export interface ProviderRegion {
   id: string;
+  name?: string;
+  displayName?: string;
   available: boolean;
+}
+
+export interface RegionChoice {
+  id: string;
+  name: string;
+  available: boolean;
+  offered: boolean;
 }
 
 interface ValidationResult {
@@ -120,6 +129,60 @@ export class InstallationProviders {
     );
   }
 
+  /** No chosen region among those of the provider means that every one is offered. */
+  async regions(provider: string): Promise<RegionChoice[]> {
+    const configuration = await this.connected(provider);
+    const all = await this.readRegions(provider);
+    const chosen = all.filter((r) =>
+      configuration.enabledRegions.includes(r.id),
+    );
+    const offered = chosen.length > 0 ? chosen : all;
+    return all.map((r) => ({
+      id: r.id,
+      name: r.displayName ?? r.name ?? r.id,
+      available: r.available !== false,
+      offered: offered.includes(r),
+    }));
+  }
+
+  async chooseRegions(
+    provider: string,
+    regions: string[] | 'all',
+  ): Promise<void> {
+    await this.connected(provider);
+    const known = (await this.readRegions(provider)).map((r) => r.id);
+    const chosen = regions === 'all' ? known : [...new Set(regions)];
+    if (chosen.length === 0) {
+      throw new Error('Name at least one region.');
+    }
+    const unknown = chosen.filter((r) => !known.includes(r));
+    if (unknown.length > 0) {
+      throw new Error(
+        `${provider} has no region ${unknown.join(', ')}. It has: ${known.join(', ')}.`,
+      );
+    }
+    await this.api.put(
+      `/management/providers/${encodeURIComponent(provider)}/regions`,
+      { enabledRegions: chosen },
+    );
+  }
+
+  private async connected(provider: string): Promise<ProviderConfiguration> {
+    const configuration = await this.configuration(provider);
+    if (!configuration) {
+      throw new Error(
+        `${provider} is not connected. Connect it with \`flui provider connect ${provider}\`.`,
+      );
+    }
+    return configuration;
+  }
+
+  private readRegions(provider: string): Promise<ProviderRegion[]> {
+    return this.api.get<ProviderRegion[]>(
+      `/management/providers/${encodeURIComponent(provider)}/regions`,
+    );
+  }
+
   private async allRegions(
     provider: string,
     discovered?: ProviderRegion[],
@@ -127,9 +190,7 @@ export class InstallationProviders {
     const regions =
       discovered && discovered.length > 0
         ? discovered
-        : await this.api.get<ProviderRegion[]>(
-            `/management/providers/${encodeURIComponent(provider)}/regions`,
-          );
+        : await this.readRegions(provider);
     return regions.filter((r) => r.available !== false).map((r) => r.id);
   }
 }

@@ -29,7 +29,6 @@ import { CliNodeRepository } from '../lib/repositories/cli-node.repository';
 import { CliFirewallRepository } from '../lib/repositories/cli-firewall.repository';
 import { EncryptionService } from 'src/modules/shared/encryption/services/encryption.service';
 import { CliSshService } from './cli-ssh.service';
-import { getScalewayRegions } from '../config/defaults';
 import { CliCaService } from './cli-ca.service';
 import { ProviderFactory } from 'src/modules/providers/services/provider.factory';
 import { FirewallProviderFactory } from 'src/modules/providers/core/factories/firewall-provider.factory';
@@ -106,12 +105,8 @@ export class CliClustersService {
 
     // Provider credentials are not copied here: the installer reads them from
     // the vault when it needs them.
-    const providerRegions =
-      createClusterDto.provider === 'scaleway'
-        ? getScalewayRegions().join(',')
-        : createClusterDto.provider === 'ovh'
-          ? ''
-          : 'nbg1,fsn1,hel1,ash,hil';
+    // Nobody chose regions here, and an empty list offers every one of them.
+    const providerRegions = '';
     const restoredPlatformKey = this.restoredPlatformKey();
 
     // Generate JWT secret and admin credentials for local auth mode

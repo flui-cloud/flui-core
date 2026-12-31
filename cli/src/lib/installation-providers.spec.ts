@@ -129,3 +129,57 @@ describe('connecting a provider to the installation', () => {
     ).resolves.toBeNull();
   });
 });
+
+describe('the regions offered for new clusters', () => {
+  function installation(enabledRegions: string[] | null) {
+    const api = {
+      get: jest.fn((path: string) => {
+        if (path.endsWith('/regions')) {
+          return Promise.resolve([
+            { id: 'fra', displayName: 'Frankfurt', available: true },
+            { id: 'ams', name: 'Amsterdam', available: true },
+          ]);
+        }
+        return enabledRegions
+          ? Promise.resolve({ provider: 'vultr', enabledRegions })
+          : Promise.reject(new ApiError('not configured', 404));
+      }),
+      put: jest.fn().mockResolvedValue({}),
+    };
+    return { api, providers: new InstallationProviders(api as never) };
+  }
+
+  const offered = async (providers: InstallationProviders) =>
+    (await providers.regions('vultr'))
+      .filter((r) => r.offered)
+      .map((r) => r.id);
+
+  it('are the chosen ones, or every one when none was chosen', async () => {
+    expect(await offered(installation(['ams']).providers)).toEqual(['ams']);
+    expect(await offered(installation([]).providers)).toEqual(['fra', 'ams']);
+  });
+
+  it('are replaced by the ones named, or by all of them', async () => {
+    const { api, providers } = installation(['ams']);
+    await providers.chooseRegions('vultr', ['fra']);
+    await providers.chooseRegions('vultr', 'all');
+    expect(api.put.mock.calls.map((call) => call[1])).toEqual([
+      { enabledRegions: ['fra'] },
+      { enabledRegions: ['fra', 'ams'] },
+    ]);
+  });
+
+  it('refuse a name the provider does not have, an empty list and a provider not connected', async () => {
+    const { api, providers } = installation(['ams']);
+    await expect(providers.chooseRegions('vultr', ['nbg1'])).rejects.toThrow(
+      'It has: fra, ams',
+    );
+    await expect(providers.chooseRegions('vultr', [])).rejects.toThrow(
+      'at least one region',
+    );
+    await expect(installation(null).providers.regions('vultr')).rejects.toThrow(
+      'not connected',
+    );
+    expect(api.put).not.toHaveBeenCalled();
+  });
+});
