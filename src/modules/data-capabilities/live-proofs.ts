@@ -79,6 +79,15 @@ export const LIVE_PROOFS: readonly LiveProof[] = [
     note: 'Eight PostgreSQL connectors made in a temporary instance on a test cluster of one server, and made again each of the two times its data was recreated: stopped, with new names, with the address and the password of the database of the copy, a salt and a login in their settings left behind. One was then started, and it read the rows of the copy and none of the source. No connection, slot or publication was made on the source, which stayed unchanged. After Flui was killed with three of them made, all eight were there, once each. When Debezium refused one, that one was named with the reason and the other seven were made.',
   },
   {
+    descriptor: 'debezium',
+    version: '3.8',
+    mode: 'definitions',
+    reach: 'same_cluster',
+    testedAt: '2026-12-31',
+    release: '0.18.0',
+    note: 'Eight PostgreSQL connectors made in a temporary instance on a test cluster of one server, with the image Flui makes, and made again each of the two times its data was recreated: stopped, with new names, with the address and the password of the database of the copy. One was then started, and it read the rows of the copy and none of the source. No connection, slot or publication was made on the source, which stayed unchanged. After Flui was killed with three of them made, all eight were there, once each. When Debezium refused one, that one was named with the reason and the other seven were made.',
+  },
+  {
     descriptor: 'openbao',
     version: '2.7',
     mode: 'seeded',

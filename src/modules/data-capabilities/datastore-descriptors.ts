@@ -340,7 +340,7 @@ export const DATASTORES = {
     },
   ),
   debezium: nothingStored(
-    { key: 'debezium', label: 'Debezium', versions: ['3.7'] },
+    { key: 'debezium', label: 'Debezium', versions: ['3.7', '3.8'] },
     'It keeps its positions in Kafka, and they only make sense for the source it reads.',
     {
       definitions: definitions(

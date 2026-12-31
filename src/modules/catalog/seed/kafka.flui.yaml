@@ -42,7 +42,7 @@ spec:
   image:
     registry: ghcr.io
     repository: flui-cloud/kafka
-    tag: '4.4.0@sha256:23a2c5835e4c36df2592b76f88072923c52e624c04d0c35b6be8413d145930e6'
+    tag: '4.4.0@sha256:96b12e7836f10c58bb5be2cdda4f476c2958c29869dc8e5c240f30745f953edf'
 
   ports:
     - name: kafka
