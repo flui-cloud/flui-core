@@ -70,6 +70,8 @@ jobs:
           # shared scope would have the two jobs overwrite each other's layers.
           cache-from: type=gha,scope=${{ steps.arch.outputs.slug }}
           cache-to: type=gha,mode=max,scope=${{ steps.arch.outputs.slug }}
+          # Cached, the package upgrade would keep the packages of the first build.
+          no-cache-filters: runner
           outputs: type=image,name=${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true
           # Build provenance and an SBOM travel with each image, so anyone can
           # check how it was built and what it contains.
