@@ -34,6 +34,7 @@ it('tells whoever copied the account key that it was replaced, once the new one 
       }),
     } as never,
     { buildKey: () => 'k', delete: async () => undefined } as never,
+    {} as never,
   );
   const stop = onProviderKeyChanged((p) => order.push(`changed ${p}`));
   await service
@@ -67,6 +68,7 @@ it('keeps the fields a provider module asked for, together', async () => {
     {} as never,
     { getCapabilitiesService: () => ({ validateCredentials }) } as never,
     { buildKey: () => 'k', delete: async () => undefined } as never,
+    {} as never,
   );
   await service.rotateProviderCredentials(
     'azure' as CloudProvider,

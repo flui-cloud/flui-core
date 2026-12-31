@@ -4,7 +4,7 @@ import { BootstrapSeeder } from './bootstrap.seeder';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 
 function seederWith(env: Record<string, string>) {
-  const saved: Array<{ provider: string }> = [];
+  const saved: Array<{ provider: string; purpose?: string }> = [];
   const seeder = Object.create(BootstrapSeeder.prototype) as any;
   seeder.logger = { log: jest.fn(), debug: jest.fn(), warn: jest.fn() };
   seeder.apiTokenRepo = {
@@ -42,7 +42,12 @@ describe('a second provider handed over at install', () => {
   it('has its key kept, beside the provider of the servers', async () => {
     const { saved, run } = seederWith({ PROVIDER_HETZNER_API_KEY: 'h' });
     await run(CloudProvider.SCALEWAY);
-    expect(saved.map((s) => s.provider)).toEqual([CloudProvider.HETZNER]);
+    expect(saved).toEqual([
+      expect.objectContaining({
+        provider: CloudProvider.HETZNER,
+        purpose: 'dns',
+      }),
+    ]);
   });
 
   it('is not seeded twice as the provider of the servers', async () => {

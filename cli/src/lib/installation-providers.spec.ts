@@ -130,6 +130,28 @@ describe('connecting a provider to the installation', () => {
   });
 });
 
+describe('disconnecting a provider', () => {
+  it('names the connection the installation keeps', async () => {
+    const api = {
+      get: jest.fn().mockResolvedValue({ id: 'c-1', provider: 'vultr' }),
+      delete: jest.fn(),
+    };
+    await new InstallationProviders(api as never).disconnect('vultr');
+    expect(api.delete).toHaveBeenCalledWith('/management/configurations/c-1');
+  });
+
+  it('says when it was never connected', async () => {
+    const api = {
+      get: jest.fn().mockRejectedValue(new ApiError('Not found', 404)),
+      delete: jest.fn(),
+    };
+    await expect(
+      new InstallationProviders(api as never).disconnect('vultr'),
+    ).rejects.toThrow('vultr is not connected');
+    expect(api.delete).not.toHaveBeenCalled();
+  });
+});
+
 describe('the regions offered for new clusters', () => {
   function installation(enabledRegions: string[] | null) {
     const api = {

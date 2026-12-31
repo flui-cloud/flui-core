@@ -237,6 +237,7 @@ export class AccessService {
     dto: CreateBearerTokenDto,
   ): Promise<BearerTokenDto> {
     const token = await this.bearerTokenService.generateToken(provider, dto);
+    if (dto.save_credentials === false) return token;
     const decodedRefresh = this.jwtService.decode(token.refresh_token);
 
     await this.providerCredentialsRepository.saveCredentials({
@@ -506,6 +507,9 @@ export class AccessService {
     for (const token of tokens ?? []) {
       if (token.id === exceptId) continue;
       await this.apiTokenRepository.deleteToken(token.id);
+    }
+    if (purpose === CredentialPurpose.COMPUTE) {
+      await this.providerCredentialsRepository.deleteByProvider(provider);
     }
   }
 

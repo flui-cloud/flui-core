@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ProviderDefinitionsService } from './provider-definitions.service';
 import { ConfigurationModeService } from './configuration-mode.service';
+import { ProviderUseService } from './provider-use.service';
 import { ProviderConfigurationRepository } from '../repositories/provider-configuration.repository';
 import { AccessService } from '../../access/services/access.service';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
@@ -45,6 +46,7 @@ export class ManagementService {
     private readonly providerFactory: ProviderFactory,
     private readonly capabilitiesFactory: CapabilitiesProviderFactory,
     private readonly cacheService: CacheService,
+    private readonly providerUse: ProviderUseService,
   ) {}
 
   async getAvailableProviders(): Promise<ProviderDefinition[]> {
@@ -123,72 +125,45 @@ export class ManagementService {
       configDto.provider,
     );
 
-    if (existingConfig) {
+    if (existingConfig && isConnected(existingConfig)) {
       throw new BadRequestException(
         `Provider ${configDto.provider} is already configured`,
       );
     }
 
-    const newConfig = await this.providerConfigRepo.create({
+    const validation = await this.validateProviderCredentials(
+      configDto.provider,
+      configDto.credentials,
+    );
+    if (!validation.success) {
+      throw new BadRequestException(
+        validation.message || 'Credential validation failed',
+      );
+    }
+
+    if (existingConfig) await this.providerConfigRepo.delete(existingConfig.id);
+    await this.accessService.deleteActiveProviderCredentials(
+      configDto.provider,
+    );
+    await this.storeProviderCredentials(configDto);
+    const now = new Date();
+    const saved = await this.providerConfigRepo.create({
       provider: configDto.provider,
-      status: ProviderStatus.CONFIGURING,
+      status: ProviderStatus.ACTIVE,
       enabledRegions: configDto.enabledRegions,
       configuration: configDto.additionalConfig || {},
-      isActive: false,
-      metadata: {},
+      isActive: true,
+      lastHealthCheck: now,
+      metadata: {
+        lastValidation: now,
+        regionsDiscovered: validation.availableRegions?.length || 0,
+      },
     });
 
-    try {
-      await this.storeProviderCredentials(configDto);
-
-      await this.providerConfigRepo.update(newConfig.id, {
-        status: ProviderStatus.VALIDATING,
-      });
-
-      const validationResult = await this.validateProviderCredentials(
-        configDto.provider,
-        configDto.credentials,
-      );
-
-      if (validationResult.success) {
-        await this.providerConfigRepo.update(newConfig.id, {
-          status: ProviderStatus.ACTIVE,
-          isActive: true,
-          lastHealthCheck: new Date(),
-          metadata: {
-            lastValidation: new Date(),
-            regionsDiscovered: validationResult.availableRegions?.length || 0,
-          },
-        });
-      } else {
-        await this.providerConfigRepo.update(newConfig.id, {
-          status: ProviderStatus.ERROR,
-          metadata: {
-            errorMessage: validationResult.message,
-            lastValidation: new Date(),
-          },
-        });
-      }
-
-      const updatedConfig = await this.providerConfigRepo.findByProvider(
-        configDto.provider,
-      );
-
-      const enriched = await this.enrichConfigurationsWithProviderData([
-        updatedConfig,
-      ]);
-      markProviderKeyChanged(configDto.provider);
-      await this.clearNodeSizesCache(configDto.provider);
-      return enriched[0];
-    } catch (error) {
-      await this.providerConfigRepo.update(newConfig.id, {
-        status: ProviderStatus.ERROR,
-        metadata: {
-          errorMessage: error.message,
-        },
-      });
-      throw error;
-    }
+    const enriched = await this.enrichConfigurationsWithProviderData([saved]);
+    markProviderKeyChanged(configDto.provider);
+    await this.clearNodeSizesCache(configDto.provider);
+    return enriched[0];
   }
 
   async validateProvider(
@@ -557,7 +532,7 @@ export class ManagementService {
       // All other types are delegated to the provider's capabilities service
       const capabilitiesService =
         this.capabilitiesFactory.getCapabilitiesService(provider);
-      return capabilitiesService.validateCredentials({
+      return await capabilitiesService.validateCredentials({
         provider,
         type: credentials.type,
         apiKey: credentials.apiKey,
@@ -618,8 +593,18 @@ export class ManagementService {
       throw new NotFoundException('Provider configuration not found');
     }
 
+    const definition = await this.providerDefinitions.getProvider(
+      config.provider,
+    );
+    await this.providerUse.assertNotNeeded(
+      config.provider,
+      definition?.displayName ?? config.provider,
+    );
+    // The key first: with the configuration still there it can be tried again.
+    await this.accessService.deleteActiveProviderCredentials(config.provider);
     await this.providerConfigRepo.delete(configId);
     markCredentialsChanged();
+    await this.clearNodeSizesCache(config.provider);
   }
 
   /**
@@ -793,3 +778,9 @@ export class ManagementService {
     await this.cacheService.delete(cacheKey);
   }
 }
+
+/** A first connection that failed used to leave its row behind, never connected. */
+const isConnected = ({ status, isActive }: ProviderConfigurationEntity) =>
+  isActive ||
+  status === ProviderStatus.ACTIVE ||
+  status === ProviderStatus.DISABLED;

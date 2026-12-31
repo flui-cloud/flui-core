@@ -37,6 +37,7 @@ describe('ManagementService node sizes cache', () => {
       providerFactory as any,
       capabilitiesFactory as any,
       cache,
+      {} as any,
     );
     return { service, store };
   }

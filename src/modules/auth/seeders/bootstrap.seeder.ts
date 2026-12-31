@@ -36,6 +36,7 @@ import { CAManagerService } from '../../access/services/ca-manager.service';
 import { KeyStorageService } from '../../access/services/key-storage.service';
 import { SystemAppCatalogService } from '../../applications/services/system-app-catalog.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
+import { CredentialPurpose } from '../../access/enums/credential-purpose.enum';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 import {
   PROVIDER_BOOTSTRAP_SEEDER_REGISTRY,
@@ -371,7 +372,11 @@ export class BootstrapSeeder implements OnModuleInit {
       );
       return;
     }
-    await this.seedProviderToken(cloudProvider, credentials);
+    await this.seedProviderToken(
+      cloudProvider,
+      credentials,
+      CredentialPurpose.COMPUTE,
+    );
     await this.seedOtherProviderTokens(cloudProvider);
 
     const existingConfig = await this.providerConfigRepo.findOne({
@@ -404,9 +409,14 @@ export class BootstrapSeeder implements OnModuleInit {
   private async seedProviderToken(
     provider: CloudProvider,
     credentials: ProviderBootstrapCredentials,
+    purpose: CredentialPurpose,
   ): Promise<void> {
     const existingToken = await this.apiTokenRepo.findOne({
-      where: { provider, is_active: true },
+      where: {
+        provider,
+        is_active: true,
+        ...(purpose === CredentialPurpose.COMPUTE ? { purpose } : {}),
+      },
     });
     if (existingToken) {
       this.logger.debug(`Provider token for ${provider} already seeded`);
@@ -424,6 +434,7 @@ export class BootstrapSeeder implements OnModuleInit {
         ? this.keyStorage.encryptKeyToString(credentials.accessKey)
         : undefined,
       is_active: true,
+      purpose,
     });
     this.logger.log(`✅ Provider credentials seeded (${provider})`);
   }
@@ -431,13 +442,19 @@ export class BootstrapSeeder implements OnModuleInit {
   /**
    * A second provider's key handed over at install — the one holding the DNS
    * zone of an installation born on a domain. Only the key is kept: whether
-   * that provider also builds clusters is decided later, by a person.
+   * that provider also builds clusters is decided later, by a person, whose
+   * key for that must not take the place of this one.
    */
   private async seedOtherProviderTokens(primary: CloudProvider): Promise<void> {
     for (const { provider, service } of this.bootstrapSeeders ?? []) {
       if (provider === primary) continue;
       const credentials = service.buildCredentials(process.env);
-      if (credentials) await this.seedProviderToken(provider, credentials);
+      if (!credentials) continue;
+      await this.seedProviderToken(
+        provider,
+        credentials,
+        CredentialPurpose.DNS,
+      );
     }
   }
 

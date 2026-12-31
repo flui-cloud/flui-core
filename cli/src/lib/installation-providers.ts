@@ -23,6 +23,7 @@ export interface ProviderDefinition {
 }
 
 export interface ProviderConfiguration {
+  id: string;
   provider: string;
   status: string;
   isActive: boolean;
@@ -164,6 +165,14 @@ export class InstallationProviders {
     await this.api.put(
       `/management/providers/${encodeURIComponent(provider)}/regions`,
       { enabledRegions: chosen },
+    );
+  }
+
+  /** The installation refuses while clusters, domains or mail need the key. */
+  async disconnect(provider: string): Promise<void> {
+    const { id } = await this.connected(provider);
+    await this.api.delete(
+      `/management/configurations/${encodeURIComponent(id)}`,
     );
   }
 

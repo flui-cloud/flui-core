@@ -315,12 +315,17 @@ export class ManagementController {
   }
 
   @Delete('configurations/:id')
+  @InstallationKeys()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
-  @ApiOperation({ summary: 'Remove provider configuration' })
+  @ApiOperation({ summary: 'Disconnect a provider and delete its key' })
   @ApiParam({ name: 'id', description: 'Configuration ID' })
   @ApiResponse({
     status: 204,
     description: 'Provider configuration removed',
+  })
+  @ApiResponse({
+    status: 409,
+    description: 'Clusters, domains or mail still need the key',
   })
   @ApiResponse({ status: 404, description: 'Configuration not found' })
   @HttpCode(HttpStatus.NO_CONTENT)

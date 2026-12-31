@@ -87,6 +87,10 @@ export class ProviderCredentialsRepository {
     return rows.map((row) => this.open(row));
   }
 
+  async deleteByProvider(provider: CloudProvider): Promise<void> {
+    await this.credentialsRepo.delete({ provider });
+  }
+
   async findById(id: string): Promise<ProviderCredentialsEntity | null> {
     const row = await this.credentialsRepo.findOneBy({ id, isActive: true });
     return row ? this.open(row) : null;
