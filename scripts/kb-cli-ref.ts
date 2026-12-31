@@ -54,7 +54,11 @@ function buildManifest(): OclifManifest {
   });
   const raw = fs.readFileSync(MANIFEST, 'utf8');
   fs.rmSync(MANIFEST, { force: true });
-  return JSON.parse(raw) as OclifManifest;
+  const manifest = JSON.parse(raw) as OclifManifest;
+  if (Object.keys(manifest.commands).length === 0) {
+    throw new Error('No commands found: compile the CLI (cli/lib) first.');
+  }
+  return manifest;
 }
 
 function cliVersion(): string {
