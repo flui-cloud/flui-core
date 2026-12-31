@@ -18,7 +18,12 @@ import {
   stopServer,
 } from '../../testing/mariadb-servers';
 import { notLoaded } from '../../../backups/services/logical-dump-postgres.util';
-import { toldOfRoles, whyNotCopied, whyRefused } from './copy-scripts.core';
+import {
+  factsIn,
+  toldOfRoles,
+  whyNotCopied,
+  whyRefused,
+} from './copy-scripts.core';
 
 /**
  * The real scripts between two real servers: what a view, a trigger, a procedure
@@ -107,6 +112,38 @@ ifServers('the accounts the things of a MariaDB run as', () => {
       .split('\n')
       .map((line) => line.replace(/ IDENTIFIED .*$/, ''))
       .sort();
+
+  it('names the other databases that hold something, which are not copied', () => {
+    const leftOut = () => factsIn(lookedAt(copying()).stdout)?.leftOut;
+    sql(from, `${TABLES} CREATE DATABASE nothing_in_it;`);
+    expect(leftOut()).toEqual([]);
+    sql(
+      from,
+      'CREATE DATABASE books; CREATE TABLE books.b (id int); CREATE DATABASE `old shop`; CREATE TABLE `old shop`.o (id int); CREATE DATABASE SHOP; CREATE TABLE SHOP.s (id int);',
+    );
+    expect(leftOut()?.sort()).toEqual(['SHOP', 'books', 'old shop']);
+    done(WAYS['from the original'](copying()));
+    expect(sql(to, 'SHOW DATABASES')).not.toContain('books');
+  });
+
+  it('does not wait for work that holds a table of another database', async () => {
+    sql(from, `${TABLES} CREATE DATABASE books;`);
+    sql(
+      from,
+      'SET GLOBAL event_scheduler = ON; CREATE EVENT books.slow ON SCHEDULE AT NOW() DO CREATE TABLE books.big AS SELECT SLEEP(20) AS n;',
+    );
+    await pause(2);
+    const busy = () =>
+      sql(
+        from,
+        "SELECT count(*) FROM information_schema.processlist WHERE info LIKE 'CREATE TABLE books.big%'",
+      );
+    expect(busy()).toBe('1');
+    const looked = lookedAt(copying());
+    expect([looked.status, factsIn(looked.stdout)?.tables]).toEqual([0, 2]);
+    expect(busy()).toBe('1');
+    sql(from, 'SET GLOBAL event_scheduler = OFF');
+  });
 
   describe.each(Object.keys(WAYS))('%s', (way) => {
     const copied = (as?: string) => WAYS[way](copying(as));
