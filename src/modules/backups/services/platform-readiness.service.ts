@@ -93,6 +93,7 @@ export class PlatformReadinessService {
         .map((d) => ({
           name: d.destination.name,
           provider: d.destination.provider,
+          endpoint: d.destination.endpoint,
         })),
       lastAddedAt,
       undecidedVolumes: [...undecided.values()].reduce(

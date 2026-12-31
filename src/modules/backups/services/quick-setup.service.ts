@@ -17,23 +17,16 @@ import {
 import { ProvisionerReadiness } from '../../storage/interfaces/object-storage-provisioner.interface';
 import { ObjectStorageProvisionerFactory } from '../../storage/factories/object-storage-provisioner.factory';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
-import { cloudFamilyOfStorage } from '../../storage/utils/storage-cloud-family';
+import {
+  BACKUP_STORAGE_PREFERENCE,
+  offClusterStorage,
+} from '../../storage/utils/backup-storage-preference';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 import { QuickSetupDto, SetupOptionsResponse } from '../dto/quick-setup.dto';
 import { BillingEstimatorService } from './billing-estimator.service';
 import { BACKUP_QUEUE } from '../backups.constants';
 
 const QUICK_SETUP_JOB = 'quick-setup';
-
-/**
- * Candidate backup destinations in preference order. A candidate is only
- * eligible if it is NOT on the cluster's own cloud — a backup that dies with
- * the provider it protects against is not a backup.
- */
-const BACKUP_STORAGE_PREFERENCE: readonly StorageBackendProvider[] = [
-  StorageBackendProvider.SCALEWAY_OBJECT_STORAGE,
-  StorageBackendProvider.OVH_OBJECT_STORAGE,
-];
 
 const NO_ELIGIBLE_STORAGE = 'NO_ELIGIBLE_STORAGE';
 const SAME_PROVIDER_AS_CLUSTER = 'SAME_PROVIDER_AS_CLUSTER';
@@ -69,7 +62,7 @@ export class QuickSetupService {
       await this.selectPrimaryStorage(cluster.provider, userId);
 
     const eligible = await Promise.all(
-      this.eligibleFor(cluster.provider).map(async (provider) => {
+      offClusterStorage(cluster.provider).map(async (provider) => {
         const r = await this.checkReady(provider, userId);
         return {
           provider,
@@ -108,6 +101,7 @@ export class QuickSetupService {
         currency: 'EUR',
         clusterMonthlyCents: clusterEst.clusterMonthlyCents,
         clusterUnavailableReason: clusterEst.unavailableReason,
+        clusterVat: clusterEst.vat,
         backupMonthlyCentsBy: {
           single: singleEst.totalCentsPerMonth,
           mirrored: null,
@@ -183,15 +177,6 @@ export class QuickSetupService {
    * is connected the first eligible candidate is returned anyway, carrying its
    * own reason, so the UI can offer the right provider to connect.
    */
-  private eligibleFor(
-    clusterProvider: CloudProvider | string | null | undefined,
-  ): StorageBackendProvider[] {
-    const clusterFamily = (clusterProvider ?? '').toLowerCase();
-    return BACKUP_STORAGE_PREFERENCE.filter(
-      (p) => cloudFamilyOfStorage(p) !== clusterFamily,
-    );
-  }
-
   private async selectPrimaryStorage(
     clusterProvider: CloudProvider | string | null | undefined,
     userId: string,
@@ -201,7 +186,7 @@ export class QuickSetupService {
     readiness: ProvisionerReadiness;
   }> {
     const clusterFamily = (clusterProvider ?? '').toLowerCase();
-    const eligible = this.eligibleFor(clusterProvider);
+    const eligible = offClusterStorage(clusterProvider);
 
     if (requested) {
       if (!eligible.includes(requested)) {

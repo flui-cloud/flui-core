@@ -182,3 +182,20 @@ describe('conditionsWorthAnAlert', () => {
     expect(failing.map((c) => c.id)).toEqual(['fresh-backup']);
   });
 });
+
+describe('a generic bucket at the provider of the control cluster', () => {
+  const at = (endpoint: string): PlatformReadinessInput => ({
+    ...ready(),
+    controlProvider: 'aws',
+    destinations: [
+      { name: 'mine', provider: StorageBackendProvider.GENERIC_S3, endpoint },
+    ],
+  });
+
+  it('is told apart by its endpoint', () => {
+    expect(
+      byId(at('https://s3.eu-west-1.amazonaws.com'))['off-provider'].ok,
+    ).toBe(false);
+    expect(byId(at('https://minio.example.org'))['off-provider'].ok).toBe(true);
+  });
+});

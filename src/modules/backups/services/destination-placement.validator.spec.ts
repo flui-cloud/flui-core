@@ -49,3 +49,62 @@ describe('where a backup destination sits against its cluster', () => {
     ).resolves.toBeUndefined();
   });
 });
+
+describe('a generic bucket typed by hand', () => {
+  const validator = (endpoint: string) =>
+    new DestinationPlacementValidator(
+      { findOne: async () => ({ id: 'c', provider: 'aws' }) } as any,
+      {
+        findById: async () => ({
+          id: 'd',
+          name: 'store',
+          provider: StorageBackendProvider.GENERIC_S3,
+          endpoint,
+        }),
+      } as any,
+    );
+
+  it('is refused on the cluster provider until accepted, and only there', async () => {
+    const same = validator('https://s3.eu-west-1.amazonaws.com');
+    await expect(same.assertOffProvider('c', 'd')).rejects.toThrow(
+      '--same-provider',
+    );
+    await expect(
+      validator('https://minio.example.org').assertOffProvider('c', 'd'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('does not stop a platform backup that was already writing there', async () => {
+    await expect(
+      validator('https://s3.eu-west-1.amazonaws.com').assertOffProviderStrict(
+        'aws',
+        'd',
+      ),
+    ).resolves.toBeUndefined();
+  });
+
+  it('keeps protecting new applications of a cluster already copied there', async () => {
+    const typed = validator('https://s3.eu-west-1.amazonaws.com');
+    await expect(
+      typed.assertOffProvider('c', 'd', false, true),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('a cluster protected to its own provider by storage type', () => {
+  it('still needs the acceptance for a new application', async () => {
+    const v = new DestinationPlacementValidator(
+      { findOne: async () => ({ id: 'c', provider: 'hetzner' }) } as any,
+      {
+        findById: async () => ({
+          id: 'd',
+          name: 'store',
+          provider: StorageBackendProvider.HETZNER_OBJECT_STORAGE,
+        }),
+      } as any,
+    );
+    await expect(v.assertOffProvider('c', 'd', false, true)).rejects.toThrow(
+      '--same-provider',
+    );
+  });
+});

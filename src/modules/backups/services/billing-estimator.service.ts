@@ -9,7 +9,8 @@ import {
 import { ClusterNodeEntity } from '../../infrastructure/clusters/entities/cluster-node.entity';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
-import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
+import { money } from '../../infrastructure/clusters/costs/provider-billing';
+import { ClusterBillingResponseDto } from '../../infrastructure/clusters/dto/cluster-billing.dto';
 import { ClusterBillingService } from '../../infrastructure/clusters/services/cluster-billing.service';
 import { BackupDestinationRepository } from '../repositories/backup-destination.repository';
 import { BackupArtifactRepository } from '../repositories/backup-artifact.repository';
@@ -31,12 +32,8 @@ interface ProviderPricing {
 export type EstimateProfile = 'single' | 'mirrored';
 
 const DISCLAIMER =
-  'Costi stimati. Variano in base a utilizzo effettivo, sconti commerciali e modifiche di listino del provider.';
+  "Estimated costs. They vary with actual usage, commercial discounts and changes to the provider's price list.";
 
-const NOT_AVAILABLE_REASON_NO_PRICING_API =
-  'Pricing API not yet integrated for this provider — costs unavailable.';
-const NOT_AVAILABLE_REASON_PROVIDER_NOT_HETZNER =
-  'Cluster billing currently supported only for Hetzner. Other providers will be added.';
 const NOT_AVAILABLE_REASON_DESTINATION_NO_COST =
   'No cost-per-GB set on this BackupDestination and no provider pricing API integrated. Set costPerGbMonthCents on the destination to enable estimates.';
 
@@ -53,6 +50,10 @@ export interface ClusterCostEstimate {
   nodeBreakdown: NodeCostBreakdown[];
   currency: 'EUR';
   disclaimer: string;
+  /** The same estimate in the currency the provider publishes. */
+  providerEstimate?: { monthlyCents: number; currency: string };
+  /** Whether the figures above carry VAT: not every provider publishes it. */
+  vat?: { included: boolean; ratePercent: string | null };
 }
 
 export interface DestinationCostBreakdown {
@@ -134,62 +135,87 @@ export class BillingEstimatorService {
         disclaimer: DISCLAIMER,
       };
     }
-    if (cluster.provider !== CloudProvider.HETZNER) {
-      const nodes = await this.nodeRepo.find({ where: { clusterId } });
-      return {
-        clusterMonthlyCents: null,
-        unavailableReason: NOT_AVAILABLE_REASON_PROVIDER_NOT_HETZNER,
-        nodeBreakdown: nodes.map((n) => ({
+    try {
+      const billing = await this.clusterBilling.getClusterBilling(clusterId);
+      return await this.fromRunRate(billing);
+    } catch (err: any) {
+      this.logger.warn(
+        `Unable to compute the cost of cluster ${clusterId}: ${err?.message ?? err}`,
+      );
+      return this.unknownClusterCost(
+        'The price of this cluster could not be read. Try again later.',
+      );
+    }
+  }
+
+  private async fromRunRate(
+    billing: ClusterBillingResponseDto,
+  ): Promise<ClusterCostEstimate> {
+    const { runRate, currency } = billing;
+    if (!billing.priced) {
+      const reason = `Flui has no price list for ${billing.provider}, so the cost of this cluster is unknown.`;
+      const nodes = await this.nodeRepo.find({
+        where: { clusterId: billing.clusterId },
+      });
+      return this.unknownClusterCost(
+        reason,
+        nodes.map((n) => ({
           nodeId: n.id,
           type: (n.metadata?.serverType as string) ?? 'unknown',
           cents: null,
-          unavailableReason: NOT_AVAILABLE_REASON_PROVIDER_NOT_HETZNER,
+          unavailableReason: reason,
         })),
-        currency: 'EUR',
-        disclaimer: DISCLAIMER,
-      };
+      );
     }
 
-    try {
-      const billing = await this.clusterBilling.getClusterBilling(clusterId);
-      const breakdown: NodeCostBreakdown[] = (
-        billing.monthToDate?.nodes ?? []
-      ).map((n) => ({
+    const inEuros = currency === 'EUR';
+    const breakdown: NodeCostBreakdown[] = (runRate.nodes ?? []).map((n) => {
+      const cents = this.toCents(n.monthlyGross);
+      return {
         nodeId: n.nodeId,
-        type: n.currentServerType,
-        cents: null,
-        unavailableReason: undefined,
-      }));
-      const total = this.parseCents(billing.runRate?.monthlyGross);
-      const totalAsCents = total === null ? null : Math.round(total);
-      if (totalAsCents !== null) {
-        const perNode = Math.round(
-          totalAsCents / Math.max(1, breakdown.length),
-        );
-        for (const b of breakdown) b.cents = perNode;
-      }
-      return {
-        clusterMonthlyCents: totalAsCents,
-        unavailableReason:
-          totalAsCents === null
-            ? NOT_AVAILABLE_REASON_NO_PRICING_API
-            : undefined,
-        nodeBreakdown: breakdown,
-        currency: 'EUR',
-        disclaimer: DISCLAIMER,
+        type: n.serverType,
+        cents: inEuros ? cents : null,
+        ...(cents === null
+          ? { unavailableReason: 'This server has no known price.' }
+          : {}),
       };
-    } catch (err: any) {
-      this.logger.warn(
-        `Unable to compute cluster cost via Hetzner pricing API: ${err?.message ?? err}`,
-      );
-      return {
-        clusterMonthlyCents: null,
-        unavailableReason: `Hetzner pricing API call failed: ${err?.message ?? 'unknown error'}`,
-        nodeBreakdown: [],
-        currency: 'EUR',
-        disclaimer: DISCLAIMER,
-      };
+    });
+
+    const total = this.toCents(runRate.monthlyGross);
+    let reason: string | undefined;
+    if (runRate.unpricedItems) {
+      reason =
+        'Some running servers or volumes have no known price, so the total is unknown.';
+    } else if (runRate.activeNodes === 0 || total === null) {
+      reason =
+        'No running server is recorded for this cluster, so its monthly price is unknown.';
+    } else if (!inEuros) {
+      reason = `About ${money(runRate.monthlyGross, currency, 2)} a month at list prices. Flui does not convert ${currency} to EUR.`;
     }
+    return {
+      clusterMonthlyCents: reason ? null : total,
+      unavailableReason: reason,
+      nodeBreakdown: breakdown,
+      currency: 'EUR',
+      disclaimer: DISCLAIMER,
+      vat: billing.vat,
+      ...(total !== null && !runRate.unpricedItems && runRate.activeNodes > 0
+        ? { providerEstimate: { monthlyCents: total, currency } }
+        : {}),
+    };
+  }
+
+  private unknownClusterCost(
+    unavailableReason: string,
+    nodeBreakdown: NodeCostBreakdown[] = [],
+  ): ClusterCostEstimate {
+    return {
+      clusterMonthlyCents: null,
+      unavailableReason,
+      nodeBreakdown,
+      currency: 'EUR',
+      disclaimer: DISCLAIMER,
+    };
   }
 
   async estimateBackupMonthlyCost(
@@ -393,10 +419,9 @@ export class BillingEstimatorService {
     return value * (map[unit] ?? 1);
   }
 
-  private parseCents(value: unknown): number | null {
-    if (value === null || value === undefined) return null;
-    const num = typeof value === 'number' ? value : Number(value);
-    if (!Number.isFinite(num)) return null;
-    return Math.round(num);
+  private toCents(value: unknown): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const num = Number(value);
+    return Number.isFinite(num) ? Math.round(num * 100) : null;
   }
 }

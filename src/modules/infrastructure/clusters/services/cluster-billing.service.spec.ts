@@ -301,3 +301,29 @@ describe('the Pricing tab of a cluster', () => {
     expect(billing.runRate.monthlyNet).toBe('0.00');
   });
 });
+
+describe('the running cost of a cluster', () => {
+  const factory = () => providerFactory('hetzner', HETZNER_SIZES);
+
+  it('prices each running node and counts the ones it cannot', async () => {
+    const { runRate } = await build(
+      'hetzner',
+      [
+        interval(),
+        interval({ id: 'iv2', nodeId: 'n2', serverType: 'unlisted' }),
+        interval({
+          id: 'iv3',
+          nodeId: 'n3',
+          serverType: 'unlisted',
+          endedAt: new Date('2026-09-02T00:00:00Z'),
+        }),
+      ],
+      factory(),
+    ).getClusterBilling('c1', NOW);
+    expect(runRate.unpricedItems).toBe(1);
+    expect(runRate.nodes).toEqual([
+      { nodeId: 'n1', serverType: 'cx23', monthlyGross: expect.any(String) },
+      { nodeId: 'n2', serverType: 'unlisted', monthlyGross: null },
+    ]);
+  });
+});

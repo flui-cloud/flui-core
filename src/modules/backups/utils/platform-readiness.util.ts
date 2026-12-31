@@ -1,5 +1,5 @@
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
-import { placementOf } from './destination-placement.util';
+import { placementOf, placedByStorageType } from './destination-placement.util';
 
 export type ReadinessConditionId =
   | 'policy'
@@ -27,7 +27,11 @@ export interface PlatformReadinessInput {
     /** The person accepted a destination at the control cluster's provider. */
     sameProviderAccepted?: boolean;
   } | null;
-  destinations: Array<{ name: string; provider: StorageBackendProvider }>;
+  destinations: Array<{
+    name: string;
+    provider: StorageBackendProvider;
+    endpoint?: string | null;
+  }>;
   /** Newest application, backup policy or zone assignment created, if any. */
   lastAddedAt: Date | null;
   undecidedVolumes: number;
@@ -134,7 +138,7 @@ export function conditionsWorthAnAlert(
 function offProvider(input: PlatformReadinessInput): ReadinessCondition {
   const placed = input.destinations.map((d) => ({
     name: d.name,
-    placement: placementOf(input.controlProvider, d.provider),
+    placement: placementOf(input.controlProvider, d.provider, d.endpoint),
   }));
   const outside = placed.find((d) => d.placement === 'off-provider');
   if (outside) {
@@ -167,10 +171,17 @@ function offProvider(input: PlatformReadinessInput): ReadinessCondition {
       says: `Every copy is at ${input.controlProvider}, the provider of the control cluster: kept there on purpose, so losing that provider loses them too`,
     };
   }
+  const refused = input.destinations.some((d) =>
+    placedByStorageType(input.controlProvider, d.provider),
+  );
   return {
     id: 'off-provider',
     ok: false,
-    says: `Every copy is at ${input.controlProvider}, the provider of the control cluster, so the platform backup refuses to run there until you choose`,
+    says: `Every copy is at ${input.controlProvider}, the provider of the control cluster, ${
+      refused
+        ? 'so the platform backup refuses to run there until you choose'
+        : 'so losing that provider loses them too: the platform backup keeps running, choose where it should be'
+    }`,
     fix: input.policy
       ? `flui provider connect <provider>, then flui backup quick-setup; or keep it there: flui backup policy accept-same-provider ${input.policy.id}`
       : 'flui provider connect <provider>, then flui backup quick-setup',

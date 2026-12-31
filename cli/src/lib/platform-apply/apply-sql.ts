@@ -237,9 +237,9 @@ export function liveClusterSql(clusterId: string): string {
   return `SELECT count(*) FROM infrastructure_clusters WHERE id = ${uuidLiteral(clusterId)} AND "deletedAt" IS NULL;`;
 }
 
-/** One row per destination a running platform backup writes to: policy id, storage provider, accepted at the cluster's provider. */
+/** One row per destination a running platform backup writes to: policy id, storage provider, accepted at the cluster's provider, endpoint. */
 export function platformDestinationsSql(): string {
-  return `SELECT p.id, d.provider, coalesce(p.metadata->>'sameProviderAck', 'false') FROM backup_policies p JOIN backup_policy_destinations pd ON pd."policyId" = p.id AND pd.enabled JOIN backup_destinations d ON d.id = pd."destinationId" WHERE p."engineClass" = 'platform' AND p.enabled;`;
+  return `SELECT p.id, d.provider, coalesce(p.metadata->>'sameProviderAck', 'false'), d.endpoint FROM backup_policies p JOIN backup_policy_destinations pd ON pd."policyId" = p.id AND pd.enabled JOIN backup_destinations d ON d.id = pd."destinationId" WHERE p."engineClass" = 'platform' AND p.enabled;`;
 }
 
 export interface LoadErrors {

@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Sensitivity } from '../../../mask/decorators/sensitivity.decorator';
 
 export class BillingPeriodDto {
@@ -166,6 +166,25 @@ export class MonthToDateDto {
   traffic: TrafficInfoDto;
 }
 
+export class RunRateNodeDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty()
+  nodeId: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty()
+  serverType: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '8.71',
+    description: 'Null when Flui has no price for this server',
+  })
+  monthlyGross: string | null;
+}
+
 export class RunRateDto {
   @ApiProperty({
     description:
@@ -185,6 +204,17 @@ export class RunRateDto {
 
   @ApiProperty({ example: 1 })
   activeVolumes: number;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    description:
+      'Running machines and volumes Flui could not price, left out of these figures',
+  })
+  unpricedItems?: number;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({ type: [RunRateNodeDto] })
+  nodes?: RunRateNodeDto[];
 }
 
 export class BillingForecastDto {

@@ -65,14 +65,22 @@ function build(opts: {
   };
   const policies = {
     enableDatabase: jest.fn(
-      async (_u: string, dto: any, _d: any, engine: string) => ({
+      async (
+        _u: string,
+        dto: any,
+        _d: any,
+        engine: string,
+        _standing?: boolean,
+      ) => ({
         id: `db-${dto.scopeSelector.applicationIds[0]}`,
         engine,
       }),
     ),
-    create: jest.fn(async (_u: string, dto: any) => ({
-      id: `vc-${dto.scopeSelector.applicationIds[0]}`,
-    })),
+    create: jest.fn(
+      async (_u: string, dto: any, _i?: any, _standing?: boolean) => ({
+        id: `vc-${dto.scopeSelector.applicationIds[0]}`,
+      }),
+    ),
   };
   const jobs = { createOnDemand: jest.fn(async () => ({ id: 'job' })) };
   const runner = {
@@ -166,7 +174,9 @@ describe('protecting a cluster gives every application a policy of its own', () 
     const result = await service.reconcile('c1', { runFirstBackup: true });
 
     expect(policies.enableDatabase).toHaveBeenCalledTimes(1);
-    const [, dbDto, , engine] = policies.enableDatabase.mock.calls[0];
+    const [, dbDto, , engine, dbStanding] =
+      policies.enableDatabase.mock.calls[0];
+    expect(dbStanding).toBe(true);
     expect(engine).toBe('postgres');
     expect(dbDto).toMatchObject({
       engineClass: BackupEngineClass.DATABASE,
@@ -175,7 +185,8 @@ describe('protecting a cluster gives every application a policy of its own', () 
     expect(dbDto.cronSchedule).toBeUndefined();
 
     expect(policies.create).toHaveBeenCalledTimes(1);
-    const [, copyDto] = policies.create.mock.calls[0];
+    const [, copyDto, , copyStanding] = policies.create.mock.calls[0];
+    expect(copyStanding).toBe(true);
     expect(copyDto).toMatchObject({
       engineClass: BackupEngineClass.VOLUME_COPY,
       scopeSelector: { applicationIds: ['web'] },

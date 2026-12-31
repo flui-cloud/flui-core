@@ -26,6 +26,7 @@ import {
   calendarMonth,
   nodeAmount,
 } from '../costs/cost-accrual';
+import { Tally, breakdownOf, grossOf, newTally } from '../costs/billing-tally';
 import { billingOf, currencyOf } from '../costs/provider-billing';
 import {
   CostRatesService,
@@ -142,6 +143,8 @@ export class ClusterBillingService {
         breakdown: breakdownOf(runRate.compute, runRate.storage, ZERO, 2),
         activeNodes: tally.activeNodes,
         activeVolumes: tally.activeVolumes,
+        unpricedItems: tally.unpricedActive,
+        nodes: tally.runRateNodes,
       },
       vat: { included: vat.included, ratePercent: vat.ratePercent },
       billedAs: billing?.billedAs ?? null,
@@ -172,6 +175,14 @@ export class ClusterBillingService {
       if (!iv.endedAt) tally.activeNodes++;
       if (!rate) {
         tally.unpriced++;
+        if (!iv.endedAt) {
+          tally.unpricedActive++;
+          tally.runRateNodes.push({
+            nodeId: iv.nodeId,
+            serverType: iv.serverType,
+            monthlyGross: null,
+          });
+        }
         this.logger.warn(
           `No price for type=${iv.serverType} region=${cluster.region}: interval ${iv.id} not counted`,
         );
@@ -185,10 +196,13 @@ export class ClusterBillingService {
         accrual.forecast,
       );
       if (!iv.endedAt) {
-        tally.runRate.compute = addAmount(
-          tally.runRate.compute,
-          nodeAmount(rate, HOURS_A_MONTH, caps),
-        );
+        const monthly = nodeAmount(rate, HOURS_A_MONTH, caps);
+        tally.runRate.compute = addAmount(tally.runRate.compute, monthly);
+        tally.runRateNodes.push({
+          nodeId: iv.nodeId,
+          serverType: iv.serverType,
+          monthlyGross: grossOf(monthly).toFixed(2),
+        });
       }
       if (accrual.spentHours > 0) {
         this.addSegment(tally.nodes, iv, accrual.spentHours, accrual.spent);
@@ -213,6 +227,7 @@ export class ClusterBillingService {
       if (!iv.endedAt) tally.activeVolumes++;
       if (!rate) {
         tally.unpriced++;
+        if (!iv.endedAt) tally.unpricedActive++;
         continue;
       }
       if (!stamped) tally.listPriced++;
@@ -468,56 +483,4 @@ export class ClusterBillingService {
       elapsedHours,
     };
   }
-}
-
-interface Split {
-  compute: Amount;
-  storage: Amount;
-}
-
-interface Tally {
-  spent: Split;
-  forecast: Split;
-  runRate: Split;
-  nodes: Map<string, NodeMonthToDateDto>;
-  volumes: Map<string, VolumeMonthToDateDto>;
-  activeNodes: number;
-  activeVolumes: number;
-  unpriced: number;
-  listPriced: number;
-}
-
-function newTally(): Tally {
-  const split = (): Split => ({ compute: { ...ZERO }, storage: { ...ZERO } });
-  return {
-    spent: split(),
-    forecast: split(),
-    runRate: split(),
-    nodes: new Map(),
-    volumes: new Map(),
-    activeNodes: 0,
-    activeVolumes: 0,
-    unpriced: 0,
-    listPriced: 0,
-  };
-}
-
-function grossOf(amount: Amount): number {
-  return amount.gross ?? amount.net;
-}
-
-function breakdownOf(
-  compute: Amount,
-  storage: Amount,
-  traffic: Amount,
-  decimals: number,
-): BillingBreakdownDto {
-  return {
-    computeGross: grossOf(compute).toFixed(decimals),
-    computeNet: compute.net.toFixed(decimals),
-    storageGross: grossOf(storage).toFixed(decimals),
-    storageNet: storage.net.toFixed(decimals),
-    trafficGross: grossOf(traffic).toFixed(decimals),
-    trafficNet: traffic.net.toFixed(decimals),
-  };
 }

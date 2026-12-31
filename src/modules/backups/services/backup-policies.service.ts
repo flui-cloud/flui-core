@@ -95,6 +95,7 @@ export class BackupPoliciesService {
      * disaster restore cannot go back and ask the workload.
      */
     declaredEngine?: string,
+    standingDestination = false,
   ): Promise<BackupPolicyEntity> {
     const appId = dto.scopeSelector?.applicationIds?.[0];
     if (!appId) {
@@ -123,6 +124,7 @@ export class BackupPoliciesService {
       dto,
       BackupEngineClass.DATABASE,
       this.primaryDestinationId(dto),
+      standingDestination,
     );
 
     const engine = await this.engines.chooseFor(declaredEngine, appId);
@@ -176,8 +178,8 @@ export class BackupPoliciesService {
     dto: CreateBackupPolicyDto,
     engineClass: BackupEngineClass,
     primaryDestinationId: string,
+    standingDestination: boolean,
   ): Promise<void> {
-    const accepted = dto.metadata?.sameProviderAck === true;
     if (engineClass === BackupEngineClass.DATABASE) {
       const appIds = dto.scopeSelector?.applicationIds ?? [];
       if (appIds.length !== 1) {
@@ -192,11 +194,6 @@ export class BackupPoliciesService {
           'Database-class policies currently support only the single PRIMARY destination',
         );
       }
-      await this.placement.assertOffProvider(
-        dto.clusterId,
-        primaryDestinationId,
-        accepted,
-      );
     }
 
     if (engineClass === BackupEngineClass.VOLUME_COPY) {
@@ -207,23 +204,17 @@ export class BackupPoliciesService {
             '(scopeSelector.applicationIds must have one id)',
         );
       }
-      // Off the cluster or it is not a backup: an in-cluster clone lives on the
-      // application's own disk and is deleted with the application, so a
-      // schedule of them costs storage nightly and survives nothing.
-      await this.placement.assertOffProvider(
-        dto.clusterId,
-        primaryDestinationId,
-        accepted,
-      );
     }
 
-    if (engineClass === BackupEngineClass.PLATFORM) {
-      await this.placement.assertOffProvider(
-        dto.clusterId,
-        primaryDestinationId,
-        accepted,
-      );
-    }
+    // Off the cluster or it is not a backup: an in-cluster clone lives on the
+    // application's own disk and is deleted with the application, so a
+    // schedule of them costs storage nightly and survives nothing.
+    await this.placement.assertOffProvider(
+      dto.clusterId,
+      primaryDestinationId,
+      dto.metadata?.sameProviderAck === true,
+      standingDestination,
+    );
   }
 
   async create(
@@ -231,6 +222,7 @@ export class BackupPoliciesService {
     dto: CreateBackupPolicyDto,
     /** Flui's own facts about the policy, never taken from the request. */
     internal?: Record<string, unknown>,
+    standingDestination = false,
   ): Promise<BackupPolicyEntity> {
     await this.assertBackable(dto.scopeSelector?.applicationIds);
     const engineClass = dto.engineClass ?? this.defaultEngineClass(dto);
@@ -238,6 +230,7 @@ export class BackupPoliciesService {
       dto,
       engineClass,
       this.primaryDestinationId(dto),
+      standingDestination,
     );
 
     const engine = (dto as { engine?: string }).engine;

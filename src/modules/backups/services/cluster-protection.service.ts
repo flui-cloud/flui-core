@@ -335,6 +335,7 @@ export class ClusterProtectionService {
           protectionPolicyDto(app, row, BackupEngineClass.DATABASE, false),
           destination,
           plan.engine,
+          true,
         );
         // The shipped log replays onto a base: without one nothing restores.
         await this.jobs.createOnDemand(row.userId, { policyId: policy.id });
@@ -350,6 +351,8 @@ export class ClusterProtectionService {
       const policy = await this.policies.create(
         row.userId,
         protectionPolicyDto(app, row, BackupEngineClass.VOLUME_COPY, true),
+        undefined,
+        true,
       );
       if (runFirstBackup) {
         await this.jobs.createOnDemand(row.userId, { policyId: policy.id });

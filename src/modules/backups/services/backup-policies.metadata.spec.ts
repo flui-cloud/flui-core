@@ -67,7 +67,12 @@ describe('what a backup policy remembers', () => {
     const { service, created, placement } = make();
     await service.create('u', dto({ sameProviderAck: true }) as any);
     expect(created[0].metadata).toEqual({ sameProviderAck: true });
-    expect(placement.assertOffProvider).toHaveBeenCalledWith('c', 'd', true);
+    expect(placement.assertOffProvider).toHaveBeenCalledWith(
+      'c',
+      'd',
+      true,
+      false,
+    );
   });
 
   it('checks a platform policy against the provider of its cluster too', async () => {
@@ -78,7 +83,12 @@ describe('what a backup policy remembers', () => {
       scope: BackupScope.CLUSTER_ALL,
       scopeSelector: undefined,
     } as any);
-    expect(placement.assertOffProvider).toHaveBeenCalledWith('c', 'd', false);
+    expect(placement.assertOffProvider).toHaveBeenCalledWith(
+      'c',
+      'd',
+      false,
+      false,
+    );
   });
 
   it('lets any policy accept or withdraw a destination at its cluster provider, but keeps volume options to volume copies', async () => {

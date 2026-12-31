@@ -90,6 +90,7 @@ export class SetupOptionsResponse {
     currency: 'EUR';
     clusterMonthlyCents: number | null;
     clusterUnavailableReason?: string;
+    clusterVat?: { included: boolean; ratePercent: string | null };
     backupMonthlyCentsBy: {
       single: number | null;
       mirrored: number | null;

@@ -9,8 +9,13 @@ import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { BackupDestinationEntity } from '../../backups/entities/backup-destination.entity';
 import { ObjectStorageProvisionerFactory } from '../../storage/factories/object-storage-provisioner.factory';
-import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
+import { IObjectStorageProvisioner } from '../../storage/interfaces/object-storage-provisioner.interface';
+import { providerName } from '../../infrastructure/clusters/utils/provider-name';
+import { STORAGE_OF_PROVIDER } from '../../backups/utils/platform-readiness.util';
 import { BackupDestination, ResolvedDestination } from './volume-backups.types';
+
+const CHOOSE_DESTINATION =
+  'Choose a backup destination (flui backup destination list shows the ones you have).';
 
 @Injectable()
 export class VolumeBackupDestinationService {
@@ -23,10 +28,8 @@ export class VolumeBackupDestinationService {
 
   /**
    * If the caller passed an explicit destination, use it. Otherwise auto-
-   * provision via the matching object-storage provisioner. This requires
-   * the cluster provider's compute credentials to be configured (Scaleway:
-   * the same key powers Object Storage; Hetzner: separate Object Storage
-   * key required).
+   * provision on the cluster provider's storage, which requires its storage
+   * credentials to be connected.
    */
   async resolve(
     explicit: BackupDestination | undefined,
@@ -62,33 +65,7 @@ export class VolumeBackupDestinationService {
       };
     }
 
-    const storageProvider = this.cloudToStorageProvider(cloudProvider);
-    if (!storageProvider) {
-      throw new BadRequestException(
-        `No object-storage provisioner available for provider=${cloudProvider}; ` +
-          `pass an explicit destination instead`,
-      );
-    }
-    const provisioner =
-      this.objectStorageProvisionerFactory.forProvider(storageProvider);
-    if (!provisioner) {
-      throw new BadRequestException(
-        `Object-storage provisioner not registered for ${storageProvider}; ` +
-          `pass an explicit destination instead`,
-      );
-    }
-    if (!userId) {
-      throw new BadRequestException(
-        'userId is required to auto-provision a backup destination',
-      );
-    }
-    const readiness = await provisioner.isReady(userId);
-    if (!readiness.ready) {
-      throw new BadRequestException(
-        readiness.message ??
-          `Object-storage provisioner not ready (${readiness.reason ?? 'unknown'})`,
-      );
-    }
+    const provisioner = await this.provisionerFor(cloudProvider, userId);
     const result = await provisioner.provisionDestination({
       userId,
       clusterId,
@@ -103,16 +80,39 @@ export class VolumeBackupDestinationService {
     };
   }
 
-  private cloudToStorageProvider(
+  /**
+   * Only the cluster provider's own storage is created unasked: storage
+   * elsewhere is billed by another account, so a person has to choose it.
+   */
+  private async provisionerFor(
     cloudProvider: CloudProvider,
-  ): StorageBackendProvider | null {
-    switch (cloudProvider) {
-      case CloudProvider.SCALEWAY:
-        return StorageBackendProvider.SCALEWAY_OBJECT_STORAGE;
-      case CloudProvider.HETZNER:
-        return StorageBackendProvider.HETZNER_OBJECT_STORAGE;
-      default:
-        return null;
+    userId: string | undefined,
+  ): Promise<IObjectStorageProvisioner> {
+    const own = STORAGE_OF_PROVIDER[cloudProvider];
+    const name = providerName(cloudProvider);
+    if (!own) {
+      throw new BadRequestException(
+        `Flui does not create backup storage for a cluster on ${name} by itself. ${CHOOSE_DESTINATION}`,
+      );
     }
+    const provisioner = this.objectStorageProvisionerFactory.forProvider(own);
+    if (!provisioner) {
+      throw new BadRequestException(
+        `This installation cannot create backup storage on ${name}. ${CHOOSE_DESTINATION}`,
+      );
+    }
+    if (!userId) {
+      throw new BadRequestException(
+        'userId is required to auto-provision a backup destination',
+      );
+    }
+    const readiness = await provisioner.isReady(userId);
+    if (!readiness.ready) {
+      throw new BadRequestException(
+        readiness.message ??
+          `Object-storage provisioner not ready (${readiness.reason ?? 'unknown'})`,
+      );
+    }
+    return provisioner;
   }
 }

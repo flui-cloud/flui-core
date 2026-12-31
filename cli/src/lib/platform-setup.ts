@@ -1,5 +1,8 @@
 import { STORAGE_OF_PROVIDER } from '../../../src/modules/backups/utils/platform-readiness.util';
-import { placementOf } from '../../../src/modules/backups/utils/destination-placement.util';
+import {
+  placementOf,
+  placedByStorageType,
+} from '../../../src/modules/backups/utils/destination-placement.util';
 import type { StorageBackendProvider } from '../../../src/modules/storage/enums/storage-backend-provider.enum';
 
 export interface SetupState {
@@ -15,7 +18,12 @@ export interface SetupState {
     destinationIds?: string[];
     sameProviderAccepted?: boolean;
   } | null;
-  destinations: Array<{ id: string; name: string; provider: string }>;
+  destinations: Array<{
+    id: string;
+    name: string;
+    provider: string;
+    endpoint?: string;
+  }>;
   /** False when there is no good backup, or something was added after it. */
   backupFresh: boolean;
   chosenDestination?: string;
@@ -92,7 +100,11 @@ function policySteps(
     if (!state.acceptSameProvider) {
       return {
         blocked: {
-          says: `The platform backup writes only to ${state.controlProvider}, the provider of the control cluster, so it refuses to run until you choose`,
+          says: `The platform backup writes only to ${state.controlProvider}, the provider of the control cluster, ${
+            refusedToRun(state)
+              ? 'so it refuses to run until you choose'
+              : 'so losing that provider loses every copy: choose where it should be'
+          }`,
           fix: `flui provider connect <provider>, then flui backup quick-setup; or keep it there: flui backup platform setup --same-provider`,
         },
       };
@@ -132,7 +144,7 @@ function creationStep(
 ): { steps: SetupStep[] } | { blocked: NonNullable<SetupPlan['blocked']> } {
   const destination = pickDestination(state);
   if (destination) {
-    const sameProvider = isOwnProvider(state, destination.provider);
+    const sameProvider = isOwnProvider(state, destination);
     if (sameProvider && !state.acceptSameProvider) {
       return { blocked: ownProviderBlock(state, destination.name) };
     }
@@ -177,17 +189,35 @@ function ownProviderBlock(
   };
 }
 
-function isOwnProvider(state: SetupState, provider: string): boolean {
+function isOwnProvider(
+  state: SetupState,
+  destination: SetupState['destinations'][number],
+): boolean {
   return (
-    placementOf(state.controlProvider, provider as StorageBackendProvider) ===
-    'same-provider'
+    placementOf(
+      state.controlProvider,
+      destination.provider as StorageBackendProvider,
+      destination.endpoint,
+    ) === 'same-provider'
   );
 }
 
 function writesOnlyAtOwnProvider(state: SetupState): boolean {
   const ids = state.policy?.destinationIds ?? [];
   const used = state.destinations.filter((d) => ids.includes(d.id));
-  return used.length > 0 && used.every((d) => isOwnProvider(state, d.provider));
+  return used.length > 0 && used.every((d) => isOwnProvider(state, d));
+}
+
+function refusedToRun(state: SetupState): boolean {
+  const ids = state.policy?.destinationIds ?? [];
+  return state.destinations.some(
+    (d) =>
+      ids.includes(d.id) &&
+      placedByStorageType(
+        state.controlProvider,
+        d.provider as StorageBackendProvider,
+      ),
+  );
 }
 
 function pickDestination(
@@ -200,9 +230,7 @@ function pickDestination(
     );
   }
   const known = new Set<string>(Object.values(STORAGE_OF_PROVIDER));
-  const outside = state.destinations.filter(
-    (d) => !isOwnProvider(state, d.provider),
-  );
+  const outside = state.destinations.filter((d) => !isOwnProvider(state, d));
   const offsite =
     outside.find((d) => known.has(d.provider)) ?? outside[0] ?? undefined;
   if (offsite) return offsite;
