@@ -129,8 +129,13 @@ const replacing = (node: string): ScalingGroupEntity =>
 interface Harness {
   engine: ScalingEngineService;
   pods: { read: jest.Mock };
-  nodes: { find: jest.Mock };
-  drain: { check: jest.Mock; roomElsewhere: jest.Mock; fleetRoom: jest.Mock };
+  nodes: { find: jest.Mock; save: jest.Mock };
+  drain: {
+    check: jest.Mock;
+    roomElsewhere: jest.Mock;
+    fleetRoom: jest.Mock;
+    nodesOf: jest.Mock;
+  };
   groups: { withCluster: jest.Mock; nodeOnItsWay: jest.Mock };
 }
 
@@ -139,7 +144,7 @@ function harness(
   shapes: ShapeFact[] = [CX32],
   memory?: { read: jest.Mock; withoutNode?: jest.Mock },
 ): Harness {
-  const nodes = { find: jest.fn().mockResolvedValue([]) };
+  const nodes = { find: jest.fn().mockResolvedValue([]), save: jest.fn() };
   const pods = { read: jest.fn().mockResolvedValue(waiting()) };
   const groups = {
     capabilityOf: jest.fn().mockReturnValue(capability),
@@ -160,6 +165,7 @@ function harness(
   const drain = {
     check: jest.fn().mockResolvedValue(null),
     fleetRoom: jest.fn().mockResolvedValue(null),
+    nodesOf: jest.fn().mockResolvedValue(new Map([['prod-eu-master', true]])),
     roomElsewhere: jest.fn().mockResolvedValue({
       fits: true,
       needs: { cpuMillicores: 0, memoryMi: 0 },
@@ -207,6 +213,39 @@ describe('a server that was bought and never joined', () => {
       fleetNodes: 1,
     });
     expect(h.drain.check).not.toHaveBeenCalled();
+  });
+
+  it('that joined after Flui stopped waiting is a node like the others, never given back', async () => {
+    const h = harness();
+    const late = lost();
+    h.nodes.find.mockResolvedValue([master(), late]);
+    h.drain.nodesOf.mockResolvedValue(
+      new Map([
+        ['prod-eu-master', true],
+        [late.serverName, true],
+      ]),
+    );
+
+    const decision = await h.engine.assess(group({ maxNodes: 3 }), cluster());
+
+    expect(decision.intent?.neverJoined).toBeUndefined();
+    expect(late.status).toBe('ready');
+    expect(late.metadata).toEqual({});
+    expect(h.nodes.save).toHaveBeenCalledWith(late);
+  });
+
+  it.each([
+    ['the cluster does not answer', null],
+    ['it is in the cluster and not ready', new Map([['lost', false]])],
+  ])('is not given back while %s', async (_when, nodes) => {
+    const h = harness();
+    h.nodes.find.mockResolvedValue([master(), lost()]);
+    h.drain.nodesOf.mockResolvedValue(nodes);
+
+    const decision = await h.engine.assess(group({ maxNodes: 3 }), cluster());
+
+    expect(decision.intent?.neverJoined).toBeUndefined();
+    expect(h.nodes.save).not.toHaveBeenCalled();
   });
 
   it('does not take the place of a node that works', async () => {

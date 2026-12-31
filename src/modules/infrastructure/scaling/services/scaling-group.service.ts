@@ -65,6 +65,8 @@ import {
   groupNameTaken,
   groupNotFound,
 } from '../scaling-errors';
+import { ProviderCapabilities } from '../../../management/entities/provider-capabilities.entity';
+import { nodesCanJoin } from '../../clusters/utils/nodes-can-join';
 import { groupChanges, snapshotOf } from './group-changes.core';
 import { DecisionFilter, decisionWhere } from './decision-filter.core';
 import { collapseRepeats } from './collapse-decisions.core';
@@ -219,17 +221,7 @@ export class ScalingGroupService {
   }
 
   capabilityOf(provider: string): ProviderScalingCapability {
-    const known = this.capabilities.isProviderSupported(
-      provider as CloudProvider,
-    );
-    return scalingCapabilityOf(
-      provider,
-      known
-        ? this.capabilities
-            .getCapabilitiesService(provider as CloudProvider)
-            .getStaticCapabilities()
-        : null,
-    );
+    return scalingCapabilityOf(provider, this.declaredBy(provider));
   }
 
   /**
@@ -251,18 +243,23 @@ export class ScalingGroupService {
 
   /** Where a node bought for this cluster could actually join it from. */
   async buyableFor(cluster: ClusterEntity): Promise<string[] | null> {
-    const known = this.capabilities.isProviderSupported(
-      cluster.provider as CloudProvider,
-    );
     return buyableRegionsOf(
       cluster,
-      known
-        ? this.capabilities
-            .getCapabilitiesService(cluster.provider as CloudProvider)
-            .getStaticCapabilities()
-        : null,
+      this.declaredBy(cluster.provider),
       await this.zoneOf(cluster),
     );
+  }
+
+  private nodesCanJoin(cluster: ClusterEntity): boolean {
+    return nodesCanJoin(cluster, this.declaredBy(cluster.provider));
+  }
+
+  private declaredBy(provider: string): ProviderCapabilities | null {
+    return this.capabilities.isProviderSupported(provider as CloudProvider)
+      ? this.capabilities
+          .getCapabilitiesService(provider as CloudProvider)
+          .getStaticCapabilities()
+      : null;
   }
 
   /**
@@ -517,7 +514,7 @@ export class ScalingGroupService {
     });
 
     const buyable = await this.buyableFor(cluster);
-    this.assertCoherent(draft, capability, hasVnet(cluster), buyable);
+    this.assertCoherent(draft, capability, this.nodesCanJoin(cluster), buyable);
     assertMoneyCeiling(draft);
     await this.resolveReplacedNodes(draft, clusterId);
     await this.assertNameFree(clusterId, draft.name, null);
@@ -575,7 +572,7 @@ export class ScalingGroupService {
     }
 
     const buyable = await this.buyableFor(cluster);
-    this.assertCoherent(group, capability, hasVnet(cluster), buyable);
+    this.assertCoherent(group, capability, this.nodesCanJoin(cluster), buyable);
     if (dto.provision !== undefined || dto.limits !== undefined) {
       assertMoneyCeiling(group);
     }
@@ -767,7 +764,7 @@ export class ScalingGroupService {
   private assertCoherent(
     group: ScalingGroupEntity,
     capability: ProviderScalingCapability,
-    hasVnet: boolean,
+    canJoin: boolean,
     buyableRegions: string[] | null,
   ): void {
     if (!group.name) {
@@ -794,7 +791,7 @@ export class ScalingGroupService {
     // A cluster with no VNet refuses every node the fence is asked for, so an
     // automatic group on one would buy nothing and raise the same failed alarm
     // every hour. Refused at the point the promise is made instead.
-    if (group.provision === 'automatic' && !hasVnet) {
+    if (group.provision === 'automatic' && !canJoin) {
       throw new BadRequestException(
         'This cluster has no VNet, so no node can join it: attach one before letting scaling add nodes, or leave this group on "manual"',
       );
@@ -1095,13 +1092,6 @@ function decisionOperation(
     error: op.errorMessage ?? null,
     finishedAt: op.completedAt ? new Date(op.completedAt).toISOString() : null,
   };
-}
-
-/** A cluster with no private network cannot take a new node, whoever asks for it. */
-function hasVnet(cluster: {
-  metadata?: { vnetConfig?: { vnetId?: string } };
-}): boolean {
-  return Boolean(cluster.metadata?.vnetConfig?.vnetId);
 }
 
 function fleetBound(nodes: number): number {

@@ -383,7 +383,7 @@ export function needsPerson(facts: RowFacts): string | null {
   }
   if (facts.openAlarm) {
     reasons.push(
-      `An alarm raised on ${facts.openAlarm.since.slice(0, 10)} is still open: it stands until this group decides something else.`,
+      `${facts.openAlarm.asks} Open since ${facts.openAlarm.since.slice(0, 10)}.`,
     );
   }
 

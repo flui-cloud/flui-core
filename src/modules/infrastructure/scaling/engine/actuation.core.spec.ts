@@ -156,6 +156,18 @@ describe('the gate between deciding and acting', () => {
     expect(verdict.refusal).not.toBe('just-added');
   });
 
+  it('gives a node back right away when a person asks for it', () => {
+    const verdict = mayAct(
+      facts({
+        intent: remove(),
+        approvedByPerson: true,
+        minutesSinceAdded: 1,
+        lastJoinedAt: new Date('2026-09-24T14:18:39Z'),
+      }),
+    );
+    expect(verdict.act).toBe(true);
+  });
+
   it('gives nothing back within the pause after a node has joined', () => {
     const verdict = mayAct(
       facts({

@@ -101,6 +101,7 @@ export function largestBuyable(
     const reserve = input.reserve ?? NODE_RESERVE;
     const affordable =
       cap === null ||
+      fact.prices.length === 0 ||
       fact.prices.some((price) => {
         const monthly = price.monthlyEur ?? monthlyFrom(price.hourlyEur);
         return monthly === null || committed + monthly <= cap;

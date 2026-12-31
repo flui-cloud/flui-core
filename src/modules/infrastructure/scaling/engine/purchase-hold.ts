@@ -25,7 +25,8 @@ export const SOLD_OUT_PAUSE_MINUTES = 10;
 /**
  * Refusals a provider gives before any server exists because it has none of
  * that machine to sell right now. Nothing is left behind, so the condition is
- * temporary, not a fault for a person to look at.
+ * temporary, not a fault for a person to look at. A module says so on the
+ * operation; this reads it from the words of the providers without one.
  */
 const SOLD_OUT = /\((resource_unavailable|placement_error)\)/;
 
@@ -73,7 +74,7 @@ export async function purchaseHold(
   const failedAt = new Date(last.updatedAt ?? last.createdAt);
   if (retryAskedAt && new Date(retryAskedAt) >= failedAt) return null;
   const error = last.errorMessage ?? null;
-  if (soldOut(error)) {
+  if (last.metadata?.soldOut === true || soldOut(error)) {
     const until = new Date(
       failedAt.getTime() + SOLD_OUT_PAUSE_MINUTES * 60_000,
     );

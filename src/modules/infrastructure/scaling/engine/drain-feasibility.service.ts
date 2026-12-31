@@ -251,6 +251,29 @@ export class DrainFeasibilityService {
     }
   }
 
+  /** The nodes the cluster has, and whether each is Ready. Null when it could not be asked. */
+  async nodesOf(cluster: ClusterEntity): Promise<Map<string, boolean> | null> {
+    if (!cluster.kubeconfigEncrypted) return null;
+    try {
+      const nodes = await this.kubernetes.listNodes(
+        this.encryption.decrypt(cluster.kubeconfigEncrypted),
+      );
+      return new Map(
+        nodes.map((node) => [
+          node.metadata?.name ?? '',
+          !!node.status?.conditions?.some(
+            (c) => c.type === 'Ready' && c.status === 'True',
+          ),
+        ]),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Nodes of ${cluster.name} unavailable: ${(err as Error).message}`,
+      );
+      return null;
+    }
+  }
+
   private async nodeUsage(
     kubeconfig: string,
   ): Promise<Map<string, { cpuMillicores: number; memoryMi: number }> | null> {

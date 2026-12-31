@@ -12,6 +12,7 @@ import {
 import {
   InfrastructureOperationEntity,
   OperationStatus,
+  OperationType,
 } from '../../servers/entities/infrastructure-operations.entity';
 import { ClusterScalingService } from '../../clusters/services/cluster-scaling.service';
 import { AutoscaleReconcilerRegistry } from '../../clusters/services/autoscale-reconciler.registry';
@@ -162,6 +163,16 @@ describe('the only thing with hands', () => {
     const acted = await h.service.act(group(), cluster, assessment());
     expect(acted).toBeNull();
     expect(h.clusters.addWorkers).not.toHaveBeenCalled();
+  });
+
+  it('buys nothing for the apps of a cluster that is being turned off', async () => {
+    const h = harness();
+    h.operations.count.mockImplementation(async ({ where }) =>
+      where.operationType.value.includes(OperationType.STOP_CLUSTER) ? 1 : 0,
+    );
+    const acted = await h.service.act(group(), cluster, assessment());
+    expect(h.clusters.addWorkers).not.toHaveBeenCalled();
+    expect(acted?.why).toContain('not in a state');
   });
 
   it('buys the shape the ladder chose, not the size the cluster happens to be', async () => {

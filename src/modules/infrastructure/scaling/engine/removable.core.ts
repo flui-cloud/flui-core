@@ -14,7 +14,7 @@ export interface RemovableNode {
 }
 
 /**
- * Which node the fleet gives back.
+ * Which nodes the fleet may give back, the first choice first.
  *
  * The one a standing order named, when it named one. Otherwise one bought for a
  * passing load, which holds no data and is there to go back; then the dearest
@@ -27,18 +27,17 @@ export interface RemovableNode {
  * before saving asks the same function, so the two never name different
  * machines.
  */
-export function pickRemovable(
+export function removableInOrder(
   rows: ClusterNodeEntity[],
   named: string | null,
   spread = false,
-): RemovableNode | null {
+): RemovableNode[] {
   const workers = rows.filter(
     (row) =>
       row.nodeType !== NodeType.MASTER &&
       row.status !== NodeStatus.DELETING &&
       !haRoleOf(row),
   );
-  if (!workers.length) return null;
 
   const crowd = (row: ClusterNodeEntity) =>
     spread
@@ -47,19 +46,41 @@ export function pickRemovable(
             other.status !== NodeStatus.DELETING && other.region === row.region,
         ).length
       : 0;
-  const chosen =
-    workers.find((row) => row.serverName === named || row.id === named) ??
-    [...workers].sort(
-      (a, b) =>
-        Number(isTemporaryNode(b)) - Number(isTemporaryNode(a)) ||
-        crowd(b) - crowd(a) ||
-        (b.hourlyPriceEur ?? -1) - (a.hourlyPriceEur ?? -1) ||
-        a.serverName.localeCompare(b.serverName),
-    )[0];
+  const asked = workers.find(
+    (row) => row.serverName === named || row.id === named,
+  );
+  const ordered = asked
+    ? [asked]
+    : [...workers].sort(
+        (a, b) =>
+          Number(isTemporaryNode(b)) - Number(isTemporaryNode(a)) ||
+          crowd(b) - crowd(a) ||
+          (b.hourlyPriceEur ?? -1) - (a.hourlyPriceEur ?? -1) ||
+          a.serverName.localeCompare(b.serverName),
+      );
 
-  return {
-    id: chosen.id,
-    name: chosen.serverName,
-    hourlyEur: chosen.hourlyPriceEur ?? null,
-  };
+  return ordered.map((row) => ({
+    id: row.id,
+    name: row.serverName,
+    hourlyEur: row.hourlyPriceEur ?? null,
+  }));
+}
+
+/**
+ * The first of them that can be emptied. One that holds data does not keep the
+ * fleet above its target while an empty one stands beside it. When none can,
+ * the first choice is the one to explain; a cluster that does not answer about
+ * one says nothing about the next.
+ */
+export async function firstToEmpty<T extends { ok: boolean }>(
+  candidates: RemovableNode[],
+  check: (candidate: RemovableNode) => Promise<T | null>,
+): Promise<{ candidate: RemovableNode; drain: T | null } | null> {
+  let refused: { candidate: RemovableNode; drain: T | null } | null = null;
+  for (const candidate of candidates) {
+    const drain = await check(candidate);
+    if (!drain || drain.ok) return { candidate, drain };
+    refused ??= { candidate, drain };
+  }
+  return refused;
 }

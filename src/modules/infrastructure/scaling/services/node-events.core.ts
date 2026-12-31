@@ -38,7 +38,7 @@ export function nodeEventText(f: NodeEventFacts): NodeEventText {
     case 'purchase-failed':
       return {
         saw: `The order for a ${machine} did not complete.`,
-        did: `No ${machine} was added.`,
+        did: `No ${machine} was added${f.error ? ': ' + f.error : '.'}`,
         why: f.error ?? 'The provider refused it.',
       };
     case 'node-drained':

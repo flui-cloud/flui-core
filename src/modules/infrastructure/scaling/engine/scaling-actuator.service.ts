@@ -45,6 +45,14 @@ export interface Actuation {
 
 const IN_FLIGHT = [OperationStatus.PENDING, OperationStatus.IN_PROGRESS];
 
+const RESIZING = [OperationType.ADD_WORKER, OperationType.REMOVE_WORKER];
+
+/** Apps have nowhere to run while a cluster is turned off, and no new server is the answer. */
+const TURNING_ON_OR_OFF = [
+  OperationType.STOP_CLUSTER,
+  OperationType.START_CLUSTER,
+];
+
 /**
  * The one thing in this feature with hands.
  *
@@ -193,10 +201,12 @@ export class ScalingActuatorService implements OnModuleInit {
       currency: currencyOf(cluster.provider),
       canProvision: capability.canProvision,
       provision: group.provision,
-      clusterReady: cluster.status === ClusterStatus.READY,
+      clusterReady:
+        cluster.status === ClusterStatus.READY &&
+        !(await this.underWay(cluster.id, TURNING_ON_OR_OFF)),
       monthlyCap: group.maxMonthlyCost,
       approvedByPerson,
-      purchaseInFlight: await this.inFlight(cluster.id),
+      purchaseInFlight: await this.underWay(cluster.id, RESIZING),
       failedPurchase: await this.failedPurchase(
         cluster.id,
         group.purchaseRetryAt,
@@ -270,7 +280,7 @@ export class ScalingActuatorService implements OnModuleInit {
     if (assessment.outcome !== 'alerted' || assessment.force !== 'urgency') {
       return null;
     }
-    if (!(await this.inFlight(cluster.id))) return null;
+    if (!(await this.underWay(cluster.id, RESIZING))) return null;
     return {
       outcome: 'declined',
       did: 'Nothing more — a machine is already on its way.',
@@ -429,14 +439,14 @@ export class ScalingActuatorService implements OnModuleInit {
    * pass that only looked at the fleet would buy another one on each tick and
    * still be buying when the first arrived.
    */
-  private async inFlight(clusterId: string): Promise<boolean> {
+  private async underWay(
+    clusterId: string,
+    types: OperationType[],
+  ): Promise<boolean> {
     const count = await this.operations.count({
       where: {
         resourceId: clusterId,
-        operationType: In([
-          OperationType.ADD_WORKER,
-          OperationType.REMOVE_WORKER,
-        ]),
+        operationType: In(types),
         status: In(IN_FLIGHT),
       },
     });

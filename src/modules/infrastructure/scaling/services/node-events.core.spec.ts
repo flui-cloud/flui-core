@@ -28,15 +28,15 @@ describe('nodeEventText', () => {
     expect(t.did).toBe('Ordered a cx33 in nbg1.');
   });
 
-  it('carries the provider error on a failed purchase', () => {
-    expect(
-      nodeEventText({
-        event: 'purchase-failed',
-        shape: 'cx23',
-        region: 'hel1',
-        error: 'resource_unavailable',
-      }).why,
-    ).toBe('resource_unavailable');
+  it('says why a purchase failed where it says that it did', () => {
+    const text = nodeEventText({
+      event: 'purchase-failed',
+      shape: 'cx23',
+      region: 'hel1',
+      error: 'No room for it in hel1.',
+    });
+    expect(text.why).toBe('No room for it in hel1.');
+    expect(text.did).toBe('No cx23 in hel1 was added: No room for it in hel1.');
   });
 
   it('confirms the deletion at the provider, not only the decision', () => {

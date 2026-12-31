@@ -50,6 +50,22 @@ describe('purchaseHold', () => {
     expect(after).toBeNull();
   });
 
+  it('takes the word of a module for it, whatever its provider calls it', async () => {
+    const hold = await purchaseHold(
+      repo({
+        ...failed('OVHcloud has no room for this machine in GRA11 right now.'),
+        metadata: { soldOut: true },
+      }),
+      'c1',
+      null,
+      new Date('2026-09-25T10:05:00Z'),
+    );
+    expect(hold).toMatchObject({
+      cause: 'sold-out',
+      until: new Date('2026-09-25T10:10:00Z'),
+    });
+  });
+
   describe('a machine that never joined', () => {
     const row = failed(
       'Node w-1 did not become Ready within 480s. Last status: unknown.',

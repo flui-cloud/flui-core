@@ -199,11 +199,13 @@ function justAddedRefusal(facts: ActuationFacts): ActuationVerdict | null {
   const { intent } = facts;
   // The stand-in of a replacement was bought to take this node's place, not
   // for a load that may return: holding the old node back only pays for both.
-  // A node that never joined carries no load at all.
+  // A node that never joined carries no load at all, and a person who asks for
+  // the removal is not a load that comes and goes.
   if (
     intent.kind === 'remove' &&
     !intent.completesReplacement &&
     !intent.neverJoined &&
+    !facts.approvedByPerson &&
     facts.minutesSinceAdded !== null &&
     facts.minutesSinceAdded < HOLD_AFTER_ADD_MINUTES
   ) {

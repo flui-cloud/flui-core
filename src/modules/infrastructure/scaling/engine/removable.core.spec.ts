@@ -3,7 +3,7 @@ import {
   NodeStatus,
   NodeType,
 } from '../../clusters/entities/cluster-node.entity';
-import { pickRemovable } from './removable.core';
+import { firstToEmpty, removableInOrder } from './removable.core';
 
 const node = (
   serverName: string,
@@ -28,7 +28,47 @@ const fleet = [
   node('worker-4', 'hel1', 0.02),
 ];
 
-describe('pickRemovable', () => {
+const pickRemovable = (...asked: Parameters<typeof removableInOrder>) =>
+  removableInOrder(...asked)[0] ?? null;
+
+describe('the first server that can be emptied', () => {
+  const [one, two, three] = ['one', 'two', 'three'].map((name) => ({
+    id: name,
+    name,
+    hourlyEur: null,
+  }));
+  const answers =
+    (given: Record<string, { ok: boolean } | null>) =>
+    async ({ name }: { name: string }) =>
+      given[name];
+
+  it('passes over the one that holds data', async () => {
+    const picked = await firstToEmpty(
+      [one, two, three],
+      answers({ one: { ok: false }, two: { ok: true }, three: { ok: true } }),
+    );
+    expect(picked?.candidate).toBe(two);
+  });
+
+  it('explains the first choice when none can', async () => {
+    const drain = { ok: false };
+    const picked = await firstToEmpty(
+      [one, two],
+      answers({ one: drain, two: { ok: false } }),
+    );
+    expect(picked).toEqual({ candidate: one, drain });
+  });
+
+  it('stops at a cluster that does not answer', async () => {
+    const picked = await firstToEmpty(
+      [one, two, three],
+      answers({ one: { ok: false }, two: null, three: { ok: true } }),
+    );
+    expect(picked).toEqual({ candidate: two, drain: null });
+  });
+});
+
+describe('the order servers are given back in', () => {
   it('gives back the dearest worker', () => {
     expect(pickRemovable(fleet, null)?.name).toBe('worker-4');
   });

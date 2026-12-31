@@ -523,9 +523,17 @@ function offeredRegions(input: LadderInput): string[] {
   const regions = new Set<string>();
   for (const shape of input.shapes.shapes) {
     if (!input.group.shapes.includes(shape.shape)) continue;
-    for (const price of shape.prices) regions.add(price.region);
+    for (const region of offeredIn(shape)) regions.add(region);
   }
   return [...regions];
+}
+
+/** A provider may name where a machine is sold without telling its price. */
+function offeredIn(shape: ShapeFact): string[] {
+  return [
+    ...shape.prices.map((entry) => entry.region),
+    ...(shape.availability ?? []).map((entry) => entry.region),
+  ];
 }
 
 function judge(input: LadderInput, shape: string, region: string): Candidate {
@@ -652,7 +660,7 @@ function refusedBy(input: LadderInput, candidate: Candidate): Verdict | null {
   );
   if (fit) return fit;
 
-  if (!candidate.fact.prices.some((p) => p.region === candidate.region)) {
+  if (!offeredIn(candidate.fact).includes(candidate.region)) {
     return {
       outcome: 'unavailable',
       note: `${candidate.shape} is not offered in ${candidate.region}.`,
@@ -736,13 +744,18 @@ function overBudget(input: LadderInput, candidate: Candidate): Verdict | null {
   const cap = input.group.maxMonthlyCost;
   if (cap === null) return null;
   const monthly = monthlyOf(candidate);
-  if (monthly === null) return null;
+  const currency = currencyOf(input.group.provider);
+  if (monthly === null) {
+    return {
+      outcome: 'over-budget',
+      note: `The price of ${candidate.shape} in ${candidate.region} cannot be read, so Flui cannot keep it under the spending ceiling of ${money(cap, currency)}.`,
+    };
+  }
   const committed = input.fleet.committedMonthlyEur;
   if (committed + monthly <= cap) return null;
   const unpriced = input.fleet.unpricedNodes
     ? ` — and ${input.fleet.unpricedNodes} node(s) carry no price, so the real bill is higher still`
     : '';
-  const currency = currencyOf(input.group.provider);
   return {
     outcome: 'over-budget',
     note: `${money(round(committed), currency)} a month is already committed and ${candidate.shape} in ${candidate.region} adds ${money(round(monthly), currency)}, against a spending ceiling of ${money(cap, currency)}${unpriced}.`,
@@ -925,12 +938,17 @@ export function whyEachMachine(input: LadderInput): string {
         const why = (small.note ?? '').replace(`${shape} leaves`, 'it leaves');
         return `${shape} is too small: ${why || 'it would not hold what is waiting.'}`;
       }
-      const out = judged
-        .filter((c) => c.outcome === 'unavailable')
+      const missing = judged.filter((c) => c.outcome === 'unavailable');
+      const out = missing
+        .filter((c) => reportedDown(input, c))
+        .map((c) => c.region);
+      const absent = missing
+        .filter((c) => !reportedDown(input, c))
         .map((c) => c.region);
       const pricey = judged.some((c) => c.outcome === 'over-budget');
       const parts: string[] = [];
       if (out.length) parts.push(`sold out in ${listed(out)}`);
+      if (absent.length) parts.push(`not offered in ${listed(absent)}`);
       if (pricey) parts.push('over the spending ceiling where it is on offer');
       const refused = judged.find((c) => c.outcome === 'refused-by-limit');
       if (!parts.length && refused?.note) return `${shape}: ${refused.note}`;
@@ -1141,8 +1159,10 @@ export function alarmBlock(input: LadderInput): AlarmBlock {
     headline = 'Scaling needed — the group names no machine it may add';
   } else if (!fits) {
     headline = 'Scaling needed — no machine on the list is big enough';
-  } else if (soldOut.length) {
+  } else if (soldOut.some((c) => reportedDown(input, c))) {
     headline = 'Scaling needed — every machine on the list is sold out';
+  } else if (soldOut.length) {
+    headline = 'Scaling needed — no machine on the list is offered here';
   }
 
   const cheapestOver = overBudget

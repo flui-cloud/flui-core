@@ -46,7 +46,7 @@ import {
 } from './engine.core';
 import { ShapeFactsService } from './shape-facts.service';
 import { DrainCheck, drainSummary } from './drain.core';
-import { pickRemovable } from './removable.core';
+import { firstToEmpty, removableInOrder } from './removable.core';
 import { giveBackReasons, giveBackSentence } from './give-back.core';
 import { fitSummary } from './fit.core';
 import { DrainFeasibilityService } from './drain-feasibility.service';
@@ -249,7 +249,7 @@ export class ScalingEngineService {
     const capability = this.groups.capabilityOf(cluster.provider);
     const waiting = await this.pending.read(cluster);
     const recorded = await this.fleetRows(cluster);
-    const lost = recorded.find(neverJoined) ?? null;
+    const lost = await this.neverArrived(cluster, recorded);
     const rows = recorded.filter((row) => !neverJoined(row));
     const fleet = fleetOf(rows, {
       nodes: cluster.nodeCount ?? 0,
@@ -670,22 +670,21 @@ export class ScalingEngineService {
     }
 
     const named = orders.find((order) => order.kind === 'replace')?.replaces;
-    const candidate = pickRemovable(
-      rows,
-      named ?? null,
-      group.strategy === 'spread',
+    const rowOf = (id: string) =>
+      rows.find((row) => row.id === id) as ClusterNodeEntity;
+    const picked = await firstToEmpty(
+      removableInOrder(rows, named ?? null, group.strategy === 'spread'),
+      ({ id }) => this.drain.check(cluster, rowOf(id)),
     );
-    if (!candidate) {
+    if (!picked) {
       return words(
         'Nothing.',
         'The fleet is above its target, and every node in it is either the master or already on its way out.',
       );
     }
 
-    const node = rows.find(
-      (row) => row.id === candidate.id,
-    ) as ClusterNodeEntity;
-    const drain = await this.drain.check(cluster, node);
+    const { candidate, drain } = picked;
+    const node = rowOf(candidate.id);
     if (!drain) {
       return words(
         'Nothing.',
@@ -886,6 +885,29 @@ export class ScalingEngineService {
       shapes,
       catalogue,
     };
+  }
+
+  /**
+   * A server Flui stopped waiting for can still join, minutes later, and be
+   * given work. So the cluster is asked before one is called lost, and without
+   * its answer none is.
+   */
+  private async neverArrived(
+    cluster: ClusterEntity,
+    recorded: ClusterNodeEntity[],
+  ): Promise<ClusterNodeEntity | null> {
+    const awaited = recorded.filter(neverJoined);
+    if (!awaited.length) return null;
+    const present = await this.drain.nodesOf(cluster);
+    if (!present) return null;
+    for (const row of awaited) {
+      if (!present.get(row.serverName)) continue;
+      row.status = NodeStatus.READY;
+      const { joinError: _late, ...metadata } = row.metadata ?? {};
+      row.metadata = metadata;
+      await this.nodes.save(row);
+    }
+    return awaited.find((row) => !present.has(row.serverName)) ?? null;
   }
 
   private fleetRows(cluster: ClusterEntity): Promise<ClusterNodeEntity[]> {

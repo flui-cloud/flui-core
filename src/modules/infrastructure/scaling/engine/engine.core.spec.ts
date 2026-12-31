@@ -337,6 +337,29 @@ describe('the urgency ladder', () => {
     expect(result.chosen).toBeNull();
   });
 
+  it('does not let a shape without a price past the ceiling', () => {
+    const base = input({});
+    const result = walkLadder({
+      ...base,
+      group: { ...base.group, shapes: ['cpx41'], maxMonthlyCost: 1000 },
+      shapes: {
+        ...base.shapes,
+        shapes: base.shapes.shapes.map((shape) => ({
+          ...shape,
+          prices: shape.prices.map((price) => ({
+            ...price,
+            hourlyEur: null,
+            monthlyEur: null,
+          })),
+        })),
+      },
+    });
+
+    expect(result.rungs[0]).toMatchObject({ outcome: 'over-budget' });
+    expect(result.rungs[0].note).toContain('cannot be read');
+    expect(result.chosen).toBeNull();
+  });
+
   it('blames the missing create API, not the hourly limit, where nothing can be bought anyway', () => {
     const result = walkLadder(
       input({
@@ -736,6 +759,47 @@ describe('the fleet a node table describes', () => {
 
   it('names no shape where the cluster records none', () => {
     expect(fleetOf([], { nodes: 2, shape: null }).shapes).toEqual([]);
+  });
+});
+
+describe('a machine whose price the provider does not tell', () => {
+  const unpriced = (up: boolean) =>
+    input({
+      group: { ...input().group, shapes: ['t3.medium'] },
+      shapes: {
+        shapes: [
+          shape({
+            shape: 't3.medium',
+            cores: 4,
+            memoryMi: 8192,
+            prices: [],
+            availability: [{ region: input().clusterRegion, up }],
+          }),
+        ],
+        read: true,
+      },
+    });
+
+  it('can be bought where it is on offer', () => {
+    const region = input().clusterRegion;
+    const [found] = everyCandidate(unpriced(true)).filter(
+      (c) => c.region === region,
+    );
+
+    expect(found).toMatchObject({ outcome: 'would-buy', hourlyEur: null });
+    expect(whyEachMachine(unpriced(true))).toBe('');
+  });
+
+  it('is said sold out only when the provider says so', () => {
+    expect(whyEachMachine(unpriced(false))).toContain('sold out in');
+
+    const elsewhere = unpriced(true);
+    elsewhere.shapes.shapes[0].availability = [
+      { region: 'somewhere-else', up: true },
+    ];
+    const line = whyEachMachine(elsewhere);
+    expect(line).toContain('not offered in');
+    expect(line).not.toContain('sold out');
   });
 });
 
