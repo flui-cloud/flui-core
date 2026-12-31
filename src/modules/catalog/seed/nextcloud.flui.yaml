@@ -196,7 +196,7 @@ spec:
           size: 20Gi
       env:
         # Shared with the document server when office editing is chosen; unused otherwise.
-        - name: ONLYOFFICE_JWT_SECRET
+        - name: OFFICE_JWT_SECRET
           valueFrom:
             generate: secret
             length: 32
@@ -297,16 +297,16 @@ spec:
         timeout: 10s
         retries: 6
 
-    # ── 4. ONLYOFFICE Docs (document server) — optional, gated by option "office" ──
-    - name: onlyoffice
+    # ── 4. Euro-Office (document server) — optional, gated by option "office" ──
+    - name: eurooffice
       when:
         option: office
       dependsOn:
         - app
       image:
-        registry: docker.io
-        repository: onlyoffice/documentserver
-        tag: '10.0.0.1@sha256:ca17889f10b11141cc6441836aebdd2835cf3e1b49681b2fd6e155c94b7850b3'
+        registry: ghcr.io
+        repository: euro-office/documentserver
+        tag: 'v9.3.10@sha256:cf72abbbd8a1b2ab0516eb5f5a486c826debe763e1b73cf287d332443d03e486'
       ports:
         - name: http
           internal: 80
@@ -316,7 +316,7 @@ spec:
         - name: JWT_ENABLED
           value: 'true'
         - name: JWT_SECRET
-          value: '{{components.app.env.ONLYOFFICE_JWT_SECRET}}'
+          value: '{{components.app.env.OFFICE_JWT_SECRET}}'
           secret: true
         # It downloads and saves documents through Nextcloud's in-cluster
         # address, a private one, which it refuses by default; requests to it
@@ -377,8 +377,8 @@ spec:
   # Install-time feature toggles.
   options:
     - key: office
-      label: 'Office editing (ONLYOFFICE)'
-      description: 'Edit Word, Excel and PowerPoint files in the browser with ONLYOFFICE Docs Community (AGPL, recommended for up to 20 people editing). Adds a document server.'
+      label: 'Office editing (Euro-Office)'
+      description: 'Edit Word, Excel and PowerPoint files in the browser with Nextcloud Office, powered by Euro-Office (AGPL). Adds a document server.'
       default: false
 
   # Nextcloud is configured via the `occ` CLI, not HTTP/config-file — so these
@@ -416,7 +416,7 @@ spec:
             --clientid={{oidc.clientId}} --clientsecret={{oidc.clientSecret}}
             --discoveryuri={{oidc.issuerUrl}}/.well-known/openid-configuration
             --unique-uid=0" www-data
-    # Office only: install the ONLYOFFICE connector and point it at the
+    # Office only: install the Nextcloud Office connector and point it at the
     # document server. The browser loads the editors from its public address;
     # Nextcloud and the document server talk to each other over the cluster.
     - name: enable-office
@@ -427,15 +427,15 @@ spec:
           - /bin/sh
           - -c
           - >
-            su -s /bin/sh -c "(php occ app:install onlyoffice || php occ
-            app:enable onlyoffice); php occ config:app:set onlyoffice
-            DocumentServerUrl --value=https://{{components.onlyoffice.fqdn}}/;
-            php occ config:app:set onlyoffice DocumentServerInternalUrl
-            --value=http://{{components.onlyoffice.host}}/; php occ
-            config:app:set onlyoffice StorageUrl
+            su -s /bin/sh -c "(php occ app:install eurooffice || php occ
+            app:enable eurooffice); php occ config:app:set eurooffice
+            DocumentServerUrl --value=https://{{components.eurooffice.fqdn}}/;
+            php occ config:app:set eurooffice DocumentServerInternalUrl
+            --value=http://{{components.eurooffice.host}}/; php occ
+            config:app:set eurooffice StorageUrl
             --value=http://{{components.app.host}}/; php occ config:app:set
-            onlyoffice jwt_secret --value=$ONLYOFFICE_JWT_SECRET; php occ
-            onlyoffice:documentserver --check" www-data
+            eurooffice jwt_secret --value=$OFFICE_JWT_SECRET; php occ
+            eurooffice:documentserver --check" www-data
 
   smokeTest:
     type: http
