@@ -7,7 +7,12 @@ import { CacheService } from 'src/modules/common/cache/cache.service';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 
 describe('ManagementService node sizes cache', () => {
-  const nodeSize = { id: 'DEV1-S', architecture: 'x86', availability: [] };
+  const nodeSize = {
+    id: 'DEV1-S',
+    architecture: 'x86',
+    availability: [],
+    prices: [{ location: 'fr-par', priceHourly: { net: '0.01' } }],
+  };
 
   function build(
     getNodeSizes: jest.Mock,
@@ -66,6 +71,19 @@ describe('ManagementService node sizes cache', () => {
     expect(getNodeSizes).toHaveBeenCalledTimes(2);
   });
 
+  it('asks again when the prices could not be read', async () => {
+    const getNodeSizes = jest
+      .fn()
+      .mockResolvedValueOnce([{ ...nodeSize, prices: [] }])
+      .mockResolvedValueOnce([nodeSize]);
+    const { service } = build(getNodeSizes);
+
+    await service.getNodeSizes(CloudProvider.SCALEWAY);
+    await expect(service.getNodeSizes(CloudProvider.SCALEWAY)).resolves.toEqual(
+      [nodeSize],
+    );
+  });
+
   it('serves a non-empty catalog from cache', async () => {
     const getNodeSizes = jest.fn().mockResolvedValue([nodeSize]);
     const { service } = build(getNodeSizes);
@@ -86,6 +104,24 @@ describe('ManagementService node sizes cache', () => {
     await service.getNodeSizes('azure' as CloudProvider);
 
     expect(getNodeSizes).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads one place at a time from a module, and everything from the others', async () => {
+    const getNodeSizes = jest.fn().mockResolvedValue([nodeSize]);
+    const module: { version?: string } = { version: '0.1.0' };
+    const { service } = build(getNodeSizes, module);
+
+    await service.getNodeSizes('azure' as CloudProvider, 'westeurope');
+    await service.getNodeSizes('azure' as CloudProvider, 'westeurope');
+    await service.getNodeSizes('azure' as CloudProvider, 'italynorth');
+    module.version = undefined;
+    await service.getNodeSizes('azure' as CloudProvider, 'westeurope');
+
+    expect(getNodeSizes.mock.calls).toEqual([
+      [false, 'westeurope'],
+      [false, 'italynorth'],
+      [false, undefined],
+    ]);
   });
 
   it('drops the cached catalog when asked to', async () => {

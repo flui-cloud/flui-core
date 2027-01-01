@@ -25,7 +25,8 @@ import { ProviderFactory } from 'src/modules/providers/services/provider.factory
 import { ICloudProvider } from 'src/modules/providers/interfaces/cloud-provider.interface';
 import { CapabilitiesProviderFactory } from 'src/modules/providers/core/factories/capabilities-provider.factory';
 import { NodeSizeOptionDto } from '../dto/node-size-option.dto';
-import { hasUnreadExtras } from '../../providers/pricing/server-price.core';
+import { lacksPrices } from '../../providers/pricing/server-price.core';
+import { billingOf } from '../../infrastructure/clusters/costs/provider-billing';
 import { PricingQueryDto } from '../dto/pricing-query.dto';
 import { PricingResponseDto } from '../dto/pricing-response.dto';
 import { RELEASE } from 'src/config/release.config';
@@ -634,13 +635,16 @@ export class ManagementService {
       );
     }
 
-    const cacheKey = this.nodeSizesKey(provider);
+    // A module reads one place in a moment, and every place of a large provider
+    // in longer than anybody waits.
+    const place = cloudProvider.catalogueVersion ? region : undefined;
+    const cacheKey = this.nodeSizesKey(provider, place);
 
     // Metadata (CPU, RAM, prices) is cached; real-time availability is always fresh
     const metadataNodeSizes = await this.cacheService.wrap(
       cacheKey,
       async () => {
-        const nodeSizes = await cloudProvider.getNodeSizes(false);
+        const nodeSizes = await cloudProvider.getNodeSizes(false, place);
         return nodeSizes as NodeSizeOptionDto[];
       },
       {
@@ -648,7 +652,7 @@ export class ManagementService {
         skipCache,
         shouldCache: (nodeSizes) =>
           nodeSizes.length > 0 &&
-          !nodeSizes.some(hasUnreadExtras) &&
+          !(billingOf(provider) && lacksPrices(nodeSizes)) &&
           CacheService.shouldCacheResponse(nodeSizes),
       },
     );
@@ -662,7 +666,11 @@ export class ManagementService {
       capabilities.getStaticCapabilities().hasLiveAvailability;
 
     const allNodeSizes = hasLiveAvailability
-      ? await this.mergeWithLiveAvailability(cloudProvider, metadataNodeSizes)
+      ? await this.mergeWithLiveAvailability(
+          cloudProvider,
+          metadataNodeSizes,
+          place,
+        )
       : metadataNodeSizes;
 
     if (!region) {
@@ -709,8 +717,12 @@ export class ManagementService {
   private async mergeWithLiveAvailability(
     cloudProvider: ICloudProvider,
     metadataNodeSizes: NodeSizeOptionDto[],
+    place?: string,
   ): Promise<NodeSizeOptionDto[]> {
-    const nodeSizesWithAvailability = await cloudProvider.getNodeSizes!(true);
+    const nodeSizesWithAvailability = await cloudProvider.getNodeSizes!(
+      true,
+      place,
+    );
     return metadataNodeSizes.map((metadata) => {
       const withAvailability = nodeSizesWithAvailability.find(
         (ns) => ns.id === metadata.id,
@@ -767,7 +779,7 @@ export class ManagementService {
   }
 
   /** An updated Flui or module never reads what the one before it kept. */
-  private nodeSizesKey(provider: CloudProvider): string {
+  private nodeSizesKey(provider: CloudProvider, place?: string): string {
     const { catalogueVersion } = this.providerFactory.getProvider(provider);
     return this.cacheService.buildKey(
       'provider',
@@ -775,6 +787,7 @@ export class ManagementService {
       'node-sizes-metadata',
       RELEASE.version,
       catalogueVersion ?? 'built-in',
+      ...(place ? [place] : []),
     );
   }
 
@@ -784,6 +797,7 @@ export class ManagementService {
   async clearNodeSizesCache(provider: CloudProvider): Promise<void> {
     const cacheKey = this.nodeSizesKey(provider);
     await this.cacheService.delete(cacheKey);
+    await this.cacheService.deletePattern(`${cacheKey}:*`);
   }
 }
 

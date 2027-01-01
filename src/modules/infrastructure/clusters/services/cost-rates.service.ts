@@ -15,10 +15,18 @@ import {
   ZERO,
   addAmount,
 } from '../costs/cost-accrual';
-import { priceIn } from '../../../providers/pricing/server-price.core';
+import {
+  lacksPrices,
+  priceIn,
+} from '../../../providers/pricing/server-price.core';
+import { KeptAnswers } from '../costs/kept-answers';
 import { VatSource, billingOf } from '../costs/provider-billing';
+import { ModuleCallError } from '../../../providers/module-host/module-error';
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
+const RETRY_MS = 2 * 60 * 1000;
+/** How long a page that only shows a price waits for a price list. */
+const PAGE_WAIT_MS = 6000;
 const VAT_FROM_ACCOUNT: VatSource = 'provider-account';
 
 /** What a lifetime carries in `metadata.price` once priced. */
@@ -86,14 +94,19 @@ function besidesOf(
 @Injectable()
 export class CostRatesService {
   private readonly logger = new Logger(CostRatesService.name);
-  private readonly catalogues = new Map<
-    string,
-    { fetchedAt: number; sizes: NodeSizeDto[] }
-  >();
-  private readonly pricing = new Map<
-    string,
-    { fetchedAt: number; pricing: PricingDto | null }
-  >();
+  private readonly catalogues = new KeptAnswers<NodeSizeDto[]>(
+    CACHE_TTL_MS,
+    RETRY_MS,
+    (place, { message }) =>
+      this.logger.warn(`Price list unavailable for ${place}: ${message}`),
+    (sizes) => !lacksPrices(sizes),
+  );
+  private readonly pricing = new KeptAnswers<PricingDto | null>(
+    CACHE_TTL_MS,
+    RETRY_MS,
+    (place, { message }) =>
+      this.logger.warn(`Pricing unavailable for ${place}: ${message}`),
+  );
 
   constructor(
     private readonly providerFactory: ProviderFactory,
@@ -123,7 +136,7 @@ export class CostRatesService {
     if (billingOf(provider)?.vat !== VAT_FROM_ACCOUNT) {
       return { included: false, ratePercent: null };
     }
-    const pricing = await this.providerPricing(provider);
+    const pricing = await this.providerPricing(provider, null, PAGE_WAIT_MS);
     const rate = num(pricing?.vatRate);
     return {
       included: true,
@@ -141,7 +154,14 @@ export class CostRatesService {
     diskGb?: number | null,
   ): Promise<NodeRate | null> {
     const list = () =>
-      this.listNodePrice(provider, serverType, region, location, diskGb);
+      this.listNodePrice(
+        provider,
+        serverType,
+        region,
+        location,
+        diskGb,
+        PAGE_WAIT_MS,
+      );
     if (stamped && Number.isFinite(stamped.hourlyNet)) {
       const besides = stamped.besides ?? (await list())?.besides;
       return {
@@ -171,7 +191,7 @@ export class CostRatesService {
         perGbMonthGross: stamped.perGbMonthGross ?? null,
       };
     }
-    return this.listVolumePrice(provider, region);
+    return this.listVolumePrice(provider, region, PAGE_WAIT_MS);
   }
 
   async stampNode(
@@ -207,10 +227,11 @@ export class CostRatesService {
     region: string | null | undefined,
     location: string | null | undefined,
     diskGb?: number | null,
+    waitMs?: number,
   ): Promise<Omit<NodeRate, 'basis'> | null> {
     const billing = billingOf(provider);
     if (!billing || !serverType || !this.isPriced(provider)) return null;
-    const sizes = await this.catalogue(provider);
+    const sizes = await this.catalogue(provider, region || location, waitMs);
     const size = sizes.find(
       (s) => s.name === serverType || s.id === serverType,
     );
@@ -241,10 +262,11 @@ export class CostRatesService {
   private async listVolumePrice(
     provider: string,
     region: string | null | undefined,
+    waitMs?: number,
   ): Promise<VolumeRate | null> {
     const billing = billingOf(provider);
     if (!billing || !this.isPriced(provider)) return null;
-    const pricing = await this.providerPricing(provider, region);
+    const pricing = await this.providerPricing(provider, region, waitMs);
     const fromPricing = num(pricing?.volumePerGbMonth?.net);
     if (fromPricing !== null) {
       return {
@@ -255,7 +277,7 @@ export class CostRatesService {
             : null,
       };
     }
-    const sizes = await this.catalogue(provider);
+    const sizes = await this.catalogue(provider, region, waitMs);
     const declared = num(
       sizes
         .map((s) => priceIn(s.prices, region)?.extras?.diskPerGb)
@@ -265,50 +287,47 @@ export class CostRatesService {
     return { perGbMonthNet: declared, perGbMonthGross: null };
   }
 
-  private async catalogue(provider: string): Promise<NodeSizeDto[]> {
-    const cached = this.catalogues.get(provider);
-    if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-      return cached.sizes;
-    }
-    let sizes: NodeSizeDto[] = [];
-    try {
+  private async catalogue(
+    provider: string,
+    place: string | null | undefined,
+    waitMs?: number,
+  ): Promise<NodeSizeDto[]> {
+    const read = async () => {
       const service = this.providerFactory.getProvider(
         provider as CloudProvider,
       );
-      if (service.getNodeSizes) sizes = await service.getNodeSizes(false);
-    } catch (err) {
-      this.logger.warn(
-        `Price list unavailable for ${provider}: ${(err as Error).message}`,
-      );
-      return cached?.sizes ?? [];
-    }
-    this.catalogues.set(provider, { fetchedAt: Date.now(), sizes });
-    return sizes;
+      if (!service.getNodeSizes) return [];
+      if (!place) return service.getNodeSizes(false);
+      try {
+        return await service.getNodeSizes(false, place);
+      } catch (error) {
+        if (!isUnknownPlace(error)) throw error;
+        return service.getNodeSizes(false);
+      }
+    };
+    const key = `${provider} ${place ?? ''}`.trim();
+    return (await this.catalogues.get(key, read, waitMs)) ?? [];
   }
 
   private async providerPricing(
     provider: string,
-    region?: string | null,
+    region: string | null | undefined,
+    waitMs?: number,
   ): Promise<PricingDto | null> {
-    const place = `${provider} ${region ?? ''}`;
-    const cached = this.pricing.get(place);
-    if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-      return cached.pricing;
-    }
-    let pricing: PricingDto | null = null;
-    try {
+    const read = async () => {
       const service = this.providerFactory.getProvider(
         provider as CloudProvider,
       );
-      if (service.getPricing)
-        pricing = await service.getPricing({ region: region ?? undefined });
-    } catch (err) {
-      this.logger.warn(
-        `Pricing unavailable for ${provider}: ${(err as Error).message}`,
+      return (
+        (await service.getPricing?.({ region: region ?? undefined })) ?? null
       );
-      return cached?.pricing ?? null;
-    }
-    this.pricing.set(place, { fetchedAt: Date.now(), pricing });
-    return pricing;
+    };
+    const key = `${provider} ${region ?? ''}`.trim();
+    return (await this.pricing.get(key, read, waitMs)) ?? null;
   }
 }
+
+/** A cluster can carry the name of a place its provider no longer has. */
+const isUnknownPlace = (error: unknown) =>
+  error instanceof ModuleCallError &&
+  (error.code === 'invalid_request' || error.code === 'not_found');

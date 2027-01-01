@@ -69,43 +69,11 @@ export class CostsService {
         .getMany(),
     ]);
 
-    const lifetimes: RatedLifetime[] = [];
-    for (const row of nodes) {
-      const rate = this.rates.isPriced(row.provider)
-        ? await this.rates.nodeRate(
-            row.provider,
-            row.serverType,
-            row.region,
-            row.location,
-            row.metadata?.price as StampedNodePrice | undefined,
-          )
-        : null;
-      lifetimes.push({
-        kind: 'node',
-        provider: row.provider,
-        clusterId: row.clusterId,
-        startedAt: row.startedAt,
-        endedAt: row.endedAt ?? null,
-        nodeRate: rate,
-        basis: rate?.basis ?? null,
-      });
-    }
-    for (const row of volumes) {
-      const stamped = row.metadata?.price as StampedVolumePrice | undefined;
-      const rate = this.rates.isPriced(row.provider)
-        ? await this.rates.volumeRate(row.provider, row.region, stamped)
-        : null;
-      lifetimes.push({
-        kind: 'volume',
-        provider: row.provider,
-        clusterId: row.clusterId,
-        startedAt: row.startedAt,
-        endedAt: row.endedAt ?? null,
-        sizeGb: row.sizeGb,
-        volumeRate: rate,
-        basis: volumeBasis(rate !== null, stamped),
-      });
-    }
+    // Together, so that one slow price list delays the page once, not once a row.
+    const lifetimes = await Promise.all([
+      ...nodes.map((row) => this.nodeLifetime(row)),
+      ...volumes.map((row) => this.volumeLifetime(row)),
+    ]);
 
     const ledger = buildLedger(
       lifetimes,
@@ -124,6 +92,48 @@ export class CostsService {
       recordedSince: ledger.recordedSince,
       notes: COST_NOTES,
       calculatedAt: now,
+    };
+  }
+
+  private async nodeLifetime(
+    row: NodeBillableIntervalEntity,
+  ): Promise<RatedLifetime> {
+    const rate = this.rates.isPriced(row.provider)
+      ? await this.rates.nodeRate(
+          row.provider,
+          row.serverType,
+          row.region,
+          row.location,
+          row.metadata?.price as StampedNodePrice | undefined,
+        )
+      : null;
+    return {
+      kind: 'node',
+      provider: row.provider,
+      clusterId: row.clusterId,
+      startedAt: row.startedAt,
+      endedAt: row.endedAt ?? null,
+      nodeRate: rate,
+      basis: rate?.basis ?? null,
+    };
+  }
+
+  private async volumeLifetime(
+    row: VolumeBillableIntervalEntity,
+  ): Promise<RatedLifetime> {
+    const stamped = row.metadata?.price as StampedVolumePrice | undefined;
+    const rate = this.rates.isPriced(row.provider)
+      ? await this.rates.volumeRate(row.provider, row.region, stamped)
+      : null;
+    return {
+      kind: 'volume',
+      provider: row.provider,
+      clusterId: row.clusterId,
+      startedAt: row.startedAt,
+      endedAt: row.endedAt ?? null,
+      sizeGb: row.sizeGb,
+      volumeRate: rate,
+      basis: volumeBasis(rate !== null, stamped),
     };
   }
 

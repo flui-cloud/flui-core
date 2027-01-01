@@ -213,7 +213,11 @@ export interface ICloudProvider {
   // Pricing and node sizes
   /** Changes when what is read of the provider's machines changes shape. */
   readonly catalogueVersion?: string;
-  getNodeSizes?(includeAvailability?: boolean): Promise<NodeSizeDto[]>;
+  /** With a location, a provider may answer only with what that place has. */
+  getNodeSizes?(
+    includeAvailability?: boolean,
+    location?: string,
+  ): Promise<NodeSizeDto[]>;
   getPricing?(query: PricingQueryDto): Promise<PricingDto>;
 
   // Network/VNet Management (optional, delegates to INetworkProvider)

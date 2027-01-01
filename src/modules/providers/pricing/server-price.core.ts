@@ -70,10 +70,17 @@ export function monthlyPrice(
   };
 }
 
-/** Something beside the server is charged, and its price could not be read this time. */
-export function hasUnreadExtras({ prices }: Pick<NodeSizeDto, 'prices'>) {
-  return !!prices?.some(
-    ({ extras }) => extras?.address === null || extras?.diskPerGb === null,
+/**
+ * The prices could not be read this time, or the ones of something charged
+ * beside the server. Only for a provider that has prices.
+ */
+export function lacksPrices(sizes: Pick<NodeSizeDto, 'prices'>[]): boolean {
+  const prices = sizes.flatMap((size) => size.prices ?? []);
+  return (
+    (sizes.length > 0 && !prices.length) ||
+    prices.some(
+      ({ extras }) => extras?.address === null || extras?.diskPerGb === null,
+    )
   );
 }
 

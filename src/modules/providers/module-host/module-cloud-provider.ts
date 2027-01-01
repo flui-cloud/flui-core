@@ -295,11 +295,11 @@ export class ModuleCloudProvider implements ICloudProvider {
     await this.module.call('sshKeys.delete', { ref: refOf(key) });
   }
 
-  async getNodeSizes(live = false): Promise<NodeSizeDto[]> {
+  async getNodeSizes(live = false, location?: string): Promise<NodeSizeDto[]> {
     const { withoutCredential } = this.module.descriptor.machines;
     const { machines } = withoutCredential
-      ? await this.module.callOpen('catalogue.machines', { live })
-      : await this.module.call('catalogue.machines', { live });
+      ? await this.module.callOpen('catalogue.machines', { live, location })
+      : await this.module.call('catalogue.machines', { live, location });
     return this.prices.completing(machines.map(toNodeSize));
   }
 

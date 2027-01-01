@@ -47,7 +47,11 @@ function setup(good = true, assertNotNeeded = async () => undefined) {
             : { success: false, message: 'Hetzner refused this key' },
       }),
     } as never,
-    { buildKey: () => 'k', delete: async () => undefined } as never,
+    {
+      buildKey: () => 'k',
+      delete: async () => undefined,
+      deletePattern: async () => undefined,
+    } as never,
     { assertNotNeeded } as never,
   );
   const connect = (apiKey: string) =>
