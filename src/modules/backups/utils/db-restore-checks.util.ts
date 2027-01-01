@@ -13,7 +13,12 @@ export interface DbRestoreContext {
   sourceAppId: string;
   sourceApp: ApplicationEntity | null;
   dest: BackupDestinationEntity;
-  newInstall: { name: string; clusterId: string; projectId?: string };
+  newInstall: {
+    name: string;
+    clusterId: string;
+    projectId?: string;
+    force?: boolean;
+  };
   summary: Record<string, any>;
   requestedTarget: Date | null;
 }

@@ -114,6 +114,7 @@ export class RestoreEntryService {
         ...(found.component ? { component: found.component } : {}),
         ...(imageTag ? { imageTag } : {}),
         ...(volumeSize ? { volumeSize } : {}),
+        ...(part && source.resources ? { resources: source.resources } : {}),
       },
       sameNames:
         knowsNames || (!!found.component && (!given.length || !!sourceApp)),

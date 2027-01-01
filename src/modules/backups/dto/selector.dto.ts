@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsArray,
+  IsBoolean,
   IsOptional,
   IsString,
   IsUUID,
@@ -11,6 +12,7 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 import { Type } from 'class-transformer';
 
 /**
@@ -80,6 +82,16 @@ export class RestoreNewInstallDto {
   @ApiPropertyOptional()
   @IsUUID()
   clusterId: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Create the database even if the cluster does not have the memory it may use at peak. It can then be slow or be stopped, and so can what runs beside it.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  force?: boolean;
 }
 
 export class RestoreTargetSelectorDto extends BackupScopeSelectorDto {

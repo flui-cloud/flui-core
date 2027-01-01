@@ -1,8 +1,10 @@
+import type { ApplicationResources } from '../../applications/interfaces/source-config.interface';
 import { CatalogAppType } from '../enums/catalog-app-type.enum';
 import {
   CatalogEnvVar,
   CatalogImageSource,
   CatalogManifest,
+  CatalogResources,
   CatalogVolume,
 } from '../interfaces/catalog-manifest.interface';
 
@@ -20,6 +22,8 @@ export interface RestoredInstall {
   imageTag?: string;
   /** At least this, whatever the entry says. */
   volumeSize?: string;
+  /** What its source ran with, which is known to be enough for it. */
+  resources?: Pick<ApplicationResources, 'cpu' | 'memory'>;
 }
 
 /** What a copy of such an install is: the same part of the entry, with nothing to restore. */
@@ -42,6 +46,7 @@ interface Part {
   image: CatalogImageSource;
   volumes?: CatalogVolume[];
   env?: CatalogEnvVar[];
+  resources?: CatalogResources;
 }
 
 /**
@@ -83,9 +88,28 @@ export function restoredManifest(
   };
 }
 
+function sizedAs(
+  entry: CatalogResources | undefined,
+  { cpu, memory }: NonNullable<RestoredInstall['resources']>,
+): CatalogResources {
+  const given = (values: Record<string, string | undefined>) =>
+    Object.fromEntries(Object.entries(values).filter(([, value]) => value));
+  return {
+    ...entry,
+    requests: {
+      ...entry?.requests,
+      ...given({ cpu: cpu?.request, memory: memory?.request }),
+    },
+    limits: {
+      ...entry?.limits,
+      ...given({ cpu: cpu?.limit, memory: memory?.limit }),
+    },
+  };
+}
+
 function asRestored(
   part: Part,
-  { imageTag, volumeSize }: RestoredInstall,
+  { imageTag, volumeSize, resources }: RestoredInstall,
   envOverrides: Record<string, string>,
 ): Part {
   const env = part.env ?? [];
@@ -98,6 +122,7 @@ function asRestored(
     volumes: volumeSize
       ? part.volumes?.map((v) => ({ ...v, size: volumeSize }))
       : part.volumes,
+    ...(resources ? { resources: sizedAs(part.resources, resources) } : {}),
     env: [
       ...env,
       ...switches.map((name) => ({ name, value: '', secret: true })),

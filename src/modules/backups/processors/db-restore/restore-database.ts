@@ -36,6 +36,7 @@ import {
   sentence,
   firstStillThere,
 } from './restore-run';
+import { ClusterCapacityError } from '../../../catalog/utils/cluster-capacity.error';
 import { DbRestorePlanner } from './restore-planner';
 import { DbRestoreLedger } from './restore-ledger';
 import { DbRestoreInstalls } from './restore-installs';
@@ -60,6 +61,13 @@ interface RestoreStart {
   /** Made by an earlier run of this one. */
   standing: CatalogInstallEntity | null;
 }
+
+const sayHowToGoOn = (err: unknown): never => {
+  if (!(err instanceof ClusterCapacityError)) throw err;
+  throw new Error(
+    `${err.message} To restore it even so, start the restore again and accept that the cluster is short of memory (\`--force\` on the command line).`,
+  );
+};
 
 /** Makes the new database and waits for its data. */
 export class DbRestoreDatabase {
@@ -110,31 +118,34 @@ export class DbRestoreDatabase {
       // A copy that is restored alone was taken before the moment.
       const until =
         p.recoveryTargetTime ?? (p.restoreSet && ctx.requestedTarget);
-      const { install } = await this.installer.install(
-        entry.slug,
-        {
-          clusterId: newInstall.clusterId,
-          projectId: newInstall.projectId,
-          displayName: newInstall.name,
-          envOverrides: env,
-          allowMasterPlacement: await this.placement?.mayUseMaster(
-            newInstall.clusterId,
-            restore.userId,
-          ),
-          options:
-            entry.slug === POOLED_CATALOG_SLUG
-              ? mirrorPoolerOptions(ctx.sourceApp)
-              : undefined,
-        },
-        restore.userId,
-        triggeringUser?.email,
-        undefined,
-        {
-          job: restoreJobId,
-          ...entry.takes,
-          ...(until ? { until: until.toISOString() } : {}),
-        },
-      );
+      const { install } = await this.installer
+        .install(
+          entry.slug,
+          {
+            clusterId: newInstall.clusterId,
+            projectId: newInstall.projectId,
+            displayName: newInstall.name,
+            envOverrides: env,
+            force: newInstall.force,
+            allowMasterPlacement: await this.placement?.mayUseMaster(
+              newInstall.clusterId,
+              restore.userId,
+            ),
+            options:
+              entry.slug === POOLED_CATALOG_SLUG
+                ? mirrorPoolerOptions(ctx.sourceApp)
+                : undefined,
+          },
+          restore.userId,
+          triggeringUser?.email,
+          undefined,
+          {
+            job: restoreJobId,
+            ...entry.takes,
+            ...(until ? { until: until.toISOString() } : {}),
+          },
+        )
+        .catch(sayHowToGoOn);
       await this.restoreRepo.update(restoreJobId, {
         previewResult: { ...preview, createdInstallId: install.id },
       });

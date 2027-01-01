@@ -1,6 +1,7 @@
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.mock('jose', () => ({}));
 
+import { ClusterCapacityError } from '../../catalog/utils/cluster-capacity.error';
 import { CatalogInstallStatus } from '../../catalog/enums/catalog-install-status.enum';
 import { LoadNotSeenError } from '../services/continuous-backup-engine.interface';
 import { RunDbRestoreProcessor } from './run-db-restore.processor';
@@ -262,6 +263,15 @@ describe('a restore that fails, wherever it does', () => {
     const t = build();
     t.installer.install.mockRejectedValue(new Error('No room for it'));
     expect(await t.run()).toBe('No room for it');
+    expect(t.calls).toEqual([]);
+  });
+
+  it('says how to go on when the cluster is short of memory', async () => {
+    const t = build();
+    t.installer.install.mockRejectedValue(
+      new ClusterCapacityError('Not enough capacity.', 'PostgreSQL'),
+    );
+    expect(await t.run()).toMatch(/^Not enough capacity\. .*`--force`/);
     expect(t.calls).toEqual([]);
   });
 });

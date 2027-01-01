@@ -60,6 +60,11 @@ export default class DbPitrRestore extends Command {
         'With --yes, for the last backup of a temporary instance: that you trust the code that ran there, since restoring runs what it wrote in the new database',
       default: false,
     }),
+    force: Flags.boolean({
+      description:
+        'Create it even if the cluster does not have the memory it may use at peak: it can then be slow or be stopped, and so can what runs beside it',
+      default: false,
+    }),
     yes: Flags.boolean({
       description: 'Skip the confirmation prompt',
       default: false,
@@ -119,6 +124,7 @@ export default class DbPitrRestore extends Command {
         name: flags.name,
         ...(flags.at ? { recoveryTargetTime: flags.at } : {}),
         ...(flags.cluster ? { clusterId: flags.cluster } : {}),
+        ...(flags.force ? { force: true } : {}),
         ...(trusted ? { fromTemporaryInstance: true } : {}),
       });
     let job: RestoreJob;

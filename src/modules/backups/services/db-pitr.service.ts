@@ -160,7 +160,9 @@ export class DbPitrService {
         sourceDestinationId,
         targetClusterId: clusterId,
         targetKind: RestoreTargetKind.DATABASE,
-        targetSelector: { newInstall: { name: dto.name, clusterId } },
+        targetSelector: {
+          newInstall: { name: dto.name, clusterId, force: dto.force },
+        },
         recoveryTargetTime: dto.recoveryTargetTime,
       },
       { projectId: app.projectId ?? undefined },
@@ -229,7 +231,9 @@ export class DbPitrService {
         sourceDestinationId,
         targetClusterId: clusterId,
         targetKind: RestoreTargetKind.DATABASE,
-        targetSelector: { newInstall: { name: dto.name, clusterId } },
+        targetSelector: {
+          newInstall: { name: dto.name, clusterId, force: dto.force },
+        },
         recoveryTargetTime: dto.recoveryTargetTime,
         fromTemporaryInstance: dto.fromTemporaryInstance,
       },

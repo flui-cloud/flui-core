@@ -26,6 +26,7 @@ import {
 } from '../interfaces/backup-storage-backend.interface';
 import { StorageBackendProvider } from '../enums/storage-backend-provider.enum';
 import { errorText } from '../../shared/utils/error.util';
+import { storageRefusal } from '../utils/storage-refusal.util';
 import {
   rcloneS3Provider,
   s3BulkDeleteOptions,
@@ -66,7 +67,7 @@ export class GenericS3Backend implements IBackupStorageBackend {
       return {
         healthy: false,
         latencyMs: Date.now() - start,
-        error: err?.message ?? String(err),
+        error: storageRefusal(err, creds.bucket),
       };
     }
   }
@@ -108,7 +109,7 @@ export class GenericS3Backend implements IBackupStorageBackend {
       return {
         healthy: false,
         latencyMs: Date.now() - start,
-        error: err?.message ?? String(err),
+        error: storageRefusal(err, creds.bucket),
       };
     }
   }

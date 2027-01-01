@@ -186,6 +186,7 @@ export class RestoreJobsService {
           name: newInstall.name,
           clusterId: newInstall.clusterId,
           ...(landing.projectId && { projectId: landing.projectId }),
+          ...(newInstall.force && { force: true }),
         },
       },
       // What the row will say was done. Read from the artifact's own engine,

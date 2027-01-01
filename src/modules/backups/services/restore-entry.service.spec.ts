@@ -7,11 +7,18 @@ jest.mock('jose', () => ({}));
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { CatalogManifest } from '../../catalog/interfaces/catalog-manifest.interface';
+import type {
+  CatalogManifest,
+  CatalogResources,
+} from '../../catalog/interfaces/catalog-manifest.interface';
 import { CatalogManifestLoaderService } from '../../catalog/services/catalog-manifest-loader.service';
 import { CatalogSchemaValidatorService } from '../../catalog/services/catalog-schema-validator.service';
 import { restoredManifest } from '../../catalog/utils/restored-manifest.util';
-import { databaseIn, imageOf } from '../utils/restore-entry.util';
+import {
+  backupSourceOf,
+  databaseIn,
+  imageOf,
+} from '../utils/restore-entry.util';
 import { RestoreEntryService } from './restore-entry.service';
 
 const SEED_DIR = join(__dirname, '..', '..', 'catalog', 'seed');
@@ -481,5 +488,48 @@ describe('an entry as a restore installs it', () => {
     expect(restoredManifest(manifest, null, { FLUI_MARIADB_S3_KEY: 'k' })).toBe(
       manifest,
     );
+  });
+
+  it('runs with the memory its source ran with, also once the source is gone', async () => {
+    const resources = {
+      cpu: { request: '100m' },
+      memory: { request: '128Mi', limit: '512Mi' },
+    };
+    const source = backupSourceOf({
+      labels: from('postgresql'),
+      imageRef: PG('17'),
+      volumes: [],
+      projectId: null,
+      resources: { ...resources, ephemeralStorage: { limit: '2Gi' } },
+    } as never);
+    expect(source.resources).toEqual(resources);
+
+    const entry = await restore({
+      engine: 'postgres',
+      version: '17.6',
+      gone: true,
+      summary: { source },
+    });
+    const own = entry.definition.manifest;
+    const made = databaseIn(
+      restoredManifest(own, { job: 'j', ...entry.takes }),
+    ) as unknown as { resources: CatalogResources };
+    const { resources: before } = databaseIn(own) as unknown as {
+      resources: CatalogResources;
+    };
+    expect(made.resources).toEqual({
+      requests: { ...before.requests, cpu: '100m', memory: '128Mi' },
+      limits: { ...before.limits, memory: '512Mi' },
+    });
+  });
+
+  it('runs with what the entry says when the backup does not remember', async () => {
+    const entry = await restore({
+      engine: 'postgres',
+      version: '17.6',
+      image: PG('17'),
+      labels: from('postgresql'),
+    });
+    expect(entry.takes).not.toHaveProperty('resources');
   });
 });

@@ -58,6 +58,14 @@ describe('where a restored database lands', () => {
     });
   });
 
+  it('keeps that whoever asked accepts a cluster short of memory', async () => {
+    const { pitr, saved } = build(null);
+    await pitr.restore('u1', 'db', { name: 'copy', force: true });
+    expect(saved[0].targetSelector).toEqual({
+      newInstall: { name: 'copy', clusterId: 'c1', force: true },
+    });
+  });
+
   it('never comes from the body of a request', async () => {
     const { jobs, saved } = build(null);
     await jobs.create('u1', {

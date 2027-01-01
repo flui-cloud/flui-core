@@ -20,7 +20,12 @@ export interface RestoreTargetSelector {
   namespaceMapping?: Record<string, string>;
   labelSelector?: string;
   /** database PITR target: create a fresh catalog install to restore into. */
-  newInstall?: { name: string; clusterId: string; projectId?: string };
+  newInstall?: {
+    name: string;
+    clusterId: string;
+    projectId?: string;
+    force?: boolean;
+  };
 }
 
 @Entity('restore_jobs')

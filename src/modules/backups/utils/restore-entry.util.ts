@@ -6,6 +6,7 @@ import type {
   CatalogManifest,
   CatalogVolume,
 } from '../../catalog/interfaces/catalog-manifest.interface';
+import type { RestoredInstall } from '../../catalog/utils/restored-manifest.util';
 import { buildImageRef } from '../../catalog/utils/image-ref.util';
 import { parseStorageQuantityToBytes } from '../../../common/utils/storage-quantity.util';
 import { contentsOf } from './backup-contents.util';
@@ -20,23 +21,29 @@ export interface BackupSource {
   component?: string;
   image?: string;
   volumeSize?: string;
+  resources?: RestoredInstall['resources'];
   projectId?: string;
 }
 
 type SourceRow = Pick<
   ApplicationEntity,
   'labels' | 'imageRef' | 'volumes' | 'projectId'
->;
+> &
+  Partial<Pick<ApplicationEntity, 'resources'>>;
 
 export function backupSourceOf(app: SourceRow): BackupSource {
   const catalogApp = app.labels?.['flui.cloud/catalog-app'];
   const component = app.labels?.['flui.cloud/composed-component'];
+  const { cpu, memory } = app.resources ?? {};
   const volumeSize = biggest((app.volumes ?? []).map((v) => v.size));
   return {
     ...(catalogApp ? { catalogApp } : {}),
     ...(catalogApp && component ? { component } : {}),
     ...(app.imageRef ? { image: app.imageRef } : {}),
     ...(volumeSize ? { volumeSize } : {}),
+    ...(cpu || memory
+      ? { resources: { ...(cpu && { cpu }), ...(memory && { memory }) } }
+      : {}),
     ...(app.projectId ? { projectId: app.projectId } : {}),
   };
 }
