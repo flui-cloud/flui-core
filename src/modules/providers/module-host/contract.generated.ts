@@ -311,6 +311,7 @@ export interface FixedPublicAddress extends Ref {
 
 export interface GuideAction {
   text: string;
+  paste?: string;
   link?: GuideLink;
 }
 
@@ -545,9 +546,13 @@ export interface NetworksResult {
 }
 
 export interface ObjectStorageRule {
+  name?: string;
   provisioning: string;
   forcePathStyle: boolean;
   connection?: ConnectionForm;
+  locations?: StorageLocation[];
+  defaultLocation?: string;
+  price?: StoragePrice;
 }
 
 export interface Offer {
@@ -757,10 +762,18 @@ export interface StorageLocation {
   id: string;
   name: string;
   endpoint: string;
+  perGbMonth?: string;
+  optIn?: boolean;
 }
 
 export interface StorageLocationsResult {
   locations: StorageLocation[];
+}
+
+export interface StoragePrice {
+  currency: string;
+  source: string;
+  readOn: string;
 }
 
 export interface Subnet {

@@ -114,11 +114,12 @@ export class GenericS3Backend implements IBackupStorageBackend {
     }
   }
 
-  async ensureBucket(creds: StorageBackendCredentials): Promise<void> {
+  /** Whether the bucket was made now, rather than already there. */
+  async ensureBucket(creds: StorageBackendCredentials): Promise<boolean> {
     const client = this.buildClient(creds);
     try {
       await client.send(new HeadBucketCommand({ Bucket: creds.bucket }));
-      return;
+      return false;
     } catch (err: any) {
       const status = err?.$metadata?.httpStatusCode;
       if (status !== 404 && status !== 403) {
@@ -127,8 +128,9 @@ export class GenericS3Backend implements IBackupStorageBackend {
     }
     try {
       await client.send(new CreateBucketCommand({ Bucket: creds.bucket }));
+      return true;
     } catch (err: any) {
-      if (err?.name === 'BucketAlreadyOwnedByYou') return;
+      if (err?.name === 'BucketAlreadyOwnedByYou') return false;
       throw err;
     }
   }

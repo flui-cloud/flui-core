@@ -248,7 +248,7 @@ describe.each(EACH)('connecting a storage key for %s', (provider) => {
     const h = make(provider, { s3 });
     const said = await message(h.service.connect(NEW));
     const [left] = [...h.s3.buckets];
-    expect(left).toMatch(/^flui-probe-/);
+    expect(left).toMatch(/^flui-backups-probe-/);
     expect(said).toContain(left);
     expect(h.storageKeys()).toEqual([]);
   });

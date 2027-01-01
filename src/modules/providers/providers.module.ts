@@ -34,17 +34,6 @@ import { CapabilitiesProviderFactory } from './core/factories/capabilities-provi
 import { VolumeExportFactory } from './core/factories/volume-export.factory';
 import { ObjectStorageProvisionerFactory } from '../storage/factories/object-storage-provisioner.factory';
 import { ObjectStoragePresetsService } from '../storage/services/object-storage-presets.service';
-import { OvhObjectStoragePreset } from './implementations/ovh/object-storage/ovh-object-storage.preset';
-import { ScalewayObjectStoragePreset } from './implementations/scaleway/object-storage/scaleway-object-storage.preset';
-import { HetznerObjectStoragePreset } from './implementations/hetzner/object-storage/hetzner-object-storage.preset';
-import {
-  GenericS3ObjectStoragePreset,
-  MinioObjectStoragePreset,
-} from '../storage/presets/self-hosted-object-storage.presets';
-import { StorageBackendProvider } from '../storage/enums/storage-backend-provider.enum';
-import { HetznerObjectStorageProvisioner } from './implementations/hetzner/object-storage/hetzner-object-storage.provisioner';
-import { ScalewayObjectStorageProvisioner } from './implementations/scaleway/object-storage/scaleway-object-storage.provisioner';
-import { OvhObjectStorageProvisioner } from './implementations/ovh/object-storage/ovh-object-storage.provisioner';
 import { VolumeExportService } from './services/volume-export.service';
 import { HetznerCapabilitiesService } from './implementations/hetzner/hetzner-capabilities.service';
 import { ContaboCapabilitiesService } from './implementations/contabo/contabo-capabilities.service';
@@ -76,6 +65,13 @@ import {
   ProviderModules,
 } from './module-host/provider-modules';
 import { DnsProvider } from './enums/dns-provider.enum';
+import { EncryptionModule } from '../shared/encryption/encryption.module';
+import { IamModule } from '../iam/iam.module';
+import { ObjectStorageKeyController } from './object-storage-keys/object-storage-key.controller';
+import {
+  STORAGE_KEY_ENTITIES,
+  STORAGE_PROVIDERS,
+} from './object-storage-keys/storage-providers';
 
 @Global()
 @Module({
@@ -86,7 +82,10 @@ import { DnsProvider } from './enums/dns-provider.enum';
       ApiTokenEntity,
       ClusterEntity,
       VNetSubnetEntity,
+      ...STORAGE_KEY_ENTITIES,
     ]),
+    EncryptionModule,
+    IamModule,
     ProviderCoreModule,
     ProviderModulesModule,
     CommonModule,
@@ -101,7 +100,11 @@ import { DnsProvider } from './enums/dns-provider.enum';
     OvhProviderModule,
     StorageModule,
   ],
-  controllers: [ProviderFirewallsController, ProviderSchemasController],
+  controllers: [
+    ProviderFirewallsController,
+    ProviderSchemasController,
+    ObjectStorageKeyController,
+  ],
   providers: [
     ProviderCredentialsRepository,
     ApiTokenRepository,
@@ -228,57 +231,7 @@ import { DnsProvider } from './enums/dns-provider.enum';
       ],
     },
     VolumeExportService,
-    {
-      provide: ObjectStoragePresetsService,
-      useFactory: (
-        scaleway: ScalewayObjectStoragePreset,
-        ovh: OvhObjectStoragePreset,
-        hetzner: HetznerObjectStoragePreset,
-        minio: MinioObjectStoragePreset,
-        generic: GenericS3ObjectStoragePreset,
-      ) =>
-        new ObjectStoragePresetsService([
-          scaleway,
-          ovh,
-          hetzner,
-          minio,
-          generic,
-        ]),
-      inject: [
-        ScalewayObjectStoragePreset,
-        OvhObjectStoragePreset,
-        HetznerObjectStoragePreset,
-        MinioObjectStoragePreset,
-        GenericS3ObjectStoragePreset,
-      ],
-    },
-    {
-      provide: ObjectStorageProvisionerFactory,
-      useFactory: (
-        hetzner: HetznerObjectStorageProvisioner,
-        scaleway: ScalewayObjectStorageProvisioner,
-        ovh: OvhObjectStorageProvisioner,
-      ) =>
-        new ObjectStorageProvisionerFactory([
-          {
-            provider: StorageBackendProvider.HETZNER_OBJECT_STORAGE,
-            provisioner: hetzner,
-          },
-          {
-            provider: StorageBackendProvider.SCALEWAY_OBJECT_STORAGE,
-            provisioner: scaleway,
-          },
-          {
-            provider: StorageBackendProvider.OVH_OBJECT_STORAGE,
-            provisioner: ovh,
-          },
-        ]),
-      inject: [
-        HetznerObjectStorageProvisioner,
-        ScalewayObjectStorageProvisioner,
-        OvhObjectStorageProvisioner,
-      ],
-    },
+    ...STORAGE_PROVIDERS,
     {
       provide: VolumeExportFactory,
       useFactory: (universal: VolumeExportService, added: AddedProviders) =>

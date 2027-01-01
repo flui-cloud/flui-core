@@ -1,6 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsNotEmpty, IsOptional, IsString, Matches } from 'class-validator';
+import {
+  IsNotEmpty,
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+} from 'class-validator';
 import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
+import type { ConnectionGuide } from '../module-host/contract.generated';
 
 const KEYS = ['storage', 'account', 'previous', 'own'] as const;
 
@@ -22,12 +29,20 @@ export class ConnectObjectStorageKeyDto {
   @ApiPropertyOptional({
     description:
       "Where the key is tried out (default: the provider's first region)",
-    example: 'fr-par',
   })
   @Sensitivity(Sensitivity.PUBLIC)
   @IsOptional()
   @Matches(/^[a-z0-9-]{2,20}$/)
   region?: string;
+
+  @ApiPropertyOptional({
+    type: Object,
+    description: 'The other fields of the form, by key',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  @IsOptional()
+  @IsObject()
+  settings?: Record<string, string>;
 }
 
 export class StorageKeyDestinationDto {
@@ -114,6 +129,12 @@ export class ObjectStorageKeyStatusDto {
   @Sensitivity(Sensitivity.PUBLIC)
   source: 'storage' | 'account' | null;
 
+  @ApiPropertyOptional({
+    description: 'Where new backup destinations of this key are made',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  region?: string;
+
   @ApiPropertyOptional()
   @Sensitivity(Sensitivity.PUBLIC)
   warning?: string;
@@ -163,18 +184,76 @@ export class UpdateKeyDestinationsResultDto {
   note: string;
 }
 
-export class HetznerObjectStorageStatusDto extends ObjectStorageKeyStatusDto {
-  @ApiPropertyOptional()
+export class ObjectStorageKeyFieldDto {
+  @ApiProperty()
   @Sensitivity(Sensitivity.PUBLIC)
-  region?: string;
+  key: string;
+
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  label: string;
+
+  @ApiProperty({ description: 'Where it is at the provider; can be empty' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  hint: string;
+
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  secret: boolean;
+
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  required: boolean;
 }
 
-export class HetznerObjectStorageConnectedDto extends ObjectStorageKeyStatusDto {
+export class ObjectStorageKeyRegionDto {
+  @ApiProperty({ example: 'eu-central-1' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  id: string;
+
+  @ApiProperty({ example: 'Frankfurt' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  name: string;
+
+  @ApiPropertyOptional({
+    description: 'Published price, before tax',
+    example: '0.0245 USD per GB a month',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  price?: string;
+
+  @ApiPropertyOptional({
+    description: 'The account has to turn it on before using it',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  optIn?: boolean;
+}
+
+export class ObjectStorageKeyFormDto {
   @ApiProperty()
   @Sensitivity(Sensitivity.PUBLIC)
-  ready: boolean;
+  provider: string;
 
   @ApiProperty()
   @Sensitivity(Sensitivity.PUBLIC)
-  tokenId: string;
+  name: string;
+
+  @ApiProperty({ type: [ObjectStorageKeyFieldDto] })
+  @Sensitivity(Sensitivity.PUBLIC)
+  fields: ObjectStorageKeyFieldDto[];
+
+  @ApiProperty({ type: [ObjectStorageKeyRegionDto] })
+  @Sensitivity(Sensitivity.PUBLIC)
+  regions: ObjectStorageKeyRegionDto[];
+
+  @ApiProperty()
+  @Sensitivity(Sensitivity.PUBLIC)
+  defaultRegion: string;
+
+  @ApiPropertyOptional({
+    type: Object,
+    description: 'The steps to make the key at the provider',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  guide?: ConnectionGuide;
 }

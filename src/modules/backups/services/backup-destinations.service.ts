@@ -21,6 +21,7 @@ import {
 } from '../enums/destination-health.enum';
 import { StorageBackendCredentials } from '../../storage/interfaces/backup-storage-backend.interface';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
+import { storageFacts } from '../../storage/utils/storage-kinds';
 import { provisionedByFlui } from '../utils/destination-release.util';
 import { ENGINE_PREFIXED_LAYOUT } from '../utils/destination-layout.util';
 import { KeptDestinationsService } from './kept-destinations.service';
@@ -221,7 +222,7 @@ export class BackupDestinationsService {
 
   private defaultForcePathStyle(p: StorageBackendProvider): boolean {
     if (p === StorageBackendProvider.SCALEWAY_OBJECT_STORAGE) return false;
-    return true;
+    return storageFacts(p)?.forcePathStyle ?? true;
   }
 
   private defaultEtcdL1Capable(p: StorageBackendProvider): boolean {

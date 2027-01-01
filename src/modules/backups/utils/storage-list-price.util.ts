@@ -1,4 +1,6 @@
+import { money } from '../../infrastructure/clusters/costs/provider-billing';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
+import { storageFacts } from '../../storage/utils/storage-kinds';
 
 export interface StorageListPrice {
   centsPerGbMonth: number;
@@ -23,4 +25,29 @@ export function listPriceFor(
   provider: StorageBackendProvider | string,
 ): StorageListPrice | null {
   return LIST_PRICES[provider as StorageBackendProvider] ?? null;
+}
+
+/** What the storage of a module costs for so much data, by its own price list. */
+export function moduleStorageCost(
+  provider: string,
+  dataGb: number,
+  region?: string,
+): {
+  centsPerMonth: number | null;
+  unavailableReason?: string;
+  pricingSource: string;
+} | null {
+  const price = storageFacts(provider)?.price;
+  const perGb = price?.perGbMonth[region ?? price.defaultRegion];
+  if (!price || !perGb) return null;
+  const { currency, source: pricingSource } = price;
+  const monthly = dataGb * Number(perGb);
+  if (currency === 'EUR') {
+    return { centsPerMonth: Math.round(monthly * 100), pricingSource };
+  }
+  return {
+    centsPerMonth: null,
+    unavailableReason: `About ${money(monthly, currency, 2)} a month at list prices. Flui does not convert ${currency} to EUR.`,
+    pricingSource,
+  };
 }

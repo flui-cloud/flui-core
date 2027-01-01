@@ -12,11 +12,9 @@ import { ApiTokenRepository } from '../../../../access/repositories/api-token.re
 import { KeyStorageService } from '../../../../access/services/key-storage.service';
 import { HetznerProviderModule } from '../hetzner-provider.module';
 import { HetznerObjectStorageConnectionService } from './hetzner-object-storage-connection.service';
-import { HetznerObjectStorageConnectionController } from './hetzner-object-storage-connection.controller';
 import { HetznerObjectStorageProvisioner } from './hetzner-object-storage.provisioner';
 import { HetznerObjectStoragePreset } from './hetzner-object-storage.preset';
 import { EncryptionModule } from '../../../../shared/encryption/encryption.module';
-import { IamModule } from '../../../../iam/iam.module';
 import { BackupDestinationEntity } from '../../../../backups/entities/backup-destination.entity';
 import { BackupJobEntity } from '../../../../backups/entities/backup-job.entity';
 import { BackupPolicyDestinationEntity } from '../../../../backups/entities/backup-policy-destination.entity';
@@ -32,7 +30,6 @@ import { BackupPolicyDestinationEntity } from '../../../../backups/entities/back
     StorageModule,
     HetznerProviderModule,
     EncryptionModule,
-    IamModule,
     TypeOrmModule.forFeature([
       ApiTokenEntity,
       BackupDestinationEntity,
@@ -40,7 +37,6 @@ import { BackupPolicyDestinationEntity } from '../../../../backups/entities/back
       BackupJobEntity,
     ]),
   ],
-  controllers: [HetznerObjectStorageConnectionController],
   providers: [
     ApiTokenRepository,
     KeyStorageService,

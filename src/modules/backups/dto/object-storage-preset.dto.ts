@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
+import { STORAGE_KIND_WORDS } from '../../storage/utils/storage-kinds';
 import { ProvisionerCapability } from '../../storage/interfaces/object-storage-provisioner.interface';
 
 export class ObjectStorageRegionOptionDto {
@@ -14,7 +15,7 @@ export class ObjectStorageRegionOptionDto {
 }
 
 export class ObjectStoragePresetDto {
-  @ApiProperty({ enum: StorageBackendProvider })
+  @ApiProperty({ type: String, description: STORAGE_KIND_WORDS })
   provider: StorageBackendProvider;
 
   @ApiProperty()

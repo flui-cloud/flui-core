@@ -18,20 +18,32 @@ import { StorageBackendProvider } from '../../storage/enums/storage-backend-prov
 import { GenericS3Backend } from '../../storage/implementations/generic-s3.backend';
 import { CloudProvider } from '../enums/cloud-provider.enum';
 import {
+  ConnectionField,
+  ConnectionGuide,
+} from '../module-host/contract.generated';
+import {
   ConnectObjectStorageKeyDto,
   DatabaseHoldingOldKeyDto,
   DestinationKey,
+  ObjectStorageKeyFormDto,
   ObjectStorageKeyStatusDto,
   RefusedDestinationDto,
   StorageKeyDestinationDto,
   UpdateKeyDestinationsResultDto,
 } from './object-storage-key.dto';
 import {
+  StoragePlace,
+  StorageKeyRegion,
+  keyFields,
+  settingsOf,
+} from './storage-key-form';
+import {
   ACCOUNT_KEY_WARNING,
   KeyPair,
   findKeyPair,
   readKeyPair,
 } from './storage-key-pair';
+import { StorageKeyTrial } from './storage-key-trial';
 import { errorText } from '../../shared/utils/error.util';
 
 export interface ObjectStorageKeyProfile {
@@ -42,12 +54,21 @@ export interface ObjectStorageKeyProfile {
   /** As the commands take it. */
   slug: string;
   defaultRegion: string;
+  regions: StorageKeyRegion[];
   forcePathStyle: boolean;
-  endpointFor(region: string): string;
+  /** `settings` are the fields asked beside the key, where an address needs one. */
+  endpointFor(region: string, settings?: Record<string, string>): string;
   /** Backups use the account key while no storage key is connected. */
   usesAccountKey: boolean;
   permissionHint: string;
   labelFor(region: string): string;
+  /** Asked in place of a plain key pair. */
+  fields?: ConnectionField[];
+  guide?: ConnectionGuide;
+  /** How long a key just made can take to be accepted everywhere. */
+  settlesInMs?: number;
+  /** The place is part of the name of a bucket, so that each place has its own. */
+  bucketPerRegion?: boolean;
 }
 
 interface KeysInUse {
@@ -64,6 +85,10 @@ export abstract class ObjectStorageKeyService {
   protected abstract readonly profile: ObjectStorageKeyProfile;
   private readonly logger = new Logger(this.constructor.name);
 
+  get about(): ObjectStorageKeyProfile {
+    return this.profile;
+  }
+
   constructor(
     protected readonly tokens: ApiTokenRepository,
     protected readonly keyStorage: KeyStorageService,
@@ -77,8 +102,49 @@ export abstract class ObjectStorageKeyService {
     private readonly jobs: Repository<BackupJobEntity>,
   ) {}
 
+  async connect(
+    input: ConnectObjectStorageKeyDto,
+  ): Promise<ObjectStorageKeyStatusDto> {
+    await this.replaceKey(input);
+    return this.status(true);
+  }
+
+  /** What a person is asked for, and where the storage can be. */
+  form(): ObjectStorageKeyFormDto {
+    const { cloud, name, regions, defaultRegion, guide } = this.profile;
+    return {
+      provider: cloud,
+      name,
+      fields: keyFields(this.profile.fields),
+      regions,
+      defaultRegion,
+      ...(guide ? { guide } : {}),
+    };
+  }
+
+  /** The key connected for storage and where it was tried out; null without one. */
+  async connected(): Promise<(KeyPair & StoragePlace) | null> {
+    const token = await findKeyPair(
+      this.tokens,
+      this.profile.cloud,
+      CredentialPurpose.OBJECT_STORAGE,
+    );
+    if (!token) return null;
+    const region =
+      token.settings?.region ??
+      /\((\w+)\)/.exec(token.label ?? '')?.[1] ??
+      this.profile.defaultRegion;
+    return {
+      ...readKeyPair(this.keyStorage, token),
+      region,
+      endpoint:
+        token.settings?.endpoint ??
+        this.profile.endpointFor(region, token.settings),
+    };
+  }
+
   /** Tries the key out, then keeps it in place of the one before. */
-  protected async replaceKey(
+  private async replaceKey(
     input: ConnectObjectStorageKeyDto,
   ): Promise<ApiTokenEntity> {
     const { cloud, name, permissionHint, defaultRegion } = this.profile;
@@ -87,13 +153,23 @@ export abstract class ObjectStorageKeyService {
       secretKey: input.secretKey.trim(),
     };
     const region = input.region ?? defaultRegion;
+    if (!this.profile.regions.some(({ id }) => id === region)) {
+      throw new BadRequestException(
+        `${name} has no storage in ${region}. Choose one of: ${this.profile.regions.map(({ id }) => id).join(', ')}.`,
+      );
+    }
+    const settings = settingsOf(this.profile.fields, input.settings);
+    const endpoint = this.profile.endpointFor(region, settings);
     const inUse = await this.keysInUse();
     if (inUse.account?.accessKey === key.accessKey) {
       throw new BadRequestException(
         `This is the key Flui already uses for the whole ${name} account. Create a separate one for storage. ${permissionHint}`,
       );
     }
-    await this.tryOut(key, region);
+    await new StorageKeyTrial(this.s3, this.profile).run(key, {
+      region,
+      endpoint,
+    });
     await this.assertUsesBucketsInUse(key, inUse);
 
     const previous = await this.tokens.findByProviderAndPurpose(
@@ -109,6 +185,7 @@ export abstract class ObjectStorageKeyService {
         credentialType: CredentialType.ACCESS_KEY_SECRET,
         encryptedAccessKey: this.keyStorage.encryptKeyToString(key.accessKey),
         purpose: CredentialPurpose.OBJECT_STORAGE,
+        settings: { ...settings, region, endpoint },
       },
     );
     for (const token of previous ?? []) {
@@ -124,6 +201,7 @@ export abstract class ObjectStorageKeyService {
   /** `seesNames` is false for a caller who may not see every destination. */
   async status(seesNames: boolean): Promise<ObjectStorageKeyStatusDto> {
     const inUse = await this.keysInUse();
+    const region = (await this.connected())?.region;
     const entities = await this.providerDestinations();
     const destinations = entities.map((d) => this.describe(d, inUse));
     const databases = await this.databasesHoldingOldKey(entities);
@@ -143,6 +221,7 @@ export abstract class ObjectStorageKeyService {
     return {
       connected: !!inUse.storage,
       source,
+      ...(region ? { region } : {}),
       ...(warning ? { warning } : {}),
       counts,
       ...(seesNames ? { destinations, databases } : {}),
@@ -276,55 +355,6 @@ export abstract class ObjectStorageKeyService {
       forcePathStyle: dest.forcePathStyle,
       ...key,
     };
-  }
-
-  /** Everything Flui does on storage: create, write, read, delete, remove. */
-  private async tryOut(key: KeyPair, region: string): Promise<void> {
-    const { name, permissionHint, storage, forcePathStyle } = this.profile;
-    const creds = {
-      provider: storage,
-      endpoint: this.profile.endpointFor(region),
-      region,
-      bucket: `flui-probe-${Date.now().toString(36)}`,
-      forcePathStyle,
-      ...key,
-    };
-    try {
-      await this.s3.ensureBucket(creds);
-    } catch (err) {
-      throw new BadRequestException(
-        `This key cannot create a bucket at ${name}: ${errorText(err)}. ${permissionHint}`,
-      );
-    }
-    const used = await this.s3.testReadWrite(creds);
-    const left = await this.removeTestBucket(creds);
-    const problems = [
-      ...(used.healthy
-        ? []
-        : [
-            `This key cannot write, read back and delete a file at ${name}: ${used.error}.`,
-          ]),
-      ...(left
-        ? [
-            `The test bucket ${creds.bucket} could not be deleted (${left}): delete it at ${name}.`,
-          ]
-        : []),
-    ];
-    if (problems.length > 0) {
-      throw new BadRequestException([...problems, permissionHint].join(' '));
-    }
-  }
-
-  /** Why the bucket is still there, or null once it is gone. */
-  private async removeTestBucket(
-    creds: Parameters<GenericS3Backend['deleteBucketIfEmpty']>[0],
-  ): Promise<string | null> {
-    try {
-      const gone = await this.s3.deleteBucketIfEmpty(creds);
-      return gone ? null : 'it is not empty';
-    } catch (err) {
-      return errorText(err);
-    }
   }
 
   private async assertUsesBucketsInUse(

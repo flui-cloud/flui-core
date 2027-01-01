@@ -2,10 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { StorageBackendProvider } from '../../../../storage/enums/storage-backend-provider.enum';
 import { CloudProvider } from '../../../enums/cloud-provider.enum';
 import {
-  ConnectObjectStorageKeyDto,
-  ObjectStorageKeyStatusDto,
-} from '../../../object-storage-keys/object-storage-key.dto';
-import {
   ObjectStorageKeyProfile,
   ObjectStorageKeyService,
 } from '../../../object-storage-keys/object-storage-key.service';
@@ -18,6 +14,11 @@ export class ScalewayObjectStorageConnectionService extends ObjectStorageKeyServ
     name: 'Scaleway',
     slug: 'scaleway',
     defaultRegion: 'fr-par',
+    regions: [
+      { id: 'fr-par', name: 'Paris' },
+      { id: 'nl-ams', name: 'Amsterdam' },
+      { id: 'pl-waw', name: 'Warsaw' },
+    ],
     forcePathStyle: false,
     endpointFor: (region) => `https://s3.${region}.scw.cloud`,
     usesAccountKey: true,
@@ -26,11 +27,4 @@ export class ScalewayObjectStorageConnectionService extends ObjectStorageKeyServ
       'Scaleway can take about five minutes to apply a new permission.',
     labelFor: () => 'Scaleway Object Storage',
   };
-
-  async connect(
-    input: ConnectObjectStorageKeyDto,
-  ): Promise<ObjectStorageKeyStatusDto> {
-    await this.replaceKey(input);
-    return this.status(true);
-  }
 }

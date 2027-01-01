@@ -23,6 +23,7 @@ export class ApiTokenRepository {
       encryptedAccessKey?: string;
       expiresAt?: Date;
       purpose?: CredentialPurpose;
+      settings?: Record<string, string>;
     },
   ): Promise<ApiTokenEntity> {
     const token = this.apiTokenRepo.create({
@@ -34,6 +35,7 @@ export class ApiTokenRepository {
       encrypted_access_key: options?.encryptedAccessKey ?? null,
       expires_at: options?.expiresAt ?? null,
       purpose: options?.purpose ?? CredentialPurpose.COMPUTE,
+      settings: options?.settings ?? null,
     });
 
     return this.apiTokenRepo.save(token);

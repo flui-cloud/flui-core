@@ -10,6 +10,7 @@ import { StorageBackendProvider } from '../../../../storage/enums/storage-backen
 import { ApiTokenRepository } from '../../../../access/repositories/api-token.repository';
 import { KeyStorageService } from '../../../../access/services/key-storage.service';
 import { GenericS3Backend } from '../../../../storage/implementations/generic-s3.backend';
+import { defaultBucketName } from '../../../object-storage-keys/keyed-storage.provisioner';
 import {
   ACCOUNT_KEY_WARNING,
   KeyPair,
@@ -58,29 +59,22 @@ export class ScalewayObjectStorageProvisioner
   }
 
   async provisionDestination(input: ProvisionInput): Promise<ProvisionResult> {
-    const region = input.desiredRegion ?? SCALEWAY_DEFAULT_REGION;
+    const key = await this.loadScalewayCreds();
+    const { accessKey, secretKey } = key;
+    const region = input.desiredRegion ?? key.region ?? SCALEWAY_DEFAULT_REGION;
     const endpoint = endpointFor(region);
+    const elsewhere = region === SCALEWAY_DEFAULT_REGION ? undefined : region;
     const bucket =
-      input.desiredBucketName ?? this.defaultBucketName(input.userId);
-    const { accessKey, secretKey } = await this.loadScalewayCreds();
-    const alreadyExisted = await this.bucketExists(
+      input.desiredBucketName ?? defaultBucketName(input.userId, elsewhere);
+    const made = await this.genericS3.ensureBucket({
+      provider: this.provider,
       endpoint,
       region,
       bucket,
       accessKey,
       secretKey,
-    );
-    if (!alreadyExisted) {
-      await this.genericS3.ensureBucket({
-        provider: this.provider,
-        endpoint,
-        region,
-        bucket,
-        accessKey,
-        secretKey,
-        forcePathStyle: false,
-      });
-    }
+      forcePathStyle: false,
+    });
     return {
       bucket,
       region,
@@ -91,38 +85,17 @@ export class ScalewayObjectStorageProvisioner
       secretKey,
       // Costi calcolati dal BillingEstimatorService (per-provider table) in cents-per-TB.
       usableForEtcdL1: true,
-      alreadyExisted,
+      alreadyExisted: !made,
     };
   }
 
-  private defaultBucketName(userId: string): string {
-    const short = userId.replaceAll('-', '').slice(0, 12).toLowerCase();
-    return `flui-backups-${short}`;
-  }
-
-  private async loadScalewayCreds(): Promise<KeyPair> {
+  private async loadScalewayCreds(): Promise<KeyPair & { region?: string }> {
     const key = await findScalewayStorageKey(this.apiTokenRepo);
     if (!key) throw new Error('Scaleway access key not found');
     if (key.source === 'account') this.logger.warn(ACCOUNT_KEY_WARNING);
-    return readKeyPair(this.keyStorage, key.token);
-  }
-
-  private async bucketExists(
-    endpoint: string,
-    region: string,
-    bucket: string,
-    accessKey: string,
-    secretKey: string,
-  ): Promise<boolean> {
-    const result = await this.genericS3.testConnection({
-      provider: this.provider,
-      endpoint,
-      region,
-      bucket,
-      accessKey,
-      secretKey,
-      forcePathStyle: false,
-    });
-    return result.healthy;
+    return {
+      ...readKeyPair(this.keyStorage, key.token),
+      region: key.token.settings?.region,
+    };
   }
 }

@@ -15,7 +15,10 @@ import { ClusterBillingService } from '../../infrastructure/clusters/services/cl
 import { BackupDestinationRepository } from '../repositories/backup-destination.repository';
 import { BackupArtifactRepository } from '../repositories/backup-artifact.repository';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
-import { listPriceFor } from '../utils/storage-list-price.util';
+import {
+  listPriceFor,
+  moduleStorageCost,
+} from '../utils/storage-list-price.util';
 
 interface ProviderPricing {
   baseCentsPerMonth: number;
@@ -225,6 +228,7 @@ export class BillingEstimatorService {
     replicaProvider?: StorageBackendProvider,
     primaryDestinationId?: string,
     replicaDestinationId?: string,
+    primaryRegion?: string,
   ): Promise<BackupEstimateResult> {
     const sizeEstimate = await this.estimateBackupDataGb(clusterId);
     const dataGb = sizeEstimate.gb;
@@ -238,6 +242,7 @@ export class BillingEstimatorService {
       dataGb,
       primaryProvider,
       primaryDestinationId,
+      primaryRegion,
     );
     const replica =
       profile === 'mirrored' && replicaProvider
@@ -262,7 +267,9 @@ export class BillingEstimatorService {
       unavailableReason =
         dataGb === null
           ? (sizeReason ?? 'Backup data size not detectable')
-          : NOT_AVAILABLE_REASON_DESTINATION_NO_COST;
+          : (primary.unavailableReason ??
+            replica?.unavailableReason ??
+            NOT_AVAILABLE_REASON_DESTINATION_NO_COST);
     }
 
     return {
@@ -282,6 +289,7 @@ export class BillingEstimatorService {
     dataGb: number | null,
     provider: StorageBackendProvider,
     destinationId?: string,
+    intendedRegion?: string,
   ): Promise<DestinationCostBreakdown> {
     if (dataGb === null) {
       return {
@@ -291,8 +299,10 @@ export class BillingEstimatorService {
       };
     }
     // 1. Override esplicito sulla BackupDestination (user-set)
+    let region = intendedRegion;
     if (destinationId) {
       const dest = await this.destRepo.findById(destinationId);
+      region = dest?.region;
       if (dest?.costPerGbMonthCents != null) {
         const listed = listPriceFor(provider);
         return {
@@ -327,8 +337,10 @@ export class BillingEstimatorService {
     }
     return {
       provider,
-      centsPerMonth: null,
-      unavailableReason: NOT_AVAILABLE_REASON_DESTINATION_NO_COST,
+      ...(moduleStorageCost(provider, dataGb, region) ?? {
+        centsPerMonth: null,
+        unavailableReason: NOT_AVAILABLE_REASON_DESTINATION_NO_COST,
+      }),
     };
   }
 

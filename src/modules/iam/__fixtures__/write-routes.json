@@ -467,7 +467,6 @@
     "POST /mail/send",
     "POST /management/providers/:provider/configure",
     "POST /management/providers/:provider/validate",
-    "POST /management/providers/hetzner/object-storage/connect",
     "POST /mcp",
     "POST /platform/updates/check",
     "POST /platform/updates/manifests/apply",

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { addStorageKind } from '../../storage/utils/storage-kinds';
 import { addModuleProvider } from '../core/known-providers';
 import {
   CapabilitiesProviderRegistration,
@@ -10,6 +11,7 @@ import { IFirewallProvider } from '../interfaces/firewall-provider.interface';
 import { ModuleCapabilities } from './module-capabilities';
 import { ModuleCloudProvider } from './module-cloud-provider';
 import { ModuleFirewall } from './module-firewall';
+import { ModuleStorage, factsOf, moduleStorageOf } from './module-storage';
 import { GatewayAccess, ProviderModules } from './provider-modules';
 
 export const ADDED_PROVIDERS = 'ADDED_PROVIDERS';
@@ -21,6 +23,8 @@ export class AddedProviders {
   readonly capabilities: CapabilitiesProviderRegistration[] = [];
   /** Only the ones that keep the firewall themselves. */
   readonly firewalls: FirewallProviderRegistration[] = [];
+  /** The storages backups can be kept in with a key of their own. */
+  readonly storages: ModuleStorage[] = [];
 
   static async find(
     modules: ProviderModules | undefined,
@@ -50,6 +54,11 @@ export class AddedProviders {
           provider,
           service: new ModuleFirewall(gateway),
         });
+      }
+      const storage = moduleStorageOf(gateway.descriptor);
+      if (storage) {
+        found.storages.push(storage);
+        addStorageKind(provider, factsOf(storage));
       }
       const { name, billing } = gateway.descriptor;
       addModuleProvider(provider, {

@@ -72,6 +72,10 @@ export class ApiTokenEntity {
   })
   purpose: CredentialPurpose;
 
+  /** What goes with the key and is no secret, such as where its storage is. */
+  @Column({ type: 'jsonb', nullable: true })
+  settings?: Record<string, string> | null;
+
   @UpdateDateColumn({ type: 'timestamptz' })
   updated_at: Date;
 }

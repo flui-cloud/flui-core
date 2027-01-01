@@ -14,11 +14,9 @@ import { ScalewayProviderModule } from '../scaleway-provider.module';
 import { ScalewayObjectStorageProvisioner } from './scaleway-object-storage.provisioner';
 import { ScalewayObjectStoragePreset } from './scaleway-object-storage.preset';
 import { ScalewayObjectStorageConnectionService } from './scaleway-object-storage-connection.service';
-import { ScalewayObjectStorageConnectionController } from './scaleway-object-storage-connection.controller';
 import { EncryptionModule } from '../../../../shared/encryption/encryption.module';
 import { BackupDestinationEntity } from '../../../../backups/entities/backup-destination.entity';
 import { BackupJobEntity } from '../../../../backups/entities/backup-job.entity';
-import { IamModule } from '../../../../iam/iam.module';
 import { BackupPolicyDestinationEntity } from '../../../../backups/entities/backup-policy-destination.entity';
 
 /**
@@ -33,7 +31,6 @@ import { BackupPolicyDestinationEntity } from '../../../../backups/entities/back
     StorageModule,
     ScalewayProviderModule,
     EncryptionModule,
-    IamModule,
     TypeOrmModule.forFeature([
       ApiTokenEntity,
       BackupDestinationEntity,
@@ -41,7 +38,6 @@ import { BackupPolicyDestinationEntity } from '../../../../backups/entities/back
       BackupJobEntity,
     ]),
   ],
-  controllers: [ScalewayObjectStorageConnectionController],
   providers: [
     ApiTokenRepository,
     KeyStorageService,
@@ -62,6 +58,7 @@ import { BackupPolicyDestinationEntity } from '../../../../backups/entities/back
     }),
   ],
   exports: [
+    ScalewayObjectStorageConnectionService,
     ScalewayObjectStorageProvisioner,
     ScalewayObjectStoragePreset,
     OBJECT_STORAGE_PROVISIONER_REGISTRY,

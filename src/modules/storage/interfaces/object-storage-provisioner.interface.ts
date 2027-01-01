@@ -12,6 +12,8 @@ export interface ProvisionerReadiness {
   message?: string; // human-readable
   /** Ready, but with something the owner should know. */
   warning?: string;
+  /** Where a bucket would be made now, when it is known. */
+  region?: string;
 }
 
 export interface ProvisionInput {

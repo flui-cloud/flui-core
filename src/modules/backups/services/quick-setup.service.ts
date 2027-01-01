@@ -81,6 +81,10 @@ export class QuickSetupService {
         clusterId,
         'single',
         primaryStorage,
+        undefined,
+        undefined,
+        undefined,
+        primaryReady.region,
       ),
     ]);
 

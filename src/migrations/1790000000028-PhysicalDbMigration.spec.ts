@@ -130,6 +130,7 @@ describe('PhysicalDbMigration1790000000028', () => {
       'NameServers1790000000320',
       'KeptDestinations1790000000330',
       'StorageKinds1790000000340',
+      'StorageKeySettings1790000000350',
     ]);
     expect(migrations[at - 1].name).toMatch(/179000000002[67]$/);
   });

@@ -5,7 +5,7 @@ import {
   ObjectStoragePreset,
 } from '../interfaces/object-storage-preset.interface';
 
-/** Order clients present them in: managed EU providers first, self-hosted last. */
+/** Order clients present them in: managed EU providers first, then the ones of modules, self-hosted last. */
 const DISPLAY_ORDER: readonly StorageBackendProvider[] = [
   StorageBackendProvider.SCALEWAY_OBJECT_STORAGE,
   StorageBackendProvider.OVH_OBJECT_STORAGE,
@@ -16,7 +16,7 @@ const DISPLAY_ORDER: readonly StorageBackendProvider[] = [
 
 function rank(provider: StorageBackendProvider): number {
   const i = DISPLAY_ORDER.indexOf(provider);
-  return i < 0 ? DISPLAY_ORDER.length : i;
+  return i < 0 ? DISPLAY_ORDER.indexOf(StorageBackendProvider.MINIO) - 0.5 : i;
 }
 
 /**

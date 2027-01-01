@@ -10,6 +10,7 @@ import { StorageBackendProvider } from '../../../../storage/enums/storage-backen
 import { GenericS3Backend } from '../../../../storage/implementations/generic-s3.backend';
 import { OvhEc2CredentialsService } from './ovh-ec2-credentials.service';
 import { OvhObjectStoragePreset } from './ovh-object-storage.preset';
+import { defaultBucketName } from '../../../object-storage-keys/keyed-storage.provisioner';
 
 /**
  * OVH Object Storage provisioner — FULL_AUTO, like Scaleway. Where Scaleway
@@ -49,8 +50,7 @@ export class OvhObjectStorageProvisioner implements IObjectStorageProvisioner {
   async provisionDestination(input: ProvisionInput): Promise<ProvisionResult> {
     const region = input.desiredRegion ?? this.preset.defaultRegion();
     const endpoint = this.preset.endpointFor(region);
-    const bucket =
-      input.desiredBucketName ?? this.defaultBucketName(input.userId);
+    const bucket = input.desiredBucketName ?? defaultBucketName(input.userId);
     const { accessKey, secretKey, reused } =
       await this.ec2Credentials.ensureS3KeyPair();
 
@@ -64,10 +64,7 @@ export class OvhObjectStorageProvisioner implements IObjectStorageProvisioner {
       forcePathStyle: true,
     };
 
-    const alreadyExisted = (await this.genericS3.testConnection(creds)).healthy;
-    if (!alreadyExisted) {
-      await this.genericS3.ensureBucket(creds);
-    }
+    const alreadyExisted = !(await this.genericS3.ensureBucket(creds));
     this.logger.log(
       `OVH bucket ${bucket} (${region}) ready — credential ${reused === false ? 'minted' : 'ready'}, bucket ${alreadyExisted ? 'existing' : 'created'}`,
     );
@@ -83,10 +80,5 @@ export class OvhObjectStorageProvisioner implements IObjectStorageProvisioner {
       usableForEtcdL1: true,
       alreadyExisted,
     };
-  }
-
-  private defaultBucketName(userId: string): string {
-    const short = userId.replaceAll('-', '').slice(0, 12).toLowerCase();
-    return `flui-backups-${short}`;
   }
 }

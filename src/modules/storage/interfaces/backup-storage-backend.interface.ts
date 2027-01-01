@@ -41,7 +41,8 @@ export interface IBackupStorageBackend {
 
   testConnection(creds: StorageBackendCredentials): Promise<HealthResult>;
 
-  ensureBucket(creds: StorageBackendCredentials): Promise<void>;
+  /** Whether the bucket was made now, rather than already there. */
+  ensureBucket(creds: StorageBackendCredentials): Promise<boolean>;
 
   getUsage(
     creds: StorageBackendCredentials,

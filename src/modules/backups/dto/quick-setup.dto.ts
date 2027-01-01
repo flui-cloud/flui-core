@@ -8,7 +8,10 @@ import {
   Min,
 } from 'class-validator';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
-import { IsStorageKind } from '../../storage/utils/storage-kinds';
+import {
+  IsStorageKind,
+  STORAGE_KIND_WORDS,
+} from '../../storage/utils/storage-kinds';
 
 // MVP: only the 'single' profile is supported. 'mirrored' will be reintroduced
 // once writing to two destinations at once is GA.
@@ -45,7 +48,7 @@ export class QuickSetupDto {
    * on the cluster's own cloud. A destination on that cloud is refused however
    * it is asked for.
    */
-  @ApiPropertyOptional({ enum: StorageBackendProvider })
+  @ApiPropertyOptional({ type: String, description: STORAGE_KIND_WORDS })
   @IsOptional()
   @IsStorageKind()
   primaryProvider?: StorageBackendProvider;

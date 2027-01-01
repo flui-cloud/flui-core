@@ -65,8 +65,7 @@ import { BackupJobsController } from '../backups/controllers/backup-jobs.control
 import { GatewayController } from '../applications/controllers/gateway.controller';
 import { ClusterDnsZoneController } from '../dns/controllers/cluster-dns-zone.controller';
 import { DnsZoneController } from '../dns/controllers/dns-zone.controller';
-import { HetznerObjectStorageConnectionController } from '../providers/implementations/hetzner/object-storage/hetzner-object-storage-connection.controller';
-import { ScalewayObjectStorageConnectionController } from '../providers/implementations/scaleway/object-storage/scaleway-object-storage-connection.controller';
+import { ObjectStorageKeyController } from '../providers/object-storage-keys/object-storage-key.controller';
 import { DnsKeyController } from '../dns/controllers/dns-key.controller';
 import { ManagementController } from '../management/controllers/management.controller';
 import { StackInstanceController } from '../stacks/controllers/stack-instance.controller';
@@ -204,10 +203,8 @@ const INSTALLATION_KEY_ROUTES: [Controller, string][] = [
   [ClusterDnsZoneController, 'syncAuthDomain'],
   [ClusterDnsZoneController, 'syncApiDomain'],
   [ClusterDnsZoneController, 'syncWebDomain'],
-  [HetznerObjectStorageConnectionController, 'connect'],
-  [HetznerObjectStorageConnectionController, 'updateDestinations'],
-  [ScalewayObjectStorageConnectionController, 'connect'],
-  [ScalewayObjectStorageConnectionController, 'updateDestinations'],
+  [ObjectStorageKeyController, 'connect'],
+  [ObjectStorageKeyController, 'updateDestinations'],
   [DnsKeyController, 'connect'],
   [DnsKeyController, 'remove'],
   [ManagementController, 'configureProvider'],
@@ -237,8 +234,7 @@ const NOT_DOORS: [Controller, string][] = [
   [ClusterDnsZoneController, 'reconcileAssignment'],
   [ManagementController, 'updateProviderRegions'],
   [ManagementController, 'updateProviderCredentialsExpiry'],
-  [HetznerObjectStorageConnectionController, 'status'],
-  [ScalewayObjectStorageConnectionController, 'status'],
+  [ObjectStorageKeyController, 'status'],
   [DnsKeyController, 'status'],
   // Leaves out what its steps printed for whoever has no data access, and is recorded when it does not.
   [StackInstanceController, 'get'],

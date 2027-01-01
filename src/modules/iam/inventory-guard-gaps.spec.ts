@@ -13,7 +13,7 @@ import { IAM_PERMISSION } from './constants/iam-permissions';
 import { SECTION } from './constants/iam-sections';
 import { AuthzInstallController } from '../authz/controllers/authz-install.controller';
 import { ApplicationSnapshotsController } from '../applications/controllers/application-snapshots.controller';
-import { HetznerObjectStorageConnectionController } from '../providers/implementations/hetzner/object-storage/hetzner-object-storage-connection.controller';
+import { ObjectStorageKeyController } from '../providers/object-storage-keys/object-storage-key.controller';
 import { ClusterDnsZoneController } from '../dns/controllers/cluster-dns-zone.controller';
 import { SanCertificateController } from '../dns/controllers/san-certificate.controller';
 import { ManagementController } from '../management/controllers/management.controller';
@@ -54,32 +54,20 @@ describe('guard gaps named by the data-door inventory', () => {
 
 describe('write routes that carried no gate of their own (F-085..F-089)', () => {
   it.each(['connect', 'status'])(
-    'HetznerObjectStorageConnectionController.%s sits in the providers section',
+    'ObjectStorageKeyController.%s sits in the providers section',
     (method) => {
       expect(
-        onRoute(
-          REQUIRED_SECTION_KEY,
-          HetznerObjectStorageConnectionController,
-          method,
-        ),
+        onRoute(REQUIRED_SECTION_KEY, ObjectStorageKeyController, method),
       ).toBe(SECTION.PROVIDERS);
     },
   );
 
-  it('asks cluster:manage to connect Hetzner object storage and cluster:read to read its status', () => {
+  it('asks cluster:manage to connect a key for storage and cluster:read to read its status', () => {
     expect(
-      onRoute(
-        REQUIRED_PERMISSION_KEY,
-        HetznerObjectStorageConnectionController,
-        'connect',
-      ),
+      onRoute(REQUIRED_PERMISSION_KEY, ObjectStorageKeyController, 'connect'),
     ).toBe(IAM_PERMISSION.CLUSTER_MANAGE);
     expect(
-      onRoute(
-        REQUIRED_PERMISSION_KEY,
-        HetznerObjectStorageConnectionController,
-        'status',
-      ),
+      onRoute(REQUIRED_PERMISSION_KEY, ObjectStorageKeyController, 'status'),
     ).toBe(IAM_PERMISSION.CLUSTER_READ);
   });
 

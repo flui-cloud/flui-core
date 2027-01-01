@@ -673,9 +673,8 @@ describe('a route that writes', () => {
     withoutAsking: [
       ...personal,
       'POST /agent/proposals/:id/check',
-      'POST /management/providers/hetzner/object-storage/update-destinations',
-      'POST /management/providers/scaleway/object-storage/connect',
-      'POST /management/providers/scaleway/object-storage/update-destinations',
+      'POST /management/providers/:provider/object-storage/connect',
+      'POST /management/providers/:provider/object-storage/update-destinations',
       'POST /management/providers/:provider/dns-key',
       'DELETE /management/providers/:provider/dns-key',
       'POST /projects/:projectId/stack-instances/:instanceId/address-keys',

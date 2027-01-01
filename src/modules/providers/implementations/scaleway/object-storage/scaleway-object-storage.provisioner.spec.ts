@@ -12,7 +12,7 @@ const token = (name: string) => ({
 function make(saved: Partial<Record<CredentialPurpose, unknown[]>>) {
   const s3 = {
     testConnection: jest.fn(async () => ({ healthy: true })),
-    ensureBucket: jest.fn(async () => undefined),
+    ensureBucket: jest.fn(async () => true),
   };
   return new ScalewayObjectStorageProvisioner(
     {
@@ -32,11 +32,15 @@ describe('the key Scaleway backups are written with', () => {
   it('is the storage key when one is connected, never the account key', async () => {
     const provisioner = make({
       [CredentialPurpose.COMPUTE]: [token('account')],
-      [CredentialPurpose.OBJECT_STORAGE]: [token('storage')],
+      [CredentialPurpose.OBJECT_STORAGE]: [
+        { ...token('storage'), settings: { region: 'nl-ams' } },
+      ],
     });
     const result = await provisioner.provisionDestination(INPUT);
     expect(result.accessKey).toBe('storage-access');
     expect(result.secretKey).toBe('storage-secret');
+    expect(result.endpoint).toBe('https://s3.nl-ams.scw.cloud');
+    expect(result.alreadyExisted).toBe(false);
     expect(await provisioner.isReady('u-1')).toEqual({ ready: true });
   });
 

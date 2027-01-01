@@ -117,6 +117,7 @@ describe('MigrationMeasures1790000000029', () => {
       'NameServers1790000000320',
       'KeptDestinations1790000000330',
       'StorageKinds1790000000340',
+      'StorageKeySettings1790000000350',
     ]);
   });
 });

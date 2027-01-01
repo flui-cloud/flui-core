@@ -10,7 +10,10 @@ import {
   Min,
 } from 'class-validator';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
-import { IsStorageKind } from '../../storage/utils/storage-kinds';
+import {
+  IsStorageKind,
+  STORAGE_KIND_WORDS,
+} from '../../storage/utils/storage-kinds';
 import { EncryptionMode } from '../enums/destination-health.enum';
 
 export class CreateBackupDestinationDto {
@@ -19,7 +22,7 @@ export class CreateBackupDestinationDto {
   @MaxLength(120)
   name: string;
 
-  @ApiProperty({ enum: StorageBackendProvider })
+  @ApiProperty({ type: String, description: STORAGE_KIND_WORDS })
   @IsStorageKind()
   provider: StorageBackendProvider;
 
