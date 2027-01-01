@@ -37,6 +37,7 @@ import { BackupDestinationsService } from './services/backup-destinations.servic
 import { DestinationReleaseService } from './services/destination-release.service';
 import { DestinationUsesService } from './services/destination-uses.service';
 import { DestinationForgetService } from './services/destination-forget.service';
+import { KeptDestinationsService } from './services/kept-destinations.service';
 import { BackupPoliciesService } from './services/backup-policies.service';
 import { ArtifactAccessService } from './services/artifact-access.service';
 import { BackupJobsService } from './services/backup-jobs.service';
@@ -183,6 +184,7 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     BackupDestinationsService,
     DestinationReleaseService,
     DestinationForgetService,
+    KeptDestinationsService,
     DestinationUsesService,
     BackupPoliciesService,
     BackupJobsService,

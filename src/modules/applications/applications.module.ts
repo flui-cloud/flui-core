@@ -67,6 +67,7 @@ import { BackupJobEntity } from '../backups/entities/backup-job.entity';
 import { BackupDestinationEntity } from '../backups/entities/backup-destination.entity';
 import { BackupDestinationRepository } from '../backups/repositories/backup-destination.repository';
 import { BackupDestinationsService } from '../backups/services/backup-destinations.service';
+import { KeptDestinationsService } from '../backups/services/kept-destinations.service';
 import { PlaintextRetirementService } from '../backups/services/plaintext-retirement.service';
 import { BackupArtifactEntity } from '../backups/entities/backup-artifact.entity';
 import { BackupArtifactLocationEntity } from '../backups/entities/backup-artifact-location.entity';
@@ -282,6 +283,7 @@ import { AppUdpPortsController } from './controllers/app-udp-ports.controller';
     // registered destination is encrypted with that destination's passphrase.
     BackupDestinationRepository,
     BackupDestinationsService,
+    KeptDestinationsService,
     PlaintextRetirementService,
     KopiaVolumeEngineService,
     KopiaCliService,

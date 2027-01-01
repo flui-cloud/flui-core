@@ -32,6 +32,7 @@ function setup(
     update: async () => undefined,
   };
   const policyDeleted = jest.fn(async () => undefined);
+  const keep = jest.fn(async () => undefined);
   const stopped = { id: 'p1', name: 'old nightly' };
   const service = new DestinationForgetService(
     {
@@ -45,8 +46,10 @@ function setup(
       }),
     } as never,
     { policyDeleted } as never,
+    { keep } as never,
+    { hasUsableBackup: async () => false } as never,
   );
-  return { service, removed, policyDeleted, stopped };
+  return { service, removed, policyDeleted, stopped, keep };
 }
 
 describe('forgetting a backup destination', () => {
@@ -57,6 +60,7 @@ describe('forgetting a backup destination', () => {
       backups: 2,
       encrypted: { ownPassphrase: 2, fluiKey: 0, keyFile: 0 },
       schedulesRemoved: ['old nightly'],
+      ownBackupOn: false,
     });
     expect(removed).toEqual([]);
   });
@@ -70,6 +74,15 @@ describe('forgetting a backup destination', () => {
     expect(removed).toContain(BackupPolicyEntity);
     expect(removed.at(-1)).toBe(BackupDestinationEntity);
     expect(policyDeleted).toHaveBeenCalledWith(stopped);
+  });
+
+  it('keeps the password and the list aside, unless it is for good', async () => {
+    const { service, keep } = setup();
+    expect(await service.forget('d1')).toMatchObject({ kept: true });
+    expect(keep).toHaveBeenCalledWith(expect.anything(), 'd1');
+    keep.mockClear();
+    expect(await service.forget('d1', true)).toMatchObject({ kept: false });
+    expect(keep).not.toHaveBeenCalled();
   });
 
   it('refuses while it is in use', async () => {

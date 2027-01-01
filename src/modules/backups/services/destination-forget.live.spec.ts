@@ -11,12 +11,14 @@ import { BackupArtifactLocationEntity } from '../entities/backup-artifact-locati
 import { BackupArtifactEntity } from '../entities/backup-artifact.entity';
 import { BackupClusterProtectionEntity } from '../entities/backup-cluster-protection.entity';
 import { BackupDestinationEntity } from '../entities/backup-destination.entity';
+import { BackupKeptDestinationEntity } from '../entities/backup-kept-destination.entity';
 import { BackupJobEntity } from '../entities/backup-job.entity';
 import { BackupPolicyDestinationEntity } from '../entities/backup-policy-destination.entity';
 import { BackupPolicyEntity } from '../entities/backup-policy.entity';
 import { RestoreJobEntity } from '../entities/restore-job.entity';
 import { DestinationForgetService } from './destination-forget.service';
 import { DestinationUsesService } from './destination-uses.service';
+import { KeptDestinationsService } from './kept-destinations.service';
 
 jest.mock('@kubernetes/client-node', () => ({}));
 jest.setTimeout(30_000);
@@ -33,6 +35,13 @@ live('Forgetting a backup destination on Postgres', () => {
   const made: Array<[EntityTarget<ObjectLiteral>, string]> = [];
   const policyDeleted = jest.fn(async () => undefined);
 
+  const testConnection = jest.fn();
+  const kept = () =>
+    new KeptDestinationsService(
+      db,
+      { decrypt: (v: string) => v.replace('sealed:', '') } as never,
+      { forProvider: () => ({ testConnection }) } as never,
+    );
   const service = () =>
     new DestinationForgetService(
       db,
@@ -41,6 +50,8 @@ live('Forgetting a backup destination on Postgres', () => {
         forEngine: (engine: string) => ({ pointInTime: engine !== 'mariadb' }),
       } as never),
       { policyDeleted } as never,
+      kept(),
+      { hasUsableBackup: async () => true } as never,
     );
 
   const filler = (type: unknown) => {
@@ -193,6 +204,107 @@ live('Forgetting a backup destination on Postgres', () => {
       'mine is still in use by the backup schedule nightly (cluster here)',
     );
     expect(await exists(BackupDestinationEntity, mine)).toBe(true);
+  });
+
+  describe('connected again', () => {
+    const at = (bucket: string) => ({
+      name: 'new name',
+      provider: 'generic_s3',
+      endpoint: 'https://S3.example.test/',
+      region: 'r',
+      bucket,
+      accessKey: 'new',
+      secretKey: 'new',
+    });
+    const fresh = (bucket: string) =>
+      ({
+        ...at(bucket),
+        userId: owner,
+        accessKeyEncrypted: 'sealed:new',
+        secretKeyEncrypted: 'sealed:new',
+        encryptionMode: 'flui_managed',
+        encryptionPassphraseEncrypted: 'sealed:fresh',
+        metadata: { layout: 'new' },
+      }) as never;
+    const forgotten = async (bucket: string) => {
+      const id = await put(BackupDestinationEntity, {
+        name: bucket,
+        endpoint: 'https://s3.example.test',
+        bucket,
+        encryptionMode: 'flui_managed',
+        encryptionPassphraseEncrypted: 'sealed:old',
+        metadata: { layout: 'old' },
+      });
+      const artifact = await backup([id], {
+        expiresAt: new Date(Date.now() + 1000),
+        manifestSummary: { files: [1, 2] },
+        createdAt: new Date('2026-01-02T03:04:05Z'),
+      });
+      const copy = await put(WorkspaceCopyEntity, {
+        ownerUserId: owner,
+        destinationId: id,
+        status: 'done',
+      });
+      await service().forget(id);
+      await db.manager.update(
+        BackupKeptDestinationEntity,
+        { id },
+        { keptAt: new Date(Date.now() - 86_400_000) },
+      );
+      return { id, artifact, copy };
+    };
+
+    it('has its id, its password and its backups back', async () => {
+      const { id, artifact, copy } = await forgotten('shelf-1');
+      const found = await kept().forPlace(at('shelf-1') as never);
+      expect(found?.id).toBe(id);
+
+      testConnection.mockResolvedValue({ healthy: false, error: 'denied' });
+      const reconnect = () =>
+        kept().reconnect(found!, fresh('shelf-1'), at('shelf-1') as never);
+      await expect(reconnect()).rejects.toThrow('denied');
+      expect(await exists(BackupDestinationEntity, id)).toBe(false);
+
+      testConnection.mockResolvedValue({ healthy: true });
+      await reconnect();
+      expect(
+        await db.manager.findOneBy(BackupDestinationEntity, { id }),
+      ).toMatchObject({
+        name: 'new name',
+        accessKeyEncrypted: 'sealed:new',
+        encryptionPassphraseEncrypted: 'sealed:old',
+        metadata: { layout: 'old' },
+      });
+      const back = await db.manager.findOne(BackupArtifactEntity, {
+        where: { id: artifact },
+        relations: { locations: true },
+      });
+      expect(back?.locations.map((l) => l.destinationId)).toEqual([id]);
+      expect(back?.manifestSummary).toEqual({ files: [1, 2] });
+      expect(back?.createdAt).toEqual(new Date('2026-01-02T03:04:05Z'));
+      expect(back!.expiresAt!.getTime()).toBeGreaterThan(
+        Date.now() + 80_000_000,
+      );
+      expect(await exists(WorkspaceCopyEntity, copy)).toBe(true);
+      expect(await kept().forPlace(at('shelf-1') as never)).toBeNull();
+    });
+
+    it('refuses another passphrase, and has nothing to give once deleted', async () => {
+      const { id, artifact } = await forgotten('shelf-2');
+      const found = await kept().forPlace(at('shelf-2') as never);
+      await expect(
+        kept().reconnect(found!, fresh('shelf-2'), {
+          ...at('shelf-2'),
+          encryptionPassphrase: 'mine',
+        } as never),
+      ).rejects.toThrow('another password');
+
+      expect((await kept().list(found!.userId)).map((k) => k.id)).toEqual([id]);
+      await kept().delete(id);
+      await expect(kept().delete(id)).rejects.toThrow('keeps nothing');
+      expect(await kept().forPlace(at('shelf-2') as never)).toBeNull();
+      expect(await exists(BackupArtifactEntity, artifact)).toBe(false);
+    });
   });
 
   it('forgets it with its backups, and keeps the history and what is also elsewhere', async () => {

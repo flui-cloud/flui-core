@@ -157,6 +157,7 @@ export const NOT_GUEST_DATA: Readonly<Record<string, string>> = {
   backup_artifacts: 'A guest cannot create a backup.',
   backup_cluster_protections: 'A guest cannot create a backup.',
   backup_destinations: 'A guest cannot create a backup.',
+  backup_kept_destinations: 'A guest cannot create a backup.',
   backup_jobs: 'A guest cannot create a backup.',
   backup_policies: 'A guest cannot create a backup.',
   restore_jobs: 'A guest cannot create a backup.',

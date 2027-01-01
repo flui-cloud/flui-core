@@ -6,12 +6,14 @@ import {
   Get,
   Param,
   Post,
+  Query,
   Req,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOkResponse,
   ApiOperation,
+  ApiQuery,
   ApiTags,
 } from '@nestjs/swagger';
 import { Request } from 'express';
@@ -35,6 +37,8 @@ import {
   DestinationForgetPlan,
   DestinationForgetResult,
 } from '../utils/destination-forget.util';
+import { KeptDestinationsService } from '../services/kept-destinations.service';
+import { KeptDestination } from '../utils/kept-destination.util';
 import { personUserIdOf } from '../utils/person-user-id.util';
 import { withoutKeys } from '../utils/destination-view.util';
 
@@ -48,6 +52,7 @@ export class BackupDestinationsController {
     private readonly presets: ObjectStoragePresetsService,
     private readonly destinationRelease: DestinationReleaseService,
     private readonly forgetting: DestinationForgetService,
+    private readonly kept: KeptDestinationsService,
   ) {}
 
   private userId(req: Request): string {
@@ -81,6 +86,29 @@ export class BackupDestinationsController {
   @ApiOkResponse({ type: [ObjectStoragePresetDto] })
   listPresets(): ObjectStoragePresetDto[] {
     return this.presets.list();
+  }
+
+  @Get('kept')
+  @RequirePermission(IAM_PERMISSION.CLUSTER_READ)
+  @ApiOperation({
+    summary: 'The storages removed from Flui whose backups it still remembers',
+    description:
+      'Connecting one of them again, with the same endpoint, bucket and folder, brings its backups back with the password that opens them.',
+  })
+  listKept(@Req() req: Request): Promise<KeptDestination[]> {
+    return this.kept.list(this.userId(req));
+  }
+
+  @Delete('kept/:id')
+  @RequirePermission(IAM_PERMISSION.CLUSTER_DESTROY)
+  @ApiOperation({
+    summary: 'Delete what Flui remembers of a storage it was told to forget',
+    description:
+      'The password of its backups is deleted with the list of them. The files stay, and can never be opened again.',
+  })
+  async deleteKept(@Param('id') id: string) {
+    await this.kept.delete(id);
+    return { ok: true };
   }
 
   @Get(':id')
@@ -156,14 +184,14 @@ export class BackupDestinationsController {
     return this.destinationRelease.release(id);
   }
 
-  // The files stay, but Flui can restore none of them afterwards, so it asks
-  // for what deleting them asks.
+  // The files stay, but Flui can restore none of them until it is connected
+  // again, and never if it is for good, so it asks for what deleting them asks.
   @Get(':id/forget/plan')
   @RequirePermission(IAM_PERMISSION.CLUSTER_DESTROY)
   @ApiOperation({
     summary: 'What removing this destination from Flui would leave behind',
     description:
-      'Read-only, and it does not contact the storage. How many backups could no longer be restored from Flui, how they are encrypted, and what still uses the destination.',
+      'Read-only, and it does not contact the storage. How many backups could not be restored until the storage is connected again, how they are encrypted, what still uses the destination, and whether the backup of Flui itself works.',
   })
   async forgetPlan(@Param('id') id: string): Promise<DestinationForgetPlan> {
     return this.forgetting.plan(id);
@@ -174,10 +202,15 @@ export class BackupDestinationsController {
   @ApiOperation({
     summary: 'Remove a destination from Flui and leave its files',
     description:
-      'Removes the destination and the record Flui keeps of the backups in it. No file is deleted and the storage is not contacted, so it works for a bucket or key that no longer exists. ' +
+      'Removes the destination. No file is deleted and the storage is not contacted, so it works for a bucket or key that no longer exists. ' +
+      'The password and the list of its backups are kept aside and come back when the same storage is connected again; with forGood they are deleted too, and the files can never be opened again. ' +
       'Refused while a schedule, a backup or a restore uses it, and for storage Flui created.',
   })
-  async forget(@Param('id') id: string): Promise<DestinationForgetResult> {
-    return this.forgetting.forget(id);
+  @ApiQuery({ name: 'forGood', required: false, type: Boolean })
+  async forget(
+    @Param('id') id: string,
+    @Query('forGood') forGood?: string,
+  ): Promise<DestinationForgetResult> {
+    return this.forgetting.forget(id, forGood === 'true');
   }
 }

@@ -2,6 +2,7 @@ import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
 import { BackupClient } from '../../../lib/backup-client';
 import { printContextBanner } from '../../../lib/context-banner';
+import { renderKept } from '../../../lib/destination-forget-render';
 
 export default class BackupDestinationList extends Command {
   static readonly description =
@@ -31,6 +32,7 @@ export default class BackupDestinationList extends Command {
           '   Create one with: flui backup destination create --help\n',
         ),
       );
+      await this.showKept(client);
       return;
     }
 
@@ -45,6 +47,17 @@ export default class BackupDestinationList extends Command {
           `${d.region}/${d.bucket}${usage}${health}`,
       );
     }
+    this.log('');
+    await this.showKept(client);
+  }
+
+  private async showKept(client: BackupClient): Promise<void> {
+    const kept = await client.listKeptDestinations().catch(() => []);
+    if (!kept.length) return;
+    this.log(
+      '   Removed from Flui. Connect one again and its backups come back:',
+    );
+    for (const k of kept) this.log(`   ${renderKept(k)}`);
     this.log('');
   }
 }

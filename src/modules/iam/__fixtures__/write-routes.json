@@ -196,6 +196,7 @@
     "DELETE /backup-destinations/:id",
     "DELETE /backup-destinations/:id/forget",
     "DELETE /backup-destinations/:id/with-data",
+    "DELETE /backup-destinations/kept/:id",
     "DELETE /backup-policies/:id",
     "DELETE /builds/:buildId",
     "DELETE /clusters/:clusterId/dns-zone",

@@ -28,6 +28,8 @@ import {
 import { provisionedByFlui } from '../utils/destination-release.util';
 import { BackupAlertService } from './backup-alert.service';
 import { DestinationUsesService } from './destination-uses.service';
+import { KeptDestinationsService } from './kept-destinations.service';
+import { PlatformReadinessService } from './platform-readiness.service';
 
 const RESTORABLE = [
   ArtifactLocationState.AVAILABLE,
@@ -42,7 +44,9 @@ interface Reading {
 /**
  * Takes a destination on a person's own storage off Flui, with Flui's record of
  * the backups in it. It never talks to the storage: the files stay, and a
- * bucket or key that no longer exists is the very case it is for.
+ * bucket or key that no longer exists is the very case it is for. Unless it is
+ * for good, the password and the list of the backups are kept aside, and come
+ * back with the storage.
  */
 @Injectable()
 export class DestinationForgetService {
@@ -52,13 +56,15 @@ export class DestinationForgetService {
     @InjectDataSource() private readonly db: DataSource,
     private readonly uses: DestinationUsesService,
     private readonly alerts: BackupAlertService,
+    private readonly kept: KeptDestinationsService,
+    private readonly readiness: PlatformReadinessService,
   ) {}
 
   async plan(id: string): Promise<DestinationForgetPlan> {
     return (await this.read(this.db.manager, id)).plan;
   }
 
-  async forget(id: string): Promise<DestinationForgetResult> {
+  async forget(id: string, forGood = false): Promise<DestinationForgetResult> {
     const { plan, leaving, backupsForgotten } = await this.db.transaction(
       async (db) => {
         // Held so that no schedule can start using it between the check and the end.
@@ -69,6 +75,7 @@ export class DestinationForgetService {
         const { plan, leaving } = await this.read(db, id);
         if (plan.usedBy.length) throw new ConflictException(plan.refusal);
         if (plan.refusal) throw new BadRequestException(plan.refusal);
+        if (!forGood) await this.kept.keep(db, id);
 
         if (leaving.length) {
           await db.delete(BackupPolicyEntity, {
@@ -89,7 +96,7 @@ export class DestinationForgetService {
     );
     for (const policy of leaving) await this.alerts.policyDeleted(policy);
     this.logger.log(
-      `[destination-forget] ${plan.name} (${id}): ${backupsForgotten} backup record(s) and ${leaving.length} stopped polic(ies) removed, files in ${plan.bucket} untouched`,
+      `[destination-forget] ${plan.name} (${id}): ${backupsForgotten} backup record(s) and ${leaving.length} stopped polic(ies) removed, files in ${plan.bucket} untouched, password ${forGood ? 'deleted' : 'kept aside'}`,
     );
     return {
       destinationId: id,
@@ -98,6 +105,7 @@ export class DestinationForgetService {
       pathPrefix: plan.pathPrefix,
       backupsForgotten: plan.backups,
       schedulesRemoved: leaving.length,
+      kept: !forGood,
     };
   }
 
@@ -132,6 +140,7 @@ export class DestinationForgetService {
           { mode: dest.encryptionMode, count: workspaceBackups },
         ]),
         schedulesRemoved: leaving.map((p) => p.name),
+        ownBackupOn: await this.readiness.hasUsableBackup(),
       },
     };
   }

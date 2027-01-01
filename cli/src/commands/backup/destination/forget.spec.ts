@@ -44,6 +44,7 @@ const PLAN = {
   workspaceBackups: 1,
   encrypted: { fluiKey: 2, ownPassphrase: 1, keyFile: 0 },
   schedulesRemoved: ['old nightly'],
+  ownBackupOn: false,
 };
 const RESULT = {
   destinationId: 'd1',
@@ -52,6 +53,7 @@ const RESULT = {
   pathPrefix: 'flui',
   backupsForgotten: 3,
   schedulesRemoved: 1,
+  kept: true,
 };
 
 let lines: string[];
@@ -76,13 +78,45 @@ describe('flui backup destination forget', () => {
     await BackupDestinationForget.run(['d1']);
     const shown = lines.join('\n');
     expect(shown).toContain('stay in my-space/flui, none is deleted');
-    expect(shown).toContain('3 backups can no longer be restored from Flui');
+    expect(shown).toContain(
+      '3 backups cannot be restored until you connect this storage again',
+    );
     expect(shown).toContain('old nightly removed too');
-    expect(shown).toContain('2 backups encrypted with a key only Flui has');
-    expect(shown).toContain('1 backup encrypted with the passphrase you chose');
+    expect(shown).toContain('Flui keeps the password aside');
+    expect(shown).toContain('flui backup platform setup');
     expect(jest.mocked(confirmByTypingPrompt).mock.calls[0][1]).toBe('shelf');
     expect(api.delete).toHaveBeenCalledWith('/backup-destinations/d1/forget');
     expect(shown).toContain('files left in my-space/flui');
+  });
+
+  it('says what deleting the password means, and asks the API for it', async () => {
+    api.get.mockImplementation(async (path: string) =>
+      path.endsWith('/kept') ? [] : PLAN,
+    );
+    await BackupDestinationForget.run(['d1', '--for-good', '--yes']);
+    const shown = lines.join('\n');
+    expect(shown).toContain('files can never be opened again');
+    expect(shown).not.toContain('keeps the password aside');
+    expect(api.delete).toHaveBeenCalledWith(
+      '/backup-destinations/d1/forget?forGood=true',
+    );
+  });
+
+  it('deletes what is kept of a storage already removed', async () => {
+    api.get.mockResolvedValue([
+      {
+        id: 'd1',
+        name: 'shelf',
+        bucket: 'my-space',
+        pathPrefix: null,
+        backups: 3,
+        keptAt: '2027-01-01T10:00:00.000Z',
+      },
+    ]);
+    jest.mocked(confirmByTypingPrompt).mockResolvedValue(true);
+    await BackupDestinationForget.run(['d1', '--for-good']);
+    expect(lines.join('\n')).toContain('3 backups, removed on 2027-01-01');
+    expect(api.delete).toHaveBeenCalledWith('/backup-destinations/kept/d1');
   });
 
   it('removes nothing when the answer is no', async () => {

@@ -80,6 +80,7 @@ import { CatalogInstallEntity } from '../modules/catalog/entities/catalog-instal
 import { ObjectStoreShareEntity } from '../modules/database-console/entities/object-store-share.entity';
 import { ClusterAuthzInstallEntity } from '../modules/authz/entities/cluster-authz-install.entity';
 import { BackupDestinationEntity } from '../modules/backups/entities/backup-destination.entity';
+import { BackupKeptDestinationEntity } from '../modules/backups/entities/backup-kept-destination.entity';
 import { BackupPolicyEntity } from '../modules/backups/entities/backup-policy.entity';
 import { BackupPolicyDestinationEntity } from '../modules/backups/entities/backup-policy-destination.entity';
 import { BackupJobEntity } from '../modules/backups/entities/backup-job.entity';
@@ -194,6 +195,7 @@ export const entities = [
   ObjectStoreShareEntity,
   ClusterAuthzInstallEntity,
   BackupDestinationEntity,
+  BackupKeptDestinationEntity,
   BackupPolicyEntity,
   BackupPolicyDestinationEntity,
   BackupJobEntity,

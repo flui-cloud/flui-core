@@ -23,6 +23,7 @@ import { StorageBackendCredentials } from '../../storage/interfaces/backup-stora
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
 import { provisionedByFlui } from '../utils/destination-release.util';
 import { ENGINE_PREFIXED_LAYOUT } from '../utils/destination-layout.util';
+import { KeptDestinationsService } from './kept-destinations.service';
 
 @Injectable()
 export class BackupDestinationsService {
@@ -34,6 +35,7 @@ export class BackupDestinationsService {
     private readonly storageFactory: StorageBackendFactory,
     @InjectRepository(BackupArtifactLocationEntity)
     private readonly locationRepo: Repository<BackupArtifactLocationEntity>,
+    private readonly kept: KeptDestinationsService,
   ) {}
 
   async create(
@@ -80,6 +82,8 @@ export class BackupDestinationsService {
       healthStatus: DestinationHealthStatus.UNKNOWN,
       metadata: { layout: ENGINE_PREFIXED_LAYOUT },
     });
+    const kept = await this.kept.forPlace(dto);
+    if (kept) return this.kept.reconnect(kept, entity, dto);
     return this.repo.save(entity);
   }
 

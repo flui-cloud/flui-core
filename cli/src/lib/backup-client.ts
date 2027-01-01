@@ -27,6 +27,7 @@ import type {
   DestinationForgetPlan,
   DestinationForgetResult,
 } from '../../../src/modules/backups/utils/destination-forget.util';
+import type { KeptDestination } from '../../../src/modules/backups/utils/kept-destination.util';
 import type { ReadinessCondition } from '../../../src/modules/backups/utils/platform-readiness.util';
 import type { PlatformRebuildView } from '../../../src/modules/backups/utils/platform-rebuild.util';
 
@@ -42,6 +43,7 @@ export type {
   DestinationForgetResult,
   DestinationReleasePlan,
   DestinationReleaseResult,
+  KeptDestination,
 };
 
 export class BackupClient {
@@ -175,8 +177,22 @@ export class BackupClient {
     return this.api.get(`/backup-destinations/${id}/forget/plan`);
   }
 
-  async forgetDestination(id: string): Promise<DestinationForgetResult> {
-    return this.api.delete(`/backup-destinations/${id}/forget`);
+  async forgetDestination(
+    id: string,
+    forGood = false,
+  ): Promise<DestinationForgetResult> {
+    return this.api.delete(
+      `/backup-destinations/${id}/forget${forGood ? '?forGood=true' : ''}`,
+    );
+  }
+
+  /** Storages removed from Flui whose backups come back with them. */
+  async listKeptDestinations(): Promise<KeptDestination[]> {
+    return this.api.get('/backup-destinations/kept');
+  }
+
+  async deleteKeptDestination(id: string): Promise<void> {
+    await this.api.delete(`/backup-destinations/kept/${id}`);
   }
 
   // ─── Policies ────────────────────────────────────────────────────────────

@@ -17,7 +17,7 @@ export interface DestinationUse {
 }
 
 export interface EncryptedBackups {
-  /** The only key is the one Flui keeps with the destination. */
+  /** Flui made the password. */
   fluiKey: number;
   /** The person chose the passphrase. */
   ownPassphrase: number;
@@ -33,13 +33,18 @@ export interface DestinationForgetPlan {
   /** Why Flui will not forget it now; null when it can. */
   refusal: string | null;
   usedBy: DestinationUse[];
-  /** Backups whose only copy is here: none can be restored from Flui afterwards. */
+  /** Backups whose only copy is here: none can be restored until it is connected again. */
   backups: number;
   platformBackups: number;
   workspaceBackups: number;
   encrypted: EncryptedBackups;
   /** Schedules that run no more and have no other place, removed with it. */
   schedulesRemoved: string[];
+  /**
+   * Whether Flui's own backup works. What is kept aside is in Flui's database:
+   * without that backup, losing the server loses the password too.
+   */
+  ownBackupOn: boolean;
 }
 
 export interface DestinationForgetResult {
@@ -49,6 +54,8 @@ export interface DestinationForgetResult {
   pathPrefix: string | null;
   backupsForgotten: number;
   schedulesRemoved: number;
+  /** The password and the list of the backups are kept aside. */
+  kept: boolean;
 }
 
 const NAMED = 5;

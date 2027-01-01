@@ -14,6 +14,7 @@ describe('deleting a destination that still holds backups', () => {
         count: async () => held,
         manager: { query: async () => [{ files }] },
       } as never,
+      {} as never,
     );
     return { service, repo };
   };

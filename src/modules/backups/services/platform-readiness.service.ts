@@ -13,6 +13,7 @@ import { BackupEngineClass } from '../enums/backup-engine-class.enum';
 import { BackupJobRepository } from '../repositories/backup-job.repository';
 import {
   PlatformReadinessInput,
+  READINESS_BLOCKERS,
   ReadinessCondition,
   conditionsWorthAnAlert,
   evaluatePlatformReadiness,
@@ -51,6 +52,17 @@ export class PlatformReadinessService {
       checkedAt: now.toISOString(),
       conditions,
     };
+  }
+
+  /** Flui's own backup is set up, and has succeeded at least once. */
+  async hasUsableBackup(): Promise<boolean> {
+    const input = await this.gather();
+    return (
+      !!input.policy?.lastSuccessAt &&
+      evaluatePlatformReadiness(input).every(
+        (c) => c.ok || !READINESS_BLOCKERS.includes(c.id),
+      )
+    );
   }
 
   @Cron(process.env.FLUI_PLATFORM_READINESS_CRON || '23 * * * *')
