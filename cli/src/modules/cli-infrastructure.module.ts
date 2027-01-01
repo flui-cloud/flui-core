@@ -33,6 +33,7 @@ import { CliEndpointResolverService } from '../services/cli-endpoint-resolver.se
 import { ClusterStorageService } from 'src/modules/infrastructure/clusters/services/cluster-storage.service';
 import { ClusterCapacityService } from 'src/modules/infrastructure/clusters/services/cluster-capacity.service';
 import { ClusterNodeScalingService } from 'src/modules/infrastructure/clusters/services/cluster-node-scaling.service';
+import { ServerClosingService } from 'src/modules/infrastructure/clusters/services/server-closing.service';
 import { BillingIntervalsService } from 'src/modules/infrastructure/clusters/services/billing-intervals.service';
 import { NodePriceService } from 'src/modules/infrastructure/clusters/services/node-price.service';
 import { NodeBillableIntervalEntity } from 'src/modules/infrastructure/clusters/entities/node-billable-interval.entity';
@@ -230,6 +231,7 @@ import { CommonModule } from 'src/modules/common/common.module';
         };
       },
     },
+    ServerClosingService,
     ClusterNodeScalingService,
   ],
   exports: [
