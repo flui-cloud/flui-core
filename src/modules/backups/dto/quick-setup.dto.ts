@@ -1,7 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
-  IsEnum,
   IsIn,
   IsInt,
   IsOptional,
@@ -9,6 +8,7 @@ import {
   Min,
 } from 'class-validator';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
+import { IsStorageKind } from '../../storage/utils/storage-kinds';
 
 // MVP: only the 'single' profile is supported. 'mirrored' will be reintroduced
 // once writing to two destinations at once is GA.
@@ -47,7 +47,7 @@ export class QuickSetupDto {
    */
   @ApiPropertyOptional({ enum: StorageBackendProvider })
   @IsOptional()
-  @IsEnum(StorageBackendProvider)
+  @IsStorageKind()
   primaryProvider?: StorageBackendProvider;
 }
 

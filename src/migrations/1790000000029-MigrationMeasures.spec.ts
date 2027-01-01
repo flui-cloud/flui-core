@@ -116,6 +116,7 @@ describe('MigrationMeasures1790000000029', () => {
       'NetworkSpeedTests1790000000310',
       'NameServers1790000000320',
       'KeptDestinations1790000000330',
+      'StorageKinds1790000000340',
     ]);
   });
 });

@@ -27,7 +27,7 @@ export class BackupDestinationEntity {
   @Column({ length: 120 })
   name: string;
 
-  @Column({ type: 'enum', enum: StorageBackendProvider })
+  @Column({ type: 'varchar', length: 64 })
   provider: StorageBackendProvider;
 
   @Column({ length: 255 })

@@ -107,7 +107,7 @@ live('Backups of a Workspace on Postgres', () => {
     );
     await db.query(
       `INSERT INTO backup_destinations (id, "userId", name, provider, endpoint, region, bucket, "accessKeyEncrypted", "secretKeyEncrypted")
-       VALUES ($1, $2, 'Shelf', (enum_range(NULL::backup_destinations_provider_enum))[1], 'https://s3.example.test', 'r', 'b', 'x', 'x')`,
+       VALUES ($1, $2, 'Shelf', 'minio', 'https://s3.example.test', 'r', 'b', 'x', 'x')`,
       [place, ada],
     );
   });

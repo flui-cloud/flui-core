@@ -168,6 +168,7 @@ import { NetworkSpeed1790000000300 } from './1790000000300-NetworkSpeed';
 import { NetworkSpeedTests1790000000310 } from './1790000000310-NetworkSpeedTests';
 import { NameServers1790000000320 } from './1790000000320-NameServers';
 import { KeptDestinations1790000000330 } from './1790000000330-KeptDestinations';
+import { StorageKinds1790000000340 } from './1790000000340-StorageKinds';
 import { ProviderOperations1790000000200 } from './1790000000200-ProviderOperations';
 
 // Explicit array, not a dist glob: nest build webpack-bundles to one file,
@@ -345,4 +346,5 @@ export const migrations = [
   NetworkSpeedTests1790000000310,
   NameServers1790000000320,
   KeptDestinations1790000000330,
+  StorageKinds1790000000340,
 ];

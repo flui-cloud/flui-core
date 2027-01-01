@@ -99,7 +99,6 @@ const NAMING: Record<string, number> = {
   'src/modules/providers/services/acme-certificate.service.ts': 2,
   'src/modules/sandbox/dto/sandbox-space.dto.ts': 1,
   'src/modules/sandbox/services/sandbox-space.service.ts': 4,
-  'src/modules/storage/utils/storage-cloud-family.ts': 3,
   'src/modules/topology/dto/topology-cluster.dto.ts': 1,
   'src/modules/topology/dto/topology-server.dto.ts': 1,
 };

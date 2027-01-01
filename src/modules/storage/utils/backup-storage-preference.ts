@@ -1,5 +1,6 @@
 import { StorageBackendProvider } from '../enums/storage-backend-provider.enum';
 import { cloudFamilyOfStorage } from './storage-cloud-family';
+import { addedStorageKinds } from './storage-kinds';
 
 /**
  * Candidate backup destinations in preference order. A candidate is only
@@ -15,7 +16,7 @@ export function offClusterStorage(
   clusterProvider: string | null | undefined,
 ): StorageBackendProvider[] {
   const clusterFamily = (clusterProvider ?? '').toLowerCase();
-  return BACKUP_STORAGE_PREFERENCE.filter(
+  return [...BACKUP_STORAGE_PREFERENCE, ...addedStorageKinds()].filter(
     (p) => cloudFamilyOfStorage(p) !== clusterFamily,
   );
 }

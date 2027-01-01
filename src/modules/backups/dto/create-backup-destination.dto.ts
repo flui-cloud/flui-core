@@ -10,6 +10,7 @@ import {
   Min,
 } from 'class-validator';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
+import { IsStorageKind } from '../../storage/utils/storage-kinds';
 import { EncryptionMode } from '../enums/destination-health.enum';
 
 export class CreateBackupDestinationDto {
@@ -19,7 +20,7 @@ export class CreateBackupDestinationDto {
   name: string;
 
   @ApiProperty({ enum: StorageBackendProvider })
-  @IsEnum(StorageBackendProvider)
+  @IsStorageKind()
   provider: StorageBackendProvider;
 
   // These four are substituted into places that are not YAML and cannot be
