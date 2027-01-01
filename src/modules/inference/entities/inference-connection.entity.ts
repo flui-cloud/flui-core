@@ -4,6 +4,7 @@ import {
   Column,
   CreateDateColumn,
   UpdateDateColumn,
+  Index,
 } from 'typeorm';
 
 /**
@@ -20,6 +21,18 @@ export class InferenceConnectionEntity {
 
   @Column()
   base_url: string;
+
+  /**
+   * What applications write in front of a model of this account, as in
+   * `mistral/open-large`. Chosen once: the label may change, this does not.
+   */
+  @Index('UQ_inference_connections_prefix', { unique: true })
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  prefix: string | null;
+
+  /** Where the provider says it answers from, as two letters. Null when nobody said. */
+  @Column({ type: 'varchar', length: 2, nullable: true })
+  country: string | null;
 
   @Column()
   encrypted_api_key: string;

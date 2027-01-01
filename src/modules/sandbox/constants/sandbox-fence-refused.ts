@@ -10,6 +10,9 @@ export interface SandboxRefusedRule {
 const STORAGE =
   "It reaches the installation's own backup storage, which other guests share.";
 
+const MODELS =
+  'The installation pays for the models its applications use, so a guest has none to give.';
+
 /**
  * Routes under a guest's own application that `/applications/:id/**` would
  * otherwise admit, and that must not be: most read, write or delete in the
@@ -63,6 +66,21 @@ export const SANDBOX_REFUSED: SandboxRefusedRule[] = [
     verbs: ['GET', 'POST'],
     pattern: '/applications/:id/promote/:sourceId',
     why: 'A guest may look at applications the trial only shows, and this would hand over their image.',
+  },
+  {
+    verbs: ['GET', 'PUT', 'DELETE'],
+    pattern: '/applications/:id/model-access',
+    why: MODELS,
+  },
+  {
+    verbs: ['POST'],
+    pattern: '/applications/:id/model-access/key',
+    why: MODELS,
+  },
+  {
+    verbs: ['GET'],
+    pattern: '/applications/:id/model-access/usage',
+    why: MODELS,
   },
 ];
 

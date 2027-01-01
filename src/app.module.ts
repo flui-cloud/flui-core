@@ -11,6 +11,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { InstancesModule } from './modules/instances/instances.moduel';
 import { ManagementModule } from './modules/management/management.module';
 import { InferenceModule } from './modules/inference/inference.module';
+import { ModelAccessModule } from './modules/model-access/model-access.module';
 import { MailModule } from './modules/mail/mail.module';
 import { AppIdentityModule } from './modules/app-identity/app-identity.module';
 import { MessagingModule } from './modules/messaging/messaging.module';
@@ -161,6 +162,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     InstancesModule,
     ManagementModule,
     InferenceModule,
+    ModelAccessModule,
     MailModule,
     AppIdentityModule,
     MessagingModule,

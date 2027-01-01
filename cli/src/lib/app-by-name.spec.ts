@@ -1,5 +1,5 @@
 import { listClusters } from './cluster-listing';
-import { resolveAppOnAnyCluster } from './resolve-app';
+import { resolveAppOnAnyCluster, resolveMainApp } from './resolve-app';
 import { CliAppService } from './services/cli-app.service';
 
 jest.mock('./cluster-listing');
@@ -79,5 +79,46 @@ describe('a name carried by applications of two projects', () => {
         id === 'c1' ? on([FRONT, COPY]) : on([FRONT]),
       );
     await expect(resolveAppOnAnyCluster('web')).rejects.toThrow(REFUSAL);
+  });
+
+  it('names the parts of an install, unless the name is somebody else\u2019s', async () => {
+    const parts = [app('wiki-db', 'p1', 'db'), app('wiki-page', 'p1', 'page')];
+    jest.mocked(listClusters).mockResolvedValue({
+      clusters: [
+        { id: 'c1', name: 'one' },
+        { id: 'c2', name: 'two' },
+      ],
+    } as never);
+    const create = jest.spyOn(CliAppService, 'create');
+    create.mockImplementation(async (id) => on(id === 'c1' ? parts : [FRONT]));
+    await expect(resolveAppOnAnyCluster('wiki')).rejects.toThrow(
+      '"wiki" is an install of 2 apps; name one of them: wiki-db, wiki-page.',
+    );
+    create.mockImplementation(async (id) =>
+      on(id === 'c1' ? parts : [app('notes', 'p1', 'wiki')]),
+    );
+    await expect(resolveAppOnAnyCluster('wiki')).resolves.toMatchObject({
+      id: 'notes',
+    });
+  });
+
+  it('takes the part with an address where only that one makes sense', async () => {
+    const parts = [
+      { ...app('wiki-db', 'p1', 'db'), exposure: 'cluster' },
+      { ...app('wiki-page', 'p1', 'page'), exposure: 'public' },
+    ];
+    jest.mocked(listClusters).mockResolvedValue({
+      clusters: [{ id: 'c1', name: 'one' }],
+    } as never);
+    const create = jest.spyOn(CliAppService, 'create');
+    create.mockImplementation(async () => on(parts));
+    await expect(resolveMainApp('wiki')).resolves.toEqual({
+      id: 'wiki-page',
+      name: 'wiki-page',
+    });
+    create.mockImplementation(async () =>
+      on(parts.map((part) => ({ ...part, exposure: 'public' }))),
+    );
+    await expect(resolveMainApp('wiki')).rejects.toThrow('name one of them');
   });
 });

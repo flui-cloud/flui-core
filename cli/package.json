@@ -204,6 +204,9 @@
       "dns": {
         "description": "DNS zones and dual-provider redundancy"
       },
+      "inference": {
+        "description": "Models: what answers, which applications use it, and how much"
+      },
       "identity": {
         "description": "The identity provider behind sign-in"
       },

@@ -25,6 +25,7 @@ import { SELF_SERVICE_TOOLS } from './self-service.tools';
 import { INFRASTRUCTURE_OPERATION_TOOLS } from './infrastructure-operations.tools';
 import { SERVER_ISOLATION_TOOLS } from './server-isolation.tools';
 import { SCALING_TOOLS } from './scaling.tools';
+import { MODEL_ACCESS_TOOLS } from './model-access.tools';
 import { STACK_COPY_TOOLS } from './stack-copy.tools';
 import { STACK_PREVIEW_TOOLS } from './stack-preview.tools';
 import { STACK_TOOLS } from './stack.tools';
@@ -65,6 +66,7 @@ export const ALL_TOOLS: ToolDef[] = [
   ...PLATFORM_UPDATE_TOOLS,
   ...DNS_TOOLS,
   ...APPLICATION_TOOLS,
+  ...MODEL_ACCESS_TOOLS,
   ...STACK_TOOLS,
   ...STACK_COPY_TOOLS,
   ...STACK_PREVIEW_TOOLS,

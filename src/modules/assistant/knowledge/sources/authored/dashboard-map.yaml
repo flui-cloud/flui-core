@@ -5,7 +5,7 @@ generatedFrom:
 visibility_notes:
   - text: 'The console menu has six groups: an unnamed first group (Overview, Inbox, Topology), Workloads, Delivery, Infrastructure, Operations and Administration. A group disappears when none of its entries is visible.'
     source: 'flui-dashboard/src/app/layout/console/console-nav.config.ts:22'
-  - text: "An entry with a section key is shown only when /me/permissions includes that section: Image registry and Providers and GitHub app need 'providers'; Compute, Networks, Domains and DNS, SSH keys, Platform, Costs and Updates need 'infrastructure'; Live needs 'clusters'; Logs has no section key and is shown when Flui answers it for you; Backups and Migrations need 'backup'; Mail needs 'mail'; Access needs 'access'; Settings needs 'settings'. Overview, Topology, the Workloads entries, Deploy, App catalog, Repositories, Templates, Clusters, Scaling, Firewall, Inbox and Agents have no section key. Operators and Workspaces have no section key either: they are shown when Flui answers their list for you."
+  - text: "An entry with a section key is shown only when /me/permissions includes that section: Image registry and Providers and GitHub app need 'providers'; Compute, Networks, Domains and DNS, SSH keys, Platform, Costs and Updates need 'infrastructure'; Live needs 'clusters'; Logs has no section key and is shown when Flui answers it for you; Backups and Migrations need 'backup'; Mail needs 'mail'; Access needs 'access'; Settings needs 'settings'. Overview, Topology, the Workloads entries, Deploy, App catalog, Repositories, Templates, Clusters, Scaling, Firewall, Inbox and Agents have no section key. Operators and Workspaces have no section key either: they are shown when Flui answers their list for you. Models is shown to who manages the integrations of Flui."
     source: 'flui-dashboard/src/app/layout/console/console-nav.ts:92'
   - text: 'On a phone Flui is laid out as an app, with a bar at the bottom: Chat (/assistant), Monitor (/monitor), Workspaces (/workspaces), Inbox (/inbox) and All (/more), which lists every other page. The initials at the top open the account, with notifications, backups, costs and updates. Open the full dashboard, in the same place, brings back the layout of the computer, and Mobile view in the account menu returns to the app.'
     source: 'flui-dashboard/src/app/phone/phone.routes.ts:1'
@@ -641,6 +641,31 @@ entries:
         'flui-dashboard/src/app/apps.routes.ts:35',
       ]
     notes: 'Appears in the menu only after Show system apps is ticked in the user menu. Route title is "System Apps", page heading "System". Empty state: "No system applications found".'
+  - id: apps-models
+    kind: page
+    menu: ['Workloads', 'Models']
+    route: /apps/models
+    title: 'Models for applications'
+    shows: 'Which models the applications of a cluster can use. Where answers come from lists the connected accounts and the model servers installed on the cluster, with whether what is asked stays on the cluster or which country it is sent to. Applications that use them lists each application with the model it asks first, the tokens it used this month, its limit and its state.'
+    actions:
+      [
+        'Give a model to an application',
+        'Connect an account of a provider',
+        'Edit an account: its name, its key and the country it answers from',
+        'Open an application to change its models',
+        'Remove what reaches the models, once no application uses them',
+      ]
+    cli: ['flui inference models', 'flui inference connect', 'flui inference allow']
+    mcp: ['cluster_models_list', 'app_models_set']
+    sources:
+      [
+        'flui-dashboard/src/app/features/models/pages/models-page.ts:37',
+        'flui-dashboard/src/app/features/models/ui/model-sources.ts:23',
+        'flui-dashboard/src/app/features/models/ui/apps-using-models.ts:14',
+        'flui-dashboard/src/app/features/models/ui/account-dialog.ts:23',
+        'flui-dashboard/src/app/layout/console/console-nav.config.ts:75',
+      ]
+    notes: 'Shown only to who manages the integrations of Flui. The country of an account is what was declared for it: Flui does not check it. An account whose key can also create and delete servers is not offered to applications: connect a key that can only use models.'
   - id: app-detail
     kind: subpage
     menu: null
@@ -1127,6 +1152,31 @@ entries:
         'flui-dashboard/src/app/features/components/application/gateway-add-route-dialog.ts:72',
       ]
     notes: 'Hidden for data stores. Policy changes are applied to the cluster in the background after saving.'
+  - id: app-tab-models
+    kind: subpage
+    menu: null
+    route: /apps/applications/:id/models
+    title: 'Models'
+    shows: 'The models this application may use, what it used this month against its limit, and the variables it reads the address, its own key and the model from.'
+    actions:
+      [
+        'Choose its models, and the one it asks first',
+        'Set the tokens a month and the requests a minute it may use',
+        'Save, and restart the application when it has something new to read',
+        'Replace the key',
+        'Make a new key to paste, for an application that is told its models in its own pages',
+        'Take them all away',
+      ]
+    cli: ['flui inference allow', 'flui inference deny', 'flui inference app']
+    mcp: ['app_models_get', 'app_models_set', 'app_models_remove']
+    sources:
+      [
+        'flui-dashboard/src/app/features/models/ui/app-models-tab.ts:34',
+        'flui-dashboard/src/app/features/models/ui/app-models-form.ts:15',
+        'flui-dashboard/src/app/features/models/ui/app-models-month.ts:11',
+        'flui-dashboard/src/app/features/models/ui/new-key-dialog.ts:17',
+      ]
+    notes: 'Hidden for data stores. Who does not manage the integrations of Flui sees the models and the use, and cannot change them. Anything else the key is asked for is refused, and so is every question past the limit until the month starts again.'
   - id: app-tab-problems
     kind: subpage
     menu: null
@@ -2324,7 +2374,7 @@ entries:
         'Edit your profile',
         'Change password',
         'Create key and Revoke agent keys',
-        'Add connection, Validate or remove an LLM connection',
+        'Add connection, with the country it answers from, Validate or remove an LLM connection',
       ]
     cli:
       ['flui auth api-keys', 'flui auth revoke-api-key', 'flui inference usage']

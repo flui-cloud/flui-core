@@ -38,6 +38,7 @@ export const APP_TAB = {
   SESSIONS: 'sessions',
   IDENTITY: 'identity',
   MESSAGING: 'messaging',
+  MODELS: 'models',
   DIAGNOSES: 'diagnoses',
   DEBUG_PODS: 'debug-pods',
 } as const;
@@ -68,6 +69,8 @@ export const APP_TAB_PERMISSION: Record<AppTabKey, IamPermission> = {
   [APP_TAB.IDENTITY]: IAM_PERMISSION.APP_READ,
   // Whether the app has its NATS account; connecting asks app:write at the API.
   [APP_TAB.MESSAGING]: IAM_PERMISSION.APP_READ,
+  // What it was given and used; giving asks integration:manage at the API.
+  [APP_TAB.MODELS]: IAM_PERMISSION.APP_READ,
   // Dismissing or applying a diagnosis asks app:write at the API.
   [APP_TAB.DIAGNOSES]: IAM_PERMISSION.APP_READ,
   [APP_TAB.DEBUG_PODS]: IAM_PERMISSION.APP_READ,

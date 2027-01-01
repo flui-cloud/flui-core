@@ -1,0 +1,135 @@
+kind: CatalogApp
+apiVersion: flui.cloud/v1beta1
+
+metadata:
+  id: private-documents
+  name: Private Documents
+  description: >
+    Reads letters, scans, contracts and emails on your own server, finds the
+    names, addresses, accounts and codes in them and covers them. A person
+    checks each document before anything goes out. Ask a model about a document
+    and it only receives the covered text; the details come back in the answer,
+    here. Runs without a graphics card. It can miss a detail, so it does not
+    make a document anonymous.
+  appKind: APPLICATION
+  category: ai
+  tags:
+    - ai
+    - documents
+    - privacy
+    - ocr
+    - gdpr
+  license: Apache-2.0
+  version: '0.1'
+  maintainedAt: '2027-01-01'
+  draft: true
+  ratings:
+    wow: 4
+    utility: 5
+    euFit: 5
+    community: 1
+
+spec:
+  type: standalone
+
+  image:
+    registry: ghcr.io
+    repository: flui-cloud/private-documents
+    tag: '0.1.0'
+
+  # Runs as a user of its own (10001); the group lets it write on the volume.
+  securityContext:
+    fsGroup: 10001
+
+  ports:
+    - name: http
+      internal: 8080
+      expose: true
+      protocol: http
+
+  volumes:
+    - name: data
+      mountPath: /data
+      required: true
+      size: 10Gi
+
+  persistence:
+    scope: dedicated
+
+  env:
+    - name: DOCUMENTS_PASSWORD
+      valueFrom:
+        generate: secret
+        length: 24
+        format: hex
+      description: Password to sign in. Generated once at install.
+    - name: DOCUMENTS_API_KEY
+      valueFrom:
+        generate: secret
+        length: 48
+        format: hex
+      description: Key for workflows that send text or documents.
+    - name: DOCUMENTS_KEY
+      valueFrom:
+        generate: secret
+        length: 64
+        format: hex
+      description: Encrypts the documents on the disk. Without it they cannot be read again, so it must never change.
+    - name: KEEP_DAYS
+      value: '30'
+      userEditable: true
+      description: Days a document is kept before it is deleted.
+    - name: MAX_FILE_MB
+      value: '20'
+      userEditable: true
+      description: Largest file accepted, in MB.
+
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      cpu: '4'
+      memory: 2Gi
+
+  scaling:
+    horizontal:
+      enabled: false
+    vertical:
+      enabled: true
+      mode: Recreate
+      bounds:
+        cpu:
+          min: 250m
+          max: '8'
+        memory:
+          min: 1Gi
+          max: 4Gi
+      updatePolicy:
+        trigger:
+          - OOMKilled
+        cooldown: 10m
+
+  healthcheck:
+    type: http
+    path: /health
+    port: 8080
+    initialDelay: 5s
+    interval: 15s
+    timeout: 5s
+    retries: 4
+
+  domain:
+    auto: true
+    userCustomizable: true
+    tls: true
+
+  auth:
+    mode: native
+
+  smokeTest:
+    type: http
+    path: /health
+    expectedStatus: 200
+    timeoutSeconds: 15
+    retries: 3

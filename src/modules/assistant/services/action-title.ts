@@ -38,6 +38,9 @@ const TITLES: Record<
     a.off
       ? `Stop scaling ${app} on its queue`
       : `Scale ${app} on how long its queue is`,
+  app_models_remove: (app) => `Take its AI models away from ${app}`,
+  app_models_set: (app, a) =>
+    `Let ${app} use ${Array.isArray(a.models) ? a.models.join(', ') : 'AI models'}`,
   app_queue_create: (app, a) => `Create the queue ${said(a.name)} for ${app}`,
   app_reconcile: (app) =>
     `Check ${app} against its settings and fix what it can`,

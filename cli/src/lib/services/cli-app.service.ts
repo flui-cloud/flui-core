@@ -5,7 +5,7 @@ import type {
 import type { PromotionPreview } from '../promotion-view';
 import type { SupersededBuild } from '../superseded-builds';
 import { ApiClient } from '../api-client';
-import { appByName, severalCalled } from '../app-by-name';
+import { appByName, severalCalled, SeveralPartsError } from '../app-by-name';
 import { ConfigStorage } from '../config-storage';
 import { FollowedOperation, followOperation } from '../follow-operation';
 import type { EndpointSyncOutcome } from 'src/modules/dns/utils/endpoint-sync.core';
@@ -1611,8 +1611,9 @@ export function appOfInstall<T extends { name: string; slug: string }>(
   const members = apps.filter((a) => a.slug.toLowerCase().startsWith(prefix));
   if (members.length === 1) return members[0];
   if (members.length > 1) {
-    throw new Error(
+    throw new SeveralPartsError(
       `"${name}" is an install of ${members.length} apps; name one of them: ${members.map((a) => a.slug).join(', ')}.`,
+      members,
     );
   }
   throw new Error(`App "${name}" not found in cluster.`);

@@ -55,6 +55,7 @@ export const GUEST_DATA: readonly GuestDataRule[] = [
       { table: 'infrastructure_operation_logs', column: 'operationId' },
     ],
   },
+  { table: 'model_accesses', column: 'applicationId', by: 'application' },
   { table: 'nats_accounts', column: 'applicationId', by: 'application' },
   { table: 'object_store_shares', column: 'appId', by: 'application' },
   { table: 'preview_builds', column: 'applicationId', by: 'application' },

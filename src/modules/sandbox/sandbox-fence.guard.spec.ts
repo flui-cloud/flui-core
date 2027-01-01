@@ -9,6 +9,7 @@ jest.mock('jose', () => ({}));
 
 import { SANDBOX_SIGN_IN_REQUIRED_CODE } from './constants/sandbox-visitor';
 import {
+  All,
   Controller,
   Delete,
   Get,
@@ -69,6 +70,15 @@ class Routes {
 
   @Post('applications/:id/promote/:sourceId')
   promote() {
+    return { ok: true };
+  }
+
+  @All([
+    'applications/:appId/model-access',
+    'applications/:appId/model-access/key',
+    'applications/:appId/model-access/usage',
+  ])
+  modelAccess() {
     return { ok: true };
   }
 
@@ -312,6 +322,20 @@ describe('SandboxFenceGuard over HTTP', () => {
       expect(previewed.body.code).toBe(SANDBOX_NOT_IN_TRIAL_CODE);
       const promoted = await http().post(path).expect(403);
       expect(promoted.body.code).toBe(SANDBOX_NOT_IN_TRIAL_CODE);
+    });
+
+    it('gives a guest no model the installation pays for', async () => {
+      const path = '/applications/app-1/model-access';
+      for (const refused of [
+        await http().get(path),
+        await http().put(path),
+        await http().delete(path),
+        await http().post(`${path}/key`),
+        await http().get(`${path}/usage`),
+      ]) {
+        expect(refused.status).toBe(403);
+        expect(refused.body.code).toBe(SANDBOX_NOT_IN_TRIAL_CODE);
+      }
     });
 
     it('tells a signed-in guest the installation\u2019s sections are not in the trial', async () => {

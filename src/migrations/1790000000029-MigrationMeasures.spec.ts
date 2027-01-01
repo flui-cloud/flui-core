@@ -110,6 +110,7 @@ describe('MigrationMeasures1790000000029', () => {
       'PreviewDataVouched1790000000110',
       'NotificationTopics1790000000190',
       'PreviewFilesLeaving1790000000191',
+      'ModelAccess1790000000500',
     ]);
   });
 });

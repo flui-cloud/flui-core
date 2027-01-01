@@ -1,5 +1,5 @@
 import { CliAppService } from './services/cli-app.service';
-import { SeveralAppsError } from './app-by-name';
+import { SeveralAppsError, SeveralPartsError } from './app-by-name';
 import { listClusters } from './cluster-listing';
 
 const UUID_RE =
@@ -34,6 +34,7 @@ export async function resolveAppOnAnyCluster(
     return resolveApp(sourceClusterId as string, nameOrId);
   }
   const { clusters } = await listClusters();
+  let parts: SeveralPartsError | undefined;
   const found: Array<{ id: string; name: string; cluster: string }> = [];
   for (const cluster of clusters) {
     if (GONE.has(String((cluster as { status?: string }).status ?? ''))) {
@@ -46,11 +47,12 @@ export async function resolveAppOnAnyCluster(
       if (error instanceof SeveralAppsError) {
         throw new SeveralAppsError(`On ${cluster.name}: ${error.message}`);
       }
-      continue;
+      if (error instanceof SeveralPartsError) parts ??= error;
     }
   }
   if (found.length === 1) return { id: found[0].id, name: found[0].name };
   if (found.length === 0) {
+    if (parts) throw parts;
     throw new Error(`Application "${nameOrId}" not found on any cluster.`);
   }
   throw new Error(
@@ -58,4 +60,22 @@ export async function resolveAppOnAnyCluster(
       .map((f) => f.cluster)
       .join(', ')}). Pass --from <cluster>.`,
   );
+}
+
+/**
+ * Like {@link resolveAppOnAnyCluster}, for what concerns the part of an install
+ * people use: the one with an address, never its database.
+ */
+export async function resolveMainApp(
+  nameOrId: string,
+  clusterId?: string,
+): Promise<{ id: string; name: string }> {
+  try {
+    return await resolveAppOnAnyCluster(nameOrId, clusterId);
+  } catch (error) {
+    if (!(error instanceof SeveralPartsError)) throw error;
+    const open = error.parts.filter((part) => part.exposure === 'public');
+    if (open.length !== 1 || !open[0].id) throw error;
+    return { id: open[0].id, name: open[0].slug };
+  }
 }

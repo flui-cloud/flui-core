@@ -68,6 +68,7 @@ export const COMPONENT_DATA_FACTS: Readonly<
   'open-webui/litellm': { dataKeys: ['LITELLM_SALT_KEY'] },
   'open-webui/webui': { store: 'sqlite', dataKeys: ['WEBUI_SECRET_KEY'] },
   pocketbase: { store: 'sqlite' },
+  'private-documents': { store: 'sqlite', dataKeys: ['DOCUMENTS_KEY'] },
   'twenty/server': { store: 'files', dataKeys: ['APP_SECRET'] },
   'umami/umami': { dataKeys: ['TWO_FACTOR_ENCRYPTION_KEY'] },
   'uptime-kuma': { store: 'sqlite' },
