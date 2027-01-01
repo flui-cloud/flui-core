@@ -118,7 +118,7 @@ live('a provider reached through its module', () => {
       accessKey: 'user-fake',
       secretKey: 'fake-password-0123456789',
     };
-    cloud = spawn(join(DIR, 'fakeopenstack'), {
+    cloud = spawn(join(DIR, 'fakeovh'), {
       stdio: ['ignore', 'pipe', 'inherit'],
     });
     url = await new Promise((up) =>

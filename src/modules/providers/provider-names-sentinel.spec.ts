@@ -9,7 +9,7 @@ import { join, relative } from 'node:path';
 const ROOT = join(__dirname, '..', '..', '..');
 
 const NAMED =
-  /(['"`])(?:hetzner|scaleway|ovh|contabo|vultr|proxmox|oracle)\1|CloudProvider\.(?:HETZNER|SCALEWAY|OVH|CONTABO)\b/gi;
+  /(['"`])(?:hetzner|scaleway|ovh|contabo|vultr|proxmox|oracle|openstack)\1|CloudProvider\.(?:HETZNER|SCALEWAY|OVH|CONTABO)\b/gi;
 
 /** Where a provider is allowed to be itself. */
 const OWN_CODE = [
