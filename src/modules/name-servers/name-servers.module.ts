@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { ProviderCredentialsEntity } from '../access/entities/credentials.entity';
 import { ClusterEntity } from '../infrastructure/clusters/entities/cluster.entity';
 import { InfrastructureOperationEntity } from '../infrastructure/servers/entities/infrastructure-operations.entity';
 import { SharedInfrastructureModule } from '../infrastructure/shared/shared-infrastructure.module';
@@ -10,10 +11,15 @@ import { HostScriptService } from './host-script.service';
 import { NameServersChangeService } from './name-servers-change.service';
 import { NameServersController } from './name-servers.controller';
 import { NameServersService } from './name-servers.service';
+import { TriedNamesService } from './tried-names.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([ClusterEntity, InfrastructureOperationEntity]),
+    TypeOrmModule.forFeature([
+      ClusterEntity,
+      InfrastructureOperationEntity,
+      ProviderCredentialsEntity,
+    ]),
     SharedInfrastructureModule,
     EncryptionModule,
   ],
@@ -23,6 +29,7 @@ import { NameServersService } from './name-servers.service';
     NameServersChangeService,
     HostScriptService,
     ClusterNamesService,
+    TriedNamesService,
     PrometheusQueryService,
   ],
 })

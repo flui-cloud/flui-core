@@ -7,7 +7,7 @@ import {
   certificateNameServers,
 } from '../infrastructure/clusters/utils/name-servers.core';
 import { KubernetesService } from '../infrastructure/shared/services/kubernetes.service';
-import { TRIED_NAME } from './name-servers.scripts';
+import { TRIED_NAME } from './tried-names.core';
 
 const NAMESPACE = 'kube-system';
 const CLUSTER_DNS = 'coredns';
@@ -60,15 +60,19 @@ export class ClusterNamesService {
     throw new Error("the cluster's own DNS did not start again in time");
   }
 
-  /** Looks a name up as an application on this server does. */
-  async found(kubeconfig: string, server: string): Promise<boolean> {
+  /** Looks the names up as an application on this server does. */
+  async found(
+    kubeconfig: string,
+    server: string,
+    names: string[] = [TRIED_NAME],
+  ): Promise<boolean> {
     try {
       const said = await this.kube.runImageOnNode(kubeconfig, server, {
         image: NODE_PROBE_IMAGE,
         command: [
           'sh',
           '-c',
-          `good=0; for i in 1 2 3 4 5 6 7; do if timeout 5 nslookup -type=a ${TRIED_NAME} >/dev/null 2>&1; then good=$((good + 1)); else good=0; fi; [ "$good" -ge 3 ] && echo FOUND && exit 0; sleep 1; done; echo MISSING`,
+          `all() { for one in ${names.join(' ')}; do timeout 5 nslookup -type=a "$one" >/dev/null 2>&1 || return 1; done; }; good=0; for i in 1 2 3 4 5 6 7; do if all; then good=$((good + 1)); else good=0; fi; [ "$good" -ge 3 ] && echo FOUND && exit 0; sleep 1; done; echo MISSING`,
         ],
       });
       return said.includes('FOUND');

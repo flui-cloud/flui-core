@@ -977,14 +977,14 @@ export class HetznerProviderService implements ICloudProvider {
     }
   }
 
-  async testConnection(): Promise<{ success: boolean; error?: string }> {
+  async testConnection(): ReturnType<ICloudProvider['testConnection']> {
     try {
       const serversApi = await this.createServersApi();
 
       // Test with a simple API call
       await serversApi.listServers();
 
-      return { success: true };
+      return { success: true, hosts: ['api.hetzner.cloud'] };
     } catch (error) {
       this.logger.error(
         `Hetzner API connection test failed: ${this.describeError(error)}`,

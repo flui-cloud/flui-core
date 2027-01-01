@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { POD_NETWORK } from '../infrastructure/clusters/constants';
 import {
-  IPV6_RESOLVERS_STEP,
   NAME_SERVERS_CHECK_SHELL,
   NAME_SERVER_METRIC,
   OWN_NAME_SERVERS_METRIC,
-} from '../name-servers/name-servers.scripts';
+} from '../name-servers/name-servers-ask.scripts';
+import { IPV6_RESOLVERS_STEP } from '../name-servers/name-servers.scripts';
 import { CLOSING_STEP } from './closing-step.core';
 import { FIRST_CONNECTIONS_STEP } from './first-connections-step.core';
 import { K3S_RESTART_CHECK_SHELL } from './memory-protection.core';

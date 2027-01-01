@@ -4,6 +4,7 @@ import {
   describeNameServers,
   nameServersEnv,
   nameServersOf,
+  onItsOwnServers,
   parseNameServers,
   readyChoiceOf,
   recordedNameServers,
@@ -55,9 +56,23 @@ describe('the name servers of a cluster', () => {
     [['2620:fe::10'], 'is an IPv6 address'],
     [['127.0.0.53'], 'not the address of another machine'],
     [['169.254.169.254'], 'applications on it cannot reach it'],
+    [['10.43.0.10'], "the cluster's own network"],
+    [['9.9.9.10', '10.42.3.7'], 'would ask itself'],
     [['9.9.9.10; reboot'], 'is not an IP address'],
   ])('refuses %j', (servers, said) => {
     expect(wrongChoice({ source: 'addresses', servers })).toContain(said);
+  });
+
+  it('refuses a server of the cluster itself, by either of its addresses', () => {
+    const own = [
+      { serverName: 'm-1', ipAddress: '203.0.113.5', privateIp: '10.0.0.2' },
+    ];
+    expect(onItsOwnServers(addresses('9.9.9.10', '10.0.0.2'), own)).toContain(
+      '10.0.0.2 is m-1',
+    );
+    expect(onItsOwnServers(addresses('203.0.113.5'), own)).toContain('m-1');
+    expect(onItsOwnServers(addresses('10.0.0.53'), own)).toBeNull();
+    expect(onItsOwnServers({ source: 'provider' }, own)).toBeNull();
   });
 
   it("refuses the provider's own only where applications cannot reach it", () => {

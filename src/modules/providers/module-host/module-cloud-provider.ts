@@ -106,10 +106,10 @@ export class ModuleCloudProvider implements ICloudProvider {
     }
   }
 
-  async testConnection(): Promise<{ success: boolean; error?: string }> {
+  async testConnection(): ReturnType<ICloudProvider['testConnection']> {
     try {
-      await this.module.call('connection.check', {});
-      return { success: true };
+      const { hosts } = await this.module.call('connection.check', {});
+      return { success: true, hosts };
     } catch (error) {
       return { success: false, error: (error as Error).message };
     }

@@ -66,6 +66,7 @@ function world(over: { nodes?: unknown[] } = {}) {
     ask: (server: string) => `ASKED 9.9.9.10 yes\nASKED 1.1.1.1 ${server}`,
     change: (_server: string): string => 'CHANGED',
     undo: (_server: string): string => 'UNDONE',
+    rescued: (_server: string): string => '',
   };
   said.ask = () => 'ASKED 9.9.9.10 yes\nASKED 1.1.1.1 yes';
   const hosts = {
@@ -74,7 +75,10 @@ function world(over: { nodes?: unknown[] } = {}) {
         ? 'undo'
         : script.includes('echo CHANGED')
           ? 'change'
-          : 'ask';
+          : script.includes('ASKED')
+            ? 'ask'
+            : 'rescued';
+      if (what === 'rescued') return said.rescued(server);
       ran.push(`${what} ${server}`);
       return said[what](server);
     }),
@@ -100,6 +104,7 @@ function world(over: { nodes?: unknown[] } = {}) {
     { decrypt: () => 'kubeconfig' } as never,
     hosts as never,
     names as never,
+    { of: async () => ['ghcr.io', 'app.example.com'] } as never,
   );
   const change = async (
     wanted = addresses('9.9.9.10', '1.1.1.1'),
@@ -164,6 +169,35 @@ describe('changing the name servers of a cluster', () => {
     expect(w.clusters.update).not.toHaveBeenCalled();
   });
 
+  it('touches nothing when a new one would lose the address of Flui', async () => {
+    const w = world();
+    w.said.ask = () =>
+      'ASKED 9.9.9.10 yes\nASKED 1.1.1.1 yes\nTODAY app.example.com all\nMISSES 9.9.9.10 app.example.com';
+    const ended = await w.change();
+    expect(ended.errorMessage).toContain(
+      '9.9.9.10 does not find app.example.com',
+    );
+    expect(w.ran.some((one) => !one.startsWith('ask'))).toBe(false);
+  });
+
+  it('checks after the change the names every server found before it', async () => {
+    const w = world();
+    w.said.ask = () =>
+      'ASKED 9.9.9.10 yes\nASKED 1.1.1.1 yes\nTODAY app.example.com all';
+    await w.change();
+    const scripts = w.hosts.run.mock.calls.map((one) => one[2]);
+    expect(
+      scripts.filter((one) =>
+        one.includes('for lost in ghcr.io app.example.com'),
+      ),
+    ).toHaveLength(3);
+    expect(w.names.found).toHaveBeenCalledWith(
+      'kubeconfig',
+      expect.any(String),
+      ['ghcr.io', 'app.example.com'],
+    );
+  });
+
   it('does not start with a server that is away, which would be left behind', async () => {
     const w = world({ nodes: [node('m-1'), node('w-1', false)] });
     const ended = await w.change();
@@ -174,11 +208,11 @@ describe('changing the name servers of a cluster', () => {
   it('puts back the servers already changed when one goes back by itself', async () => {
     const w = world();
     w.said.change = (server) =>
-      server === 'w-2' ? 'BACK names stopped resolving' : 'CHANGED';
+      server === 'w-2' ? 'BACK names stopped being found' : 'CHANGED';
     const ended = await w.change();
 
     expect(ended.status).toBe(OperationStatus.FAILED);
-    expect(ended.errorMessage).toContain('On w-2, names stopped resolving');
+    expect(ended.errorMessage).toContain('On w-2, names stopped being found');
     expect(ended.errorMessage).toContain('back everywhere');
     expect(w.ran.slice(3)).toEqual([
       'change w-1',
@@ -247,6 +281,22 @@ describe('changing the name servers of a cluster', () => {
     await w.service.resume();
     expect(w.ran).toEqual(['change w-2', 'change m-1', 'restart']);
     expect(first.status).toBe(OperationStatus.COMPLETED);
+  });
+
+  it('keeps what somebody put back over SSH while the API was away', async () => {
+    const half = world();
+    half.said.change = (server) => (server === 'w-2' ? 'RESCUED' : 'CHANGED');
+    const first = await half.change();
+    expect(first.status).toBe(OperationStatus.FAILED);
+    expect(first.errorMessage).toContain('put back over SSH');
+    expect(half.clusters.update).not.toHaveBeenCalled();
+
+    const late = world();
+    late.said.rescued = () => 'RESCUED';
+    const second = await late.change();
+    expect(second.errorMessage).toContain('put back over SSH');
+    expect(late.clusters.update).not.toHaveBeenCalled();
+    expect(late.names.followWithCertificates).not.toHaveBeenCalled();
   });
 
   it('also changes a server that joined meanwhile', async () => {

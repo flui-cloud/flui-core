@@ -12,6 +12,7 @@ import {
   NameServersChoice,
   describeNameServers,
   nameServersOf,
+  onItsOwnServers,
   recordedNameServers,
   sameChoice,
   wrongChoice,
@@ -36,7 +37,7 @@ import {
 import {
   NAME_SERVER_METRIC,
   OWN_NAME_SERVERS_METRIC,
-} from './name-servers.scripts';
+} from './name-servers-ask.scripts';
 import {
   NameSample,
   NameServersChange,
@@ -46,6 +47,7 @@ import {
   foundChoice,
   nameServersView,
   serversNames,
+  sinceTheChange,
 } from './name-servers-view.core';
 
 const UNDER_WAY = [OperationStatus.PENDING, OperationStatus.IN_PROGRESS];
@@ -82,11 +84,17 @@ export class NameServersService {
     const choice =
       recordedNameServers(cluster.metadata) ??
       foundChoice(firstServer(cluster), servers);
+    const change = await this.lastChange(cluster);
+    const now = new Date();
     return nameServersView({
       choice,
-      servers: choice ? servers.map((one) => against(one, choice)) : servers,
+      servers: choice
+        ? servers.map((one) =>
+            sinceTheChange(against(one, choice), change, now),
+          )
+        : servers,
       whyNot: await this.whyNot(cluster),
-      change: await this.lastChange(cluster),
+      change,
     });
   }
 
@@ -97,7 +105,9 @@ export class NameServersService {
     by: { userId?: string; email?: string } = {},
   ): Promise<NameServersView> {
     const cluster = await this.cluster(clusterId);
-    const wrong = wrongChoice(wanted, cluster.provider);
+    const wrong =
+      wrongChoice(wanted, cluster.provider) ??
+      onItsOwnServers(wanted, cluster.nodes ?? []);
     if (wrong) throw new BadRequestException(wrong);
     const busy = await this.whyNot(cluster);
     if (busy) throw new ConflictException(busy);

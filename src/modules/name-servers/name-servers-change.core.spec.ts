@@ -1,6 +1,8 @@
 import {
+  Asked,
   ChangeState,
   changeProgress,
+  foundEverywhere,
   nextServer,
   refusedBy,
   toPutBack,
@@ -12,6 +14,17 @@ import {
 const choice = (...servers: string[]) => ({
   source: 'addresses' as const,
   servers,
+});
+
+const said = (
+  answers: Record<string, boolean>,
+  today: string[] = [],
+  ...misses: [string, string][]
+): Asked => ({
+  answers,
+  today,
+  steady: today,
+  misses: misses.map(([address, name]) => ({ address, name })),
 });
 
 const state = (over: Partial<ChangeState> = {}): ChangeState => ({
@@ -31,8 +44,8 @@ describe('a change of name servers', () => {
   it('is refused when a new one does not answer one of the servers', () => {
     expect(
       refusedBy(state(), {
-        'w-1': { '1.1.1.1': true, '9.9.9.10': true },
-        'm-1': { '1.1.1.1': true, '9.9.9.10': false },
+        'w-1': said({ '1.1.1.1': true, '9.9.9.10': true }),
+        'm-1': said({ '1.1.1.1': true, '9.9.9.10': false }),
       }),
     ).toBe('9.9.9.10 does not answer from m-1. Nothing was changed.');
   });
@@ -40,7 +53,7 @@ describe('a change of name servers', () => {
   it('goes ahead when one that was there already is the broken one', () => {
     expect(
       refusedBy(state(), {
-        'w-1': { '1.1.1.1': false, '9.9.9.10': true },
+        'w-1': said({ '1.1.1.1': false, '9.9.9.10': true }),
       }),
     ).toBeNull();
   });
@@ -48,7 +61,7 @@ describe('a change of name servers', () => {
   it('is refused when what is left would answer nobody', () => {
     expect(
       refusedBy(state({ wanted: choice('8.8.8.8') }), {
-        'w-1': { '8.8.8.8': false },
+        'w-1': said({ '8.8.8.8': false }),
       }),
     ).toContain('None of the name servers would answer from w-1');
   });
@@ -56,9 +69,88 @@ describe('a change of name servers', () => {
   it("asks for the provider's own before going back to them", () => {
     expect(
       refusedBy(state({ wanted: { source: 'provider' } }), {
-        'w-1': { provider: false },
+        'w-1': said({ provider: false }),
       }),
     ).toContain("The provider's own name server does not answer from w-1");
+  });
+
+  it('is refused when a new one does not find a name found today', () => {
+    const answers = { '1.1.1.1': true, '9.9.9.10': true };
+    expect(
+      refusedBy(state(), {
+        'w-1': said(answers, ['app.example.com']),
+        'm-1': said(
+          answers,
+          ['app.example.com'],
+          ['9.9.9.10', 'app.example.com'],
+        ),
+      }),
+    ).toBe(
+      '9.9.9.10 does not find app.example.com from m-1, which finds it today. Nothing was changed.',
+    );
+  });
+
+  it('is refused when the only one that finds a name is taken away', () => {
+    expect(
+      refusedBy(
+        state({
+          before: choice('10.0.0.53', '8.8.8.8'),
+          wanted: choice('8.8.8.8'),
+        }),
+        {
+          'w-1': said({ '8.8.8.8': true }, ['app.lan'], ['8.8.8.8', 'app.lan']),
+        },
+      ),
+    ).toContain('None of the name servers would find app.lan from w-1');
+  });
+
+  it('goes ahead when one that was there already does not find a name and a new one does', () => {
+    expect(
+      refusedBy(state(), {
+        'w-1': said(
+          { '1.1.1.1': true, '9.9.9.10': true },
+          ['app.example.com'],
+          ['1.1.1.1', 'app.example.com'],
+        ),
+      }),
+    ).toBeNull();
+  });
+
+  it('goes ahead when a new one misses a name that not all find today either', () => {
+    expect(
+      refusedBy(
+        state({
+          before: choice('10.0.0.53', '1.1.1.1'),
+          wanted: choice('10.0.0.53', '9.9.9.10'),
+        }),
+        {
+          'w-1': {
+            ...said(
+              { '10.0.0.53': true, '9.9.9.10': true },
+              ['app.lan'],
+              ['9.9.9.10', 'app.lan'],
+            ),
+            steady: [],
+          },
+        },
+      ),
+    ).toBeNull();
+  });
+
+  it('says that the ones put back by hand stay', () => {
+    expect(wentBack(state({ why: 'X', rescued: true }))).toContain(
+      'put back then stay',
+    );
+  });
+
+  it('asks afterwards only for the names every server found before', () => {
+    expect(
+      foundEverywhere({
+        'w-1': said({}, ['a.example', 'b.example']),
+        'm-1': said({}, ['b.example']),
+      }),
+    ).toEqual(['b.example']);
+    expect(foundEverywhere({})).toEqual([]);
   });
 
   it('changes one server after the other and undoes in the other direction', () => {

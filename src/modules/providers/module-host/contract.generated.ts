@@ -111,6 +111,7 @@ export interface ConnectionGuide {
 
 export interface ConnectionReport {
   account: Account;
+  hosts?: string[];
   unavailable: MissingMethod[];
   locations: Location[];
   limits: Limit[];

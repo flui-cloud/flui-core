@@ -1,4 +1,8 @@
 import { isIP } from 'node:net';
+import {
+  CLUSTER_RESERVED_CIDRS,
+  cidrContains,
+} from '../../networking/wireguard-address-pool';
 
 /**
  * Who answers when the servers of a cluster and its applications look up a
@@ -84,6 +88,36 @@ export function wrongNameServer(address: string): string | null {
   }
   if (first === 0 || first === 127 || first >= 224) {
     return `${address} is not the address of another machine.`;
+  }
+  if (insideTheCluster(address)) {
+    return `${address} belongs to the cluster's own network: its DNS would ask itself, and no name would be found.`;
+  }
+  return null;
+}
+
+const insideTheCluster = (address: string): boolean =>
+  CLUSTER_RESERVED_CIDRS.some((range) => cidrContains(range, address));
+
+/**
+ * Why one of them cannot serve this cluster: a server that looks names up on
+ * itself needs the cluster running to start the cluster.
+ */
+export function onItsOwnServers(
+  choice: NameServersChoice,
+  servers: readonly {
+    serverName: string;
+    ipAddress?: string;
+    privateIp?: string;
+  }[],
+): string | null {
+  if (choice.source === 'provider') return null;
+  for (const address of choice.servers) {
+    const own = servers.find(
+      (one) => one.ipAddress === address || one.privateIp === address,
+    );
+    if (own) {
+      return `${address} is ${own.serverName}, a server of this cluster: after a stop, the cluster would need its own answer to start. Use one outside it.`;
+    }
   }
   return null;
 }

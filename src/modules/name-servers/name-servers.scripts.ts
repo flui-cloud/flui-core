@@ -1,59 +1,10 @@
 import {
   MOST_NAME_SERVERS,
   NameServersChoice,
-  PROVIDER_NAME_SERVERS,
   PUBLIC_NAME_SERVERS,
 } from '../infrastructure/clusters/utils/name-servers.core';
-
-/** Where the images of Flui come from: a name every server has to find. */
-export const TRIED_NAME = 'ghcr.io';
-
-const QUESTION = [
-  String.raw`\x46\x4c\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00`,
-  ...TRIED_NAME.split('.').map(
-    (label) =>
-      String.raw`\x` + label.length.toString(16).padStart(2, '0') + label,
-  ),
-  String.raw`\x00\x00\x01\x00\x01`,
-].join('');
-
-/**
- * Asks one name server for a real name, over UDP as every program does, and
- * then over TCP. Written with what every server has: `dig` is not there on a
- * small image, and an open port says nothing about the answers behind it.
- */
-export const ASK_SHELL = `flui_dns_asked() {
-  command -v bash >/dev/null 2>&1 || return 2
-  for flui_try in 1 2; do
-    flui_said=$(timeout 3 bash -c 'exec 3<>"/dev/udp/$1/53" && printf "${QUESTION}" >&3 && dd bs=512 count=1 <&3 2>/dev/null' _ "$1" 2>/dev/null | od -An -v -tx1 | tr -d ' \\n')
-    flui_dns_good "$flui_said" && return 0
-  done
-  flui_said=$(timeout 4 bash -c 'exec 3<>"/dev/tcp/$1/53" && printf "\\x00\\x${questionLength()}${QUESTION}" >&3 && dd bs=1 count=14 <&3 2>/dev/null' _ "$1" 2>/dev/null | od -An -v -tx1 | tr -d ' \\n')
-  flui_dns_good "\${flui_said#????}"
-}
-flui_dns_good() {
-  case "$1" in
-    464c????00010000*) return 1 ;;
-    464c[89a-f]??00001*) return 0 ;;
-  esac
-  return 1
-}
-`;
-
-function questionLength(): string {
-  const bytes = 12 + TRIED_NAME.length + 2 + 4;
-  return bytes.toString(16).padStart(2, '0');
-}
-
-/** The files of a server, which the tests put elsewhere. */
-const PLACES = `FLUI_DNS_PIN=\${FLUI_DNS_PIN:-/etc/systemd/resolved.conf.d/99-flui-dns.conf}
-FLUI_DNS_PODS=\${FLUI_DNS_PODS:-/etc/rancher/flui-resolv.conf}
-FLUI_DNS_K3S=\${FLUI_DNS_K3S:-/etc/rancher/k3s/config.yaml.d/60-flui-names.yaml}
-FLUI_DNS_UNITS=\${FLUI_DNS_UNITS:-/etc/systemd/system}
-FLUI_DNS_KEPT=\${FLUI_DNS_KEPT:-/var/lib/flui/name-servers}
-FLUI_DNS_OWN=\${FLUI_DNS_OWN:-/run/systemd/resolve/resolv.conf}
-FLUI_DNS_SYSTEM=\${FLUI_DNS_SYSTEM:-/etc/resolv.conf}
-`;
+import { ASK_SHELL, PLACES, RESCUED } from './name-servers-ask.scripts';
+import { TRIED_NAME } from './tried-names.core';
 
 const TWINS = Object.entries(PUBLIC_NAME_SERVERS)
   .map(([address, { ipv6 }]) => `    ${address}) echo ${ipv6} ;;`)
@@ -95,72 +46,6 @@ if [ -f "$DNS_PIN" ] && ip -6 route show default 2>/dev/null | grep -q . \\
 fi
 `;
 
-export const NAME_SERVER_METRIC = 'flui_node_name_server_answers';
-export const OWN_NAME_SERVERS_METRIC = 'flui_node_name_servers_own';
-
-/**
- * Which name servers this server uses and whether each answers it. Position 0
- * is one only the system asks, the IPv6 address Flui adds; the others are what
- * its applications ask too, in order.
- */
-export const NAME_SERVERS_CHECK_SHELL = `${ASK_SHELL}${PLACES}flui_dns_list() { sed -n 's/^nameserver[[:space:]]*\\([^[:space:]]*\\).*/\\1/p' "$1" 2>/dev/null | head -n ${MOST_NAME_SERVERS}; }
-names_own=0
-names_file=$FLUI_DNS_PODS
-if [ ! -e "$names_file" ] || [ -L "$names_file" ]; then
-  names_own=1
-  if [ ! -e "$names_file" ]; then
-    names_file=$FLUI_DNS_OWN
-    [ -s "$names_file" ] || names_file=$FLUI_DNS_SYSTEM
-  fi
-fi
-name_lines=
-if command -v bash >/dev/null 2>&1; then
-  place=0
-  for one in $(flui_dns_list "$names_file"); do
-    place=$((place + 1))
-    if flui_dns_asked "$one"; then answers=1; else answers=0; fi
-    name_lines="\${name_lines}${NAME_SERVER_METRIC}{address=\\"$one\\",position=\\"$place\\"} $answers
-"
-  done
-  for one in $(sed -n 's/^DNS=//p' "$FLUI_DNS_PIN" 2>/dev/null | head -n 1); do
-    case "$one" in *:*) ;; *) continue ;; esac
-    if flui_dns_asked "$one"; then answers=1; else answers=0; fi
-    name_lines="\${name_lines}${NAME_SERVER_METRIC}{address=\\"$one\\",position=\\"0\\"} $answers
-"
-  done
-fi
-`;
-
-/** One line per address: `ASKED <address> yes` or `no`. */
-export function askScript(addresses: string[]): string {
-  return `${ASK_SHELL}for one in ${addresses.join(' ')}; do
-  if flui_dns_asked "$one"; then echo "ASKED $one yes"; else echo "ASKED $one no"; fi
-done
-`;
-}
-
-/**
- * The same question to the ones the provider gives this server, while others
- * are in use: each network card still knows them.
- */
-export const ASK_OWN_SCRIPT = `${ASK_SHELL}given=$(resolvectl dns 2>/dev/null | sed -n 's/^Link [^:]*: *//p' | tr ' ' '\\n' | grep -vE '^(127\\.|169\\.254\\.|.*:|$)')
-[ -n "$given" ] || given=$(sed -n 's/^nameserver[[:space:]]*//p' /etc/resolv.conf | grep -vE '^(127\\.|169\\.254\\.|.*:|$)')
-good=no
-for one in $given; do
-  if flui_dns_asked "$one"; then good=yes; break; fi
-done
-echo "ASKED ${PROVIDER_NAME_SERVERS} $good"
-`;
-
-export function parseAsked(said: string): Record<string, boolean> {
-  const out: Record<string, boolean> = {};
-  for (const line of said.split('\n')) {
-    const asked = /^ASKED (\S+) (yes|no)$/.exec(line.trim());
-    if (asked) out[asked[1]] = asked[2] === 'yes';
-  }
-  return out;
-}
-
 const PUT_BACK = `flui_put_back() {
   for one in "pin $FLUI_DNS_PIN" "pods $FLUI_DNS_PODS" "k3s $FLUI_DNS_K3S"; do
     was="$KEPT/\${one%% *}"
@@ -200,10 +85,12 @@ ${PUT_BACK}`;
 export function changeScript(
   changeId: string,
   choice: NameServersChoice,
+  names: string[] = [TRIED_NAME],
 ): string {
   const servers = choice.source === 'addresses' ? choice.servers : [];
   return `${SETUP(changeId)}${ASK_SHELL}
 back() { flui_put_back; echo "BACK $*"; exit 0; }
+if [ -e "${RESCUED}" ]; then echo RESCUED; exit 0; fi
 if [ ! -d "$KEPT" ]; then
   rm -rf "$FLUI_DNS_KEPT"
   mkdir -p "$KEPT.part" || { echo "BACK its disk cannot be written"; exit 0; }
@@ -226,12 +113,16 @@ one_answers() {
   done
   return 1
 }
+all_found() {
+  for lost in ${names.join(' ')}; do timeout 8 getent ahostsv4 "$lost" >/dev/null 2>&1 || return 1; done
+  lost=
+}
 names=no
 for flui_try in 1 2 3 4; do
-  if timeout 8 getent ahostsv4 ${TRIED_NAME} >/dev/null 2>&1 && one_answers; then names=yes; break; fi
+  if all_found && one_answers; then names=yes; break; fi
   sleep 2
 done
-[ "$names" = yes ] || back "names stopped resolving"
+[ "$names" = yes ] || back "\${lost:-names} stopped being found"
 if [ -x /usr/local/lib/flui/node-status.sh ]; then /usr/local/lib/flui/node-status.sh >/dev/null 2>&1; fi
 echo CHANGED
 `;
@@ -273,14 +164,31 @@ echo UNDONE
 `;
 }
 
+/** The same change made by hand over SSH; one the API left half way stops here. */
+export function rescueScript(
+  changeId: string,
+  choice: NameServersChoice,
+): string {
+  return `${PLACES}rm -f "${RESCUED}"
+${changeScript(changeId, choice)}: > "${RESCUED}"
+`;
+}
+
+/** Whether a rescue came after this change started. */
+export const ASK_RESCUED_SCRIPT = `${PLACES}if [ -e "${RESCUED}" ]; then echo RESCUED; fi
+`;
+
 export type ServerAnswer =
   | { kind: 'changed'; later: boolean }
   | { kind: 'back'; why: string }
   | { kind: 'undone' }
+  /** Somebody put name servers back over SSH after this change started. */
+  | { kind: 'rescued' }
   | { kind: 'unclear'; said: string };
 
 export function parseServerAnswer(said: string): ServerAnswer {
   const lines = said.split('\n').map((line) => line.trim());
+  if (lines.includes('RESCUED')) return { kind: 'rescued' };
   const back = lines.find((line) => line.startsWith('BACK '));
   if (back) return { kind: 'back', why: back.slice('BACK '.length) };
   if (lines.includes('CHANGED')) {

@@ -512,7 +512,7 @@ export class ScalewayProviderService implements ICloudProvider {
 
   // ─── ICloudProvider required methods ──────────────────────────────────────
 
-  async testConnection(): Promise<{ success: boolean; error?: string }> {
+  async testConnection(): ReturnType<ICloudProvider['testConnection']> {
     try {
       const token = await this.credentialProvider.getActiveApiToken(
         CloudProvider.SCALEWAY,
@@ -521,7 +521,7 @@ export class ScalewayProviderService implements ICloudProvider {
         token,
         InstancesCreateZone.FrPar1,
       );
-      return { success: true };
+      return { success: true, hosts: ['api.scaleway.com'] };
     } catch (error) {
       this.logger.error('Scaleway connection test failed', error.message);
       return { success: false, error: error.message };

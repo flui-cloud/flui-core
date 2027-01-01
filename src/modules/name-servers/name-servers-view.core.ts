@@ -133,6 +133,28 @@ export function against(
   return { ...one, follows: uses ? sameChoice(uses, choice) : null };
 }
 
+/** A server says what it uses once a minute, and the measures take their time. */
+const REPORTS_WITHIN_MS = 3 * 60_000;
+
+/** Right after a change, what a server said before it is not taken for a fault. */
+export function sinceTheChange(
+  one: ServerNames,
+  change: Pick<NameServersChange, 'endedAt'> | null,
+  now: Date,
+): ServerNames {
+  const ended = change?.endedAt ? Date.parse(change.endedAt) : Number.NaN;
+  const old = now.getTime() - ended < REPORTS_WITHIN_MS;
+  if (!old || one.follows !== false) return one;
+  return {
+    ...one,
+    reported: false,
+    follows: null,
+    source: null,
+    nameServers: [],
+    alsoOverIpv6: [],
+  };
+}
+
 /** What a cluster older than the choice uses, as its first server finds it. */
 export function foundChoice(
   first: string | undefined,

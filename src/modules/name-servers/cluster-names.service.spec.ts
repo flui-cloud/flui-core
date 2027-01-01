@@ -71,6 +71,17 @@ describe('the part of a change that applications see', () => {
       ).toBe(is),
   );
 
+  it('asks for every name it is given', async () => {
+    const runImageOnNode = jest.fn().mockResolvedValue('FOUND');
+    const { service } = setup({ runImageOnNode });
+    expect(
+      await service.found('kc', 'one', ['ghcr.io', 'app.example.com']),
+    ).toBe(true);
+    expect(runImageOnNode.mock.calls[0][2].command[2]).toContain(
+      'for one in ghcr.io app.example.com;',
+    );
+  });
+
   it('takes names as missing when the server cannot be asked', async () => {
     const { service } = setup({
       runImageOnNode: jest.fn().mockRejectedValue(new Error('gone')),

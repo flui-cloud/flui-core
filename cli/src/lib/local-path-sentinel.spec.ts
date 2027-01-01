@@ -257,6 +257,9 @@ const LOCAL_PATH: Record<string, LocalPathEntry> = {
   'commands/env/refresh-kubeconfig.ts': {
     why: 'Fetches the real kubeconfig off the master over SSH; there is deliberately no route that serves one.',
   },
+  'commands/dns/resolvers/restore.ts': {
+    why: 'Puts working name servers back over SSH when no name is found, and then the API cannot answer either.',
+  },
   'commands/env/repair-ssh-ca.ts': {
     why: 'Backfills the SSH CA into the in-cluster Secret from the local profile — the repair for an instance whose terminal is broken.',
   },
@@ -396,12 +399,12 @@ describe('the local path is a list somebody wrote down', () => {
    * asking the closed door for that service is the net loss. Two more have no
    * route at all.
    */
-  it('has twenty-one of the fifty-two deciding over HTTP', () => {
+  it('has twenty-one of the fifty-three deciding over HTTP', () => {
     const viaApi = Object.entries(LOCAL_PATH)
       .filter(([, entry]) => entry.viaApi)
       .map(([file]) => file);
     expect({ total: measured.length, viaApi: viaApi.length }).toEqual({
-      total: 52,
+      total: 53,
       viaApi: 21,
     });
   });

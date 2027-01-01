@@ -136,6 +136,12 @@ export const CAUSES = {
     means: 'New apps and new versions cannot start on this server.',
     place: 'server',
   },
+  server_names: {
+    says: 'cannot look up some names',
+    means:
+      'A name server it asks no longer answers. Choose others for the cluster if it stays so.',
+    place: 'server',
+  },
   server_link: {
     says: 'is using most of its connection',
     means: 'Pages and downloads through it get slower.',
@@ -196,6 +202,8 @@ export const CAUSE_OF_ALERT: Record<string, ProblemCause> = {
   FluiNodeMemoryPressure: 'server_memory',
   FluiNodeCpuSaturated: 'server_cpu',
   FluiNodeImagePullsFailing: 'server_images',
+  FluiNodeNameServerSilent: 'server_names',
+  FluiNodeNamesNotFound: 'server_names',
   FluiNodeBandwidthHigh: 'server_link',
   FluiNodeMonthlyTrafficHigh: 'server_link',
   FluiNodeRebootPending: 'server_upkeep',

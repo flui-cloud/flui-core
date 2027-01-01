@@ -7,7 +7,6 @@ import { DataSource, Repository } from 'typeorm';
 import { withAdvisoryLock } from '../common/leadership/advisory-lock';
 import {
   NameServersChoice,
-  PROVIDER_NAME_SERVERS,
   SLOW_FOR_NEW_NAMES,
   slowForNewNames,
 } from '../infrastructure/clusters/utils/name-servers.core';
@@ -22,10 +21,11 @@ import { EncryptionService } from '../shared/encryption/services/encryption.serv
 import { ClusterNamesService } from './cluster-names.service';
 import { HostScriptService } from './host-script.service';
 import {
+  Asked,
   ChangeState,
   changeMessage,
   changeProgress,
-  newServers,
+  foundEverywhere,
   nextServer,
   refusedBy,
   toPutBack,
@@ -34,13 +34,18 @@ import {
   withProgress,
 } from './name-servers-change.core';
 import {
-  ASK_OWN_SCRIPT,
+  askOwnScript,
   askScript,
-  changeScript,
   parseAsked,
+} from './name-servers-ask.scripts';
+import {
+  ASK_RESCUED_SCRIPT,
+  changeScript,
   parseServerAnswer,
   undoScript,
 } from './name-servers.scripts';
+import { TRIED_NAME } from './tried-names.core';
+import { TriedNamesService } from './tried-names.service';
 
 const LOCK = 'flui-name-servers:';
 const TRIES_TO_PUT_BACK = 3;
@@ -73,6 +78,7 @@ export class NameServersChangeService {
     private readonly encryption: EncryptionService,
     private readonly hosts: HostScriptService,
     private readonly names: ClusterNamesService,
+    private readonly tried: TriedNamesService,
   ) {}
 
   async start(
@@ -184,28 +190,27 @@ export class NameServersChangeService {
         );
       }
       const servers = workersFirst(nodes).map(nameOf);
-      const asked = newServers(state.before, state.wanted);
+      const names = await this.tried.of(work.cluster);
       const script =
-        asked[0] === PROVIDER_NAME_SERVERS
-          ? ASK_OWN_SCRIPT
-          : askScript(
-              state.wanted.source === 'addresses' ? state.wanted.servers : [],
-            );
-      const answers: Record<string, Record<string, boolean>> = {};
+        state.wanted.source === 'provider'
+          ? askOwnScript(names)
+          : askScript(state.wanted.servers, names);
+      const asked: Record<string, Asked> = {};
       for (let i = 0; i < servers.length; i += AT_ONCE) {
         await Promise.all(
           servers.slice(i, i + AT_ONCE).map(async (name) => {
-            answers[name] = parseAsked(
+            asked[name] = parseAsked(
               await this.hosts.run(kubeconfig, name, script),
             );
           }),
         );
       }
-      const refused = refusedBy(state, answers);
+      const refused = refusedBy(state, asked);
       if (refused) return await this.refuse(work, refused);
       await this.save(work, {
         ...state,
         phase: 'servers',
+        names: [TRIED_NAME, ...foundEverywhere(asked)],
         servers: servers.map((name) => ({ name, progress: 'waiting' })),
       });
     } catch (error) {
@@ -219,13 +224,13 @@ export class NameServersChangeService {
   private async changeNext(work: Work): Promise<void> {
     const name = nextServer(work.state);
     if (!name) return this.save(work, { ...work.state, phase: 'applications' });
-    const { changeId, wanted } = work.state;
+    const { changeId, wanted, names } = work.state;
     try {
       const answer = parseServerAnswer(
         await this.hosts.run(
           work.kubeconfig,
           name,
-          changeScript(changeId, wanted),
+          changeScript(changeId, wanted, names),
         ),
       );
       if (answer.kind === 'changed') {
@@ -239,6 +244,9 @@ export class NameServersChangeService {
               ]
             : state.notes,
         });
+      }
+      if (answer.kind === 'rescued') {
+        return await this.leaveRescued(work);
       }
       if (answer.kind === 'back') {
         return await this.goBack(
@@ -270,9 +278,10 @@ export class NameServersChangeService {
       if (nextServer(all)) {
         return await this.save(work, { ...all, phase: 'servers' });
       }
+      if (await this.rescued(work)) return await this.leaveRescued(work);
       await this.names.restart(kubeconfig);
       for (const server of someOf(now)) {
-        if (!(await this.names.found(kubeconfig, server))) {
+        if (!(await this.names.found(kubeconfig, server, work.state.names))) {
           return await this.goBack(
             work.state,
             work,
@@ -288,6 +297,26 @@ export class NameServersChangeService {
       );
     }
     await this.finish(work);
+  }
+
+  /** Asked of the last server, which keeps the cluster: a rescue starts there. */
+  private async rescued(work: Work): Promise<boolean> {
+    const last = work.state.servers.at(-1);
+    if (!last) return false;
+    const said = await this.hosts.run(
+      work.kubeconfig,
+      last.name,
+      ASK_RESCUED_SCRIPT,
+    );
+    return parseServerAnswer(said).kind === 'rescued';
+  }
+
+  private leaveRescued(work: Work): Promise<void> {
+    return this.goBack(
+      { ...work.state, rescued: true },
+      work,
+      'Name servers were put back over SSH while this change was under way',
+    );
   }
 
   private async finish(work: Work): Promise<void> {

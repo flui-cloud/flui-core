@@ -171,7 +171,12 @@ export interface ICloudProvider {
   hasUnfinishedCreation?(config: CreateServerConfig): Promise<boolean>;
   deleteServer(config: DeleteServerDto): Promise<ServerDeletionResult>;
   getServerStatus(serverId: string): Promise<string>;
-  testConnection(): Promise<{ success: boolean; error?: string }>;
+  /** `hosts` are the names looked up to reach the provider, where it says. */
+  testConnection(): Promise<{
+    success: boolean;
+    error?: string;
+    hosts?: string[];
+  }>;
 
   // Server power management
   powerOnServer?(serverId: string): Promise<void>;

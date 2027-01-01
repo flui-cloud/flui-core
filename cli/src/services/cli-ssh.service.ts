@@ -224,6 +224,7 @@ export class CliSshService {
     port = 22,
     jump?: { host: string; user: string; port: number },
     input?: string,
+    timeoutMs = 30_000,
   ): Promise<string> {
     const { privateKeyPath, certificatePath, cleanup } =
       await this.generateEphemeralKeypair();
@@ -264,14 +265,16 @@ export class CliSshService {
           `${username}@${host}`,
           command,
         ],
-        { encoding: 'utf-8', timeout: 30_000, input },
+        { encoding: 'utf-8', timeout: timeoutMs, input },
       );
 
       if (
         result.error &&
         (result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT'
       ) {
-        throw new Error(`SSH command timed out after 30s on ${host}`);
+        throw new Error(
+          `SSH command timed out after ${timeoutMs / 1000}s on ${host}`,
+        );
       }
 
       if (result.status !== 0) {

@@ -14,18 +14,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NODE_STATUS_SCRIPT } from '../node-maintenance/node-maintenance.scripts';
 import {
-  ASK_OWN_SCRIPT,
+  askOwnScript,
   askScript,
-  changeScript,
   parseAsked,
+} from './name-servers-ask.scripts';
+import {
+  LOOK_SCRIPT,
+  parseLook,
+  readWhole,
+} from './name-servers-rescue.scripts';
+import {
+  changeScript,
   parseServerAnswer,
+  rescueScript,
   undoScript,
 } from './name-servers.scripts';
 
 /**
  * A server of the test: its files in a folder, and its tools replaced. `timeout`
  * stands for the question to a name server and answers for the ones in
- * `answering`; `getent` for the system's own lookup.
+ * `answering`, except for the names of `blind`; `getent` for the system's own
+ * lookup.
  */
 describe('the scripts that change the name servers of a server', () => {
   let dir: string;
@@ -57,10 +66,15 @@ describe('the scripts that change the name servers of a server', () => {
   const answering = (...servers: string[]) =>
     writeFileSync(at('answering'), servers.join('\n') + '\n');
 
+  /** `10.0.0.53 panel`: that server answers, but not about names with that word. */
+  const blind = (...lines: string[]) =>
+    writeFileSync(at('blind'), lines.map((one) => `${one}\n`).join(''));
+
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'flui-names-'));
     for (const one of ['bin', 'units']) mkdirSync(at(one));
     answering('9.9.9.10', '1.1.1.1', '8.8.8.8', '192.0.2.1');
+    blind();
     writeFileSync(at('own.conf'), 'nameserver 192.0.2.1\n');
     writeFileSync(
       at('units/k3s.service'),
@@ -71,8 +85,9 @@ describe('the scripts that change the name servers of a server', () => {
       [
         'shift',
         'if [ "$1" = getent ]; then exec "$@"; fi',
-        'for last; do :; done',
+        'last=; for one; do asked=$last; last=$one; done',
         `grep -qx -- "$last" "${at('answering')}" || exit 1`,
+        `while read -r who label; do [ "$who" = "$last" ] || continue; case "$asked" in *"$label"*) exit 1 ;; esac; done < "${at('blind')}"`,
         String.raw`printf '\106\114\201\200\000\001\000\001\000\000\000\000'`,
       ].join('\n'),
     );
@@ -92,7 +107,9 @@ describe('the scripts that change the name servers of a server', () => {
 
   it('asks each one and says who answers', () => {
     answering('9.9.9.10');
-    expect(parseAsked(run(askScript(['9.9.9.10', '10.0.0.53'])))).toEqual({
+    expect(
+      parseAsked(run(askScript(['9.9.9.10', '10.0.0.53']))).answers,
+    ).toEqual({
       '9.9.9.10': true,
       '10.0.0.53': false,
     });
@@ -101,11 +118,141 @@ describe('the scripts that change the name servers of a server', () => {
   it('takes an answer that says the name does not exist for no answer', () => {
     stub(
       'timeout',
-      String.raw`printf '\106\114\201\203\000\001\000\000\000\001\000\000'`,
+      `echo asked >> "${at('asked')}"\n` +
+        String.raw`printf '\106\114\201\203\000\001\000\000\000\001\000\000'`,
     );
-    expect(parseAsked(run(askScript(['9.9.9.10'])))).toEqual({
+    writeFileSync(at('own.conf'), '');
+    expect(parseAsked(run(askScript(['9.9.9.10']))).answers).toEqual({
       '9.9.9.10': false,
     });
+    expect(read('asked').trim().split('\n')).toHaveLength(1);
+  });
+
+  const OURS = ['ghcr.io', 'panel.example.com', 'nowhere.example.com'];
+
+  it('says which name found today a new one does not find', () => {
+    writeFileSync(at('pods.conf'), 'nameserver 1.1.1.1\n');
+    answering('1.1.1.1', '9.9.9.10', '10.0.0.53');
+    blind(
+      '10.0.0.53 panel',
+      '10.0.0.53 nowhere',
+      '1.1.1.1 nowhere',
+      '9.9.9.10 nowhere',
+    );
+    expect(
+      parseAsked(run(askScript(['9.9.9.10', '10.0.0.53', '10.0.0.54'], OURS))),
+    ).toEqual({
+      answers: { '9.9.9.10': true, '10.0.0.53': true, '10.0.0.54': false },
+      today: ['panel.example.com'],
+      steady: ['panel.example.com'],
+      misses: [{ address: '10.0.0.53', name: 'panel.example.com' }],
+    });
+  });
+
+  it('holds nothing against new ones when those of today answer nobody', () => {
+    writeFileSync(at('pods.conf'), 'nameserver 10.0.0.99\n');
+    blind('9.9.9.10 panel');
+    expect(parseAsked(run(askScript(['9.9.9.10'], OURS)))).toEqual({
+      answers: { '9.9.9.10': true },
+      today: [],
+      steady: [],
+      misses: [],
+    });
+  });
+
+  it('does not hold a server to a name only some find today', () => {
+    writeFileSync(at('pods.conf'), 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n');
+    blind('1.1.1.1 panel');
+    expect(
+      parseAsked(run(askScript(['9.9.9.10'], OURS.slice(0, 2)))),
+    ).toMatchObject({ today: ['panel.example.com'], steady: [] });
+  });
+
+  it("asks the provider's own about the same names", () => {
+    writeFileSync(at('pods.conf'), 'nameserver 1.1.1.1\n');
+    stub('resolvectl', 'echo "Link 2 (eth0): 192.0.2.1"');
+    blind('192.0.2.1 panel', '192.0.2.1 nowhere');
+    expect(parseAsked(run(askOwnScript(OURS)))).toEqual({
+      answers: { provider: true },
+      today: ['panel.example.com', 'nowhere.example.com'],
+      steady: ['panel.example.com', 'nowhere.example.com'],
+      misses: [
+        { address: 'provider', name: 'panel.example.com' },
+        { address: 'provider', name: 'nowhere.example.com' },
+      ],
+    });
+  });
+
+  it('goes back when the address of Flui is lost, and names it', () => {
+    writeFileSync(at('pods.conf'), 'nameserver 1.1.1.1\n');
+    stub('getent', 'case "$2" in panel.*) exit 2 ;; esac');
+    const said = run(changeScript('c1', chosen('9.9.9.10'), OURS));
+    expect(parseServerAnswer(said)).toEqual({
+      kind: 'back',
+      why: 'panel.example.com stopped being found',
+    });
+    expect(read('pods.conf')).toBe('nameserver 1.1.1.1\n');
+  });
+
+  it('stops a change that started before a rescue, and not one that starts after', () => {
+    writeFileSync(at('pods.conf'), 'nameserver 1.1.1.1\n');
+    run(changeScript('c1', chosen('9.9.9.10')));
+    expect(
+      parseServerAnswer(run(rescueScript('rescue-1', chosen('8.8.8.8')))),
+    ).toMatchObject({ kind: 'changed' });
+    expect(
+      parseServerAnswer(run(changeScript('c1', chosen('9.9.9.10')))),
+    ).toEqual({ kind: 'rescued' });
+    run(undoScript('c1'));
+    expect(read('pods.conf')).toBe('nameserver 8.8.8.8\n');
+
+    run(askScript(['9.9.9.10']));
+    expect(
+      parseServerAnswer(run(changeScript('c2', chosen('9.9.9.10')))),
+    ).toMatchObject({ kind: 'changed' });
+  });
+
+  it('can be rescued twice', () => {
+    run(rescueScript('rescue-1', chosen('8.8.8.8')));
+    run(rescueScript('rescue-2', chosen('1.1.1.1')));
+    expect(read('pods.conf')).toBe('nameserver 1.1.1.1\n');
+  });
+
+  it('asks about no other name once it has taken too long', () => {
+    writeFileSync(at('pods.conf'), 'nameserver 1.1.1.1\n');
+    stub(
+      'date',
+      `n=$(cat "${at('clock')}" 2>/dev/null || echo 0); echo $((n + 200)) > "${at('clock')}"; echo $n`,
+    );
+    expect(parseAsked(run(askScript(['9.9.9.10'], OURS)))).toEqual({
+      answers: { '9.9.9.10': true },
+      today: [],
+      steady: [],
+      misses: [],
+    });
+  });
+
+  it('shows who answers now and who did before the last change', () => {
+    writeFileSync(at('pods.conf'), 'nameserver 1.1.1.1\n');
+    run(changeScript('c1', chosen('9.9.9.10')));
+    answering('1.1.1.1');
+    expect(parseLook(run(readWhole(LOOK_SCRIPT)))).toEqual({
+      now: [{ address: '9.9.9.10', answers: false }],
+      earlier: [{ address: '1.1.1.1', answers: true }],
+      standard: [
+        { address: '9.9.9.10', answers: false },
+        { address: '1.1.1.1', answers: true },
+      ],
+      cluster: false,
+    });
+  });
+
+  it("knows when the provider's own were used before the last change", () => {
+    stub('resolvectl', 'echo "Link 2 (eth0): 192.0.2.1"');
+    run(changeScript('c1', chosen('9.9.9.10')));
+    expect(parseLook(run(readWhole(LOOK_SCRIPT)))?.earlier).toEqual([
+      { address: 'provider', answers: true },
+    ]);
   });
 
   it('writes both files and keeps what was there', () => {
@@ -141,7 +288,7 @@ describe('the scripts that change the name servers of a server', () => {
 
     expect(parseServerAnswer(said)).toEqual({
       kind: 'back',
-      why: 'names stopped resolving',
+      why: 'ghcr.io stopped being found',
     });
     expect(read('pin.conf')).toBe('before\n');
     expect(read('pods.conf')).toBe('nameserver 1.1.1.1\n');
@@ -198,10 +345,13 @@ describe('the scripts that change the name servers of a server', () => {
 
   it.each([
     ['ask', askScript(['9.9.9.10'])],
-    ['own', ASK_OWN_SCRIPT],
+    ['own', askOwnScript(OURS)],
+    ['names', askScript(['9.9.9.10'], OURS)],
+    ['look', readWhole(LOOK_SCRIPT)],
     ['change', changeScript('c', chosen('9.9.9.10'))],
     ['provider', changeScript('c', { source: 'provider' })],
     ['undo', undoScript('c')],
+    ['rescue', rescueScript('c', chosen('9.9.9.10'))],
     ['status', NODE_STATUS_SCRIPT],
   ])('is a script a shell can read: %s', (name, script) => {
     writeFileSync(at('script.sh'), script);
