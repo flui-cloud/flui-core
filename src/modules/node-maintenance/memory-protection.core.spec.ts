@@ -29,16 +29,29 @@ describe('memory protection recipe', () => {
     expect(server).toEqual({
       systemReservedMi: 512,
       kubeReservedMi: 1024,
-      evictionHardMi: 320,
-      evictionSoftMi: 640,
+      evictionHardMi: 200,
+      evictionSoftMi: 300,
     });
     expect(agent.kubeReservedMi).toBe(512);
+  });
+
+  it('starts evicting later only below 6 GiB, and always before the hard limit', () => {
+    const soft = (mi: number) => memoryRecipe('server', mi).evictionSoftMi;
+    expect([1900, 3819, 5900].map(soft)).toEqual([300, 300, 300]);
+    expect([7900, 11960, 32000].map(soft)).toEqual([1408, 2048, 2048]);
+    for (const mi of [1900, 3819, 5900, 6144, 7900]) {
+      expect(soft(mi)).toBeGreaterThan(
+        memoryRecipe('server', mi).evictionHardMi,
+      );
+    }
   });
 
   it.each<[K3sRole, number]>([
     ['server', 1900],
     ['server', 3819],
     ['agent', 3819],
+    ['server', 5900],
+    ['server', 6144],
     ['server', 7900],
     ['agent', 7900],
     ['server', 11960],

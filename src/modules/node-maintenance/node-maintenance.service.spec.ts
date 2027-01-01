@@ -399,7 +399,7 @@ describe('memory protection on each node', () => {
       window: OPEN_NOW,
       k3sRestart: ['small-0'],
       nodes: [{ name: 'small-0', memory: '3910656Ki' }],
-      pods: [pod('small-0', '2560Mi')],
+      pods: [pod('small-0', '2624Mi')],
     });
     await service.reconcile(cluster as never, now);
     expect(patched).toEqual([]);

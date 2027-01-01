@@ -47,8 +47,8 @@ describe('Which servers have room for a Workspace', () => {
 
   it('keeps the server above the point where it gives up applications', () => {
     const at = (freeMi: number) => roomFor('small', [{ ...small, freeMi }]);
-    expect(at(1_280 + 640)).toEqual(on('small'));
-    expect(at(1_280 + 639)).toEqual(no('not_now'));
+    expect(at(1_280 + 300)).toEqual(on('small'));
+    expect(at(1_280 + 299)).toEqual(no('not_now'));
   });
 
   it('counts what the other Workspaces there may still use, once', () => {

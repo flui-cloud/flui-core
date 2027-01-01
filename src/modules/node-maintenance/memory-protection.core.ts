@@ -35,7 +35,9 @@ const clamp = (value: number, low: number, high: number) =>
  * out the same way. A 12 GiB node with 110 pods needs 768Mi for the system,
  * 2Gi for K3s and eviction at 1Gi and 2Gi free; with less, K3s exits when the
  * pods use their limits. Smaller nodes scale down from there, and an agent
- * runs without the API server and etcd.
+ * runs without the API server and etcd. Below 6 GiB the free memory kept is
+ * small and fixed: in proportion it would be 640Mi on 4 GiB, which the platform
+ * alone leaves free with little to spare.
  */
 export function memoryRecipe(role: K3sRole, totalMi: number): MemoryRecipe {
   const server = clamp(
@@ -43,15 +45,16 @@ export function memoryRecipe(role: K3sRole, totalMi: number): MemoryRecipe {
     1024,
     2048,
   );
-  const evictionHardMi = clamp(roundUp(Math.trunc(totalMi / 12)), 256, 1024);
+  const inProportion = clamp(roundUp(Math.trunc(totalMi / 12)), 256, 1024);
+  const small = totalMi < 6144;
   return {
     systemReservedMi: totalMi < 8192 ? 512 : 768,
     kubeReservedMi:
       role === 'server'
         ? server
         : clamp(roundUp(Math.trunc(server / 2)), 512, 1024),
-    evictionHardMi,
-    evictionSoftMi: evictionHardMi * 2,
+    evictionHardMi: small ? 200 : inProportion,
+    evictionSoftMi: small ? 300 : inProportion * 2,
   };
 }
 
@@ -144,9 +147,11 @@ flui_memory_recipe() {
     kube=$(flui_clamp "$(flui_up $((server / 2)))" 512 1024)
   fi
   hard=$(flui_clamp "$(flui_up $((total / 12)))" 256 1024)
+  soft=$((hard * 2))
+  [ "$total" -lt 6144 ] && hard=200 && soft=300
   system=768
   [ "$total" -lt 8192 ] && system=512
-  soft=$((hard * 2))
+  return 0
 }
 flui_memory_config() {
   flui_memory_recipe "$1" "$2"
