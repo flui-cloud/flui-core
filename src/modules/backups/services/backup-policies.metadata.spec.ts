@@ -117,6 +117,7 @@ describe('deleting a backup policy', () => {
     const service = new BackupPoliciesService(
       {
         findById: async () => policy,
+        clusterGone: async () => false,
         delete: async () => order.push('deleted'),
       } as any,
       {} as any,
@@ -131,6 +132,43 @@ describe('deleting a backup policy', () => {
     );
     await service.delete('p1');
     expect(order).toEqual(['deleted', 'alert closed']);
+  });
+
+  const databasePolicy = (gone: boolean) => {
+    const disable = jest.fn(async () => undefined);
+    const remove = jest.fn(async () => undefined);
+    const service = new BackupPoliciesService(
+      {
+        findById: async () => ({
+          id: 'p1',
+          clusterId: 'c1',
+          engineClass: BackupEngineClass.DATABASE,
+          engine: 'postgresql',
+          scopeSelector: { applicationIds: ['a1'] },
+        }),
+        clusterGone: async () => gone,
+        delete: remove,
+      } as any,
+      {} as any,
+      {} as any,
+      { supports: () => true, forEngine: () => ({ disable }) } as any,
+      { policyDeleted: async () => undefined } as any,
+    );
+    return { service, disable, remove };
+  };
+
+  it('stops the database from sending its changes', async () => {
+    const { service, disable, remove } = databasePolicy(false);
+    await service.delete('p1');
+    expect(disable).toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith('p1');
+  });
+
+  it('does not wait for a cluster that is gone', async () => {
+    const { service, disable, remove } = databasePolicy(true);
+    await service.delete('p1');
+    expect(disable).not.toHaveBeenCalled();
+    expect(remove).toHaveBeenCalledWith('p1');
   });
 });
 

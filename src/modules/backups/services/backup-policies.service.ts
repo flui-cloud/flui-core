@@ -432,8 +432,13 @@ export class BackupPoliciesService {
     // A database policy leaves archive_command shipping WAL; stop it or the
     // pushes start failing once the destination goes away and the source's
     // volume fills with retained WAL. Best-effort: the pod may already be gone.
+    // On a cluster that is gone there is nothing to stop, only calls that wait
+    // for an answer until they give up.
     const policy = await this.repo.findById(id);
-    if (policy?.engineClass === BackupEngineClass.DATABASE) {
+    if (
+      policy?.engineClass === BackupEngineClass.DATABASE &&
+      !(await this.repo.clusterGone(policy.clusterId))
+    ) {
       const appId = policy.scopeSelector?.applicationIds?.[0];
       if (appId) {
         try {

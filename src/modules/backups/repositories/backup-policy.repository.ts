@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { BackupPolicyEntity } from '../entities/backup-policy.entity';
 import { BackupPolicyDestinationEntity } from '../entities/backup-policy-destination.entity';
+import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
+import { policyClusterVerdict } from '../utils/policy-cluster.util';
 import { BackupEngineClass } from '../enums/backup-engine-class.enum';
 
 @Injectable()
@@ -62,6 +64,15 @@ export class BackupPolicyRepository {
     return this.policyRepo.find({
       where: { engineClass: BackupEngineClass.DATABASE, engine: In(engines) },
     });
+  }
+
+  async clusterGone(clusterId: string): Promise<boolean> {
+    const cluster = await this.policyRepo.manager.findOne(ClusterEntity, {
+      where: { id: clusterId },
+      select: { id: true, status: true, deletedAt: true },
+      loadEagerRelations: false,
+    });
+    return policyClusterVerdict(cluster) === 'retire';
   }
 
   update(id: string, patch: Partial<BackupPolicyEntity>): Promise<unknown> {
