@@ -77,6 +77,10 @@ export class CliByosPurgeService {
       // K3s keeps its node password here, and a fresh install that mints a
       // different one is refused with "Node password rejected".
       'rm -rf /etc/rancher/node /etc/rancher/flui-resolv.conf',
+      'if [ -f /etc/systemd/resolved.conf.d/99-flui-dns.conf ]; then',
+      '  rm -f /etc/systemd/resolved.conf.d/99-flui-dns.conf',
+      '  systemctl try-restart systemd-resolved >/dev/null 2>&1 || true',
+      'fi',
       ...FLUI_K3S_SETTINGS_REMOVAL,
       'rmdir /etc/rancher 2>/dev/null || true',
       'systemctl daemon-reload 2>/dev/null || true',

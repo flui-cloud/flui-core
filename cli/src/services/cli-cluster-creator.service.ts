@@ -1,3 +1,4 @@
+import { nameServersOf } from 'src/modules/infrastructure/clusters/utils/name-servers.core';
 import { kubeconfigAt } from 'src/modules/infrastructure/networking/kubeconfig-demotion';
 import { serverIsolationChoice } from 'src/modules/node-maintenance/server-isolation.core';
 import { Injectable, Logger } from '@nestjs/common';
@@ -305,6 +306,7 @@ export class CliClusterCreatorService {
         clusterName: cluster.name,
         ...serverTokens,
         serverIsolation: serverIsolationChoice(cluster.metadata),
+        nameServers: nameServersOf(cluster.metadata),
         instanceId: `${cluster.name}-master`,
         instanceName: masterServerName,
         provider: cluster.provider,
@@ -578,6 +580,7 @@ export class CliClusterCreatorService {
               clusterName: cluster.name,
               ...this.joinTokens(cluster, 'agent'),
               serverIsolation: serverIsolationChoice(cluster.metadata),
+              nameServers: nameServersOf(cluster.metadata),
               masterIp: cluster.masterIpAddress,
               instanceId: `${cluster.name}-worker-${i + 1}`,
               instanceName: workerServerName,
@@ -832,6 +835,7 @@ export class CliClusterCreatorService {
         clusterName: cluster.name,
         ...serverTokens,
         serverIsolation: serverIsolationChoice(cluster.metadata),
+        nameServers: nameServersOf(cluster.metadata),
         instanceId: `${cluster.name}-master`,
         instanceName: masterServerName,
         provider: cluster.provider,
@@ -1152,6 +1156,7 @@ export class CliClusterCreatorService {
         clusterName: cluster.name,
         ...serverTokens,
         serverIsolation: serverIsolationChoice(cluster.metadata),
+        nameServers: nameServersOf(cluster.metadata),
         instanceId: `${cluster.name}-master`,
         instanceName: masterNode.serverName,
         provider: cluster.provider,
@@ -1418,6 +1423,7 @@ export class CliClusterCreatorService {
       clusterName: cluster.name,
       ...this.joinTokens(cluster, 'agent'),
       serverIsolation: serverIsolationChoice(cluster.metadata),
+      nameServers: nameServersOf(cluster.metadata),
       masterIp: opts.masterIp,
       instanceId: serverName,
       instanceName: serverName,

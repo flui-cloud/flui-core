@@ -6,6 +6,12 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { Command, Flags } from '@oclif/core';
 import chalk from 'chalk';
+import type { NameServersChoice } from 'src/modules/infrastructure/clusters/utils/name-servers.core';
+import {
+  chosenWith,
+  describeNameServers,
+  nameServersFlag,
+} from '../../lib/name-servers-flag';
 import ora from 'ora';
 import { getNestApp, closeNestApp } from '../../lib/nest-app';
 import { CliControlClusterService } from '../../services/cli-control-cluster.service';
@@ -183,6 +189,7 @@ export default class EnvCreate extends Command {
       options: ['volume', 's3'],
       default: 'volume',
     }),
+    'name-servers': nameServersFlag,
     verbose: Flags.boolean({
       description:
         'Show the full installation log instead of one line per step',
@@ -596,6 +603,7 @@ export default class EnvCreate extends Command {
         imageRegistry: flags['image-registry'],
         imageRegistryStorage: flags['image-registry-storage'],
         domainInstall,
+        nameServers: this.nameServersOf(flags['name-servers']),
       });
       spinner.succeed('Installation started');
 
@@ -670,8 +678,18 @@ export default class EnvCreate extends Command {
     return false;
   }
 
+  /** Refused before anything is bought or touched. */
+  private nameServersOf(text: string | undefined): NameServersChoice {
+    const asked = chosenWith(text);
+    if ('wrong' in asked) this.error(asked.wrong, { exit: 1 });
+    return asked.choice;
+  }
+
   async run(): Promise<void> {
     const { flags } = await this.parse(EnvCreate);
+    console.log(
+      `\n  ${chalk.bold('Name servers:')} ${describeNameServers(this.nameServersOf(flags['name-servers']))}`,
+    );
 
     if (
       flags['image-registry-storage'] === 's3' &&
@@ -1334,6 +1352,7 @@ export default class EnvCreate extends Command {
           imageRegistry: flags['image-registry'],
           imageRegistryStorage: flags['image-registry-storage'],
           domainInstall,
+          nameServers: this.nameServersOf(flags['name-servers']),
         },
       );
 

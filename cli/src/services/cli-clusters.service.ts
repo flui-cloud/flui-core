@@ -1,3 +1,7 @@
+import {
+  DEFAULT_NAME_SERVERS,
+  recordedNameServers,
+} from 'src/modules/infrastructure/clusters/utils/name-servers.core';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { randomInt } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
@@ -173,6 +177,7 @@ export class CliClustersService {
       metadata: {
         ...createClusterDto.metadata,
         serverIsolation: 'on',
+        nameServers: recordedNameServers(metadata) ?? DEFAULT_NAME_SERVERS,
         sshPublicKey,
         caPublicKey,
         // Store encrypted passwords for observability stack

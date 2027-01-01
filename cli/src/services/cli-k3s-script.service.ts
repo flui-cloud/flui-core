@@ -1,3 +1,8 @@
+import {
+  DEFAULT_NAME_SERVERS,
+  NameServersChoice,
+  nameServersEnv,
+} from 'src/modules/infrastructure/clusters/utils/name-servers.core';
 import { serverIsolationEnv } from 'src/modules/node-maintenance/server-isolation.core';
 import { DomainInstall, domainScriptEnv } from '../lib/domain-install';
 import { Injectable, Logger } from '@nestjs/common';
@@ -32,6 +37,8 @@ import {
 
 export interface K3sMasterConfig {
   serverIsolation?: boolean;
+  /** Who the cluster asks for names; a server added later asks the same. */
+  nameServers?: NameServersChoice;
   serverId?: string; // Database node ID (ClusterNodeEntity.id) - used for observability metrics
   clusterId: string;
   clusterName: string;
@@ -127,6 +134,8 @@ export interface K3sMasterConfig {
 
 export interface K3sWorkerConfig {
   serverIsolation?: boolean;
+  /** Who the cluster asks for names; a server added later asks the same. */
+  nameServers?: NameServersChoice;
   serverId?: string; // Database node ID (ClusterNodeEntity.id) - used for observability metrics
   clusterId: string;
   clusterName: string;
@@ -253,6 +262,7 @@ export class CliK3sScriptService {
           ZITADEL_AUDIENCE: '',
           FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
           ...serverIsolationEnv(config.serverIsolation),
+          ...nameServersEnv(config.nameServers ?? DEFAULT_NAME_SERVERS),
           SSH_CA_PRIVATE_KEY: config.caPrivateKey || '',
           FLUI_NIP_IO_CERT_ENABLED: config.nipIoCertEnabled ? 'true' : '',
           FLUI_ACME_STAGING: config.acmeStaging ? 'true' : '',
@@ -369,6 +379,7 @@ export class CliK3sScriptService {
         MASTER_IP: config.masterIp,
         FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
         ...serverIsolationEnv(config.serverIsolation),
+        ...nameServersEnv(config.nameServers ?? DEFAULT_NAME_SERVERS),
         // Flui shared storage (NFS+fscache, scaling doc §14)
         FLUI_SHARED_STORAGE_ENABLED: config.sharedStorage?.enabled
           ? 'true'

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Resolver } from 'node:dns/promises';
 import { DnsProviderFactory } from 'src/modules/providers/core/factories/dns-provider.factory';
+import { DEFAULT_NAME_SERVERS } from 'src/modules/infrastructure/clusters/utils/name-servers.core';
 import { DnsProvider } from 'src/modules/providers/enums/dns-provider.enum';
 import {
   DnsRecordType,
@@ -30,7 +31,7 @@ interface FoundZone {
   zoneId: string;
 }
 
-const PUBLIC_RESOLVERS = ['1.1.1.1', '8.8.8.8'];
+const PUBLIC_RESOLVERS = [...DEFAULT_NAME_SERVERS.servers];
 
 @Injectable()
 export class CliDomainInstallService {

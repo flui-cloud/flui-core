@@ -16,6 +16,11 @@ import {
 import { installOnOwnedHost } from '../../lib/owned-host-install-command';
 import { closeNestApp, getNestApp } from '../../lib/nest-app';
 import { CliSshService } from '../../services/cli-ssh.service';
+import {
+  chosenWith,
+  describeNameServers,
+  nameServersFlag,
+} from '../../lib/name-servers-flag';
 import { operationStepLine } from '../../lib/operation-step-line';
 
 const BYOS = 'byos';
@@ -112,6 +117,7 @@ export default class ClusterCreate extends Command {
       description:
         'Subnet within --vnet. Defaults to the network’s only subnet.',
     }),
+    'name-servers': nameServersFlag,
     'no-wait': Flags.boolean({
       description: 'Return immediately after queuing creation',
       default: false,
@@ -245,6 +251,9 @@ export default class ClusterCreate extends Command {
       ? BYOS
       : (flags['node-size'] ?? getRecommendedServerType(provider, region));
 
+    const names = chosenWith(flags['name-servers'], provider);
+    if ('wrong' in names) this.error(names.wrong, { exit: 1 });
+
     const fluiNetwork = flags['flui-network'] || !!flags['network-cidr'];
     if (fluiNetwork && flags.vnet) {
       this.error(
@@ -296,6 +305,9 @@ export default class ClusterCreate extends Command {
     } else if (flags.vnet) {
       console.log(`  ${chalk.bold('Network:')}      ${flags.vnet}`);
     }
+    console.log(
+      `  ${chalk.bold('Name servers:')} ${describeNameServers(names.choice)}`,
+    );
     console.log('');
 
     const createSpinner = ora('Queuing cluster creation...').start();
@@ -325,6 +337,7 @@ export default class ClusterCreate extends Command {
             }
           : {}),
         workerCount: flags['worker-count'],
+        ...(flags['name-servers'] ? { nameServers: names.choice } : {}),
         ...haRequest(flags.ha, sizes, flags['complete-later']),
         ...(fluiNetwork
           ? {

@@ -1,3 +1,4 @@
+import type { NameServersChoice } from 'src/modules/infrastructure/clusters/utils/name-servers.core';
 import { Injectable, Logger } from '@nestjs/common';
 import {
   ClusterEntity,
@@ -149,6 +150,7 @@ export class CliControlClusterService {
       imageRegistry?: string;
       imageRegistryStorage?: string;
       domainInstall?: DomainInstall;
+      nameServers?: NameServersChoice;
     },
   ): Promise<string> {
     // Pin the install to the CLI release (bootstrap ref + image tags), unless
@@ -178,6 +180,7 @@ export class CliControlClusterService {
         imageRegistry: options?.imageRegistry,
         imageRegistryStorage: options?.imageRegistryStorage,
         domainInstall: options?.domainInstall,
+        nameServers: options?.nameServers,
         sshMode: options?.sshMode ?? 'ca',
         platformVersion: release.version,
         componentVersions: release.images,
@@ -204,6 +207,7 @@ export class CliControlClusterService {
     imageRegistry?: string;
     imageRegistryStorage?: string;
     domainInstall?: DomainInstall;
+    nameServers?: NameServersChoice;
   }): Promise<string> {
     const useLatest = opts.useLatest ?? false;
     const release = getEffectiveRelease(useLatest);
@@ -224,6 +228,7 @@ export class CliControlClusterService {
         imageRegistry: opts.imageRegistry,
         imageRegistryStorage: opts.imageRegistryStorage,
         domainInstall: opts.domainInstall,
+        nameServers: opts.nameServers,
         platformVersion: release.version,
         componentVersions: release.images,
         bootstrapRef: release.bootstrapRef,
