@@ -169,3 +169,51 @@ describe('what reaches an S3 storage', () => {
     expect(link).not.toMatch(/checksum/i);
   });
 });
+
+describe('deleting files in groups', () => {
+  const answering = (xml: string) =>
+    new (class extends GenericS3Backend {
+      protected buildClient(creds: StorageBackendCredentials): S3Client {
+        const client = super.buildClient(creds);
+        client.config.requestHandler = {
+          handle: async () => ({
+            response: {
+              statusCode: 200,
+              headers: { 'content-type': 'application/xml' },
+              body: Readable.from([Buffer.from(xml)]),
+            },
+          }),
+          updateHttpClientConfig: () => undefined,
+          httpHandlerConfigs: () => ({}),
+          destroy: () => undefined,
+        } as any;
+        return client;
+      }
+    })();
+  const creds: StorageBackendCredentials = {
+    provider: StorageBackendProvider.GENERIC_S3,
+    endpoint: 'https://s3.example.org',
+    region: 'eu-1',
+    bucket: 'copies',
+    accessKey: 'a',
+    secretKey: 's',
+  };
+
+  it('fails when the storage answers that it kept a file', async () => {
+    await expect(
+      answering(
+        '<DeleteResult><Deleted><Key>a</Key></Deleted><Error><Key>b</Key><Code>AccessDenied</Code></Error></DeleteResult>',
+      ).deleteObjects(creds, ['a', 'b']),
+    ).rejects.toThrow(
+      'The storage did not delete 1 of 2 files: AccessDenied on b',
+    );
+  });
+
+  it('is done when every file is gone', async () => {
+    await expect(
+      answering(
+        '<DeleteResult><Deleted><Key>a</Key></Deleted></DeleteResult>',
+      ).deleteObjects(creds, ['a']),
+    ).resolves.toBeUndefined();
+  });
+});

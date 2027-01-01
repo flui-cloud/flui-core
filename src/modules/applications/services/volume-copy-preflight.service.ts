@@ -265,6 +265,7 @@ export class VolumeCopyPreflightService {
         `[volume-copy] refused a live copy of ${input.namespace}/${input.pvcName}: ` +
           `${dataDirectoryDetected} data directory with ${writersAtStart} writer(s)`,
       );
+      const article = /^[aeiou]/i.test(dataDirectoryDetected) ? 'an' : 'a';
       throw new ConflictException({
         code: VOLUME_COPY_REFUSED,
         dataDirectoryDetected,
@@ -273,13 +274,13 @@ export class VolumeCopyPreflightService {
         // Surface-neutral: each surface turns `options` into its own way
         // forward (a flag, a button), so none is named here.
         message: acknowledgeable
-          ? `This volume holds a ${dataDirectoryDetected} data directory and ` +
+          ? `This volume holds ${article} ${dataDirectoryDetected} data directory and ` +
             `${writersAtStart} process(es) are writing to it. A file copy taken ` +
             'now can be torn — and the copy tool retries, so it would report ' +
             'success anyway. Stop the application for the length of the copy ' +
             '(it starts again right after), or take the copy as it is, knowing ' +
             'it may not restore cleanly.'
-          : `This volume holds a ${dataDirectoryDetected} store, which writes ` +
+          : `This volume holds ${article} ${dataDirectoryDetected} store, which writes ` +
             'its files in place: a copy taken while it runs cannot be opened ' +
             'again, so Flui will not take one while it runs. Stop the ' +
             'application for the length of the copy (it starts again right ' +

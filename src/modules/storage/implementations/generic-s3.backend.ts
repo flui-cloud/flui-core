@@ -193,13 +193,19 @@ export class GenericS3Backend implements IBackupStorageBackend {
       chunks.push(keys.slice(i, i + 1000));
     }
     for (const chunk of chunks) {
-      await client.send(
+      const { Errors: kept } = await client.send(
         new DeleteObjectsCommand({
           Bucket: creds.bucket,
           Delete: { Objects: chunk.map((Key) => ({ Key })) },
           ...s3BulkDeleteOptions(creds.endpoint),
         }),
       );
+      // The storage answers 200 even when it kept some of the files.
+      if (kept?.length) {
+        throw new Error(
+          `The storage did not delete ${kept.length} of ${chunk.length} files: ${kept[0].Code ?? 'no reason given'} on ${kept[0].Key}`,
+        );
+      }
     }
   }
 

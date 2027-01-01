@@ -63,11 +63,15 @@ const STORAGE_HOSTS: ReadonlyArray<{
   { provider: 'aws', host: /^s3\.([a-z0-9-]+)\.amazonaws\.com$/ },
 ];
 
+function hostOf(endpoint: string): string {
+  return endpoint.replace(/^https?:\/\//, '').split('/')[0];
+}
+
 /** The provider and signing region an object storage address belongs to, when it is one Flui knows. */
 export function storageAtEndpoint(
   endpoint: string,
 ): { provider: StorageProvider; region: string } | undefined {
-  const host = endpoint.replace(/^https?:\/\//, '').split('/')[0];
+  const host = hostOf(endpoint);
   for (const { provider, host: pattern } of STORAGE_HOSTS) {
     const region = pattern.exec(host)?.[1];
     if (region) return { provider, region };
@@ -75,7 +79,15 @@ export function storageAtEndpoint(
   return undefined;
 }
 
-/** The signing region of the object storage services Flui provisions buckets on. */
+const REGION_IN_HOST: readonly RegExp[] = [
+  /^s3\.([a-z0-9-]+)(?:\.(?:io|perf))?\.cloud\.ovh\.(?:net|us)$/,
+  /\.(?:vh)?compat\.objectstorage\.([a-z0-9-]+)\.(?:oraclecloud\.com|oci\.customer-oci\.com)$/,
+];
+
+/** The signing region an object storage address says, when it says one. */
 export function regionFromEndpoint(endpoint: string): string | undefined {
-  return storageAtEndpoint(endpoint)?.region;
+  const known = storageAtEndpoint(endpoint)?.region;
+  if (known) return known;
+  const host = hostOf(endpoint);
+  return REGION_IN_HOST.map((pattern) => pattern.exec(host)?.[1]).find(Boolean);
 }

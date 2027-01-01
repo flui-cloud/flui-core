@@ -47,6 +47,15 @@ describe('platform backup objects', () => {
   it('tells the signing region from the endpoint', () => {
     expect(regionFromEndpoint('https://s3.fr-par.scw.cloud')).toBe('fr-par');
     expect(regionFromEndpoint('fsn1.your-objectstorage.com')).toBe('fsn1');
+    expect(
+      regionFromEndpoint(
+        'https://tenancy.compat.objectstorage.eu-milan-1.oraclecloud.com',
+      ),
+    ).toBe('eu-milan-1');
+    expect(regionFromEndpoint('https://s3.gra.io.cloud.ovh.net')).toBe('gra');
+    expect(
+      regionFromEndpoint('https://storage.googleapis.com'),
+    ).toBeUndefined();
     expect(regionFromEndpoint('https://minio.example.org')).toBeUndefined();
   });
 });

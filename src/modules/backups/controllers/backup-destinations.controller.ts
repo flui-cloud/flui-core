@@ -31,6 +31,7 @@ import {
   DestinationReleaseResult,
 } from '../utils/destination-release.util';
 import { personUserIdOf } from '../utils/person-user-id.util';
+import { withoutKeys } from '../utils/destination-view.util';
 
 @ApiTags('Backups')
 @ApiBearerAuth()
@@ -56,13 +57,13 @@ export class BackupDestinationsController {
   @DataDoor()
   @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
   async create(@Req() req: Request, @Body() dto: CreateBackupDestinationDto) {
-    return this.service.create(this.userId(req), dto);
+    return withoutKeys(await this.service.create(this.userId(req), dto));
   }
 
   @Get()
   @RequirePermission(IAM_PERMISSION.CLUSTER_READ)
   async list(@Req() req: Request) {
-    return this.service.list(this.userId(req));
+    return (await this.service.list(this.userId(req))).map(withoutKeys);
   }
 
   /**
@@ -79,7 +80,7 @@ export class BackupDestinationsController {
   @Get(':id')
   @RequirePermission(IAM_PERMISSION.CLUSTER_READ)
   async get(@Param('id') id: string) {
-    return this.service.findById(id);
+    return withoutKeys(await this.service.findById(id));
   }
 
   @Post(':id/test')
@@ -107,7 +108,9 @@ export class BackupDestinationsController {
     @Param('id') id: string,
     @Body() dto: SetDestinationCostDto,
   ) {
-    return this.service.setCost(id, this.userId(req), dto.costPerGbMonthCents);
+    return withoutKeys(
+      await this.service.setCost(id, this.userId(req), dto.costPerGbMonthCents),
+    );
   }
 
   @Delete(':id')
