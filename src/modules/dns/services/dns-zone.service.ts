@@ -6,8 +6,10 @@ import {
   Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import * as dnsPromises from 'node:dns/promises';
+import { AppEndpointEntity } from '../entities/app-endpoint.entity';
+import { ClusterDnsZoneEntity } from '../entities/cluster-dns-zone.entity';
 import { DnsZoneEntity } from '../entities/dns-zone.entity';
 import { CreateDnsZoneDto } from '../dto/create-dns-zone.dto';
 import { DnsZoneResponseDto } from '../dto/dns-zone-response.dto';
@@ -15,6 +17,7 @@ import { DnsLookupResponseDto } from '../dto/dns-lookup-response.dto';
 import { DnsProviderFactory } from '../../providers/services/dns-provider.factory';
 import { DnsZoneInfo } from '../../providers/interfaces/dns-provider.interface';
 import { DnsProvider } from '../../providers/enums/dns-provider.enum';
+import { ClusterStatus } from '../../infrastructure/clusters/entities/cluster.entity';
 
 @Injectable()
 export class DnsZoneService {
@@ -105,21 +108,37 @@ export class DnsZoneService {
   async deleteZone(id: string): Promise<void> {
     const zone = await this.dnsZoneRepository.findOne({
       where: { id },
-      relations: ['clusterAssignments'],
+      relations: ['clusterAssignments', 'clusterAssignments.cluster'],
     });
 
     if (!zone) {
       throw new NotFoundException(`DNS zone with ID ${id} not found`);
     }
 
-    if (zone.clusterAssignments && zone.clusterAssignments.length > 0) {
+    // A deleted cluster keeps its row, and with it its assignment to the zone.
+    const assignments = zone.clusterAssignments ?? [];
+    const inUse = assignments.filter(
+      ({ cluster }) => cluster && cluster.status !== ClusterStatus.DELETED,
+    );
+    if (inUse.length > 0) {
       throw new ConflictException(
-        `DNS zone ${zone.zoneName} is still assigned to ${zone.clusterAssignments.length} cluster(s). ` +
+        `DNS zone ${zone.zoneName} is still assigned to ${inUse.length} cluster(s). ` +
           `Remove the cluster assignments before deleting the zone.`,
       );
     }
 
-    await this.dnsZoneRepository.remove(zone);
+    await this.dnsZoneRepository.manager.transaction(async (manager) => {
+      if (assignments.length > 0) {
+        const left = In(assignments.map((assignment) => assignment.id));
+        await manager.update(
+          AppEndpointEntity,
+          { clusterDnsZoneId: left },
+          { clusterDnsZoneId: null },
+        );
+        await manager.delete(ClusterDnsZoneEntity, { id: left });
+      }
+      await manager.delete(DnsZoneEntity, { id });
+    });
     this.logger.log(`Deleted DNS zone ${zone.zoneName} (${id})`);
   }
 
