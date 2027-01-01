@@ -18,8 +18,8 @@ describe('memory protection recipe', () => {
     expect(memoryRecipe('server', 11960)).toEqual({
       systemReservedMi: 768,
       kubeReservedMi: 2048,
-      evictionHardMi: 1024,
-      evictionSoftMi: 2048,
+      evictionHardMi: 200,
+      evictionSoftMi: 300,
     });
   });
 
@@ -35,14 +35,12 @@ describe('memory protection recipe', () => {
     expect(agent.kubeReservedMi).toBe(512);
   });
 
-  it('starts evicting later only below 6 GiB, and always before the hard limit', () => {
-    const soft = (mi: number) => memoryRecipe('server', mi).evictionSoftMi;
-    expect([1900, 3819, 5900].map(soft)).toEqual([300, 300, 300]);
-    expect([7900, 11960, 32000].map(soft)).toEqual([1408, 2048, 2048]);
-    for (const mi of [1900, 3819, 5900, 6144, 7900]) {
-      expect(soft(mi)).toBeGreaterThan(
-        memoryRecipe('server', mi).evictionHardMi,
-      );
+  it('starts evicting at the same free memory on every server', () => {
+    for (const mi of [1900, 3819, 6144, 11960, 64000]) {
+      expect(memoryRecipe('server', mi)).toMatchObject({
+        evictionHardMi: 200,
+        evictionSoftMi: 300,
+      });
     }
   });
 
@@ -84,8 +82,8 @@ describe('memory protection recipe', () => {
         'kubelet-arg+:',
         '  - "system-reserved=memory=768Mi,pid=2048"',
         '  - "kube-reserved=memory=2048Mi,pid=4096"',
-        '  - "eviction-hard=memory.available<1024Mi,nodefs.available<5%,imagefs.available<5%"',
-        '  - "eviction-soft=memory.available<2048Mi"',
+        '  - "eviction-hard=memory.available<200Mi,nodefs.available<5%,imagefs.available<5%"',
+        '  - "eviction-soft=memory.available<300Mi"',
         '  - "eviction-soft-grace-period=memory.available=10s"',
         '  - "eviction-max-pod-grace-period=30"',
         '  - "pod-max-pids=4096"',
@@ -105,7 +103,7 @@ describe('protectionCheck', () => {
       requestedBytes: 4 * gi,
     });
     expect(check.fits).toBe(true);
-    expect(check.allocatableMi).toBe(11960 - 768 - 2048 - 1024);
+    expect(check.allocatableMi).toBe(11960 - 768 - 2048 - 200);
   });
 
   it('waits on a node whose pods already reserve more than that', () => {

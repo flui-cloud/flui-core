@@ -63,7 +63,8 @@ describe('Which servers have room for a Workspace', () => {
       ]);
     expect(beside(1_280, 0)).toEqual(on('medium'));
     expect(beside(1_280, 1_200)).toEqual(on('medium'));
-    expect(beside(3_072, 0)).toEqual(no('not_now'));
+    expect(beside(3_072, 0)).toEqual(on('medium'));
+    expect(beside(3_700, 0)).toEqual(no('not_now'));
     expect(beside(3_840, 3_840)).toEqual(no('not_now'));
   });
 

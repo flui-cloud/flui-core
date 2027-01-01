@@ -23,6 +23,8 @@ export const POD_MAX_PIDS = 4096;
  */
 export const SYSTEM_RESERVED_PIDS = 2048;
 export const KUBE_RESERVED_PIDS = 4096;
+export const EVICTION_HARD_MI = 200;
+export const EVICTION_SOFT_MI = 300;
 
 const MI = 1024 * 1024;
 
@@ -33,11 +35,11 @@ const clamp = (value: number, low: number, high: number) =>
 /**
  * What a node keeps for itself, from its memory alone so the node can work it
  * out the same way. A 12 GiB node with 110 pods needs 768Mi for the system,
- * 2Gi for K3s and eviction at 1Gi and 2Gi free; with less, K3s exits when the
- * pods use their limits. Smaller nodes scale down from there, and an agent
- * runs without the API server and etcd. Below 6 GiB the free memory kept is
- * small and fixed: in proportion it would be 640Mi on 4 GiB, which the platform
- * alone leaves free with little to spare.
+ * 2Gi for K3s; with less, K3s exits when the pods use their limits. Smaller
+ * nodes scale down from there, and an agent runs without the API server and
+ * etcd. Pods are evicted at the same free memory on every node: in proportion
+ * it would be 640Mi on 4 GiB, which the platform alone leaves free with little
+ * to spare.
  */
 export function memoryRecipe(role: K3sRole, totalMi: number): MemoryRecipe {
   const server = clamp(
@@ -45,16 +47,14 @@ export function memoryRecipe(role: K3sRole, totalMi: number): MemoryRecipe {
     1024,
     2048,
   );
-  const inProportion = clamp(roundUp(Math.trunc(totalMi / 12)), 256, 1024);
-  const small = totalMi < 6144;
   return {
     systemReservedMi: totalMi < 8192 ? 512 : 768,
     kubeReservedMi:
       role === 'server'
         ? server
         : clamp(roundUp(Math.trunc(server / 2)), 512, 1024),
-    evictionHardMi: small ? 200 : inProportion,
-    evictionSoftMi: small ? 300 : inProportion * 2,
+    evictionHardMi: EVICTION_HARD_MI,
+    evictionSoftMi: EVICTION_SOFT_MI,
   };
 }
 
@@ -146,9 +146,8 @@ flui_memory_recipe() {
   else
     kube=$(flui_clamp "$(flui_up $((server / 2)))" 512 1024)
   fi
-  hard=$(flui_clamp "$(flui_up $((total / 12)))" 256 1024)
-  soft=$((hard * 2))
-  [ "$total" -lt 6144 ] && hard=200 && soft=300
+  hard=${EVICTION_HARD_MI}
+  soft=${EVICTION_SOFT_MI}
   system=768
   [ "$total" -lt 8192 ] && system=512
   return 0
