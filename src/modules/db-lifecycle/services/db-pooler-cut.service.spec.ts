@@ -659,7 +659,7 @@ describe('DbPoolerCutService', () => {
       const { svc, calls } = setup({ whoami: () => 'f|7301|3|10.42.0.2\n' });
       const m: any = mig();
       m.poolerCut.pausedPods = [{ appId: 'dst', pod: 'pg-b-pooler-1' }];
-      m.poolerCut.pausedAt = new Date(Date.now() - 600_000).toISOString();
+      m.poolerCut.pausedAt = '2026-10-12T09:50:00.000Z';
       m.poolerCut.budgetMs = 0;
       const restore = ticking();
       await expect(

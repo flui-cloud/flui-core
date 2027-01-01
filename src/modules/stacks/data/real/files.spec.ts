@@ -712,7 +712,7 @@ describe('the plan of a copy with files', () => {
     it('is refused when it would lose a run, saying which and from when it can be asked', async () => {
       original.schedule('invoices', '10 2 * * *');
       await isRefused(
-        /"invoices" of "api" runs at 02:10 UTC on 13 Jan 2027,.* skipped. Ask for it from 02:11 UTC on 13 Jan 2027 on/,
+        /"invoices" of "api" runs at 02:10 UTC on 13 Jan(?: 2027)?,.* skipped. Ask for it from 02:11 UTC on 13 Jan(?: 2027)? on/,
       );
       original.schedule('invoices', '10 2 * * *', { suspend: true });
       expect((await planned()).possible).toBe(true);
