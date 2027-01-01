@@ -137,3 +137,45 @@ describe('BackupStatusService — what needs a decision', () => {
     expect(status.alerts.map((a) => a.code)).toContain('VOLUMES_NEED_DECISION');
   });
 });
+
+describe('BackupStatusService — backups on, nothing to copy', () => {
+  async function statusWith(applications: Record<string, unknown>) {
+    const qb = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([]),
+    };
+    const none = { find: jest.fn().mockResolvedValue([]) } as never;
+    const service = new BackupStatusService(
+      {
+        find: jest.fn().mockResolvedValue([{ id: 'ctl', name: 'control' }]),
+      } as never,
+      none,
+      none,
+      { createQueryBuilder: jest.fn().mockReturnValue(qb) } as never,
+      none,
+      null as never,
+      {
+        find: jest.fn().mockResolvedValue([{ clusterId: 'ctl', applications }]),
+      } as never,
+    );
+    return service.getStatus('u1');
+  }
+
+  it('does not ask to enable backups that are already on', async () => {
+    const status = await statusWith({
+      redis: { outcome: 'skipped', reason: 'system', at: 'now' },
+    });
+    expect(status.summary.clustersWithoutBackups).toBe(0);
+    expect(status.alerts.map((a) => a.code)).toEqual([
+      'NO_APPLICATIONS_TO_BACK_UP',
+    ]);
+    expect(status.cta).toBeUndefined();
+  });
+
+  it('still says so when an application could not be protected', async () => {
+    const status = await statusWith({ pg: { outcome: 'failed', at: 'now' } });
+    expect(status.summary.clustersWithoutBackups).toBe(1);
+    expect(status.cta?.label).toBe('Enable backups');
+  });
+});

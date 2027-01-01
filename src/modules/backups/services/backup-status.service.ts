@@ -130,11 +130,19 @@ export class BackupStatusService {
     const orphanPolicies = userPolicies.filter(
       (p) => !liveClusterIds.has(p.clusterId) && isActive(p),
     );
+    const clusterStates = await this.clusterStates(clusters);
+    const clustersWaitingForApps = clusterStates.filter(
+      (c) =>
+        c.protected &&
+        c.pending === 0 &&
+        c.needsDecision.length === 0 &&
+        !clustersWithPolicy.has(c.clusterId),
+    ).length;
     const clustersTotal = clusters.length;
     const clustersWithBackups = clustersWithPolicy.size;
     const clustersWithoutBackups = Math.max(
       0,
-      clustersTotal - clustersWithBackups,
+      clustersTotal - clustersWithBackups - clustersWaitingForApps,
     );
 
     const activePolicies = userPolicies.filter(
@@ -190,7 +198,6 @@ export class BackupStatusService {
       clusters,
     );
 
-    const clusterStates = await this.clusterStates(clusters);
     const needsDecision = clusterStates.reduce(
       (n, c) => n + c.needsDecision.length,
       0,
@@ -210,6 +217,7 @@ export class BackupStatusService {
       clustersTotal,
       clustersWithBackups,
       clustersWithoutBackups,
+      clustersWaitingForApps,
       degradedPolicies,
       orphanPolicies,
       failedDestinations,
@@ -224,7 +232,7 @@ export class BackupStatusService {
     const overall: StatusSeverity = this.aggregateSeverity(alerts);
     const cta = this.computeCta({
       clustersTotal,
-      clustersWithBackups,
+      clustersTurnedOn: clustersWithBackups + clustersWaitingForApps,
     });
 
     return {
@@ -321,6 +329,7 @@ export class BackupStatusService {
     clustersTotal: number;
     clustersWithBackups: number;
     clustersWithoutBackups: number;
+    clustersWaitingForApps: number;
     degradedPolicies: number;
     orphanPolicies: Array<{ id: string; name: string }>;
     failedDestinations: number;
@@ -349,6 +358,14 @@ export class BackupStatusService {
         message: `${input.clustersWithoutBackups} of ${input.clustersTotal} clusters have no backups.`,
         ctaLabel: 'Enable backups',
         ctaPath: '/management/backup/overview',
+      });
+    }
+    if (input.clustersWaitingForApps > 0) {
+      alerts.push({
+        severity: 'info',
+        code: 'NO_APPLICATIONS_TO_BACK_UP',
+        message:
+          'Backups are on, with no application to copy yet. The ones you install are included automatically.',
       });
     }
     if (input.degradedPolicies > 0) {
@@ -456,12 +473,12 @@ export class BackupStatusService {
 
   private computeCta(input: {
     clustersTotal: number;
-    clustersWithBackups: number;
+    clustersTurnedOn: number;
   }): { label: string; path: string } | undefined {
     if (input.clustersTotal === 0) {
       return { label: 'Create your first cluster', path: '/cluster' };
     }
-    if (input.clustersWithBackups === 0) {
+    if (input.clustersTurnedOn === 0) {
       return { label: 'Enable backups', path: '/management/backup/overview' };
     }
     return undefined;
