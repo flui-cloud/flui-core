@@ -659,9 +659,9 @@ describe('DbPoolerCutService', () => {
       const { svc, calls } = setup({ whoami: () => 'f|7301|3|10.42.0.2\n' });
       const m: any = mig();
       m.poolerCut.pausedPods = [{ appId: 'dst', pod: 'pg-b-pooler-1' }];
+      const restore = ticking();
       m.poolerCut.pausedAt = new Date(Date.now() - 600_000).toISOString();
       m.poolerCut.budgetMs = 0;
-      const restore = ticking();
       await expect(
         svc.retargetAndResume(m, async () => undefined),
       ).rejects.toThrow(/does not reach the promoted destination/);
