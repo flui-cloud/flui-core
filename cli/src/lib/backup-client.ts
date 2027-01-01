@@ -23,6 +23,10 @@ import type {
   DestinationReleasePlan,
   DestinationReleaseResult,
 } from '../../../src/modules/backups/utils/destination-release.util';
+import type {
+  DestinationForgetPlan,
+  DestinationForgetResult,
+} from '../../../src/modules/backups/utils/destination-forget.util';
 import type { ReadinessCondition } from '../../../src/modules/backups/utils/platform-readiness.util';
 import type { PlatformRebuildView } from '../../../src/modules/backups/utils/platform-rebuild.util';
 
@@ -33,7 +37,12 @@ export interface PlatformReadiness {
 }
 
 export * from './backup-client.types';
-export type { DestinationReleasePlan, DestinationReleaseResult };
+export type {
+  DestinationForgetPlan,
+  DestinationForgetResult,
+  DestinationReleasePlan,
+  DestinationReleaseResult,
+};
 
 export class BackupClient {
   private readonly api: ApiClient;
@@ -159,6 +168,15 @@ export class BackupClient {
     return this.api.delete(`/backup-destinations/${id}/with-data`, {
       timeout: 30 * 60_000,
     });
+  }
+
+  /** What Flui would forget with the destination. It reads nothing from the storage. */
+  async getDestinationForgetPlan(id: string): Promise<DestinationForgetPlan> {
+    return this.api.get(`/backup-destinations/${id}/forget/plan`);
+  }
+
+  async forgetDestination(id: string): Promise<DestinationForgetResult> {
+    return this.api.delete(`/backup-destinations/${id}/forget`);
   }
 
   // ─── Policies ────────────────────────────────────────────────────────────

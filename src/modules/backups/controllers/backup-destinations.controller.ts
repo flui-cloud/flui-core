@@ -30,6 +30,11 @@ import {
   DestinationReleasePlan,
   DestinationReleaseResult,
 } from '../utils/destination-release.util';
+import { DestinationForgetService } from '../services/destination-forget.service';
+import {
+  DestinationForgetPlan,
+  DestinationForgetResult,
+} from '../utils/destination-forget.util';
 import { personUserIdOf } from '../utils/person-user-id.util';
 import { withoutKeys } from '../utils/destination-view.util';
 
@@ -42,6 +47,7 @@ export class BackupDestinationsController {
     private readonly service: BackupDestinationsService,
     private readonly presets: ObjectStoragePresetsService,
     private readonly destinationRelease: DestinationReleaseService,
+    private readonly forgetting: DestinationForgetService,
   ) {}
 
   private userId(req: Request): string {
@@ -148,5 +154,30 @@ export class BackupDestinationsController {
     @Param('id') id: string,
   ): Promise<DestinationReleaseResult> {
     return this.destinationRelease.release(id);
+  }
+
+  // The files stay, but Flui can restore none of them afterwards, so it asks
+  // for what deleting them asks.
+  @Get(':id/forget/plan')
+  @RequirePermission(IAM_PERMISSION.CLUSTER_DESTROY)
+  @ApiOperation({
+    summary: 'What removing this destination from Flui would leave behind',
+    description:
+      'Read-only, and it does not contact the storage. How many backups could no longer be restored from Flui, how they are encrypted, and what still uses the destination.',
+  })
+  async forgetPlan(@Param('id') id: string): Promise<DestinationForgetPlan> {
+    return this.forgetting.plan(id);
+  }
+
+  @Delete(':id/forget')
+  @RequirePermission(IAM_PERMISSION.CLUSTER_DESTROY)
+  @ApiOperation({
+    summary: 'Remove a destination from Flui and leave its files',
+    description:
+      'Removes the destination and the record Flui keeps of the backups in it. No file is deleted and the storage is not contacted, so it works for a bucket or key that no longer exists. ' +
+      'Refused while a schedule, a backup or a restore uses it, and for storage Flui created.',
+  })
+  async forget(@Param('id') id: string): Promise<DestinationForgetResult> {
+    return this.forgetting.forget(id);
   }
 }

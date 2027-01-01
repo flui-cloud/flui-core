@@ -21,6 +21,7 @@ import {
 } from '../enums/destination-health.enum';
 import { StorageBackendCredentials } from '../../storage/interfaces/backup-storage-backend.interface';
 import { StorageBackendProvider } from '../../storage/enums/storage-backend-provider.enum';
+import { provisionedByFlui } from '../utils/destination-release.util';
 import { ENGINE_PREFIXED_LAYOUT } from '../utils/destination-layout.util';
 
 @Injectable()
@@ -134,15 +135,21 @@ export class BackupDestinationsService {
     );
     if (files > 0) {
       throw new ConflictException(
-        `This destination still holds the files of Workspaces (${files} ${files === 1 ? 'backup' : 'backups'}). Their owners have to delete them first.`,
+        `This destination still holds the files of Workspaces (${files} ${files === 1 ? 'backup' : 'backups'}). Their owners have to delete them first.${this.otherWayOut(await this.findById(id))}`,
       );
     }
     if (held > 0) {
       throw new ConflictException(
-        `This destination still holds ${held} backup${held === 1 ? '' : 's'}. Delete or expire them first — removing the destination now would leave them unreachable.`,
+        `This destination still holds ${held} backup${held === 1 ? '' : 's'}. Delete or expire them first — removing the destination now would leave them unreachable.${this.otherWayOut(await this.findById(id))}`,
       );
     }
     await this.repo.delete(id);
+  }
+
+  private otherWayOut(dest: BackupDestinationEntity): string {
+    return provisionedByFlui(dest)
+      ? ` To delete it with its backups: flui backup destination delete ${dest.id} --delete-data`
+      : ` To remove it from Flui and leave its files where they are: flui backup destination forget ${dest.id}`;
   }
 
   /**

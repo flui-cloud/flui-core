@@ -35,6 +35,8 @@ import { RestoreJobRepository } from './repositories/restore-job.repository';
 
 import { BackupDestinationsService } from './services/backup-destinations.service';
 import { DestinationReleaseService } from './services/destination-release.service';
+import { DestinationUsesService } from './services/destination-uses.service';
+import { DestinationForgetService } from './services/destination-forget.service';
 import { BackupPoliciesService } from './services/backup-policies.service';
 import { ArtifactAccessService } from './services/artifact-access.service';
 import { BackupJobsService } from './services/backup-jobs.service';
@@ -180,6 +182,8 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     RestoreJobRepository,
     BackupDestinationsService,
     DestinationReleaseService,
+    DestinationForgetService,
+    DestinationUsesService,
     BackupPoliciesService,
     BackupJobsService,
     BackupActivityService,

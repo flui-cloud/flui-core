@@ -16,8 +16,9 @@ export const IAM_PERMISSION = {
    * The acts that cannot be undone: destroying a cluster
    * (`DELETE /infrastructure/clusters/:id`), releasing what the installation
    * published before it is destroyed (`/infrastructure/installation/release`),
-   * and deleting a destination together with its backups
-   * (`/backup-destinations/:id/with-data`). `stop`/`start` deliberately stay
+   * and giving up the backups of a destination, by deleting them
+   * (`/backup-destinations/:id/with-data`) or by taking it off Flui
+   * (`/backup-destinations/:id/forget`). `stop`/`start` deliberately stay
    * with the section: they are reversible and calling them "destroy" would be a
    * name that lies.
    */

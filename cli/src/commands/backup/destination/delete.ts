@@ -18,6 +18,11 @@ export default class BackupDestinationDelete extends Command {
         'Also delete its backups, and the bucket when Flui created it and nothing else is left in it',
       command: '<%= config.bin %> <%= command.id %> <id> --delete-data',
     },
+    {
+      description:
+        'For your own storage that still holds backups: remove it from Flui, keep the files',
+      command: '<%= config.bin %> backup destination forget <id>',
+    },
   ];
   static readonly args = {
     id: Args.string({ required: true, description: 'Destination ID' }),
