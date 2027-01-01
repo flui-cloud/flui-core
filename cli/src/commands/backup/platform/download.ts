@@ -15,6 +15,12 @@ import {
   StorageKeys,
 } from '../../../lib/bucket-storage-keys';
 import { ConfigStorage } from '../../../lib/config-storage';
+import { platformKeys } from '../../../lib/platform-apply/sealed-backup';
+import { ProfileManager } from '../../../lib/profile-manager';
+import {
+  openStorageAccess,
+  placeOf,
+} from '../../../lib/vault/kept-storage-access';
 import {
   completeBackups,
   pickBackup,
@@ -37,7 +43,7 @@ const LINK_TTL_SECONDS = 900;
 export default class BackupPlatformDownload extends Command {
   static readonly description =
     'Fetch the two files of a platform backup — the key bundle and the control-plane dump — to open them with `flui backup platform restore`. Flui hands out short-lived links, so the storage credentials never leave the API. The files stay sealed to your key. ' +
-    'When the installation is gone, --bucket reads the backup straight from the bucket instead, with the keys of the bucket: FLUI_STORAGE_ACCESS_KEY and FLUI_STORAGE_SECRET_KEY when both are set, otherwise, for a Scaleway bucket, the Scaleway key stored in the profile (`flui config set scaleway`); asked for when neither has them.';
+    'When the installation is gone, --bucket reads the backup straight from the bucket instead, with the keys of the bucket: FLUI_STORAGE_ACCESS_KEY and FLUI_STORAGE_SECRET_KEY when both are set, otherwise the ones your vault keeps for it, otherwise, for a Scaleway bucket, the Scaleway key stored in the profile (`flui config set scaleway`); asked for when none has them.';
 
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
@@ -139,7 +145,7 @@ export default class BackupPlatformDownload extends Command {
     if (!flags.json) printContextBanner();
 
     const storageKeys = flags.bucket
-      ? await this.storageKeys(flags.endpoint)
+      ? await this.storageKeys(flags.bucket, flags.endpoint)
       : null;
     const spinner = flags.json ? null : ora('Asking for the links...').start();
     try {
@@ -177,7 +183,10 @@ export default class BackupPlatformDownload extends Command {
     }
   }
 
-  private async storageKeys(endpoint?: string): Promise<StorageKeys> {
+  private async storageKeys(
+    bucket: string,
+    endpoint?: string,
+  ): Promise<StorageKeys> {
     if (!endpoint) {
       this.error('--bucket needs the object storage --endpoint too.', {
         exit: 1,
@@ -185,6 +194,7 @@ export default class BackupPlatformDownload extends Command {
     }
     return bucketStorageKeys(endpoint, {
       env: process.env,
+      keptInVault: async () => this.keptFor(bucket, endpoint),
       scalewayKeyInProfile: () =>
         new ConfigStorage().getCredentials(
           'scaleway',
@@ -192,6 +202,23 @@ export default class BackupPlatformDownload extends Command {
       ask: promptMaskedInput,
       say: (line) => this.log(chalk.dim(line)),
     });
+  }
+
+  /** Nothing when the vault is closed or never knew this bucket. */
+  private async keptFor(
+    bucket: string,
+    endpoint: string,
+  ): Promise<StorageKeys | null> {
+    try {
+      const { identities, storage } = await platformKeys({
+        profile: ProfileManager.getActiveProfile(),
+      });
+      if (!storage) return null;
+      const places = await openStorageAccess(identities, storage);
+      return placeOf(places, { bucket, endpoint }) ?? null;
+    } catch {
+      return null;
+    }
   }
 
   private async linksFromBucket(

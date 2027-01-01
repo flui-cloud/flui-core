@@ -24,6 +24,9 @@ import {
   GUIDED_REBUILD_VAR,
   ROOM_ONLY_EXIT,
 } from '../../../lib/rebuild-refusals';
+import type { SealedStorageAccess } from '../../../../../src/modules/backups/utils/storage-access.util';
+import { KeptStorageAccess } from '../../../lib/vault/kept-storage-access';
+import { downloadKeptBackup } from '../../../lib/rebuild/kept-backup';
 import { SealedPlatformIdentity } from '../../../lib/vault/sealed-platform-identity';
 import { keepPlatformKey } from '../../../lib/rebuild/keep-platform-key';
 import { BackupClient } from '../../../lib/backup-client';
@@ -36,7 +39,7 @@ import {
 import {
   PLATFORM_IDENTITIES_VAR,
   openKeyBundle,
-  platformIdentities,
+  platformKeys,
 } from '../../../lib/platform-apply/sealed-backup';
 
 const DOWNLOAD_DIR = 'flui-rebuild-download';
@@ -48,6 +51,8 @@ const NEEDS_PLATFORM_KEY: ReadonlySet<RebuildStepId> = new Set([
 
 export default class EnvRebuild extends Command {
   private lastExit = 0;
+  private storage: SealedStorageAccess | null = null;
+  private storageFrom = 'your vault';
 
   static readonly description =
     'Rebuild a lost installation from its platform backup, one step after another: find and open the backup, create the new installation with its key, apply it, sign in, move its domains and bring its applications back. It stops where a person has to act and asks before every step that cannot be undone. Run it again to go on from the first step not done; `flui env rebuild status` shows where it stands.';
@@ -61,7 +66,8 @@ export default class EnvRebuild extends Command {
 
   static readonly flags = {
     bucket: Flags.string({
-      description: 'Bucket holding the platform backup (first step only)',
+      description:
+        'Bucket holding the platform backup (first step only). Without it, the one your vault or its recovery copy knows',
     }),
     endpoint: Flags.string({
       description: 'Object storage endpoint of --bucket (first step only)',
@@ -110,7 +116,8 @@ export default class EnvRebuild extends Command {
       const index = REBUILD_STEPS.indexOf(step) + 1;
       const counter = chalk.bold(`Step ${index} of ${REBUILD_STEPS.length}`);
       this.log(`\n   ${counter} · ${step.title}`);
-      if (NEEDS_PLATFORM_KEY.has(step.id)) {
+      const unnamed = step.id === 'find' && !(flags.bucket && flags.endpoint);
+      if (unnamed || NEEDS_PLATFORM_KEY.has(step.id)) {
         await this.unlockPlatformKey(record, flags.identity, startedFrom);
       }
       await this.useProfileOf(record);
@@ -163,21 +170,28 @@ export default class EnvRebuild extends Command {
   }
 
   private async download(bucket?: string, endpoint?: string): Promise<void> {
-    if (!bucket || !endpoint) {
-      this.error(
-        'The first step needs the bucket the platform backup is in: pass --bucket and --endpoint.',
-        { exit: 1 },
-      );
+    const out = path.resolve(DOWNLOAD_DIR);
+    if (bucket && endpoint) {
+      await flui('backup:platform:download', [
+        '--bucket',
+        bucket,
+        '--endpoint',
+        endpoint,
+        '--out',
+        out,
+        '--force',
+      ]);
+      return;
     }
-    await flui('backup:platform:download', [
-      '--bucket',
-      bucket,
-      '--endpoint',
-      endpoint,
-      '--out',
-      path.resolve(DOWNLOAD_DIR),
-      '--force',
-    ]);
+    const missing = await downloadKeptBackup({
+      identities: (process.env[PLATFORM_IDENTITIES_VAR] ?? '').split('\n'),
+      storage: this.storage,
+      from: this.storageFrom,
+      asked: { bucket, endpoint },
+      out,
+      log: (line) => this.log(chalk.dim(`   ${line}`)),
+    });
+    if (missing) this.error(missing, { exit: 1 });
   }
 
   private async signIn(): Promise<void> {
@@ -311,7 +325,14 @@ export default class EnvRebuild extends Command {
     const profile = record.steps.open?.facts?.keyProfile ?? startedFrom;
     if (!identityFile) await openProfileKey(profile);
     try {
-      const identities = await platformIdentities({ identityFile, profile });
+      const { identities, storage } = await platformKeys({
+        identityFile,
+        profile,
+      });
+      this.storage = storage;
+      this.storageFrom = identityFile
+        ? `the recovery copy ${identityFile}`
+        : `the vault of profile ${profile}`;
       process.env[PLATFORM_IDENTITIES_VAR] = identities.join('\n');
     } catch (err) {
       this.error((err as Error).message, { exit: 1 });
@@ -364,6 +385,7 @@ export default class EnvRebuild extends Command {
       (process.env[PLATFORM_IDENTITIES_VAR] ?? '').split('\n'),
       identityFile ? path.resolve(identityFile) : undefined,
     );
+    if (this.storage) new KeptStorageAccess(profile).keep(this.storage);
     if (kept === 'kept') {
       this.log(
         chalk.dim(

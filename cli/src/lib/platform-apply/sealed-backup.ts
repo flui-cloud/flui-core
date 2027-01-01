@@ -7,16 +7,17 @@ import {
   identitiesIn,
   openPlatformDump,
 } from '../platform-dump';
+import type { SealedStorageAccess } from '../../../../src/modules/backups/utils/storage-access.util';
+import { loadAge } from '../load-age';
 import { promptMaskedInput } from '../prompts';
+import {
+  KeptStorageAccess,
+  storageInRecovery,
+} from '../vault/kept-storage-access';
 import { SealedPlatformIdentity } from '../vault/sealed-platform-identity';
 import { DEFAULT_PLATFORM_DATABASES, OpenedBackup } from './opened-backup';
 
-// age-encryption is ESM-only; the Function indirection keeps a genuine dynamic
-// import that survives the tsc→CommonJS rewrite.
-type AgeModule = typeof import('age-encryption');
-export const loadAge = new Function(
-  'return import("age-encryption")',
-) as () => Promise<AgeModule>;
+export { loadAge };
 
 /**
  * The platform keys handed from `flui env rebuild` to the steps it runs, so a
@@ -52,27 +53,43 @@ export interface KeyBundleManifest {
 
 export class SealedBackupError extends Error {}
 
-/**
- * The age keys that open a platform backup: handed down by `env rebuild`, the
- * recovery copy when one is given, otherwise the keys kept in the vault.
- */
-export async function platformIdentities(opts: {
+interface PlatformKeySource {
   identityFile?: string;
   passphrase?: string;
   profile: string;
   promptOut?: NodeJS.WriteStream;
-}): Promise<string[]> {
+}
+
+export interface PlatformKeys {
+  identities: string[];
+  /** Null when whoever wrote it did not know the storage yet. */
+  storage: SealedStorageAccess | null;
+}
+
+/**
+ * The age keys that open a platform backup: handed down by `env rebuild`, the
+ * recovery copy when one is given, otherwise the keys kept in the vault.
+ */
+export async function platformIdentities(
+  opts: PlatformKeySource,
+): Promise<string[]> {
   const handed = identitiesIn(process.env[PLATFORM_IDENTITIES_VAR] ?? '');
   if (handed.length) return handed;
+  return (await platformKeys(opts)).identities;
+}
+
+/** The same keys, with what opens the storage the backup is in. */
+export async function platformKeys(
+  opts: PlatformKeySource,
+): Promise<PlatformKeys> {
   if (opts.identityFile) {
-    return recoveryIdentities(
-      opts.identityFile,
-      opts.passphrase,
-      opts.promptOut,
-    );
+    return openRecoveryCopy(opts.identityFile, opts.passphrase, opts.promptOut);
   }
   try {
-    return new SealedPlatformIdentity(opts.profile).identities();
+    return {
+      identities: new SealedPlatformIdentity(opts.profile).identities(),
+      storage: new KeptStorageAccess(opts.profile).read(),
+    };
   } catch (err) {
     throw new SealedBackupError(
       `${(err as Error).message}\n  Or open the recovery copy instead: --identity <file>`,
@@ -80,11 +97,11 @@ export async function platformIdentities(opts: {
   }
 }
 
-async function recoveryIdentities(
+async function openRecoveryCopy(
   file: string,
   provided?: string,
   promptOut?: NodeJS.WriteStream,
-): Promise<string[]> {
+): Promise<PlatformKeys> {
   const passphrase =
     provided ??
     (await promptMaskedInput(
@@ -101,9 +118,10 @@ async function recoveryIdentities(
     const opened = await decrypter.decrypt(
       age.armor.decode(fs.readFileSync(file, 'utf-8')),
     );
-    const identities = identitiesIn(new TextDecoder().decode(opened));
+    const text = new TextDecoder().decode(opened);
+    const identities = identitiesIn(text);
     if (identities.length === 0) throw new Error('it holds no age key');
-    return identities;
+    return { identities, storage: storageInRecovery(text) };
   } catch (err) {
     throw new SealedBackupError(
       `Could not open the recovery copy — wrong passphrase, or not a recovery copy: ${(err as Error).message}`,

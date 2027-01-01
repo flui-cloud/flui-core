@@ -1,4 +1,6 @@
 import { PlatformRebuildController } from './controllers/platform-rebuild.controller';
+import { PlatformStorageAccessController } from './controllers/platform-storage-access.controller';
+import { PlatformStorageAccessService } from './services/platform-storage-access.service';
 import { PlatformRebuildService } from './services/platform-rebuild.service';
 import { PlatformBackupDownloadService } from './services/platform-backup-download.service';
 import { Module, forwardRef } from '@nestjs/common';
@@ -171,9 +173,11 @@ import { PgbackrestPluginInstallerService } from '../postgres-ha/services/pgback
     BillingEstimatorController,
     BackupStatusController,
     PlatformRebuildController,
+    PlatformStorageAccessController,
   ],
   providers: [
     PlatformRebuildService,
+    PlatformStorageAccessService,
     PlatformBackupDownloadService,
     BackupDestinationRepository,
     BackupPolicyRepository,

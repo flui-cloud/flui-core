@@ -148,4 +148,32 @@ describe('planPlatformSetup', () => {
       'recovery-copy',
     ]);
   });
+
+  it('keeps what opens the storage, and writes the recovery copy only once', () => {
+    const fresh = { now: 'f2', kept: 'f2', inRecovery: 'f2' };
+    expect(kinds({ ...done(), storage: fresh })).toEqual([]);
+    for (const storage of [
+      { ...fresh, kept: null },
+      { ...fresh, inRecovery: 'f1' },
+    ]) {
+      expect(kinds({ ...done(), storage })).toEqual(['storage-access']);
+      expect(kinds({ ...done(), recoveryRecipient: null, storage })).toEqual([
+        'storage-access',
+      ]);
+    }
+  });
+
+  it('leaves it out when Flui does not say what opens the storage', () => {
+    const unknown = { now: null, kept: null, inRecovery: null };
+    expect(kinds({ ...done(), storage: unknown })).toEqual([]);
+    expect(
+      kinds({
+        ...done(),
+        vaultRecipient: null,
+        recoveryRecipient: null,
+        policy: null,
+        storage: unknown,
+      }),
+    ).toEqual(['init', 'create', 'run', 'storage-access']);
+  });
 });

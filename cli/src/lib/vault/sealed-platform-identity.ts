@@ -38,6 +38,8 @@ export interface RecoveryCopyRecord {
   writtenAt: string;
   recipient: string;
   path: string;
+  /** Fingerprint of the storage access written in it; absent in older copies. */
+  storage?: string;
 }
 
 export class SealedPlatformIdentity {
@@ -79,11 +81,12 @@ export class SealedPlatformIdentity {
     }
   }
 
-  recordRecoveryCopy(path: string, recipient: string): void {
+  recordRecoveryCopy(path: string, recipient: string, storage?: string): void {
     const record: RecoveryCopyRecord = {
       writtenAt: new Date().toISOString(),
       recipient,
       path,
+      ...(storage ? { storage } : {}),
     };
     atomicWrite(
       this.recoveryPath,

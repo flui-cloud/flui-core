@@ -60,6 +60,7 @@ import { ServersController } from '../infrastructure/servers/servers.controller'
 import { BackupPoliciesController } from '../backups/controllers/backup-policies.controller';
 import { BackupDestinationsController } from '../backups/controllers/backup-destinations.controller';
 import { QuickSetupController } from '../backups/controllers/quick-setup.controller';
+import { PlatformStorageAccessController } from '../backups/controllers/platform-storage-access.controller';
 import { BackupJobsController } from '../backups/controllers/backup-jobs.controller';
 import { GatewayController } from '../applications/controllers/gateway.controller';
 import { ClusterDnsZoneController } from '../dns/controllers/cluster-dns-zone.controller';
@@ -116,6 +117,7 @@ const WHOLE_CONTROLLERS: Controller[] = [
   PodDebugController,
   RestoreJobsController,
   BackupArtifactsController,
+  PlatformStorageAccessController,
   DbLifecycleController,
 ];
 

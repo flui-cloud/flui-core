@@ -96,4 +96,22 @@ describe('readiness verdict', () => {
     expect(text).toContain('broken');
     expect(text).toContain('flui fix');
   });
+
+  it('asks for both the vault and its recovery copy to open the storage', () => {
+    const at = (kept: string | null, storage?: string) =>
+      workstationConditions({
+        vaultRecipient: 'age1me',
+        policy: null,
+        recovery: {
+          writtenAt: '2027-01-01T00:00:00Z',
+          recipient: 'age1me',
+          path: '/r',
+          ...(storage ? { storage } : {}),
+        },
+        storage: { now: 'f2', kept },
+      }).find((c) => c.id === 'storage-access')?.ok;
+    expect(at('f2', 'f2')).toBe(true);
+    expect(at('f2')).toBe(false);
+    expect(at('f1', 'f2')).toBe(false);
+  });
 });

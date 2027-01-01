@@ -159,7 +159,7 @@ export class PlatformKeyBundleService {
     };
 
     const gz = gzipSync(Buffer.from(JSON.stringify(manifest), 'utf-8'));
-    const ageBytes = await this.ageEncrypt(input.recipient, gz);
+    const ageBytes = await this.sealTo(input.recipient, gz);
 
     this.logger.log(
       `[platform-backup] sealed key bundle (encKeyFp=${fingerprint}, secureKeyFiles=${secureKeys.length}, ` +
@@ -282,7 +282,7 @@ export class PlatformKeyBundleService {
     return out;
   }
 
-  private async ageEncrypt(recipient: string, data: Buffer): Promise<Buffer> {
+  async sealTo(recipient: string, data: Buffer): Promise<Buffer> {
     // age-encryption is ESM-only. A bare `import()` is rewritten by both the
     // webpack (nest build) and tsc→CommonJS toolchains; the Function indirection
     // preserves a genuine dynamic import that Node resolves at runtime.

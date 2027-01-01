@@ -13,6 +13,8 @@ export interface WorkstationState {
   vaultRecipient: string | null;
   policy: { id: string; recipient: string | null } | null;
   recovery: RecoveryCopyRecord | null;
+  /** Fingerprints of what opens the storage; `now` absent when Flui does not say. */
+  storage?: { now: string; kept: string | null };
 }
 
 /**
@@ -21,7 +23,31 @@ export interface WorkstationState {
  * written for the day this machine is gone.
  */
 export function workstationConditions(state: WorkstationState): Condition[] {
-  return [keyCondition(state), recoveryCondition(state)];
+  return [
+    keyCondition(state),
+    recoveryCondition(state),
+    ...storageCondition(state),
+  ];
+}
+
+/** The one in the recovery copy counts: the vault goes with this machine. */
+function storageCondition({
+  storage,
+  recovery,
+  vaultRecipient,
+}: WorkstationState): Condition[] {
+  if (!storage || !vaultRecipient) return [];
+  const ok = storage.kept === storage.now && recovery?.storage === storage.now;
+  return [
+    {
+      id: 'storage-access',
+      ok,
+      says: ok
+        ? 'Your vault and its recovery copy can open the storage the backup is in'
+        : 'Your vault or its recovery copy cannot open the storage the backup is in: after losing Flui you would need its keys',
+      ...(ok ? {} : { fix: fluiCommand('backup platform setup') }),
+    },
+  ];
 }
 
 function keyCondition({ vaultRecipient, policy }: WorkstationState): Condition {

@@ -15,6 +15,8 @@ import {
   workstationConditions,
 } from '../../../lib/platform-readiness';
 import { ProfileManager } from '../../../lib/profile-manager';
+import type { SealedStorageAccess } from '../../../../../src/modules/backups/utils/storage-access.util';
+import { KeptStorageAccess } from '../../../lib/vault/kept-storage-access';
 import { SealedPlatformIdentity } from '../../../lib/vault/sealed-platform-identity';
 import {
   healthLine,
@@ -36,15 +38,22 @@ export default class BackupPlatformStatus extends Command {
     if (!flags.json) printContextBanner();
 
     const client = BackupClient.fromConfig();
-    const [policies, activities, heartbeat, readiness] = await Promise.all([
-      client.listPolicies(),
-      client.listPolicyActivity(),
-      client.heartbeat().catch(() => null),
-      client.platformReadiness().catch(() => null),
-    ]);
+    let storageUnread: string | null = null;
+    const [policies, activities, heartbeat, readiness, access] =
+      await Promise.all([
+        client.listPolicies(),
+        client.listPolicyActivity(),
+        client.heartbeat().catch(() => null),
+        client.platformReadiness().catch(() => null),
+        client.platformStorageAccess().catch((error: Error) => {
+          storageUnread = error.message;
+          return null;
+        }),
+      ]);
     const platform = policies.filter((p) => p.engineClass === 'platform');
     const activityOf = new Map(activities.map((a) => [a.policyId, a]));
-    const conditions = this.conditions(platform, readiness);
+    const conditions = this.conditions(platform, readiness, access);
+    const everythingRead = readiness !== null && storageUnread === null;
 
     if (flags.json) {
       this.log(
@@ -56,8 +65,9 @@ export default class BackupPlatformStatus extends Command {
             })),
             heartbeat,
             readiness: {
-              ready: readinessVerdict(conditions, readiness !== null),
+              ready: readinessVerdict(conditions, everythingRead),
               fromInstallation: readiness !== null,
+              ...(storageUnread ? { storageUnread } : {}),
               conditions,
             },
           },
@@ -76,8 +86,15 @@ export default class BackupPlatformStatus extends Command {
       this.printPolicy(p, activityOf.get(p.id) ?? null);
     }
     if (heartbeat) this.printHeartbeat(heartbeat);
-    for (const line of readinessLines(conditions, readiness !== null)) {
+    for (const line of readinessLines(conditions, everythingRead)) {
       this.log(line);
+    }
+    if (storageUnread) {
+      this.log(
+        chalk.dim(
+          `      Whether your vault can open the storage of the backup could not be checked: ${storageUnread}`,
+        ),
+      );
     }
     if (!readiness) {
       this.log(
@@ -92,6 +109,7 @@ export default class BackupPlatformStatus extends Command {
   private conditions(
     platform: BackupPolicy[],
     readiness: PlatformReadiness | null,
+    access: SealedStorageAccess | null,
   ): Condition[] {
     const policy = platform.find((p) => p.enabled !== false) ?? platform[0];
     const vault = new SealedPlatformIdentity(ProfileManager.getActiveProfile());
@@ -106,6 +124,14 @@ export default class BackupPlatformStatus extends Command {
             }
           : null,
         recovery: vault.recoveryCopy(),
+        ...(access
+          ? {
+              storage: {
+                now: access.fingerprint,
+                kept: new KeptStorageAccess().read()?.fingerprint ?? null,
+              },
+            }
+          : {}),
       }),
     ];
   }

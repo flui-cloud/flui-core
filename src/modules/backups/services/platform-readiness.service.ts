@@ -115,7 +115,7 @@ export class PlatformReadinessService {
     };
   }
 
-  private async platformPolicy(): Promise<BackupPolicyEntity | null> {
+  async platformPolicy(): Promise<BackupPolicyEntity | null> {
     const found = await this.policies.find({
       where: { engineClass: BackupEngineClass.PLATFORM },
       relations: { destinations: { destination: true } },

@@ -8,6 +8,11 @@ import { printContextBanner } from '../../../lib/context-banner';
 import { ProfileManager } from '../../../lib/profile-manager';
 import { fluiCommand } from '../../../lib/flui-command';
 import { promptMaskedInput } from '../../../lib/prompts';
+import { loadAge } from '../../../lib/load-age';
+import {
+  KeptStorageAccess,
+  recoveryText,
+} from '../../../lib/vault/kept-storage-access';
 import { requireOpenVault } from '../../../lib/vault/require-vault';
 import {
   SealedPlatformIdentity,
@@ -15,15 +20,6 @@ import {
 } from '../../../lib/vault/sealed-platform-identity';
 import { WrongPassphraseError } from '../../../lib/vault/vault-file';
 import { stdinRequested, stdinValue } from '../../../lib/stdin-value';
-
-// age-encryption is ESM-only ("type": "module"). Under tsc module=commonjs a
-// bare `await import()` is down-levelled to require(), which throws on an ESM
-// package. The Function shim keeps a genuine dynamic import in the emitted JS
-// while `typeof import(...)` still gives us full types.
-type AgeModule = typeof import('age-encryption');
-const loadAge = new Function(
-  'return import("age-encryption")',
-) as () => Promise<AgeModule>;
 
 type Outcome = 'created' | 'kept' | 'rotated';
 
@@ -102,10 +98,12 @@ export default class BackupPlatformInit extends Command {
     const recipient = vault.recipient() as string;
     const identities = vault.identities();
 
+    const storage = new KeptStorageAccess(profile).read();
+
     const encrypter = new age.Encrypter();
     encrypter.setPassphrase(passphrase);
     const sealed = await encrypter.encrypt(
-      new TextEncoder().encode(`${identities.join('\n')}\n`),
+      new TextEncoder().encode(recoveryText(identities, storage)),
     );
     fs.writeFileSync(outPath, age.armor.encode(sealed), { mode: 0o600 });
     try {
@@ -113,7 +111,7 @@ export default class BackupPlatformInit extends Command {
     } catch {
       /* best-effort — Windows/odd FS */
     }
-    vault.recordRecoveryCopy(outPath, recipient);
+    vault.recordRecoveryCopy(outPath, recipient, storage?.fingerprint);
 
     if (flags.policy) await this.register(flags, recipient, outPath);
 

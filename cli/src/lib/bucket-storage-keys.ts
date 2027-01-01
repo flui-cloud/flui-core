@@ -7,6 +7,8 @@ export interface StorageKeys {
 
 export interface StorageKeySources {
   env: NodeJS.ProcessEnv;
+  /** What the vault keeps for this very bucket. */
+  keptInVault?: () => Promise<Partial<StorageKeys> | null>;
   scalewayKeyInProfile: () => Partial<StorageKeys> | null;
   ask: (label: string) => Promise<string>;
   say: (line: string) => void;
@@ -28,6 +30,12 @@ export async function bucketStorageKeys(
       accessKey: FLUI_STORAGE_ACCESS_KEY,
       secretKey: FLUI_STORAGE_SECRET_KEY,
     };
+  }
+
+  const kept = await sources.keptInVault?.();
+  if (kept?.accessKey && kept.secretKey) {
+    sources.say('Reading the bucket with the keys kept in your vault.');
+    return { accessKey: kept.accessKey, secretKey: kept.secretKey };
   }
 
   const provider = storageAtEndpoint(endpoint)?.provider;

@@ -27,6 +27,13 @@ export interface SetupState {
   /** False when there is no good backup, or something was added after it. */
   backupFresh: boolean;
   chosenDestination?: string;
+  /** Fingerprints of what opens the storage of the backup. */
+  storage?: {
+    /** Null when Flui does not say: older, or no backup set up yet. */
+    now: string | null;
+    kept: string | null;
+    inRecovery: string | null;
+  };
   /** The person passed --same-provider. */
   acceptSameProvider?: boolean;
 }
@@ -43,6 +50,7 @@ export type SetupStep =
   | { kind: 'accept-same-provider'; policyId: string; says: string }
   | { kind: 'resume'; policyId: string; says: string }
   | { kind: 'recipient'; policyId: string; says: string }
+  | { kind: 'storage-access'; says: string }
   | { kind: 'run'; says: string };
 
 export interface SetupPlan {
@@ -67,7 +75,27 @@ export function planPlatformSetup(state: SetupState): SetupPlan {
   if (!state.backupFresh || changesWhatIsSealed) {
     steps.push({ kind: 'run', says: 'Take a platform backup now' });
   }
+  if (state.storage && (changesWhatIsSealed || storageIsStale(state.storage))) {
+    return {
+      steps: [
+        // The last step writes the recovery copy again, with everything in it.
+        ...steps.filter((s) => s.kind !== 'recovery-copy'),
+        {
+          kind: 'storage-access',
+          says: 'Keep what opens the storage of the backup in your vault and its recovery copy',
+        },
+      ],
+    };
+  }
   return { steps };
+}
+
+function storageIsStale({
+  now,
+  kept,
+  inRecovery,
+}: NonNullable<SetupState['storage']>): boolean {
+  return !!now && (kept !== now || inRecovery !== now);
 }
 
 function keySteps(state: SetupState): SetupStep[] {

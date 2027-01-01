@@ -1,4 +1,4 @@
-import { ApiClient } from './api-client';
+import { ApiClient, ApiError } from './api-client';
 import { ConfigStorage } from './config-storage';
 import {
   BackupDestination,
@@ -29,6 +29,7 @@ import type {
 } from '../../../src/modules/backups/utils/destination-forget.util';
 import type { KeptDestination } from '../../../src/modules/backups/utils/kept-destination.util';
 import type { ReadinessCondition } from '../../../src/modules/backups/utils/platform-readiness.util';
+import type { SealedStorageAccess } from '../../../src/modules/backups/utils/storage-access.util';
 import type { PlatformRebuildView } from '../../../src/modules/backups/utils/platform-rebuild.util';
 
 export interface PlatformReadiness {
@@ -225,6 +226,16 @@ export class BackupClient {
 
   async platformReadiness(): Promise<PlatformReadiness> {
     return this.api.get('/backups/platform/readiness');
+  }
+
+  /** Null from an older installation, or one without a platform backup. */
+  async platformStorageAccess(): Promise<SealedStorageAccess | null> {
+    return this.api
+      .get<SealedStorageAccess>('/backups/platform/storage-access')
+      .catch((error: ApiError) => {
+        if (error.statusCode === 404) return null;
+        throw error;
+      });
   }
 
   async platformRebuild(): Promise<PlatformRebuildView | null> {

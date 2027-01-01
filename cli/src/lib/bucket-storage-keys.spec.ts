@@ -73,4 +73,14 @@ describe('bucketStorageKeys', () => {
       'Object storage secret key: ',
     ]);
   });
+
+  it('takes the keys the vault keeps before asking', async () => {
+    const src = sources({
+      keptInVault: async () => ({ accessKey: 'va', secretKey: 'vs' }),
+    });
+    await expect(
+      bucketStorageKeys('https://s3.example.test', src),
+    ).resolves.toEqual({ accessKey: 'va', secretKey: 'vs' });
+    expect(src.asked).toEqual([]);
+  });
 });
