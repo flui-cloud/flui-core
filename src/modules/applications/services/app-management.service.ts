@@ -68,6 +68,12 @@ import {
   restartEnvOf,
 } from '../utils/env-hash.util';
 import {
+  containersToRestart,
+  envSourcesOf,
+  keyHeld,
+} from '../utils/restart-env.util';
+import { renderedEnvOf } from '../utils/restore-keys-env';
+import {
   PREVIOUS_VOLUME_LABEL,
   StatefulSetVolumeSwapService,
 } from './statefulset-volume-swap.service';
@@ -436,21 +442,7 @@ export class AppManagementService {
       });
       return this.buildRuntimeResponse(app, kubeconfig);
     }
-    const { kind, name: deploymentName } = await this.getWorkloadOrThrow(
-      app,
-      kubeconfig,
-    );
-
-    await this.kubernetesService.restartWorkload(
-      kubeconfig,
-      kind,
-      app.k8sNamespace,
-      deploymentName,
-      { [ENV_HASH_ANNOTATION]: envHashOf(restartEnvOf(app)), ...commandMark() },
-    );
-    this.logger.log(
-      `Triggered rolling restart for ${kind} "${deploymentName}"`,
-    );
+    await this.restartWithSavedEnv(app, kubeconfig);
 
     // Audit event
     await this.appRevisionsRepository.createAuditEvent({
@@ -465,6 +457,53 @@ export class AppManagementService {
     this.watchRollout(app, kubeconfig, 'restart', RolloutSection.PODS, true);
 
     return this.buildRuntimeResponse(app, kubeconfig);
+  }
+
+  private async restartWithSavedEnv(
+    app: ApplicationEntity,
+    kubeconfig: string,
+  ): Promise<void> {
+    const wanted = renderedEnvOf(app);
+    const held = new Set<string>();
+    for (const { kind, name } of envSourcesOf(app.slug, wanted)) {
+      const source = await this.kubernetesService.getResource(
+        kubeconfig,
+        kind,
+        name,
+        app.k8sNamespace,
+      );
+      for (const key of Object.keys(source?.data ?? {})) {
+        held.add(keyHeld(kind, name, key));
+      }
+    }
+    const restart = async () => {
+      const { kind, name, resource } = await this.getWorkloadOrThrow(
+        app,
+        kubeconfig,
+      );
+      await this.kubernetesService.restartWorkload(
+        kubeconfig,
+        kind,
+        app.k8sNamespace,
+        name,
+        {
+          [ENV_HASH_ANNOTATION]: envHashOf(restartEnvOf(app)),
+          ...commandMark(),
+        },
+        {
+          containers: containersToRestart(app, wanted, resource, held),
+          resourceVersion: resource?.metadata?.resourceVersion,
+        },
+      );
+      this.logger.log(`Triggered rolling restart for ${kind} "${name}"`);
+    };
+    try {
+      await restart();
+    } catch (error) {
+      // Something wrote to the workload between the read and the patch.
+      if ((error as { code?: number }).code !== 409) throw error;
+      await restart();
+    }
   }
 
   /** Stop an application: scale to 0 replicas and mark it STOPPED. */

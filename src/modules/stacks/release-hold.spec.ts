@@ -106,6 +106,7 @@ function starts(manager: object, app: object = IN_CLONE) {
       kubernetesService: {
         scaleWorkload: act('scale'),
         restartWorkload: act('restart'),
+        getResource: async () => null,
       },
       resolveAppAndKubeconfig: async () => ({ app, kubeconfig: 'kc' }),
       getWorkloadOrThrow: async () => ({ kind: 'Deployment', name: 'api' }),
