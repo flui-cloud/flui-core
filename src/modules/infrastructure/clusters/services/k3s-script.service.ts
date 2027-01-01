@@ -1,3 +1,8 @@
+import {
+  DEFAULT_NAME_SERVERS,
+  NameServersChoice,
+  nameServersEnv,
+} from '../utils/name-servers.core';
 import { serverIsolationEnv } from '../../../node-maintenance/server-isolation.core';
 import { Injectable, Logger } from '@nestjs/common';
 
@@ -50,6 +55,8 @@ export interface K3sMasterConfig {
   k3sAgentToken?: string;
   /** The cluster's own choice; a server added later follows it. */
   serverIsolation?: boolean;
+  /** Who the cluster asks for names; a server added later asks the same. */
+  nameServers?: NameServersChoice;
   k3sVersion?: string;
   instanceId: string;
   instanceName: string;
@@ -194,6 +201,8 @@ export interface K3sWorkerConfig {
   k3sAgentToken?: string;
   /** The cluster's own choice; a server added later follows it. */
   serverIsolation?: boolean;
+  /** Who the cluster asks for names; a server added later asks the same. */
+  nameServers?: NameServersChoice;
   masterIp: string;
   /** `server` joins the control plane and its datastore; absent is an agent, as always. */
   k3sRole?: 'agent' | 'server';
@@ -460,6 +469,7 @@ export class K3sScriptService {
           REDIS_PASSWORD: config.redisPassword ?? '',
           FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
           ...serverIsolationEnv(config.serverIsolation),
+          ...nameServersEnv(config.nameServers ?? DEFAULT_NAME_SERVERS),
           SSH_CA_PUBLIC_KEY: config.caPublicKey || '',
           SSH_CA_PRIVATE_KEY: controlCaPrivateKey(config),
           // Reserved before the node existed; only its key comes from the node.
@@ -567,6 +577,7 @@ export class K3sScriptService {
           ...k3sArtifactEnv(config.k3sVersion || K3S_DEFAULT_VERSION),
           FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
           ...serverIsolationEnv(config.serverIsolation),
+          ...nameServersEnv(config.nameServers ?? DEFAULT_NAME_SERVERS),
           // Multi-cluster observability
           OBSERVABILITY_CLUSTER_IP: config.controlClusterIp || '',
           PRIVATE_IP: config.privateIp || '',

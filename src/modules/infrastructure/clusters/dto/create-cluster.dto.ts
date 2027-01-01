@@ -1,3 +1,4 @@
+import { NameServersChoiceDto } from '../../../name-servers/name-servers.dto';
 import {
   IsString,
   IsEnum,
@@ -357,6 +358,16 @@ export class CreateClusterDto {
   @IsInt()
   @Min(10)
   sharedStorageVolumeSizeGb?: number;
+
+  @ApiPropertyOptional({
+    description:
+      'The name servers the cluster looks names up through. Left out: Quad9 (unfiltered) and Cloudflare.',
+    type: () => NameServersChoiceDto,
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => NameServersChoiceDto)
+  nameServers?: NameServersChoiceDto;
 }
 
 /**

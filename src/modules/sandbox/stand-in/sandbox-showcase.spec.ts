@@ -1,4 +1,5 @@
 import { isUUID } from 'class-validator';
+import { PUBLIC_NAME_SERVERS } from '../../infrastructure/clusters/utils/name-servers.core';
 import { SANDBOX_ALLOWLIST } from '../constants/sandbox-fence';
 import {
   findVisitorStandIn,
@@ -76,7 +77,9 @@ describe('what a visitor of the demo is served', () => {
       expect(words.filter((word) => isUUID(word))).toEqual([]);
       const addresses = text.match(/\b\d{1,3}(\.\d{1,3}){3}\b/g) ?? [];
       const example = /^(10\.10\.|203\.0\.113\.)/;
-      expect(addresses.filter((a) => !example.test(a))).toEqual([]);
+      expect(
+        addresses.filter((a) => !example.test(a) && !PUBLIC_NAME_SERVERS[a]),
+      ).toEqual([]);
     },
   );
 

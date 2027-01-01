@@ -1,6 +1,15 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
-import { acmeResolverState } from '../utils/acme-resolvers.core';
+import {
+  NameServersChoice,
+  certificateNameServers,
+} from '../../infrastructure/clusters/utils/name-servers.core';
+import {
+  ACME_PUBLIC_NAMESERVERS,
+  acmeArgsFor,
+  acmeResolverState,
+  publicNameservers,
+} from '../utils/acme-resolvers.core';
 
 const NAMESPACE = 'cert-manager';
 const DEPLOYMENT = 'cert-manager';
@@ -29,31 +38,37 @@ export class AcmeResolversService {
    * Pins the resolvers once per cluster and process; a cluster already pinned
    * costs one read. Never throws: a certificate check through the cluster's
    * resolver is slower, not broken, and must not stop an endpoint.
+   *
+   * On its own it follows the name servers chosen for the cluster, and adds
+   * nothing where the provider's own were chosen. `force` is a person asking
+   * for public ones, whatever the cluster uses.
    */
   async ensure(
     clusterId: string,
     kubeconfig: string,
-    options: { force?: boolean } = {},
+    options: { force?: boolean; choice?: NameServersChoice | null } = {},
   ): Promise<boolean> {
     if (this.settled.has(clusterId) && !options.force) return false;
     try {
       const container = await this.controller(kubeconfig);
       if (!container) return false;
-      const state = acmeResolverState(container.args);
-      if (state.nextArgs) {
+      const nextArgs = options.force
+        ? publicArgs(container.args)
+        : missingArgs(container.args, options.choice);
+      if (nextArgs) {
         await this.kubernetesService.patchDeploymentContainerArgs(
           kubeconfig,
           NAMESPACE,
           DEPLOYMENT,
           container.name,
-          state.nextArgs,
+          nextArgs,
         );
         this.logger.log(
-          `[acme-resolvers] cluster=${clusterId} pinned to public resolvers`,
+          `[acme-resolvers] cluster=${clusterId} set how names are checked for certificates`,
         );
       }
       this.settled.add(clusterId);
-      return !!state.nextArgs;
+      return !!nextArgs;
     } catch (err) {
       this.logger.warn(
         `[acme-resolvers] cluster=${clusterId} could not be pinned: ${(err as Error).message}`,
@@ -76,4 +91,21 @@ export class AcmeResolversService {
     if (!container?.name) return null;
     return { name: container.name, args: container.args ?? [] };
   }
+}
+
+function missingArgs(
+  args: string[],
+  choice?: NameServersChoice | null,
+): string[] | null {
+  const wanted = choice
+    ? certificateNameServers(choice)
+    : ACME_PUBLIC_NAMESERVERS;
+  return wanted ? acmeResolverState(args, wanted).nextArgs : null;
+}
+
+function publicArgs(args: string[]): string[] | null {
+  const now = acmeResolverState(args);
+  return now.pinned && publicNameservers(now.nameservers)
+    ? null
+    : acmeArgsFor(args, ACME_PUBLIC_NAMESERVERS);
 }

@@ -1,3 +1,4 @@
+import { chosenNameServers } from '../../../name-servers/name-servers.dto';
 import {
   Injectable,
   Logger,
@@ -189,6 +190,7 @@ export class ClusterCreationService {
       hasUsableSubnet = true;
     }
 
+    const nameServers = chosenNameServers(dto);
     assertOwnedHost(dto, clusterType);
     await this.enforceProviderPolicies(dto, clusterType, hasUsableSubnet);
     const sharedStorageVolumeSizeGb = sharedVolumeGb(
@@ -254,6 +256,7 @@ export class ClusterCreationService {
         ...metadata,
         ...ha.clusterMetadata,
         serverIsolation: 'on',
+        nameServers,
       },
     });
 

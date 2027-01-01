@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { IPV6_RESOLVERS_STEP } from './node-maintenance.scripts';
+import { IPV6_RESOLVERS_STEP } from '../name-servers/name-servers.scripts';
 
 const PINNED = `[Resolve]
 DNS=1.1.1.1 8.8.8.8
@@ -79,13 +79,33 @@ describe('the step that puts IPv6 resolvers first', () => {
       pin: PINNED,
     });
 
-    expect(after).toContain(
-      'DNS=2606:4700:4700::1111 2001:4860:4860::8888 1.1.1.1 8.8.8.8\n',
-    );
+    expect(after).toContain('DNS=2606:4700:4700::1111 1.1.1.1 8.8.8.8\n');
     expect(after).toContain('FallbackDNS=9.9.9.9\n');
     expect(after).toContain('Domains=~.\n');
     expect(restarts).toBe('restart systemd-resolved\n');
     expect(output).toContain('names resolve through IPv6 resolvers first');
+  });
+
+  it('puts the IPv6 address of the first chosen service ahead on a new server', () => {
+    const { after } = runStep(dir, {
+      ipv6Route: true,
+      ipv6Reachable: true,
+      pin: PINNED.replace('1.1.1.1 8.8.8.8', '9.9.9.10 1.1.1.1'),
+    });
+
+    expect(after).toContain('DNS=2620:fe::10 9.9.9.10 1.1.1.1\n');
+  });
+
+  it('pushes out no server somebody chose when there is no room for one more', () => {
+    const three = PINNED.replace('1.1.1.1 8.8.8.8', '9.9.9.10 1.1.1.1 8.8.8.8');
+    const { restarts, after } = runStep(dir, {
+      ipv6Route: true,
+      ipv6Reachable: true,
+      pin: three,
+    });
+
+    expect(after).toBe(three);
+    expect(restarts).toBe('');
   });
 
   it('changes nothing the next day, once they are there', () => {

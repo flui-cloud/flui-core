@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
 import { POD_NETWORK } from '../infrastructure/clusters/constants';
+import {
+  IPV6_RESOLVERS_STEP,
+  NAME_SERVERS_CHECK_SHELL,
+  NAME_SERVER_METRIC,
+  OWN_NAME_SERVERS_METRIC,
+} from '../name-servers/name-servers.scripts';
 import { CLOSING_STEP } from './closing-step.core';
 import { FIRST_CONNECTIONS_STEP } from './first-connections-step.core';
 import { K3S_RESTART_CHECK_SHELL } from './memory-protection.core';
@@ -41,7 +47,7 @@ ${K3S_RESTART_CHECK_SHELL}updates=0
 if systemctl is-enabled apt-daily-upgrade.timer >/dev/null 2>&1 && systemctl is-active apt-daily-upgrade.timer >/dev/null 2>&1 && grep -q 'Unattended-Upgrade "1"' /etc/apt/apt.conf.d/20auto-upgrades 2>/dev/null; then
   updates=1
 fi
-${ISOLATION_CHECK_SHELL}{
+${ISOLATION_CHECK_SHELL}${NAME_SERVERS_CHECK_SHELL}{
   echo '# HELP flui_node_reboot_required 1 when an installed update waits for a reboot.'
   echo '# TYPE flui_node_reboot_required gauge'
   echo "flui_node_reboot_required $reboot"
@@ -63,6 +69,12 @@ ${ISOLATION_CHECK_SHELL}{
   echo '# HELP ${ISOLATION_METRIC} 1 when the pods of the node are kept apart over IPv6 too, 0 when not, 2 when ip6tables is missing, 3 when the pods have IPv6 addresses.'
   echo '# TYPE ${ISOLATION_METRIC} gauge'
   echo "${ISOLATION_METRIC} $server_isolation"
+  echo '# HELP ${OWN_NAME_SERVERS_METRIC} 1 when the node looks names up through the name servers its provider gives it.'
+  echo '# TYPE ${OWN_NAME_SERVERS_METRIC} gauge'
+  echo "${OWN_NAME_SERVERS_METRIC} $names_own"
+  echo '# HELP ${NAME_SERVER_METRIC} 1 when this name server answers the node; position 0 is asked by the system alone.'
+  echo '# TYPE ${NAME_SERVER_METRIC} gauge'
+  printf '%s' "$name_lines"
 } > "$tmp" && chmod 644 "$tmp" && mv "$tmp" "$out"
 `;
 
@@ -112,27 +124,6 @@ export interface BaselineOptions {
   /** When a person last changed one of these, in seconds. */
   chosenAt?: number;
 }
-
-/**
- * Puts IPv6 resolvers ahead of the IPv4 ones in the DNS file the install
- * wrote, on a node that reaches them. A server losing a few IPv4 packets loses
- * one lookup in thirty, and every lost lookup is an image download that fails.
- * Only the install's default resolvers are changed: a node whose owner opted
- * out has no such file, and one given resolvers of its own keeps them.
- */
-export const IPV6_RESOLVERS_STEP = `DNS_PIN=\${FLUI_DNS_PIN:-/etc/systemd/resolved.conf.d/99-flui-dns.conf}
-DNS6="2606:4700:4700::1111 2001:4860:4860::8888"
-if [ -f "$DNS_PIN" ] && grep -qx 'DNS=1.1.1.1 8.8.8.8' "$DNS_PIN" \\
-  && ip -6 route show default 2>/dev/null | grep -q . \\
-  && command -v bash >/dev/null 2>&1 \\
-  && { timeout 5 bash -c 'exec 3<>/dev/tcp/2606:4700:4700::1111/53' 2>/dev/null \\
-    || timeout 5 bash -c 'exec 3<>/dev/tcp/2001:4860:4860::8888/53' 2>/dev/null; }; then
-  awk -v first="$DNS6" '/^DNS=/ { sub(/^DNS=/, "DNS=" first " ") } { print }' "$DNS_PIN" > "$DNS_PIN.flui" \\
-    && mv "$DNS_PIN.flui" "$DNS_PIN" \\
-    && systemctl restart systemd-resolved \\
-    && log "names resolve through IPv6 resolvers first"
-fi
-`;
 
 /**
  * The shared storage comes back on its own. A security update restarts the

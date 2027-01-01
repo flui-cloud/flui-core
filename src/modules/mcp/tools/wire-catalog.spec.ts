@@ -393,6 +393,8 @@ const ARGS: Record<string, Record<string, unknown>> = {
   cluster_vulnerabilities: {},
   cluster_security_updates_set: { enabled: false },
   cluster_server_isolation_set: { enabled: true },
+  cluster_name_servers: {},
+  cluster_name_servers_set: { source: 'addresses', servers: ['9.9.9.10'] },
   cluster_ssh_access: {},
   own_server_uninstall_command: {},
   cluster_ssh_key_add: {

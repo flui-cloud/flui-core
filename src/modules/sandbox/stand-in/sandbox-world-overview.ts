@@ -218,6 +218,22 @@ export const exampleAcmeResolvers = () =>
     changed: false,
   });
 
+export const exampleNameServers = () =>
+  mark({
+    choice: { source: 'addresses', servers: ['9.9.9.10', '1.1.1.1'] },
+    says: '9.9.9.10 (Quad9), 1.1.1.1 (Cloudflare)',
+    ready: 'quad9-cloudflare',
+    nameServers: [
+      { address: '9.9.9.10', name: 'Quad9' },
+      { address: '1.1.1.1', name: 'Cloudflare' },
+    ],
+    warning: null,
+    canChange: false,
+    whyNot: 'This is an example cluster.',
+    servers: [],
+    change: null,
+  });
+
 /** On, with nobody waiting to join: Topology is where its members are drawn. */
 export const exampleFluiNetwork = () =>
   mark({

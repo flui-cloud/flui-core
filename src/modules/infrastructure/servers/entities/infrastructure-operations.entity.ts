@@ -45,6 +45,7 @@ export enum OperationType {
   RECOVER_NODE_ACCESS = 'recover_node_access',
   ROTATE_SSH_CA = 'rotate_ssh_ca',
   NODE_REBOOT_ROUND = 'node_reboot_round',
+  CHANGE_NAME_SERVERS = 'change_name_servers',
   REBUILD_CLUSTER = 'rebuild_cluster',
   // Application build operations
   BUILD_APPLICATION = 'build_application',

@@ -1,3 +1,9 @@
+import {
+  DEFAULT_NAME_SERVERS,
+  PUBLIC_NAME_SERVERS,
+  certificateNameServers,
+} from '../../infrastructure/clusters/utils/name-servers.core';
+
 /**
  * cert-manager checks a challenge through a resolver before telling the CA to
  * look. The cluster's own resolver, and the provider's behind it, can keep a
@@ -6,7 +12,9 @@
  * pin them; clusters installed before that are brought in line here.
  */
 
-export const ACME_PUBLIC_NAMESERVERS = '1.1.1.1:53,8.8.8.8:53';
+export const ACME_PUBLIC_NAMESERVERS = certificateNameServers(
+  DEFAULT_NAME_SERVERS,
+) as string;
 
 const FLAGS = {
   dns01: '--dns01-recursive-nameservers=',
@@ -41,11 +49,52 @@ export function acmeResolverState(
   };
 }
 
+/** Whether every one of them answers everybody, so a new name is seen at once. */
+export function publicNameservers(nameservers: string | null): boolean {
+  return (nameservers ?? '')
+    .split(',')
+    .every((one) => !!PUBLIC_NAME_SERVERS[one.replace(/:53$/, '')]);
+}
+
+/**
+ * The arguments with these name servers instead of the ones there, or with
+ * none, so that the cluster's own are asked; null when nothing changes.
+ */
+export function acmeArgsFor(
+  args: string[],
+  nameservers: string | null,
+): string[] | null {
+  const others = args.filter(
+    (a) =>
+      !a.startsWith(FLAGS.dns01Only) &&
+      !a.startsWith(FLAGS.dns01) &&
+      !a.startsWith(FLAGS.http01),
+  );
+  const next = nameservers
+    ? [
+        ...others,
+        `${FLAGS.dns01}${nameservers}`,
+        FLAGS.dns01Only,
+        `${FLAGS.http01}${nameservers}`,
+      ]
+    : others;
+  return next.length === args.length && next.every((a) => args.includes(a))
+    ? null
+    : next;
+}
+
 export function acmeResolverSentence(
   state: { pinned: boolean; nameservers: string | null } | null,
 ): string {
   if (!state)
     return 'Could not read how cert-manager checks names on this cluster.';
+  if (
+    state.pinned &&
+    state.nameservers &&
+    !publicNameservers(state.nameservers)
+  ) {
+    return `cert-manager checks names through the name servers of this cluster (${state.nameservers}), which can keep a new name as missing for up to an hour.`;
+  }
   return state.pinned
     ? `cert-manager checks names through public resolvers (${state.nameservers ?? 'set'}).`
     : "cert-manager checks names through the cluster's own resolver, which can keep a new name cached as missing for up to an hour.";

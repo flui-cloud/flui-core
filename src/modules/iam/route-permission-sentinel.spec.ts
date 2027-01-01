@@ -214,6 +214,9 @@ describe('every tool goes to a route that exists, under a scope that carries it'
     'stack_instance_recreate_with_data → POST /projects/:projectId/stack-instances/:instanceId/recreate-from-production',
     // Who opens a server, and from which address: for who runs the installation.
     'server_sign_ins → GET /logs/sign-ins',
+    // Who the cluster asks for names, a company's own servers included: for who
+    // may change it. A key that may change the infrastructure reads it too.
+    'cluster_name_servers → GET /infrastructure/clusters/:clusterId/name-servers',
   ];
 
   /**

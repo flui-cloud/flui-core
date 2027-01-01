@@ -63,6 +63,7 @@ import {
   forwardAuthPlacement,
   gatewayForwardAuthAddress,
 } from '../utils/gateway-forward-auth-address.util';
+import { nameServersOf } from '../../infrastructure/clusters/utils/name-servers.core';
 import { AcmeResolversService } from './acme-resolvers.service';
 import { InstanceSpaceService } from '../../stacks/services/instance-space.service';
 import {
@@ -281,6 +282,7 @@ export class AppEndpointReconciliationService {
         await this.acmeResolvers.ensure(
           cluster.id,
           await this.getKubeconfig(cluster),
+          { choice: nameServersOf(cluster.metadata) },
         );
       }
 
@@ -414,6 +416,7 @@ export class AppEndpointReconciliationService {
       await this.acmeResolvers.ensure(
         cluster.id,
         await this.getKubeconfig(cluster),
+        { choice: nameServersOf(cluster.metadata) },
       );
       const provider = this.resolveCertProvider(endpoint);
       if (provider) {

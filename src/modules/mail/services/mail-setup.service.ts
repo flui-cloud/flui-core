@@ -13,6 +13,7 @@ import {
   type SendScope,
 } from '@flui-cloud/mail';
 import { NodeDnsLookup } from '@flui-cloud/mail/node';
+import { DEFAULT_NAME_SERVERS } from '../../infrastructure/clusters/utils/name-servers.core';
 import { MailConnectionEntity } from '../entities/mail-connection.entity';
 import { MailConnectionService } from './mail-connection.service';
 import {
@@ -308,7 +309,9 @@ export class MailSetupService {
       // Public resolvers, not the machine's: the local one has just cached the
       // answer that the record does not exist, and will keep saying so for the
       // negative TTL — which reads exactly like a record that was never written.
-      const lookup = new NodeDnsLookup({ servers: ['1.1.1.1', '8.8.8.8'] });
+      const lookup = new NodeDnsLookup({
+        servers: [...DEFAULT_NAME_SERVERS.servers],
+      });
       const checks = verifyRecords(
         records,
         await observeRecords(lookup, records),

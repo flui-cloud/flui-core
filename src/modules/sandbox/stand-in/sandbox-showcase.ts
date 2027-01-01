@@ -46,6 +46,7 @@ import {
 } from './sandbox-world-journal';
 import {
   exampleAcmeResolvers,
+  exampleNameServers,
   exampleAdvice,
   exampleClusterProtection,
   exampleFluiNetwork,
@@ -105,6 +106,7 @@ export const SHOWCASE_STAND_INS: SandboxStandInRule[] = [
   read(`${CLUSTER}/maintenance-window`, exampleMaintenanceWindow),
   read(`${CLUSTER}/deferred-actions`, nothing),
   read(`${CLUSTER}/node-maintenance`, nothing),
+  read(`${CLUSTER}/name-servers`, exampleNameServers),
   read('/backup-policies/cluster/:clusterId', nothing),
   read(
     '/infrastructure/clusters/:clusterId/resource-availability',

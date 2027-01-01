@@ -23,6 +23,7 @@ import { IAM_TOOLS } from './iam.tools';
 import { OPERATING_CONTEXT_TOOLS } from './operating-context.tools';
 import { SELF_SERVICE_TOOLS } from './self-service.tools';
 import { INFRASTRUCTURE_OPERATION_TOOLS } from './infrastructure-operations.tools';
+import { NAME_SERVERS_TOOLS } from './name-servers.tools';
 import { SERVER_ISOLATION_TOOLS } from './server-isolation.tools';
 import { SCALING_TOOLS } from './scaling.tools';
 import { STACK_COPY_TOOLS } from './stack-copy.tools';
@@ -60,6 +61,7 @@ export const ALL_TOOLS: ToolDef[] = [
   ...INFRASTRUCTURE_TOOLS,
   ...TOPOLOGY_TOOLS,
   ...INFRASTRUCTURE_OPERATION_TOOLS,
+  ...NAME_SERVERS_TOOLS,
   ...SERVER_ISOLATION_TOOLS,
   ...SCALING_TOOLS,
   ...PLATFORM_UPDATE_TOOLS,

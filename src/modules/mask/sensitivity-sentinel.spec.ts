@@ -1628,6 +1628,7 @@ const MASK_EXEMPT: string[] = [
   'CreateClusterDto.maxNodes', // modules/infrastructure/clusters/dto/create-cluster.dto.ts
   'CreateClusterDto.metadata', // modules/infrastructure/clusters/dto/create-cluster.dto.ts
   'CreateClusterDto.minNodes', // modules/infrastructure/clusters/dto/create-cluster.dto.ts
+  'CreateClusterDto.nameServers', // modules/infrastructure/clusters/dto/create-cluster.dto.ts
   'CreateClusterDto.name', // modules/infrastructure/clusters/dto/create-cluster.dto.ts
   'CreateClusterDto.nipHostnameToken', // modules/infrastructure/clusters/dto/create-cluster.dto.ts
   'CreateClusterDto.nodeSize', // modules/infrastructure/clusters/dto/create-cluster.dto.ts
@@ -2184,6 +2185,8 @@ const MASK_EXEMPT: string[] = [
   'LookedAtDto.at', // modules/operators/dto/operator.dto.ts
   'LookedAtDto.label', // modules/operators/dto/operator.dto.ts
   'LookedAtDto.ok', // modules/operators/dto/operator.dto.ts
+  'NameServersChoiceDto.servers', // modules/name-servers/name-servers.dto.ts
+  'NameServersChoiceDto.source', // modules/name-servers/name-servers.dto.ts
   'NamedDto.id', // modules/operators/dto/operator.dto.ts
   'NamedDto.name', // modules/operators/dto/operator.dto.ts
   'OperatorBoundDto.max', // modules/operators/dto/operator.dto.ts
