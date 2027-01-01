@@ -110,6 +110,7 @@ interface Setup {
   meta?: PlatformUpgradeMetadata;
   runningVersion?: string;
   backupStatus?: BackupJobStatus;
+  lateFiles?: Array<{ name: string; action: string }>;
   freshFiles?: Array<{ name: string; action: string; releaseSha: string }>;
   webInstalled?: string;
   k3sFailsOn?: string;
@@ -255,15 +256,16 @@ function build(setup: Setup = {}) {
     ),
   };
   const manifests = {
-    plan: jest.fn(({ clusterId }) =>
+    plan: jest.fn(({ clusterId, only }) =>
       Promise.resolve({
         planId: `fresh-${clusterId}`,
-        entries: setup.freshFiles ?? [
+        entries: (only ? (setup.lateFiles ?? []) : setup.freshFiles) ?? [
           { name: 'a.yaml', action: 'replace', releaseSha: '1' },
         ],
       }),
     ),
-    apply: jest.fn(({ clusterId }) => {
+    apply: jest.fn(({ clusterId, only }) => {
+      if (only) return Promise.resolve({ wrote: [], backupPath: '/b' });
       calls.push(`manifests:${clusterId}`);
       return Promise.resolve({ wrote: ['a.yaml'], backupPath: '/b' });
     }),
@@ -828,6 +830,29 @@ describe('PlatformUpgradeExecutorService', () => {
     const checks =
       row().metadata.phases.find((p) => p.key === 'verify')?.checks ?? [];
     expect(checks.some((c) => !c.ok && /traefik/i.test(c.name))).toBe(true);
+  });
+
+  it('finishes before the checks what the API it replaced left on the control master', async () => {
+    const done = {
+      backup: 'done',
+      manifests: 'done',
+      images: 'done',
+    } as const;
+    const late = build({
+      meta: metadata({ statuses: done }),
+      lateFiles: [{ name: '08-grafana.yaml', action: 'remove' }],
+    });
+    await late.service.execute('op-1');
+    expect(late.manifests.apply).toHaveBeenCalledTimes(1);
+    expect(late.manifests.apply.mock.calls[0][0]).toMatchObject({
+      only: expect.arrayContaining(['08-grafana.yaml', '05-vmsingle.yaml']),
+    });
+    expect(late.row().status).toBe(OperationStatus.COMPLETED);
+
+    const clean = build({ meta: metadata({ statuses: done }) });
+    await clean.service.execute('op-1');
+    expect(clean.manifests.apply).not.toHaveBeenCalled();
+    expect(clean.row().status).toBe(OperationStatus.COMPLETED);
   });
 
   it('leaves an update that already stopped alone', async () => {

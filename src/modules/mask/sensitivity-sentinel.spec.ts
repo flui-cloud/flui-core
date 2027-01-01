@@ -1617,9 +1617,6 @@ const MASK_EXEMPT: string[] = [
   'CreateBearerTokenDto.provider', // modules/access/dto/create-bearer-token.dto.ts
   'CreateBearerTokenDto.save_credentials', // modules/access/dto/create-bearer-token.dto.ts
   'CreateBearerTokenDto.username', // modules/access/dto/create-bearer-token.dto.ts
-  'CreateClusterDatasourcesDto.clusterId', // modules/grafana/dto/grafana-datasource.dto.ts
-  'CreateClusterDatasourcesDto.clusterName', // modules/grafana/dto/grafana-datasource.dto.ts
-  'CreateClusterDatasourcesDto.masterIpAddress', // modules/grafana/dto/grafana-datasource.dto.ts
   'CreateClusterDto.autoscalingEnabled', // modules/infrastructure/clusters/dto/create-cluster.dto.ts
   'CreateClusterDto.completeLater', // modules/infrastructure/clusters/dto/create-cluster.dto.ts
   'CreateClusterDto.diskSizeGb', // modules/infrastructure/clusters/dto/create-cluster.dto.ts
@@ -2363,21 +2360,6 @@ const MASK_EXEMPT: string[] = [
   'GiveBackDto.node', // modules/infrastructure/scaling/dto/scaling-preview.dto.ts
   'GiveBackDto.nodeId', // modules/infrastructure/scaling/dto/scaling-preview.dto.ts
   'GiveBackDto.onItsOwn', // modules/infrastructure/scaling/dto/scaling-preview.dto.ts
-  'GrafanaDatasourceDto.access', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceDto.isDefault', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceDto.jsonData', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceDto.name', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceDto.secureJsonData', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceDto.type', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceDto.uid', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceDto.url', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceResponseDto.access', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceResponseDto.id', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceResponseDto.isDefault', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceResponseDto.name', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceResponseDto.type', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceResponseDto.uid', // modules/grafana/dto/grafana-datasource.dto.ts
-  'GrafanaDatasourceResponseDto.url', // modules/grafana/dto/grafana-datasource.dto.ts
   'HaPlanResponseDto.servers', // modules/infrastructure/clusters/dto/ha-creation-plan.dto.ts
   'HealthCheckConfigDto.enabled', // modules/repositories/dto/analyze-repository.dto.ts
   'HealthCheckConfigDto.failureThreshold', // modules/repositories/dto/analyze-repository.dto.ts
@@ -2843,12 +2825,11 @@ const MASK_EXEMPT: string[] = [
   'ObjectStorageRegionOptionDto.endpoint', // modules/backups/dto/object-storage-preset.dto.ts
   'ObjectStorageRegionOptionDto.label', // modules/backups/dto/object-storage-preset.dto.ts
   'ObjectStorageRegionOptionDto.value', // modules/backups/dto/object-storage-preset.dto.ts
-  'ObservabilityEndpointsDto.fluiApi', // modules/grafana/dto/grafana-datasource.dto.ts
-  'ObservabilityEndpointsDto.grafana', // modules/grafana/dto/grafana-datasource.dto.ts
-  'ObservabilityEndpointsDto.loki', // modules/grafana/dto/grafana-datasource.dto.ts
-  'ObservabilityEndpointsDto.postgres', // modules/grafana/dto/grafana-datasource.dto.ts
-  'ObservabilityEndpointsDto.prometheus', // modules/grafana/dto/grafana-datasource.dto.ts
-  'ObservabilityEndpointsDto.redis', // modules/grafana/dto/grafana-datasource.dto.ts
+  'ObservabilityEndpointsDto.fluiApi', // modules/infrastructure/control-cluster/dto/observability-endpoints.dto.ts
+  'ObservabilityEndpointsDto.loki', // modules/infrastructure/control-cluster/dto/observability-endpoints.dto.ts
+  'ObservabilityEndpointsDto.postgres', // modules/infrastructure/control-cluster/dto/observability-endpoints.dto.ts
+  'ObservabilityEndpointsDto.prometheus', // modules/infrastructure/control-cluster/dto/observability-endpoints.dto.ts
+  'ObservabilityEndpointsDto.redis', // modules/infrastructure/control-cluster/dto/observability-endpoints.dto.ts
   'OidcReadinessDto.ready', // modules/common/health/dto/oidc-readiness.dto.ts
   'OpenAlarmDto.asks', // modules/infrastructure/scaling/dto/scaling-response.dto.ts
   'OpenAlarmDto.since', // modules/infrastructure/scaling/dto/scaling-response.dto.ts

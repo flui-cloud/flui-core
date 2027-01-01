@@ -15,7 +15,7 @@ describe('what a debug copy of a bootstrap script may contain', () => {
     "export POSTGRES_PASSWORD='postgres-value'",
     "export K3S_TOKEN='k3s-value'",
     "export FLUI_CA_PUBLIC_KEY='ssh-ed25519 AAAAC3Nz public'",
-    "export GRAFANA_PASSWORD=''",
+    "export OIDC_CLIENT_SECRET=''",
     '',
   ].join('\n');
 
@@ -39,7 +39,7 @@ describe('what a debug copy of a bootstrap script may contain', () => {
   });
 
   it('distinguishes a secret that was empty from one that was set', () => {
-    expect(redacted).toContain("export GRAFANA_PASSWORD=''");
+    expect(redacted).toContain("export OIDC_CLIENT_SECRET=''");
   });
 
   it('leaves a public key readable — it is published by design', () => {

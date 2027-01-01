@@ -16,7 +16,6 @@ import {
 } from '../clusters/constants';
 import { ClustersService } from '../clusters/clusters.service';
 import { KubernetesService } from '../shared/services/kubernetes.service';
-import { GrafanaDatasourceService } from 'src/modules/grafana/services/grafana-datasource.service';
 import { RELEASE } from 'src/config/release.config';
 import {
   LIVE_CONTROL_ORDER,
@@ -27,7 +26,6 @@ import {
 export interface ObservabilityEndpoints {
   prometheus?: string;
   loki?: string;
-  grafana?: string;
   postgres?: string;
   redis?: string;
   fluiApi?: string;
@@ -36,7 +34,6 @@ export interface ObservabilityEndpoints {
 export interface ObservabilityStackConfig {
   postgresPassword: string;
   redisPassword: string;
-  grafanaPassword: string;
   fluiApiImage: string;
   storageSize?: string;
 }
@@ -50,7 +47,6 @@ export class ControlClusterService {
     private readonly clusterRepository: Repository<ClusterEntity>,
     private readonly clustersService: ClustersService,
     private readonly kubernetesService: KubernetesService,
-    private readonly grafanaDatasourceService: GrafanaDatasourceService,
   ) {}
 
   /**
@@ -129,7 +125,6 @@ export class ControlClusterService {
       postgresPassword:
         config?.postgresPassword || this.generateSecurePassword(),
       redisPassword: config?.redisPassword || this.generateSecurePassword(),
-      grafanaPassword: config?.grafanaPassword || this.generateSecurePassword(),
       fluiApiImage:
         config?.fluiApiImage ||
         `ghcr.io/flui-cloud/core:${RELEASE.images.fluiApi}`,
@@ -145,7 +140,6 @@ export class ControlClusterService {
       'redis',
       'prometheus',
       'loki',
-      'grafana',
       // 'flui-api', // Skip for now, will be added in future
     ];
 
@@ -175,24 +169,10 @@ export class ControlClusterService {
         passwords: {
           postgres: stackConfig.postgresPassword,
           redis: stackConfig.redisPassword,
-          grafana: stackConfig.grafanaPassword,
         },
       },
     };
     await this.clusterRepository.save(cluster);
-
-    // Create centralized Loki datasource in Grafana
-    // This datasource is shared across all workload clusters
-    try {
-      await this.grafanaDatasourceService.createCentralizedLokiDatasource();
-      this.logger.log('Centralized Loki datasource created in Grafana');
-    } catch (error) {
-      this.logger.warn(
-        `Failed to create centralized Loki datasource: ${error.message}`,
-      );
-      // Don't fail the deployment if Grafana datasource creation fails
-      // The stack is still functional without it
-    }
 
     this.logger.log('Observability stack deployed successfully');
     return endpoints;
@@ -225,11 +205,6 @@ export class ControlClusterService {
       'Service',
       'prometheus',
     );
-    const grafanaService = await this.getControlNamespaceResource(
-      kubeconfig,
-      'Service',
-      'grafana',
-    );
     const lokiService = await this.getControlNamespaceResource(
       kubeconfig,
       'Service',
@@ -255,13 +230,6 @@ export class ControlClusterService {
       const prometheusNodePort = prometheusService.spec?.ports?.[0]?.nodePort;
       if (prometheusNodePort) {
         endpoints.prometheus = `http://${masterIp}:${prometheusNodePort}`;
-      }
-    }
-
-    if (grafanaService && masterIp) {
-      const grafanaNodePort = grafanaService.spec?.ports?.[0]?.nodePort;
-      if (grafanaNodePort) {
-        endpoints.grafana = `http://${masterIp}:${grafanaNodePort}`;
       }
     }
 
@@ -404,11 +372,6 @@ export class ControlClusterService {
         namespace: FLUI_CONTROL_NAMESPACE,
       },
       { kind: 'Deployment', name: 'loki', namespace: FLUI_CONTROL_NAMESPACE },
-      {
-        kind: 'Deployment',
-        name: 'grafana',
-        namespace: FLUI_CONTROL_NAMESPACE,
-      },
     ];
 
     for (const resource of resources) {

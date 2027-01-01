@@ -6,7 +6,6 @@ export type SystemAppKey =
   | 'fluiApi'
   | 'fluiWeb'
   | 'zitadel'
-  | 'grafana'
   | 'prometheus'
   | 'loki';
 
@@ -23,7 +22,6 @@ export interface SystemEndpoints {
   fluiApi: EndpointInfo;
   fluiWeb: EndpointInfo;
   zitadel: EndpointInfo;
-  grafana: EndpointInfo;
   prometheus: EndpointInfo;
   loki: EndpointInfo;
   authMode: string;
@@ -81,13 +79,6 @@ const SYSTEM_APPS: Record<SystemAppKey, AppSpec> = {
     ingressNames: ['zitadel', 'zitadel-ingress'],
     ingressLabelNames: ['zitadel'],
     serviceNames: ['zitadel'],
-  },
-  grafana: {
-    defaultSubdomain: null,
-    defaultScheme: 'http',
-    ingressNames: ['grafana-ingress'],
-    ingressLabelNames: ['grafana'],
-    serviceNames: ['grafana'],
   },
   prometheus: {
     defaultSubdomain: null,

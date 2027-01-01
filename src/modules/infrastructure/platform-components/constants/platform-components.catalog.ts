@@ -88,23 +88,6 @@ export const PLATFORM_COMPONENTS_CATALOG: PlatformComponentDefinition[] = [
     ],
   },
   {
-    key: 'grafana',
-    name: 'Grafana',
-    description: 'Metrics and logs visualization',
-    category: 'observability',
-    managedBy: 'flui',
-    clusterTypes: [ClusterType.CONTROL],
-    resources: [
-      {
-        kind: 'Deployment',
-        name: 'grafana',
-        namespace: 'flui-control',
-        workload: true,
-      },
-      { kind: 'Service', name: 'grafana', namespace: 'flui-control' },
-    ],
-  },
-  {
     key: 'vmsingle',
     name: 'VictoriaMetrics',
     description: 'Single-node TSDB and remote_write receiver',

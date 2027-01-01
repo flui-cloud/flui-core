@@ -14,6 +14,7 @@ import {
   BACKUP_DIR,
   LOCK_DIR,
   STAGING_DIR,
+  removeScript,
   replaceValuesScript,
   restoreScript,
 } from './manifest-master.scripts';
@@ -230,6 +231,41 @@ export class ManifestMasterService {
       .split('\n')
       .map((l) => l.trim())
       .filter((l) => l.startsWith('RESTORED ') || l.startsWith('REMOVED '));
+  }
+
+  /** Takes files off the master, each only while it is still the one planned. */
+  async remove(
+    kubeconfig: string,
+    node: string,
+    planId: string,
+    files: Array<{ name: string; sha: string }>,
+  ): Promise<string[]> {
+    const unsafe = files.find(
+      (f) => !SAFE_NAME.test(f.name) || !/^[0-9a-f]{64}$/.test(f.sha),
+    );
+    if (unsafe) throw new Error(`Refusing to remove ${unsafe.name}`);
+    const logs = await this.runJob(
+      kubeconfig,
+      node,
+      'flui-manifest-remove',
+      removeScript(planId, files),
+      true,
+    );
+    const lines = logs.split('\n').map((l) => l.trim());
+    if (lines.includes('LOCKED')) {
+      throw new ConflictException(
+        `Another refresh holds the lock on the master. Wait for it, or remove ${LOCK_DIR} if it is stale.`,
+      );
+    }
+    const conflict = lines.find((l) => l.startsWith('CONFLICT '));
+    if (conflict) {
+      throw new ConflictException(
+        `${conflict.slice('CONFLICT '.length)} on the master while applying. No file was removed; run the dry run again.`,
+      );
+    }
+    return lines
+      .filter((l) => l.startsWith('REMOVED '))
+      .map((l) => l.slice('REMOVED '.length));
   }
 
   private async runJob(

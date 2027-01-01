@@ -92,7 +92,7 @@ describe('topology_get', () => {
     const { body } = await call({ cluster: 'flui-control' });
     expect(body.focus).toBe('cluster');
     expect(body.apps).toEqual([]);
-    expect(body.platform).toMatchObject({ apps: 12, status: 'running' });
+    expect(body.platform).toMatchObject({ apps: 11, status: 'running' });
   });
 
   it('focuses one server with the apps on it', async () => {

@@ -7,7 +7,14 @@ import { ApplicationEntity } from '../entities/application.entity';
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { AppResourcesRepository } from '../repositories/app-resources.repository';
 import { RawManifestSourceConfig } from '../interfaces/source-config.interface';
-import { SystemAppDefinition } from '../constants/system-app-catalog';
+import {
+  RETIRED_SYSTEM_APPS,
+  SystemAppDefinition,
+} from '../constants/system-app-catalog';
+import {
+  FLUI_CONTROL_NAMESPACE,
+  FLUI_LEGACY_CONTROL_NAMESPACE,
+} from '../../infrastructure/clusters/constants';
 import { readDeclaredProvenance } from '../constants/app-provenance';
 import { ApplicationCategory } from '../enums/application-category.enum';
 import { ApplicationKind } from '../enums/application-kind.enum';
@@ -89,4 +96,35 @@ export async function adoptRetiredRow(
     `Took over ${slug} (${held.id}) from retired cluster ${held.clusterId}`,
   );
   return adopted;
+}
+
+/**
+ * Drops the row of an app a release took off the platform, once neither
+ * namespace runs it. The row is deleted outright, or its slug would stay taken
+ * for whoever installs that app as their own.
+ */
+export async function forgetRetiredApps(
+  applications: Pick<ApplicationsRepository, 'forgetProjection'>,
+  existing: ReadonlyMap<string, Pick<ApplicationEntity, 'id' | 'name'>>,
+  deployment: (name: string, namespace: string) => Promise<unknown>,
+  logger: Pick<Logger, 'log'>,
+): Promise<Array<{ name: string; error: string }>> {
+  const errors: Array<{ name: string; error: string }> = [];
+  for (const label of RETIRED_SYSTEM_APPS) {
+    const row = existing.get(label);
+    if (!row) continue;
+    try {
+      const running = await Promise.all(
+        [FLUI_CONTROL_NAMESPACE, FLUI_LEGACY_CONTROL_NAMESPACE].map((ns) =>
+          deployment(label, ns),
+        ),
+      );
+      if (running.some(Boolean)) continue;
+      await applications.forgetProjection(row.id);
+      logger.log(`${row.name} is no longer part of the platform`);
+    } catch (error) {
+      errors.push({ name: row.name, error: (error as Error).message });
+    }
+  }
+  return errors;
 }

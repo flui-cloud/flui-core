@@ -86,8 +86,7 @@ export default class EnvStop extends Command {
       console.log('   ✓ PostgreSQL databases');
       console.log('   ✓ Redis data');
       console.log('   ✓ Prometheus metrics (last 7 days)');
-      console.log('   ✓ Loki logs (last 7 days)');
-      console.log('   ✓ Grafana dashboards and settings\n');
+      console.log('   ✓ Loki logs (last 7 days)\n');
 
       console.log(chalk.cyan('🔄 Restart:\n'));
       console.log('   To start the servers again, run:');

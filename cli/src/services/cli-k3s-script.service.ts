@@ -56,7 +56,6 @@ export interface K3sMasterConfig {
   // Observability stack passwords
   postgresPassword: string;
   redisPassword: string;
-  grafanaPassword: string;
   encryptionKey?: string;
   // Auth mode configuration
   authMode?: string;
@@ -238,7 +237,6 @@ export class CliK3sScriptService {
             : 'false',
           POSTGRES_PASSWORD: config.postgresPassword,
           REDIS_PASSWORD: config.redisPassword,
-          GRAFANA_PASSWORD: config.grafanaPassword,
           AUTH_MODE: config.authMode || 'local',
           JWT_SECRET: config.jwtSecret || '',
           ADMIN_EMAIL: config.adminEmail || '',

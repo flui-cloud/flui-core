@@ -68,16 +68,21 @@ export interface ImageChange {
  *
  * `02-postgres.yaml` passes every other test — no placeholder, ours, no Secret —
  * and names `postgres:15-alpine` beside a volume claim. Safe to *rewrite* is not
- * safe to *run*, and only the second one loses data.
+ * safe to *run*, and only the second one loses data. A workload that gains its
+ * volume with the new file has no data yet for the new image to misread.
  */
 export function statefulImageChanges(
   current: unknown[],
   next: unknown[],
 ): ImageChange[] {
-  return statefulImageChangesAgainst(workloadImages(current), next);
+  const before = new Map<string, string>();
+  for (const [key, { image, stateful }] of imagesByWorkload(current)) {
+    if (stateful) before.set(key, image);
+  }
+  return statefulImageChangesAgainst(before, next);
 }
 
-/** Against images known some other way — what the cluster is running. */
+/** Against images known some other way — what runs on data in the cluster. */
 export function statefulImageChangesAgainst(
   before: ReadonlyMap<string, string>,
   next: unknown[],
@@ -91,13 +96,6 @@ export function statefulImageChangesAgainst(
     }
   }
   return changes;
-}
-
-/** `Kind/name/container` → image, for every workload container in the documents. */
-export function workloadImages(docs: unknown[]): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const [key, { image }] of imagesByWorkload(docs)) out.set(key, image);
-  return out;
 }
 
 export interface WorkloadRef {
@@ -179,6 +177,18 @@ function containerSecretRefs(container: unknown): SecretRef[] {
 const asArray = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : [];
 
+/** Whether a workload's pods run on a volume that outlives them. */
+export function keepsData(workload: unknown): boolean {
+  const spec = asRecord(asRecord(workload).spec);
+  const podSpec = asRecord(asRecord(spec.template).spec);
+  return (
+    Array.isArray(spec.volumeClaimTemplates) ||
+    asArray(podSpec.volumes).some((v) =>
+      Boolean(asRecord(v).persistentVolumeClaim),
+    )
+  );
+}
+
 function imagesByWorkload(
   docs: unknown[],
 ): Map<string, { image: string; stateful: boolean }> {
@@ -199,10 +209,7 @@ function imagesByWorkload(
     const containers = Array.isArray(podSpec.containers)
       ? podSpec.containers
       : [];
-    const volumes = Array.isArray(podSpec.volumes) ? podSpec.volumes : [];
-    const stateful =
-      Array.isArray(spec.volumeClaimTemplates) ||
-      volumes.some((v) => 'persistentVolumeClaim' in asRecord(v));
+    const stateful = keepsData(doc);
     for (const container of containers) {
       const image = asRecord(container).image;
       if (typeof image !== 'string') continue;

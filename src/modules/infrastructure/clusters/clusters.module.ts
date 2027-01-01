@@ -12,7 +12,6 @@ import { ManagementModule } from 'src/modules/management/management.module';
 import { FirewallsModule } from '../firewalls/firewalls.module';
 import { VNetsModule } from '../vnets/vnets.module';
 import { VNetEntity } from '../vnets/entities/vnet.entity';
-import { GrafanaModule } from 'src/modules/grafana/grafana.module';
 import { ControlClusterModule } from '../control-cluster/control-cluster.module';
 import { ImagesModule } from 'src/modules/images/images.module';
 import { TerminalModule } from 'src/modules/terminal/terminal.module';
@@ -156,7 +155,6 @@ import { ReplicatedVolumesModule } from '../../replicated-volumes/replicated-vol
     ManagementModule,
     FirewallsModule,
     VNetsModule,
-    GrafanaModule, // For GrafanaDatasourceService
     ImagesModule, // For ResourceProfilesService
     forwardRef(() => ControlClusterModule),
     TerminalModule, // For NativeSSHConnectionService (kubeconfig fetch)

@@ -134,7 +134,7 @@ The format is an [open specification](https://github.com/flui-cloud/flui-spec) w
 
 ## How it fits together
 
-A **control cluster** runs Flui itself: the API (NestJS, state in PostgreSQL, job queues on Redis), the dashboard, sign-in (Zitadel) and the observability stack (VictoriaMetrics, Loki, Grafana). **Workload clusters** run your applications on [K3s](https://k3s.io), with Traefik and cert-manager in front, and reach the control cluster over the WireGuard network Flui builds. Each starts with a single server.
+A **control cluster** runs Flui itself: the API (NestJS, state in PostgreSQL, job queues on Redis), the dashboard, sign-in (Zitadel) and the observability stack (VictoriaMetrics, Loki). **Workload clusters** run your applications on [K3s](https://k3s.io), with Traefik and cert-manager in front, and reach the control cluster over the WireGuard network Flui builds. Each starts with a single server.
 
 Read more in the docs: [what Flui is](https://docs.flui.cloud/concepts/00-what-is-flui/), [multi-cluster topology](https://docs.flui.cloud/concepts/05-multi-cluster-topology/), [the network Flui builds](https://docs.flui.cloud/concepts/10-the-network-flui-builds/), [scaling groups](https://docs.flui.cloud/concepts/27-scaling-groups/), [the assistant and MCP](https://docs.flui.cloud/concepts/24-the-flui-assistant-and-mcp/).
 

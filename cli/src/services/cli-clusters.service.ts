@@ -99,7 +99,6 @@ export class CliClustersService {
     // Generate and encrypt observability stack passwords
     const postgresPassword = this.generateSecurePassword(64);
     const redisPassword = this.generateSecurePassword(64);
-    const grafanaPassword = this.generateSecurePassword(64);
     // Generate CLI API key (pre-seeded into flui-secrets for BootstrapSeeder)
     const fluiApiKey = `flui_${uuidv4().replaceAll('-', '')}`;
 
@@ -180,8 +179,6 @@ export class CliClustersService {
         postgresPasswordEncrypted:
           this.encryptionService.encrypt(postgresPassword),
         redisPasswordEncrypted: this.encryptionService.encrypt(redisPassword),
-        grafanaPasswordEncrypted:
-          this.encryptionService.encrypt(grafanaPassword),
         // Auth mode — used by env:credentials to know which sections to show
         authMode: metadata.authMode || 'local',
         // Store encrypted JWT secret and admin credentials for local auth

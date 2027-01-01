@@ -3,7 +3,7 @@ import { findSystemAppByLabel } from '../../applications/constants/system-app-ca
 /**
  * The components a platform release moves, and nothing else.
  *
- * Deliberately not every system app: Postgres, Grafana and the rest are
+ * Deliberately not every system app: Postgres, Loki and the rest are
  * third-party workloads on their own release trains, curated per-app by
  * `allowedVersions`. A Flui release is a statement about Flui's own three
  * images, so this list is what "update the platform" means.

@@ -160,7 +160,6 @@ export default class EnvStatus extends Command {
       console.log(chalk.cyan('\n📊 Observability Services Status:\n'));
       const rows: Array<[string, string]> = [
         ['Metrics:   ', servicesHealth.prometheus],
-        ['Grafana:   ', servicesHealth.grafana],
         ['Loki:      ', servicesHealth.loki],
         ['Postgres:  ', servicesHealth.postgres],
         ['Redis:     ', servicesHealth.redis],
@@ -207,9 +206,6 @@ export default class EnvStatus extends Command {
       const passwords = cluster.metadata?.observabilityStack?.passwords;
       if (passwords) {
         console.log(chalk.cyan('\n🔑 Credentials:\n'));
-        console.log(
-          `   ${chalk.bold('Grafana:')}    admin / ${chalk.yellow(passwords.grafana)}`,
-        );
         console.log(
           `   ${chalk.bold('PostgreSQL:')} fluicloud / ${chalk.yellow(passwords.postgres)}`,
         );
@@ -273,7 +269,6 @@ export default class EnvStatus extends Command {
       ['Flui API  ', endpoints.fluiApi],
       ['Dashboard ', endpoints.fluiWeb],
       ['Zitadel   ', endpoints.zitadel],
-      ['Grafana   ', endpoints.grafana],
       ['Prometheus', endpoints.prometheus],
       ['Loki      ', endpoints.loki],
     ];

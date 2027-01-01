@@ -28,7 +28,6 @@ export class ClusterMapperService {
   mapToDto(cluster: ClusterEntity): ClusterResponseDto {
     // Extract VNet info from metadata if present
     const vnetConfig = cluster.metadata?.vnetConfig;
-    const grafanaConfig = cluster.metadata?.grafana;
     const masterNode = cluster.nodes?.find(
       (node) => node.nodeType === 'master',
     );
@@ -50,8 +49,6 @@ export class ClusterMapperService {
       statusReason: failureReasonOf(cluster),
       vnetId: vnetConfig?.vnetId,
       vnetName: vnetConfig?.vnetName,
-      grafanaPrometheusUid: grafanaConfig?.prometheusUid,
-      grafanaLokiUid: grafanaConfig?.lokiUid,
       nodes:
         cluster.nodes?.map((node) => ({
           id: node.id,

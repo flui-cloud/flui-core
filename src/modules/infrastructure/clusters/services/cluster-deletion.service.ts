@@ -30,7 +30,6 @@ import { ClusterOwnNetworkService } from './cluster-own-network.service';
 import { ClusterFirewallIntegrationService } from './cluster-firewall-integration.service';
 import { DeleteClusterJobData } from '../clusters.service';
 import { CloudProvider } from '../../../providers/enums/cloud-provider.enum';
-import { GrafanaDatasourceService } from 'src/modules/grafana/services/grafana-datasource.service';
 import { ClusterDnsCleanupService } from 'src/modules/dns/services/cluster-dns-cleanup.service';
 
 /**
@@ -47,7 +46,6 @@ export class ClusterDeletionService {
     private readonly operationRepository: Repository<InfrastructureOperationEntity>,
     @InjectQueue('infrastructure') private readonly infrastructureQueue: Queue,
     private readonly clusterFirewallIntegrationService: ClusterFirewallIntegrationService,
-    private readonly grafanaDatasourceService: GrafanaDatasourceService,
     private readonly clusterDnsCleanupService: ClusterDnsCleanupService,
     @Inject(forwardRef(() => DnsZoneReconciliationService))
     private readonly zoneReconciliation: DnsZoneReconciliationService,
@@ -110,9 +108,6 @@ export class ClusterDeletionService {
         `Retrying deletion for cluster ${clusterId} (previous attempt failed: ${cluster.metadata?.deletionError || 'unknown error'})`,
       );
     }
-
-    // Pre-deletion hook: Remove Grafana datasources if this is a workload cluster
-    await this.removeClusterFromGrafana(cluster);
 
     // Update cluster status to DELETING
     cluster.status = ClusterStatus.DELETING;
@@ -258,43 +253,6 @@ export class ClusterDeletionService {
     } catch (error) {
       this.logger.warn(
         `Could not withdraw the wildcard of cluster ${clusterId}: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  }
-
-  /**
-   * Remove workload cluster datasources from Grafana control cluster
-   * Called automatically before cluster deletion
-   */
-  private async removeClusterFromGrafana(
-    cluster: ClusterEntity,
-  ): Promise<void> {
-    // Only remove datasources for WORKLOAD clusters (not control clusters)
-    if (cluster.clusterType !== ClusterType.WORKLOAD) {
-      this.logger.debug(
-        `Skipping Grafana datasource removal for ${cluster.clusterType} cluster ${cluster.name}`,
-      );
-      return;
-    }
-
-    try {
-      this.logger.log(
-        `Removing cluster ${cluster.name} datasources from Grafana`,
-      );
-
-      // Remove datasources from Grafana
-      await this.grafanaDatasourceService.removeClusterDatasources(cluster.id);
-
-      this.logger.log(
-        `✅ Cluster ${cluster.name} datasources removed from Grafana`,
-      );
-    } catch (error) {
-      // Log error but don't fail cluster deletion
-      this.logger.warn(
-        `Failed to remove cluster ${cluster.name} from Grafana: ${error.message}`,
-      );
-      this.logger.warn(
-        'Cluster deletion will proceed - Grafana datasources may need manual cleanup',
       );
     }
   }

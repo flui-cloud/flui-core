@@ -45,7 +45,6 @@ function installation(status: string, servers: Record<string, string | null>) {
   const getProvider = jest.fn(() => provider);
   const healthy = {
     prometheus: 'healthy',
-    grafana: 'healthy',
     loki: 'healthy',
   };
   const services = new Map<unknown, unknown>([
@@ -59,11 +58,9 @@ function installation(status: string, servers: Record<string, string | null>) {
     [CliClusterRepository, { save: jest.fn() }],
     [ProviderFactory, { getProvider }],
   ]);
-  jest
-    .mocked(getNestApp)
-    .mockResolvedValue({
-      get: (token: unknown) => services.get(token),
-    } as never);
+  jest.mocked(getNestApp).mockResolvedValue({
+    get: (token: unknown) => services.get(token),
+  } as never);
   return { cluster, provider, getProvider };
 }
 

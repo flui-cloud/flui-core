@@ -96,7 +96,7 @@ export default class DevCreds extends Command {
       }
       spinner.succeed('Cluster ready');
 
-      // Stack passwords (Postgres, Redis, Grafana) from DB metadata.
+      // Stack passwords (Postgres, Redis) from DB metadata.
       spinner = ora('Resolving stack passwords...').start();
       const passwords = this.resolveStackPasswords(cluster, encryptionService);
       if (!passwords) {
@@ -179,25 +179,20 @@ export default class DevCreds extends Command {
   private resolveStackPasswords(
     cluster: { metadata?: Record<string, unknown> },
     encryptionService: EncryptionService,
-  ): { postgres: string; redis: string; grafana: string } | null {
+  ): { postgres: string; redis: string } | null {
     const metadata = (cluster.metadata ?? {}) as Record<string, any>;
     const stack = metadata.observabilityStack?.passwords as
-      | { postgres: string; redis: string; grafana: string }
+      | { postgres: string; redis: string }
       | undefined;
     if (stack) return stack;
 
-    if (
-      metadata.postgresPasswordEncrypted &&
-      metadata.redisPasswordEncrypted &&
-      metadata.grafanaPasswordEncrypted
-    ) {
+    if (metadata.postgresPasswordEncrypted && metadata.redisPasswordEncrypted) {
       try {
         return {
           postgres: encryptionService.decrypt(
             metadata.postgresPasswordEncrypted,
           ),
           redis: encryptionService.decrypt(metadata.redisPasswordEncrypted),
-          grafana: encryptionService.decrypt(metadata.grafanaPasswordEncrypted),
         };
       } catch (error) {
         if (error instanceof EncryptionKeyUnavailableError) throw error;
@@ -208,7 +203,7 @@ export default class DevCreds extends Command {
   }
 
   private buildEnvVars(opts: {
-    passwords: { postgres: string; redis: string; grafana: string };
+    passwords: { postgres: string; redis: string };
     encryptionKey: string;
     fluiSecrets: FluiSecrets;
   }): Record<string, string> {
@@ -216,7 +211,6 @@ export default class DevCreds extends Command {
     const envVars: Record<string, string> = {
       DB_PASSWORD: passwords.postgres,
       REDIS_PASSWORD: passwords.redis,
-      GRAFANA_ADMIN_PASSWORD: passwords.grafana,
     };
     if (encryptionKey) envVars.ENCRYPTION_KEY = encryptionKey;
     if (fluiSecrets.adminEmail) envVars.ADMIN_EMAIL = fluiSecrets.adminEmail;

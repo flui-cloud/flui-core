@@ -46,7 +46,7 @@ export default class EnvCredentials extends Command {
     'Secrets, the first administrator password included, are hidden by default: ' +
     'pass --show-secrets to print them, or --admin-password for that password alone. ' +
     'Once the administrator has changed it, the first password is not shown. ' +
-    'Internal services (Postgres, Redis, Grafana, …) are reached via `flui dev tunnel` / ' +
+    'Internal services (Postgres, Redis, Loki, …) are reached via `flui dev tunnel` / ' +
     '`flui db tunnel`; for local development use `flui dev creds`.';
 
   static readonly examples = [

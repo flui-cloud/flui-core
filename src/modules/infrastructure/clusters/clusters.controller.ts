@@ -51,7 +51,6 @@ import {
   ReconcileStatusResponseDto,
   ClusterPowerOperationResponseDto,
 } from './dto/cluster-power-management.dto';
-import { GrafanaDatasourceService } from 'src/modules/grafana/services/grafana-datasource.service';
 import { ClusterType } from './entities/cluster.entity';
 import { ClusterBillingService } from './services/cluster-billing.service';
 import { ClusterBillingResponseDto } from './dto/cluster-billing.dto';
@@ -177,7 +176,6 @@ export class ClustersController {
   constructor(
     private readonly clustersService: ClustersService,
     private readonly firewallsService: FirewallsService,
-    private readonly grafanaDatasourceService: GrafanaDatasourceService,
     private readonly clusterBillingService: ClusterBillingService,
     private readonly resourceProfilesService: ResourceProfilesService,
     private readonly kubernetesService: KubernetesService,
@@ -1695,84 +1693,6 @@ export class ClustersController {
       clusterId,
       dto?.autoFix || false,
     );
-  }
-
-  @Post(':id/refresh-grafana')
-  @RequireSection('infrastructure')
-  @ApiOperation({
-    summary: 'Refresh Grafana datasources after IP change',
-    description:
-      'Manually refresh Grafana datasources for a workload cluster. ' +
-      'Useful when cluster IP changes after stop/start or node recreation. ' +
-      'This endpoint removes and re-adds the cluster datasources in Grafana with updated IPs.',
-  })
-  @ApiParam({
-    name: 'id',
-    description: 'Cluster ID',
-    example: '123e4567-e89b-12d3-a456-426614174000',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Grafana datasources refreshed successfully',
-    schema: {
-      type: 'object',
-      properties: {
-        message: { type: 'string', example: 'Grafana datasources refreshed' },
-        clusterId: { type: 'string' },
-        clusterName: { type: 'string' },
-      },
-    },
-  })
-  @ApiResponse({
-    status: 404,
-    description: 'Cluster not found',
-  })
-  @ApiResponse({
-    status: 400,
-    description: 'Cluster is not a workload cluster or operation failed',
-  })
-  async refreshGrafanaDatasources(
-    @Param('id') clusterId: string,
-  ): Promise<{ message: string; clusterId: string; clusterName: string }> {
-    // Get cluster details
-    const clusterDto = await this.clustersService.getCluster(clusterId);
-
-    // Validate cluster type
-    if (clusterDto.clusterType !== ClusterType.WORKLOAD) {
-      throw new Error(
-        `Cluster ${clusterDto.name} is not a workload cluster (type: ${clusterDto.clusterType}). ` +
-          'Only workload clusters can have datasources refreshed.',
-      );
-    }
-
-    // Validate cluster is READY (status is lowercase in DTO)
-    if (clusterDto.status !== 'ready') {
-      throw new Error(
-        `Cluster ${clusterDto.name} is not ready (status: ${clusterDto.status}). ` +
-          'Cluster must be in READY status to refresh Grafana datasources.',
-      );
-    }
-
-    // Get full cluster entity for service call
-    const cluster = await this.clustersService['clusterRepository'].findOne({
-      where: { id: clusterId },
-    });
-
-    if (!cluster) {
-      throw new Error(`Cluster ${clusterId} not found`);
-    }
-
-    // Remove old datasources
-    await this.grafanaDatasourceService.removeClusterDatasources(clusterId);
-
-    // Add datasources with current IPs
-    await this.grafanaDatasourceService.addClusterDatasources(cluster);
-
-    return {
-      message: 'Grafana datasources refreshed successfully',
-      clusterId: cluster.id,
-      clusterName: cluster.name,
-    };
   }
 
   @Get(':id/resource-availability')

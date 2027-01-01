@@ -12,6 +12,7 @@ import { BackupPolicyEntity } from '../../backups/entities/backup-policy.entity'
 import { BackupJobStatus } from '../../backups/enums/backup-job.enum';
 import { BackupJobsService } from '../../backups/services/backup-jobs.service';
 import { ManifestRefreshService } from './manifest-refresh.service';
+import { finishManifests } from './late-manifests';
 import { ImageRolloutService } from './image-rollout.service';
 import { PlatformUpdatesService } from './platform-updates.service';
 import { K3sUpgradeService } from './k3s-upgrade.service';
@@ -632,6 +633,12 @@ export class PlatformUpgradeExecutorService {
     // restarts anything, but an update with nothing for K3s to do never gets
     // there, so the checks start by declaring what now runs.
     await this.declareControlImages(operationId);
+    await finishManifests(
+      this.manifests,
+      (await this.records.load(operationId))!.metadata.bootstrapRef,
+      MANIFEST_ROLLOUT_WAIT,
+      this.logger,
+    );
     for (;;) {
       const { metadata } = (await this.records.load(operationId))!;
       const checks = await this.verification.checks(metadata);

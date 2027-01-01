@@ -2,7 +2,7 @@
 
 exports[`against the real templates classifies every control template exactly as recorded 1`] = `
 {
-  "00-secrets.yaml": "needs 51",
+  "00-secrets.yaml": "needs 50",
   "01-namespace.yaml": "no values needed",
   "01b-platform-priority.yaml": "no values needed",
   "02-postgres.yaml": "no values needed",
@@ -14,8 +14,6 @@ exports[`against the real templates classifies every control template exactly as
   "04d-alertmanager.yaml": "no values needed",
   "05-vmsingle.yaml": "no values needed",
   "06-loki.yaml": "needs 2",
-  "07-grafana-datasources.yaml": "no values needed",
-  "08-grafana.yaml": "no values needed",
   "09-flui-api.yaml": "needs 6",
   "10-flui-web.yaml": "needs 3",
   "11-zitadel.yaml": "needs 6",

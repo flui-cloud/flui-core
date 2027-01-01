@@ -15,6 +15,7 @@ import {
   tagForSlot,
 } from '../utils/install-values.util';
 import { InstallTransforms } from '../utils/manifest-render.util';
+import { keepsData } from '../utils/manifest-documents.util';
 import {
   WORKLOAD_INGEST_PORT,
   candidateValues,
@@ -79,7 +80,10 @@ export class InstallStateService {
     return parseInstallRecord(configMap?.data, configMap?.metadata?.labels);
   }
 
-  /** `Kind/name/container` → image, for workloads the documents declare. */
+  /**
+   * `Kind/name/container` → image, for the workloads the documents declare that
+   * already keep data on a volume. Only those can lose any to a new image.
+   */
   async runningImages(
     kubeconfig: string,
     workloads: Array<{ kind: string; name: string; namespace: string }>,
@@ -94,6 +98,7 @@ export class InstallStateService {
           w.name,
           w.namespace,
         );
+        if (!keepsData(live)) continue;
         for (const c of live?.spec?.template?.spec?.containers ?? []) {
           if (typeof c?.image === 'string') {
             images.set(`${w.kind}/${w.name}/${c.name}`, c.image);

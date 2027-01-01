@@ -37,6 +37,37 @@ export function restoreScript(
 }
 
 /**
+ * Takes files out of the directory K3s applies, keeping a copy of each. Every
+ * digest is checked before the first one goes.
+ */
+export function removeScript(
+  planId: string,
+  files: Array<{ name: string; sha: string }>,
+  dirs = DEFAULT_RESTORE_DIRS,
+): string {
+  const each = files.map((f) => `${f.name}:${f.sha}`).join(' ');
+  return [
+    'set -e',
+    `mkdir ${dirs.lock} 2>/dev/null || { echo "LOCKED"; exit 0; }`,
+    `trap 'rmdir ${dirs.lock} 2>/dev/null || true' EXIT`,
+    `BACK=${dirs.backups}/${planId}`,
+    'mkdir -p "$BACK"',
+    `for pair in ${each}; do`,
+    `  target=${dirs.manifests}/\${pair%%:*}`,
+    '  [ -e "$target" ] || continue',
+    '  actual=$(sha256sum "$target" | cut -d" " -f1)',
+    '  [ "$actual" = "${pair#*:}" ] || { echo "CONFLICT ${pair%%:*} changed"; exit 0; }',
+    'done',
+    `for pair in ${each}; do`,
+    '  name=${pair%%:*}',
+    `  target=${dirs.manifests}/$name`,
+    '  [ -e "$target" ] && cp "$target" "$BACK/$name"',
+    '  rm -f "$target"; echo "REMOVED $name"',
+    'done',
+  ].join('\n');
+}
+
+/**
  * Rewrites `  KEY: "value"` lines of one manifest from files named after each
  * key, on a staged copy beside the directory K3s watches, then moves it in.
  */

@@ -47,7 +47,7 @@ deploying pre-built apps:
 flui auth login                              # OIDC against the freshly created installation
 
 flui env status                              # control-cluster health, nodes, capacity
-flui env credentials --test                  # print + probe the dashboard / API / OIDC / Grafana URLs
+flui env credentials --test                  # print + probe the dashboard / API / OIDC URLs
 
 flui app list                                # all apps on the installation
 flui app status <name>                       # rollout state, replicas, image

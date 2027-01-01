@@ -18,7 +18,6 @@ const master: K3sMasterConfig = {
   provider: 'hetzner',
   postgresPassword: 'p',
   redisPassword: 'r',
-  grafanaPassword: 'g',
 };
 
 describe('the token workers join with, on a cluster the CLI creates', () => {

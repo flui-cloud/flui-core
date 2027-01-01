@@ -248,10 +248,7 @@ function setup(options: {
     ),
     readSecretData: jest.fn(async (_kc: string, name: string) =>
       name === 'flui-secrets'
-        ? (options.secretData ?? {
-            ALERTS_WEBHOOK_TOKEN: TOKEN,
-            GRAFANA_ADMIN_PASSWORD: 'g',
-          })
+        ? (options.secretData ?? { ALERTS_WEBHOOK_TOKEN: TOKEN })
         : null,
     ),
     createObject: jest.fn(async (_kc: string, object: any) => {
@@ -308,11 +305,6 @@ ifTemplates('a refresh that renders templated files', () => {
     expect(by['04d-alertmanager.yaml'].createsSecrets).toEqual([
       'flui-control/alertmanager-webhook',
     ]);
-    expect(by['08-grafana.yaml'].action).toBe('add');
-    expect(by['08-grafana.yaml'].createsSecrets).toEqual([
-      'flui-control/grafana-admin',
-    ]);
-
     expect(withheldAsked.every((w) => w === 'all')).toBe(true);
     const returned = await master.read.mock.results[0].value;
     expect(returned.get('04d-alertmanager.yaml').content).toBeUndefined();
@@ -373,10 +365,7 @@ ifTemplates('a refresh that renders templated files', () => {
 
     expect(
       created.map((o) => `${o.metadata.namespace}/${o.metadata.name}`),
-    ).toEqual([
-      'flui-control/alertmanager-webhook',
-      'flui-control/grafana-admin',
-    ]);
+    ).toEqual(['flui-control/alertmanager-webhook']);
     expect(Buffer.from(created[0].data.token, 'base64').toString()).toBe(TOKEN);
 
     const files = master.write.mock.calls[0][3] as Array<{
@@ -695,7 +684,7 @@ ifTemplates('a refresh that renders templated files', () => {
   it('does not promise a Secret it could only copy from a key that is not there', async () => {
     const { service } = setup({
       record: true,
-      secretData: { GRAFANA_ADMIN_PASSWORD: 'g' },
+      secretData: { POSTGRES_PASSWORD: 'p' },
     });
     const plan = await service.plan({});
     const entry = plan.entries.find((e) => e.name === '04d-alertmanager.yaml');

@@ -139,9 +139,6 @@ export default class EnvExportConfig extends Command {
       console.log(`   REDIS_PORT=6379`);
       console.log(`   KUBECONFIG_SERVER_OVERRIDE=https://127.0.0.1:6443`);
       console.log(
-        `   GRAFANA_URL=http://localhost:3001        ${chalk.dim('# via `flui dev tunnel --ports grafana`')}`,
-      );
-      console.log(
         `   PROMETHEUS_ENDPOINT=http://localhost:9090 ${chalk.dim('# via `flui dev tunnel --ports vmsingle`')}`,
       );
       console.log(
@@ -240,7 +237,6 @@ export default class EnvExportConfig extends Command {
         REDIS_PORT: '6379',
         // Namespace this local API's Bull queues. Only for local developments.
         BULL_PREFIX: 'local-dev',
-        GRAFANA_URL: 'http://localhost:3001',
         PROMETHEUS_ENDPOINT: 'http://localhost:9090',
         LOKI_ENDPOINT: 'http://localhost:3100',
         AUTH_MODE: authMode,

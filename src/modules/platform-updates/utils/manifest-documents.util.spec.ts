@@ -3,7 +3,8 @@ import {
   documentsOf,
   requiredSecretsOf,
   statefulImageChangesAgainst,
-  workloadImages,
+  keepsData,
+  statefulImageChanges,
   workloadsOf,
 } from './manifest-documents.util';
 
@@ -69,11 +70,31 @@ describe('the documents of a manifest file', () => {
     ]);
   });
 
-  it('maps every workload container to its image', () => {
-    expect([...workloadImages(docs)]).toEqual([
-      ['StatefulSet/postgres/postgres', 'postgres:16-alpine'],
-      ['Deployment/redis/redis', 'redis:8'],
-    ]);
+  it('tells a workload that keeps data from one that starts empty every time', () => {
+    const store = (volume: string, image: string) =>
+      documentsOf(`
+kind: Deployment
+metadata: { name: store }
+spec:
+  template:
+    spec:
+      containers: [{ name: store, image: '${image}' }]
+      volumes: [{ name: data, ${volume} }]
+`);
+    const empty = store('emptyDir: {}', 'store:1');
+    const claimed = store(
+      'persistentVolumeClaim: { claimName: store }',
+      'store:2',
+    );
+    expect(keepsData(empty[0])).toBe(false);
+    expect(keepsData(claimed[0])).toBe(true);
+    expect(statefulImageChanges(empty, claimed)).toEqual([]);
+    expect(
+      statefulImageChanges(
+        claimed,
+        store('persistentVolumeClaim: { claimName: store }', 'store:3'),
+      ),
+    ).toHaveLength(1);
   });
 
   it('lists the Secrets a pod cannot start without, leaving optional ones out', () => {

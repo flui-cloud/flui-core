@@ -46,14 +46,6 @@ const FORWARDS: Record<string, ForwardSpec> = {
     remotePort: 6443,
     needsKubectl: false,
   },
-  grafana: {
-    name: 'grafana',
-    localPort: 3001,
-    remotePort: 3000,
-    service: 'svc/grafana',
-    namespace: 'flui-control',
-    needsKubectl: true,
-  },
   vmsingle: {
     name: 'vmsingle',
     localPort: 9090,
@@ -81,7 +73,7 @@ export default class DevTunnel extends Command {
   static readonly examples = [
     '<%= config.bin %> <%= command.id %>',
     '<%= config.bin %> <%= command.id %> --ports postgres,redis',
-    '<%= config.bin %> <%= command.id %> --ports postgres,redis,kube-api,grafana',
+    '<%= config.bin %> <%= command.id %> --ports postgres,redis,kube-api,loki',
     '<%= config.bin %> <%= command.id %> --no-retry',
     '<%= config.bin %> <%= command.id %> --kube-api-port 16443',
   ];

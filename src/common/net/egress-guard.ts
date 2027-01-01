@@ -346,7 +346,7 @@ export function guardedRequestOptions(
     //
     // Node's global agent pools connections, and a pooled socket is reused
     // *without consulting any resolver* — the guard simply does not run. The
-    // installation's own clients (Loki, Prometheus, Grafana) keep warm sockets
+    // installation's own clients (Loki, Prometheus) keep warm sockets
     // to fixed in-cluster hosts on a polling schedule, so a request aimed at one
     // of those host:port pairs could land on a socket that was already open and
     // read the internal service. It was reproduced, not theorised. A dedicated

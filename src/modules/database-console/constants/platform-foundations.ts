@@ -3,7 +3,7 @@ import { NotFoundException } from '@nestjs/common';
 /**
  * The two things under the product that a portal console must never open.
  *
- * They are a category apart from the rest of the system apps. Grafana, Loki,
+ * They are a category apart from the rest of the system apps. Loki,
  * VictoriaMetrics and the API cache are ordinary risk: losing one loses
  * telemetry. These two are the product itself.
  *

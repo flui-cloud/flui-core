@@ -268,6 +268,11 @@ export class ApplicationsRepository {
     await this.repository.delete(id);
   }
 
+  /** For a mirrored platform app that discovery found gone from its cluster. */
+  async forgetProjection(id: string): Promise<void> {
+    await this.repository.delete(id);
+  }
+
   /**
    * Flui does not own the lifecycle of what it discovered.
    *

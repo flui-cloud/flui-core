@@ -85,8 +85,7 @@ const pick = <T extends Record<string, unknown>>(
  * with nothing that names or locates a machine.
  *
  * Dropped on purpose: `masterIpAddress`, every node's `serverName`,
- * `ipAddress` and `vnetInfo`, the VNet identifiers and the Grafana datasource
- * handles. Node count and node health stay — they are the part that shows a
+ * `ipAddress` and `vnetInfo` and the VNet identifiers. Node count and node health stay — they are the part that shows a
  * guest this is a real cluster and not a screenshot — and a node's id stays
  * because the interface keys lists by it while every route that would accept
  * one is refused by the fence.

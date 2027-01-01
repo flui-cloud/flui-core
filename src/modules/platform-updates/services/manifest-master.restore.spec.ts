@@ -15,6 +15,8 @@ import {
   ManifestMasterService,
   restoreScript,
 } from './manifest-master.service';
+import { removeScript } from './manifest-master.scripts';
+import { sha256 } from '../utils/manifest-eligibility.util';
 
 /**
  * Putting a refresh back is what saves an installation whose database did not
@@ -73,6 +75,67 @@ describe('restoring the files a refresh wrote', () => {
     expect(readFileSync(join(dirs.manifests, '02-postgres.yaml'), 'utf8')).toBe(
       'new',
     );
+  });
+});
+
+describe('removing the files a release retired', () => {
+  let root: string;
+  let dirs: { manifests: string; backups: string; lock: string };
+  const at = (name: string) => join(dirs.manifests, name);
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'flui-remove-'));
+    dirs = {
+      manifests: join(root, 'manifests'),
+      backups: join(root, 'backups'),
+      lock: join(root, 'lock'),
+    };
+    mkdirSync(dirs.manifests);
+    writeFileSync(at('07-old.yaml'), 'seven');
+    writeFileSync(at('08-old.yaml'), 'eight');
+  });
+
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const run = (files: Array<[string, string]>) =>
+    spawnSync(
+      'sh',
+      [
+        '-c',
+        removeScript(
+          'plan1',
+          files.map(([name, content]) => ({ name, sha: sha256(content) })),
+          dirs,
+        ),
+      ],
+      { encoding: 'utf8' },
+    );
+
+  it('keeps a copy of each, and does nothing the second time', () => {
+    const files: Array<[string, string]> = [
+      ['07-old.yaml', 'seven'],
+      ['08-old.yaml', 'eight'],
+    ];
+    const first = run(files);
+    expect(first.status).toBe(0);
+    expect(existsSync(at('07-old.yaml'))).toBe(false);
+    expect(existsSync(at('08-old.yaml'))).toBe(false);
+    const copy = join(dirs.backups, 'plan1', '08-old.yaml');
+    expect(readFileSync(copy, 'utf8')).toBe('eight');
+
+    expect(run(files).status).toBe(0);
+    expect(readFileSync(copy, 'utf8')).toBe('eight');
+    expect(existsSync(dirs.lock)).toBe(false);
+  });
+
+  it('removes none when one is no longer the file that was planned', () => {
+    const result = run([
+      ['07-old.yaml', 'seven'],
+      ['08-old.yaml', 'something else'],
+    ]);
+    expect(result.stdout).toContain('CONFLICT 08-old.yaml changed');
+    expect(existsSync(at('07-old.yaml'))).toBe(true);
+    expect(existsSync(at('08-old.yaml'))).toBe(true);
   });
 });
 

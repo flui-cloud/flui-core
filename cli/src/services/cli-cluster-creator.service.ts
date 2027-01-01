@@ -246,7 +246,6 @@ export class CliClusterCreatorService {
       const {
         postgresPassword,
         redisPassword,
-        grafanaPassword,
         encryptionKey,
         fluiApiKey,
         providerToken,
@@ -315,7 +314,6 @@ export class CliClusterCreatorService {
         deployObservabilityStack: isControlClusterType(cluster.clusterType),
         postgresPassword,
         redisPassword,
-        grafanaPassword,
         authMode: clusterMeta?.authMode || 'local',
         jwtSecret,
         adminEmail,
@@ -843,7 +841,6 @@ export class CliClusterCreatorService {
         deployObservabilityStack: isControlClusterType(cluster.clusterType),
         postgresPassword: decrypted.postgresPassword,
         redisPassword: decrypted.redisPassword,
-        grafanaPassword: decrypted.grafanaPassword,
         authMode: clusterMeta?.authMode || 'local',
         jwtSecret: decrypted.jwtSecret,
         adminEmail: decrypted.adminEmail,
@@ -1164,7 +1161,6 @@ export class CliClusterCreatorService {
         deployObservabilityStack: isControlClusterType(cluster.clusterType),
         postgresPassword: decrypted.postgresPassword,
         redisPassword: decrypted.redisPassword,
-        grafanaPassword: decrypted.grafanaPassword,
         authMode: clusterMeta?.authMode || 'local',
         jwtSecret: decrypted.jwtSecret,
         adminEmail: decrypted.adminEmail,
@@ -1876,7 +1872,6 @@ export class CliClusterCreatorService {
   private decryptClusterSecrets(cluster: ClusterEntity): {
     postgresPassword: string;
     redisPassword: string;
-    grafanaPassword: string;
     encryptionKey: string;
     fluiApiKey: string;
     providerToken: string;
@@ -1908,9 +1903,6 @@ export class CliClusterCreatorService {
       ),
       redisPassword: this.encryptionService.decrypt(
         meta.redisPasswordEncrypted,
-      ),
-      grafanaPassword: this.encryptionService.decrypt(
-        meta.grafanaPasswordEncrypted,
       ),
       encryptionKey: this.platformEncryptionKey(cluster),
       fluiApiKey: this.clusterApiKey(cluster),
@@ -2213,7 +2205,7 @@ export class CliClusterCreatorService {
    * Patch the existing flui-secrets Kubernetes secret with SSH CA keys.
    *
    * The bootstrap script (00-secrets.yaml) creates flui-secrets with
-   * DB_PASSWORD, REDIS_PASSWORD, ENCRYPTION_KEY, GRAFANA_ADMIN_PASSWORD.
+   * DB_PASSWORD, REDIS_PASSWORD, ENCRYPTION_KEY.
    * This method adds SSH CA keys so the API can SSH to servers using
    * the same CA as the CLI (unified SSH access).
    */

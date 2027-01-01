@@ -65,7 +65,6 @@ describe('what the health check says when it could not ask', () => {
     const health = await service.checkObservabilityServices('10.0.0.1');
     const readings = [
       health.prometheus,
-      health.grafana,
       health.loki,
       health.postgres,
       health.redis,
@@ -81,7 +80,7 @@ describe('what it says when it did ask', () => {
   it('reads a ready workload as healthy', async () => {
     const service = build(
       answering([
-        workload('flui-control', 'grafana', 1, 1),
+        workload('flui-control', 'loki', 1, 1),
         workload('flui-system', 'flui-api', 2, 2),
       ]),
     );
@@ -89,7 +88,7 @@ describe('what it says when it did ask', () => {
     const health = await service.checkObservabilityServices('10.0.0.1');
 
     expect(health.checked).toBe(true);
-    expect(health.grafana).toBe('healthy');
+    expect(health.loki).toBe('healthy');
     expect(health.fluiApi).toBe('healthy');
   });
 
@@ -98,14 +97,12 @@ describe('what it says when it did ask', () => {
    * is a workload that really is short of its replicas, or absent entirely.
    */
   it('reads a workload short of its replicas as unreachable', async () => {
-    const service = build(
-      answering([workload('flui-control', 'grafana', 0, 1)]),
-    );
+    const service = build(answering([workload('flui-control', 'loki', 0, 1)]));
 
     const health = await service.checkObservabilityServices('10.0.0.1');
 
     expect(health.checked).toBe(true);
-    expect(health.grafana).toBe('unreachable');
+    expect(health.loki).toBe('unreachable');
     expect(health.redis).toBe('unreachable');
   });
 });

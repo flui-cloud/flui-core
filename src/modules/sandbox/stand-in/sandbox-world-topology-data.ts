@@ -107,8 +107,6 @@ export const WORLD_LINKS: WorldLink[] = [
   uses(CONTROL, 'vmagent', 'vmsingle', 'env-reference'),
   uses(CONTROL, 'vmalert', 'vmsingle', 'env-reference'),
   uses(CONTROL, 'vmalert', 'alertmanager', 'env-reference'),
-  uses(CONTROL, 'grafana', 'vmsingle', 'env-reference'),
-  uses(CONTROL, 'grafana', 'loki', 'env-reference'),
 ];
 
 /** What a server's own platform pods reserve, before any app. */

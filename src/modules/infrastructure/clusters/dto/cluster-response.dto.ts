@@ -192,22 +192,6 @@ export class ClusterResponseDto {
   @Sensitivity(Sensitivity.PUBLIC)
   vnetName?: string;
 
-  @ApiPropertyOptional({
-    description:
-      'Grafana Prometheus datasource UID (if cluster is registered to observability)',
-    example: 'dfb2lmgjxfaioe',
-  })
-  @Sensitivity(Sensitivity.PUBLIC)
-  grafanaPrometheusUid?: string;
-
-  @ApiPropertyOptional({
-    description:
-      'Grafana Loki datasource UID (if cluster is registered to observability)',
-    example: 'aek3nqjxfbcpqf',
-  })
-  @Sensitivity(Sensitivity.PUBLIC)
-  grafanaLokiUid?: string;
-
   @ApiProperty({
     description: 'Cluster nodes',
     type: [ClusterNodeDto],

@@ -65,8 +65,6 @@ import {
   givenBackMessage,
   OwnServerGiveBackService,
 } from '../services/own-server-give-back.service';
-import { GrafanaDatasourceService } from 'src/modules/grafana/services/grafana-datasource.service';
-import { GrafanaConfigService } from 'src/modules/grafana/services/grafana-config.service';
 import { InfrastructureOperationsGateway } from '../../operations/gateway/infrastructure-operations.gateway';
 import { ClusterDnsZoneService } from '../../../dns/services/cluster-dns-zone.service';
 import { HostnameMode } from '../../../dns/enums/hostname-mode.enum';
@@ -146,8 +144,6 @@ export class ClusterQueueProcessor {
     private readonly clusterDeletionService: ClusterDeletionService,
     private readonly clusterPowerManagementService: ClusterPowerManagementService,
     private readonly clusterSshCleanupService: ClusterSshCleanupService,
-    private readonly grafanaDatasourceService: GrafanaDatasourceService,
-    private readonly grafanaConfigService: GrafanaConfigService,
     private readonly infraGateway: InfrastructureOperationsGateway,
     private readonly subnetsService: SubnetsService,
     private readonly vnetsService: VNetsService,
@@ -564,8 +560,6 @@ export class ClusterQueueProcessor {
         await this.bootstrapIpModeIssuers(cluster);
         await this.reconcileZoneAssignments(cluster);
 
-        // Post-creation hook: Register in Grafana if this is a workload cluster
-        await this.registerClusterInGrafana(cluster);
         this.joinOverlayNow(cluster);
 
         await this.updateOperationStep(operationId, 3, 100, {
@@ -657,8 +651,6 @@ export class ClusterQueueProcessor {
         await this.bootstrapIpModeIssuers(cluster);
         await this.reconcileZoneAssignments(cluster);
 
-        // Post-creation hook: Register in Grafana if this is a workload cluster
-        await this.registerClusterInGrafana(cluster);
         this.joinOverlayNow(cluster);
 
         // Master-protection: a control cluster created multi-node starts protected.
@@ -2259,13 +2251,6 @@ export class ClusterQueueProcessor {
         nodeCount: (cluster.nodeCount || 0) + created.length,
       });
 
-      const refreshedCluster = await this.clusterRepository.findOne({
-        where: { id: clusterId },
-      });
-      if (refreshedCluster) {
-        await this.registerClusterInGrafana(refreshedCluster);
-      }
-
       await this.updateOperationStep(operationId, 3, 100, {
         status: OperationStatus.COMPLETED,
         message: `Added ${created.length} worker${created.length > 1 ? 's' : ''}`,
@@ -3175,59 +3160,6 @@ export class ClusterQueueProcessor {
    */
   private sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
-  }
-
-  /**
-   * Register workload cluster in Grafana control cluster
-   * Called automatically after cluster becomes READY
-   */
-  private async registerClusterInGrafana(
-    cluster: ClusterEntity,
-  ): Promise<void> {
-    // Only register WORKLOAD clusters (not control clusters)
-    if (cluster.clusterType !== ClusterType.WORKLOAD) {
-      this.logger.debug(
-        `Skipping Grafana registration for ${cluster.clusterType} cluster ${cluster.name}`,
-      );
-      return;
-    }
-
-    try {
-      this.logger.log(
-        `Registering cluster ${cluster.name} in Grafana control cluster`,
-      );
-
-      // Check if control cluster exists
-      const obsCluster = await this.grafanaConfigService.getControlCluster();
-      if (!obsCluster) {
-        this.logger.warn(
-          'No control cluster found - skipping Grafana registration',
-        );
-        return;
-      }
-
-      // Add datasources to Grafana
-      await this.grafanaDatasourceService.addClusterDatasources(cluster);
-
-      this.logger.log(
-        `✅ Cluster ${cluster.name} successfully registered in Grafana`,
-      );
-    } catch (error) {
-      // Grafana is an operator's tool beside Flui: a failure here never fails
-      // the cluster, but it has to say where it asked, or a wrong GRAFANA_URL
-      // (an API running outside the cluster) reads like a broken Grafana.
-      const where = [
-        error.config?.baseURL,
-        error.config?.method?.toUpperCase(),
-        error.config?.url,
-      ]
-        .filter(Boolean)
-        .join(' ');
-      const request = where ? ` (${where})` : '';
-      this.logger.warn(
-        `Cluster ${cluster.name} is ready, but it was not added to Grafana: ${error.message}${request}. Retry with POST /infrastructure/clusters/${cluster.id}/refresh-grafana.`,
-      );
-    }
   }
 }
 

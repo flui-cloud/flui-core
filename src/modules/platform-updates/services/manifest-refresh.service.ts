@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
 import {
   HeldFile,
@@ -17,6 +22,7 @@ import { RELEASE } from '../../../config/release.config';
 import {
   Candidate,
   Judgement,
+  changes,
   judge,
   planDigest,
   renderedRelease,
@@ -29,7 +35,9 @@ import {
 } from '../utils/manifest-documents.util';
 import { holdBackUnmetDependencies } from '../utils/manifest-dependencies.util';
 import { ManifestRolloutGuard, RolloutWait } from './manifest-rollout.guard';
+import { SystemAppCatalogService } from '../../applications/services/system-app-catalog.service';
 import { declaresComponentImage } from '../utils/declared-image.util';
+import { isRetired, retiredResourcesOf } from '../utils/retired-manifests.util';
 
 /** Byte order, not locale order: the plan digest must not depend on the machine. */
 const byName = (a: string, b: string): number => {
@@ -58,6 +66,8 @@ export interface RefreshPlan {
 
 export interface RefreshResult extends RefreshPlan {
   wrote: string[];
+  /** Files earlier releases installed, taken off with what they created. */
+  removed: string[];
   backupPath: string;
 }
 
@@ -80,6 +90,7 @@ interface PlanState {
 
 interface EntryInputs {
   options: RefreshOptions;
+  clusterType: MasterKind;
   release: ReleaseFiles;
   onMaster: Map<string, HeldFile>;
   mayHoldSecret: ReadonlySet<string>;
@@ -157,6 +168,7 @@ export class ManifestRefreshService {
     private readonly releases: ReleaseManifestService,
     private readonly files: BootstrapFilesService,
     private readonly installValues: InstallValuesService,
+    @Optional() private readonly systemApps?: SystemAppCatalogService,
   ) {
     this.rollout = new ManifestRolloutGuard(kubernetesService, master);
   }
@@ -202,11 +214,18 @@ export class ManifestRefreshService {
       );
     }
 
-    const writable = fresh.plan.entries.filter(
-      (e) => e.action === 'replace' || e.action === 'add',
+    const changing = fresh.plan.entries.filter((e) => changes(e.action));
+    if (changing.length === 0) {
+      return { ...fresh.plan, wrote: [], removed: [], backupPath: '' };
+    }
+    const backupPath = `${BACKUP_DIR}/${fresh.plan.planId}`;
+    const removed = await this.removeRetired(
+      fresh,
+      changing.filter((e) => e.action === 'remove'),
     );
+    const writable = changing.filter((e) => e.action !== 'remove');
     if (writable.length === 0) {
-      return { ...fresh.plan, wrote: [], backupPath: '' };
+      return { ...fresh.plan, wrote: [], removed, backupPath };
     }
 
     for (const ref of new Set(
@@ -244,8 +263,44 @@ export class ManifestRefreshService {
     return {
       ...fresh.plan,
       wrote,
-      backupPath: `${BACKUP_DIR}/${fresh.plan.planId}`,
+      removed,
+      backupPath,
     };
+  }
+
+  /**
+   * The resources go first and the file last, so a run that stops half way
+   * still finds the file and takes up where it was.
+   */
+  private async removeRetired(
+    { kubeconfig, node, plan }: PlanState,
+    retired: RefreshEntry[],
+  ): Promise<string[]> {
+    if (retired.length === 0) return [];
+    for (const { kind, name, namespace } of retired.flatMap((e) =>
+      retiredResourcesOf(e.name),
+    )) {
+      await this.kubernetesService.deleteResource(
+        kubeconfig,
+        kind,
+        name,
+        namespace,
+      );
+    }
+    const removed = await this.master.remove(
+      kubeconfig,
+      node,
+      plan.planId,
+      retired.map((e) => ({ name: e.name, sha: e.currentSha as string })),
+    );
+    await this.systemApps
+      ?.discoverSystemApps(plan.clusterId)
+      .catch((error: Error) =>
+        this.logger.warn(
+          `Could not list the platform's components again: ${error.message}`,
+        ),
+      );
+    return removed;
   }
 
   private async compute(options: RefreshOptions): Promise<PlanState> {
@@ -281,6 +336,7 @@ export class ManifestRefreshService {
     const secretSources = new Map<string, string>();
     const inputs: EntryInputs = {
       options,
+      clusterType: kind,
       release,
       onMaster,
       mayHoldSecret: proven.mayHoldSecret,
@@ -299,7 +355,14 @@ export class ManifestRefreshService {
       if (content !== undefined) contents.set(name, content);
       judged.push(entry);
     }
-    entries.push(...this.withDependenciesMet(judged, release, contents));
+    entries.push(
+      ...this.withDependenciesMet(
+        judged,
+        release,
+        contents,
+        new Set(onMaster.keys()),
+      ),
+    );
 
     return {
       plan: {
@@ -324,6 +387,7 @@ export class ManifestRefreshService {
     judged: RefreshEntry[],
     release: ReleaseFiles,
     contents: Map<string, string>,
+    held: ReadonlySet<string>,
   ): RefreshEntry[] {
     const files = new Map(
       [...release.files].map(([name, file]) => [
@@ -331,7 +395,7 @@ export class ManifestRefreshService {
         { content: contents.get(name) ?? file.template },
       ]),
     );
-    return holdBackUnmetDependencies(judged, files).map((entry, i) => {
+    return holdBackUnmetDependencies(judged, files, held).map((entry, i) => {
       if (entry === judged[i]) return entry;
       contents.delete(entry.name);
       const template = release.files.get(entry.name)?.template ?? '';
@@ -352,6 +416,23 @@ export class ManifestRefreshService {
     const held = inputs.onMaster.get(name);
 
     if (!file) {
+      const retired = isRetired({
+        name,
+        held: held !== undefined,
+        shipped: false,
+        indexed: release.indexed,
+        clusterType: inputs.clusterType,
+      });
+      if (retired) {
+        return {
+          entry: {
+            name,
+            action: 'remove',
+            reason: 'this release no longer uses it; what it created goes too.',
+            currentSha: held?.sha,
+          },
+        };
+      }
       return {
         entry: {
           name,

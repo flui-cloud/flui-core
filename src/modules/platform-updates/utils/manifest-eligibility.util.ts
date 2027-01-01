@@ -31,7 +31,13 @@ export { placeholdersIn } from './manifest-render.util';
  * sure about are the ones made here, so they are made where a test can ask.
  */
 
-export type Action = 'replace' | 'add' | 'unchanged' | 'skip';
+export type Action = 'replace' | 'add' | 'remove' | 'unchanged' | 'skip';
+
+/** What an apply does something for; the rest is only reported. */
+export type ChangingAction = 'replace' | 'add' | 'remove';
+
+export const changes = (action: string): action is ChangingAction =>
+  action === 'replace' || action === 'add' || action === 'remove';
 
 export interface JudgeOptions {
   allowStatefulImageChange?: boolean;
@@ -63,7 +69,10 @@ export interface Candidate {
   currentWithheld?: {
     sha: string;
     declaresProvenance: boolean;
-    /** `Kind/name/container` → the image the cluster runs; absent if unread. */
+    /**
+     * `Kind/name/container` → the image run by each workload that keeps data
+     * on a volume now; absent if unread.
+     */
     runningImages?: ReadonlyMap<string, string>;
   };
   /**

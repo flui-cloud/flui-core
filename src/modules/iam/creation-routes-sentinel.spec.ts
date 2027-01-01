@@ -93,6 +93,8 @@ const ELSEWHERE: Record<string, string> = {
     'the operator, in the configuration of the demonstration',
   'full-migration/processors/full-migration.legs.ts':
     'FullMigrationController.create',
+  'platform-updates/services/manifest-refresh.service.ts':
+    'whoever updates the platform, for the parts of Flui itself',
   'repositories/services/repo-apply.service.ts':
     'RepositoriesController.applyRepositoryMap',
   'stacks/services/stack-catalog-source.service.ts':

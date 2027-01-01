@@ -60,6 +60,12 @@ export function findSystemAppByLabel(
   return SYSTEM_APP_CATALOG.find((d) => d.k8sAppLabel === k8sAppLabel);
 }
 
+/**
+ * Apps earlier releases installed and later ones took away. Their row goes once
+ * the cluster no longer runs them.
+ */
+export const RETIRED_SYSTEM_APPS: readonly string[] = ['grafana'];
+
 export const SYSTEM_APP_CATALOG: SystemAppDefinition[] = [
   {
     name: 'PostgreSQL',
@@ -136,6 +142,11 @@ export const SYSTEM_APP_CATALOG: SystemAppDefinition[] = [
       {
         kind: ApplicationResourceKind.SERVICE,
         name: 'vmsingle',
+        apiVersion: 'v1',
+      },
+      {
+        kind: ApplicationResourceKind.PERSISTENT_VOLUME_CLAIM,
+        name: 'vmsingle-data',
         apiVersion: 'v1',
       },
     ],
@@ -234,38 +245,6 @@ export const SYSTEM_APP_CATALOG: SystemAppDefinition[] = [
       repository: 'grafana/loki',
       containerName: 'loki',
       allowedVersions: ['3.*'],
-    },
-  },
-  {
-    name: 'Grafana',
-    k8sAppLabel: 'grafana',
-    k8sNamespace: 'flui-control',
-    sourceType: ApplicationSourceType.RAW_MANIFEST,
-    clusterTypes: ['observability'],
-    primaryResourceKind: ApplicationResourceKind.DEPLOYMENT,
-    expectedResources: [
-      {
-        kind: ApplicationResourceKind.DEPLOYMENT,
-        name: 'grafana',
-        apiVersion: 'apps/v1',
-      },
-      {
-        kind: ApplicationResourceKind.SERVICE,
-        name: 'grafana',
-        apiVersion: 'v1',
-      },
-      {
-        kind: ApplicationResourceKind.CONFIG_MAP,
-        name: 'grafana-datasources',
-        apiVersion: 'v1',
-      },
-    ],
-    description: 'Grafana dashboards and visualization',
-    imageSource: {
-      registry: 'dockerhub',
-      repository: 'grafana/grafana',
-      containerName: 'grafana',
-      allowedVersions: ['13.*', '12.*'],
     },
   },
   {

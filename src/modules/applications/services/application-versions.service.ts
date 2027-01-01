@@ -79,7 +79,7 @@ export class ApplicationVersionsService {
       // RAW_MANIFEST system apps come from static YAML and don't carry that
       // label on the pod template — try common fallbacks based on the app
       // slug, which matches `app.kubernetes.io/instance` / `app` across
-      // system manifests (e.g. flui-api, zitadel, grafana).
+      // system manifests (e.g. flui-api, zitadel, loki).
       for (const selector of podSelectorsOf(app)) {
         const pods = await this.kubernetesService.listPodsByLabel(
           kubeconfig,

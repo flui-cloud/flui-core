@@ -118,8 +118,6 @@ describe('sandbox response projection', () => {
         masterIpAddress: '10.0.0.1',
         vnetId: 'vnet-1',
         vnetName: 'net',
-        grafanaPrometheusUid: 'prom-uid',
-        grafanaLokiUid: 'loki-uid',
         createdAt: 'then',
         updatedAt: 'now',
         nodes: [
@@ -172,22 +170,18 @@ describe('sandbox response projection', () => {
       ]);
     });
 
-    it.each([
-      'masterIpAddress',
-      'nodeSize',
-      'vnetId',
-      'vnetName',
-      'grafanaPrometheusUid',
-      'grafanaLokiUid',
-    ])('drops %s', (field) => {
-      const [out] = project(
-        'GET',
-        '/infrastructure/clusters',
-        clusters,
-        scope(),
-      ) as Array<Record<string, unknown>>;
-      expect(out).not.toHaveProperty(field);
-    });
+    it.each(['masterIpAddress', 'nodeSize', 'vnetId', 'vnetName'])(
+      'drops %s',
+      (field) => {
+        const [out] = project(
+          'GET',
+          '/infrastructure/clusters',
+          clusters,
+          scope(),
+        ) as Array<Record<string, unknown>>;
+        expect(out).not.toHaveProperty(field);
+      },
+    );
 
     it.each(['serverName', 'ipAddress', 'vnetInfo'])(
       'drops %s from every node',

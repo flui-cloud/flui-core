@@ -34,7 +34,7 @@ describe('topology views', () => {
     const out = lines({ type: 'fleet' });
     expect(out[0]).toBe('Fleet');
     expect(out[1]).toBe(
-      '3 clusters · 5 servers · 11 apps · 13 replicas · 12 platform apps',
+      '3 clusters · 5 servers · 11 apps · 13 replicas · 11 platform apps',
     );
     expect(out).toContain(
       '  production          hetzner · fsn1                3      8         1  Healthy',
@@ -130,7 +130,7 @@ describe('topology views', () => {
 
   it('folds the platform apps into one entry unless asked to list them', () => {
     const folded = lines({ type: 'cluster', id: 'example-cluster-3' });
-    expect(folded.some((l) => l.startsWith('  Flui platform (12)'))).toBe(true);
+    expect(folded.some((l) => l.startsWith('  Flui platform (11)'))).toBe(true);
     expect(folded.some((l) => l.startsWith('  Zitadel'))).toBe(false);
     const listed = lines({ type: 'cluster', id: 'example-cluster-3' }, true);
     expect(listed.some((l) => l.startsWith('  Zitadel'))).toBe(true);

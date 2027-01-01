@@ -149,17 +149,6 @@ export const WORLD_APPS_CONTROL: WorldApp[] = [
   ),
   platform(
     'flui-control',
-    'grafana',
-    'Grafana',
-    'monitoring',
-    'deployment',
-    'cluster',
-    [128, 50],
-    NODE,
-    3000,
-  ),
-  platform(
-    'flui-control',
     'kube-state-metrics',
     'kube-state-metrics',
     'infra',

@@ -101,12 +101,6 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
       reconcileAssignment: jest.fn(),
       bootstrapHttpIssuersForCluster: jest.fn(),
     };
-    const grafanaConfigService = {
-      getControlCluster: jest.fn().mockResolvedValue(null),
-    };
-    const grafanaDatasourceService = {
-      addClusterDatasources: jest.fn(),
-    };
     const infraGateway = {
       emitProgress: jest.fn(),
       emitCompleted: jest.fn(),
@@ -135,8 +129,6 @@ describe('ClusterQueueProcessor.handleCreateCluster', () => {
       earlyWorkers,
       capabilitiesFactory,
       clusterDnsZoneService,
-      grafanaConfigService,
-      grafanaDatasourceService,
       infraGateway,
       vnetsService,
       clusterFirewallIntegrationService,

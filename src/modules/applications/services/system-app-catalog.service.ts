@@ -19,7 +19,11 @@ import { KubernetesService } from '../../infrastructure/shared/services/kubernet
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
 import { ApplicationsRepository } from '../repositories/applications.repository';
 import { AppResourcesRepository } from '../repositories/app-resources.repository';
-import { adoptRetiredRow, systemAppRow } from './system-app-row';
+import {
+  adoptRetiredRow,
+  forgetRetiredApps,
+  systemAppRow,
+} from './system-app-row';
 import {
   SYSTEM_APP_CATALOG,
   SystemAppDefinition,
@@ -109,6 +113,16 @@ export class SystemAppCatalogService {
       );
     const existingByLabel = new Map(
       existingApps.map((a) => [a.labels?.['app'] || a.slug, a] as const),
+    );
+
+    result.errors.push(
+      ...(await forgetRetiredApps(
+        this.adoption.applications,
+        existingByLabel,
+        (name, namespace) =>
+          this.findResourceOnK8s(kubeconfig, 'Deployment', name, namespace),
+        this.logger,
+      )),
     );
 
     for (const catalogDef of catalog) {

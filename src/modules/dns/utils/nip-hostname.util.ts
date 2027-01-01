@@ -16,7 +16,7 @@ function encodeNipIp(masterIp: string): string {
 }
 
 export function buildSystemNipHostname(
-  service: 'auth' | 'app' | 'grafana' | 'api',
+  service: 'auth' | 'app' | 'api',
   masterIp: string,
   token?: string | null,
 ): string {

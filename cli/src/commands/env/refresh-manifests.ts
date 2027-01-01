@@ -10,7 +10,7 @@ import { printContextBanner } from '../../lib/context-banner';
 
 interface Entry {
   name: string;
-  action: 'replace' | 'add' | 'unchanged' | 'skip';
+  action: 'replace' | 'add' | 'remove' | 'unchanged' | 'skip';
   reason?: string;
   placeholders?: string[];
 }
@@ -21,6 +21,7 @@ interface Plan {
   indexed: boolean;
   entries: Entry[];
   wrote?: string[];
+  removed?: string[];
   backupPath?: string;
 }
 
@@ -49,6 +50,9 @@ export function planFlags(flags: {
 }
 
 function verbFor(action: Entry['action'], applied: boolean): string {
+  if (action === 'remove') {
+    return applied ? chalk.green('removed') : chalk.red('remove ');
+  }
   if (applied) return chalk.green('wrote  ');
   return action === 'add' ? chalk.cyan('add    ') : chalk.yellow('replace');
 }
@@ -143,7 +147,7 @@ export default class EnvRefreshManifests extends Command {
 
   private render(plan: Plan, applied: boolean, carried = ''): void {
     const changing = plan.entries.filter(
-      (e) => e.action === 'replace' || e.action === 'add',
+      (e) => e.action !== 'skip' && e.action !== 'unchanged',
     );
     const left = plan.entries.filter((e) => e.action === 'skip');
     const same = plan.entries.filter((e) => e.action === 'unchanged').length;
@@ -206,8 +210,8 @@ export default class EnvRefreshManifests extends Command {
   }
 
   private renderApplied(plan: Plan): void {
-    if (plan.wrote?.length) {
-      const where = `A copy of what was replaced is on the master at ${plan.backupPath}.`;
+    if (plan.wrote?.length || plan.removed?.length) {
+      const where = `A copy of what was there is on the master at ${plan.backupPath}.`;
       this.log(`   ${chalk.green('Done.')} ${chalk.dim(where)}`);
     } else {
       this.log(chalk.dim('   Nothing needed writing.'));

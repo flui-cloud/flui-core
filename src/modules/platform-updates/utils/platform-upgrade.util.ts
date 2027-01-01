@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { PlatformReleaseEntry } from '../interfaces/release-manifest.interface';
 import { byBytes } from './manifest-documents.util';
+import { changes } from './manifest-eligibility.util';
 import {
   UpgradePhaseKey,
   UpgradePlanBlocker,
@@ -134,17 +135,13 @@ export function nonImageReasons(
   return reasons;
 }
 
-/** The files a manifest refresh plan would write. */
+/** The files a manifest refresh plan would write or remove. */
 export function writableFiles(
   entries: Array<{ name: string; action: string; releaseSha?: string }>,
 ): UpgradePlanFile[] {
-  return entries
-    .filter((e) => e.action === 'replace' || e.action === 'add')
-    .map((e) => ({
-      name: e.name,
-      action: e.action as 'replace' | 'add',
-      releaseSha: e.releaseSha,
-    }));
+  return entries.flatMap(({ name, action, releaseSha }) =>
+    changes(action) ? [{ name, action, releaseSha }] : [],
+  );
 }
 
 /** Every file about to be written was previewed, with the same content. */

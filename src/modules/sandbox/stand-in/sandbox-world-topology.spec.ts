@@ -347,7 +347,6 @@ describe('the example control cluster runs what Flui runs for itself', () => {
         'alertmanager',
         'flui-api',
         'flui-web',
-        'grafana',
         'kube-state-metrics',
         'loki',
         'postgres',
@@ -390,7 +389,6 @@ describe('the example control cluster runs what Flui runs for itself', () => {
     expect(label('vmagent', 'vmsingle')).toBe(':8428');
     expect(label('vmalert', 'vmsingle')).toBe(':8428');
     expect(label('vmalert', 'alertmanager')).toBe(':9093');
-    expect(label('grafana', 'loki')).toBe(':3100');
     const ids = new Set(platform.map((a) => a.id));
     for (const link of world.links.filter(
       (l) => l.from.appId && ids.has(l.from.appId),

@@ -139,7 +139,6 @@ export default class EnvSync extends Command {
   private buildEnvVars(endpoints: SystemEndpoints): Record<string, string> {
     const envVars: Record<string, string> = {
       AUTH_MODE: endpoints.authMode,
-      GRAFANA_URL: endpoints.grafana.effectiveUrl,
       PROMETHEUS_ENDPOINT: endpoints.prometheus.effectiveUrl,
       LOKI_ENDPOINT: endpoints.loki.effectiveUrl,
     };
@@ -189,7 +188,6 @@ export default class EnvSync extends Command {
       ['Flui API', endpoints.fluiApi],
       ['Flui Web', endpoints.fluiWeb],
       ['Zitadel', endpoints.zitadel],
-      ['Grafana', endpoints.grafana],
       ['Prometheus', endpoints.prometheus],
       ['Loki', endpoints.loki],
     ];

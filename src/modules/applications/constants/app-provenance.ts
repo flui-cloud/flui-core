@@ -9,7 +9,7 @@
  * absence.
  *
  * That absence then had to do two jobs at once: *the platform put this here*
- * (zitadel, the system Postgres, redis, grafana, loki, the metrics stack) and
+ * (zitadel, the system Postgres, redis, loki, the metrics stack) and
  * *an API key installed this and recorded no owner* (Umami's databases,
  * Penpot's Postgres and valkey). The bootstrap separates them; the database did
  * not. Reading the label back into the row is what separates them here, and it

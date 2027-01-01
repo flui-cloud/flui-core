@@ -30,7 +30,7 @@ export interface UpgradePlanBlocker {
 
 export interface UpgradePlanFile {
   name: string;
-  action: 'replace' | 'add';
+  action: 'replace' | 'add' | 'remove';
   releaseSha?: string;
 }
 

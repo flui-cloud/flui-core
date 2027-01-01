@@ -26,7 +26,6 @@ export type ServiceHealth = 'healthy' | 'unreachable' | 'unknown';
 
 export interface ObservabilityServices {
   prometheus: ServiceHealth;
-  grafana: ServiceHealth;
   loki: ServiceHealth;
   postgres: ServiceHealth;
   redis: ServiceHealth;
@@ -95,7 +94,6 @@ export class CliControlClusterService {
    */
   async getObservabilityEndpoints(clusterId: string): Promise<{
     prometheus?: string;
-    grafana?: string;
     loki?: string;
     postgres?: string;
     redis?: string;
@@ -113,7 +111,6 @@ export class CliControlClusterService {
     const hosts = systemHostsOf(cluster);
     return {
       prometheus: `cluster-internal (kubectl port-forward -n flui-system svc/prometheus 9090)`,
-      grafana: `cluster-internal (kubectl port-forward -n flui-system svc/grafana 3000)`,
       loki: `cluster-internal (kubectl port-forward -n flui-system svc/loki 3100)`,
       postgres: `cluster-internal (kubectl port-forward -n flui-system svc/postgres 5432)`,
       redis: `cluster-internal (kubectl port-forward -n flui-system svc/redis 6379)`,
@@ -284,7 +281,7 @@ export class CliControlClusterService {
   }
 
   /**
-   * Deploy observability stack (Prometheus, Grafana, Loki)
+   * Deploy observability stack (Prometheus, Loki)
    */
   async deployObservabilityStack(clusterId: string): Promise<void> {
     // TODO: Implement observability stack deployment
@@ -621,7 +618,6 @@ export class CliControlClusterService {
     // `flui-control` on new installs and `flui-observability` on legacy ones.
     const lookups: Lookup[] = [
       { ns: 'control', name: 'vmsingle', key: 'prometheus' },
-      { ns: 'control', name: 'grafana', key: 'grafana' },
       { ns: 'control', name: 'loki', key: 'loki' },
       { ns: 'flui-system', name: 'postgres', key: 'postgres' },
       { ns: 'flui-system', name: 'redis', key: 'redis' },
@@ -633,7 +629,6 @@ export class CliControlClusterService {
     // cannot be mistaken for a check that came back bad.
     const result: Result = {
       prometheus: 'unknown',
-      grafana: 'unknown',
       loki: 'unknown',
       postgres: 'unknown',
       redis: 'unknown',

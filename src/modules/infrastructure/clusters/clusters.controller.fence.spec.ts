@@ -36,7 +36,6 @@ import { ClusterCreationService } from './services/cluster-creation.service';
 import { NodeAccessRecoveryService } from './services/node-access-recovery.service';
 import { FirewallsService } from '../firewalls/services/firewalls.service';
 import { KubernetesService } from '../shared/services/kubernetes.service';
-import { GrafanaDatasourceService } from '../../grafana/services/grafana-datasource.service';
 import { ResourceProfilesService } from '../../images/services/resource-profiles.service';
 import { SectionAccessGuard } from '../../iam/guards/section-access.guard';
 import { PolicyEngineService } from '../../iam/services/policy-engine.service';
@@ -206,7 +205,6 @@ describe('clusters controller — the fence around the cluster key', () => {
             }),
           },
         },
-        { provide: GrafanaDatasourceService, useValue: {} },
         { provide: ClusterBillingService, useValue: {} },
         { provide: ResourceProfilesService, useValue: {} },
         { provide: KubernetesService, useValue: {} },

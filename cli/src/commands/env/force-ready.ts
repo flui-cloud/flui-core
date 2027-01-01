@@ -112,9 +112,6 @@ export default class EnvForceReady extends Command {
             `   ${chalk.bold('Prometheus:')}  ${healthStatus.prometheus ? chalk.green('✅ Running') : chalk.red('❌ Down')}`,
           );
           console.log(
-            `   ${chalk.bold('Grafana:')}     ${healthStatus.grafana ? chalk.green('✅ Running') : chalk.red('❌ Down')}`,
-          );
-          console.log(
             `   ${chalk.bold('Loki:')}        ${healthStatus.loki ? chalk.green('✅ Running') : chalk.red('❌ Down')}`,
           );
           console.log(
@@ -125,7 +122,6 @@ export default class EnvForceReady extends Command {
           );
           const allHealthy =
             healthStatus.prometheus &&
-            healthStatus.grafana &&
             healthStatus.loki &&
             healthStatus.postgres &&
             healthStatus.redis;

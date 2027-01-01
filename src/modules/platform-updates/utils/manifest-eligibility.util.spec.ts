@@ -396,11 +396,11 @@ describe('rendering a templated file with recorded values', () => {
   it('never supplies a secret, whatever the record holds', () => {
     const verdict = judge({
       name: 'x.yaml',
-      release: owned('\n  p: "${GRAFANA_PASSWORD}"'),
+      release: owned('\n  p: "${REDIS_PASSWORD}"'),
       current: owned(),
       declaredByRelease: true,
-      values: { GRAFANA_PASSWORD: 'leaked' },
-      secretVariables: new Set(['GRAFANA_PASSWORD']),
+      values: { REDIS_PASSWORD: 'leaked' },
+      secretVariables: new Set(['REDIS_PASSWORD']),
     });
     expect(verdict.action).toBe('skip');
     expect(verdict.reason).toMatch(/a secret only the installer supplies/);
@@ -531,7 +531,7 @@ describe('a file changed by hand on the master', () => {
 
 describe('a file whose pods read a Secret the installation lacks', () => {
   const base = {
-    name: '08-grafana.yaml',
+    name: '04d-alertmanager.yaml',
     release: owned(''),
     current: owned('\n  b: "2"'),
     declaredByRelease: true,
@@ -540,30 +540,33 @@ describe('a file whose pods read a Secret the installation lacks', () => {
   it('creates it first when the release says where the value already lives', () => {
     const verdict = judge({
       ...base,
-      missingSecrets: [{ ref: 'flui-control/grafana-admin', derivable: true }],
+      missingSecrets: [
+        { ref: 'flui-control/alertmanager-webhook', derivable: true },
+      ],
     });
     expect(verdict.action).toBe('replace');
-    expect(verdict.createsSecrets).toEqual(['flui-control/grafana-admin']);
+    expect(verdict.createsSecrets).toEqual([
+      'flui-control/alertmanager-webhook',
+    ]);
   });
 
   it('is left alone otherwise', () => {
     const verdict = judge({
       ...base,
-      missingSecrets: [{ ref: 'flui-control/grafana-admin', derivable: false }],
+      missingSecrets: [
+        { ref: 'flui-control/alertmanager-webhook', derivable: false },
+      ],
     });
     expect(verdict.action).toBe('skip');
-    expect(verdict.reason).toMatch(/flui-control\/grafana-admin/);
+    expect(verdict.reason).toMatch(/flui-control\/alertmanager-webhook/);
   });
 });
 
 ifTemplates('secrets read from Secrets (decision 3)', () => {
-  it('Alertmanager and Grafana read their credentials from Secrets', () => {
+  it('Alertmanager reads its credentials from a Secret', () => {
     expect(
       requiredSecretsOf(documentsOf(template('control/04d-alertmanager.yaml'))),
     ).toEqual(['flui-control/alertmanager-webhook']);
-    expect(
-      requiredSecretsOf(documentsOf(template('control/08-grafana.yaml'))),
-    ).toEqual(['flui-control/grafana-admin']);
   });
 
   it('leaves no refreshable control file rendering a secret', () => {
@@ -589,10 +592,6 @@ ifTemplates('secrets read from Secrets (decision 3)', () => {
     expect(secrets.get('ALERTS_WEBHOOK_TOKEN')).toEqual([
       'flui-system/flui-secrets/ALERTS_WEBHOOK_TOKEN',
       'flui-control/alertmanager-webhook/token',
-    ]);
-    expect(secrets.get('GRAFANA_PASSWORD')).toEqual([
-      'flui-system/flui-secrets/GRAFANA_ADMIN_PASSWORD',
-      'flui-control/grafana-admin/password',
     ]);
   });
 });

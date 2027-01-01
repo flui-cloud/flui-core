@@ -64,7 +64,6 @@ export interface K3sMasterConfig {
   // Observability stack passwords (optional for backward compatibility)
   postgresPassword?: string;
   redisPassword?: string;
-  grafanaPassword?: string;
   // Multi-cluster observability
   controlClusterIp?: string;
   deployMonitoringAgent?: boolean;
@@ -360,7 +359,6 @@ export class K3sScriptService {
         if (!config.jwtSecret) missing.push('jwtSecret');
         if (!config.postgresPassword) missing.push('postgresPassword');
         if (!config.redisPassword) missing.push('redisPassword');
-        if (!config.grafanaPassword) missing.push('grafanaPassword');
         if (missing.length > 0) {
           throw new Error(
             `Cannot bootstrap control cluster ${config.clusterName}: missing required secrets [${missing.join(', ')}]. The caller must generate or provide them before invoking generateMasterScript.`,
@@ -460,7 +458,6 @@ export class K3sScriptService {
           JWT_SECRET: config.jwtSecret || '',
           POSTGRES_PASSWORD: config.postgresPassword ?? '',
           REDIS_PASSWORD: config.redisPassword ?? '',
-          GRAFANA_PASSWORD: config.grafanaPassword ?? '',
           FLUI_CA_PUBLIC_KEY: config.caPublicKey || '',
           ...serverIsolationEnv(config.serverIsolation),
           SSH_CA_PUBLIC_KEY: config.caPublicKey || '',

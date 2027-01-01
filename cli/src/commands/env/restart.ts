@@ -147,11 +147,7 @@ export default class EnvRestart extends Command {
         cluster.nipHostnameToken,
       )
       .catch(() => null);
-    return (
-      health?.prometheus === 'healthy' &&
-      health.grafana === 'healthy' &&
-      health.loki === 'healthy'
-    );
+    return health?.prometheus === 'healthy' && health.loki === 'healthy';
   }
 
   private sleep(ms: number): Promise<void> {
