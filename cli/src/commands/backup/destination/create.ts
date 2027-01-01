@@ -5,13 +5,6 @@ import { BackupClient } from '../../../lib/backup-client';
 import { printContextBanner } from '../../../lib/context-banner';
 import { readSecrets, SECRET_FLAG_NOTE } from '../../../lib/secret-input';
 
-const PROVIDERS = [
-  'hetzner_object_storage',
-  'scaleway_object_storage',
-  'ovh_object_storage',
-  'minio',
-  'generic_s3',
-] as const;
 const ENCRYPTION_MODES = ['flui_managed', 'byo_passphrase', 'none'] as const;
 
 export default class BackupDestinationCreate extends Command {
@@ -30,8 +23,8 @@ export default class BackupDestinationCreate extends Command {
     }),
     provider: Flags.string({
       required: true,
-      options: [...PROVIDERS],
-      description: 'Storage backend provider',
+      description:
+        'Whose storage it is: <provider>_object_storage (hetzner_object_storage, scaleway_object_storage, aws_object_storage, …), minio or generic_s3',
     }),
     endpoint: Flags.string({
       required: true,
@@ -100,7 +93,7 @@ export default class BackupDestinationCreate extends Command {
     try {
       const dest = await client.createDestination({
         name: flags.name,
-        provider: flags.provider as any,
+        provider: flags.provider,
         endpoint: flags.endpoint,
         region: flags.region,
         bucket: flags.bucket,

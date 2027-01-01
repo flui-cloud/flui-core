@@ -15,7 +15,7 @@ interface GuideRow {
 export interface GuideStep {
   title: string;
   why: string;
-  do: { text: string; link?: GuideLink }[];
+  do: { text: string; paste?: string; link?: GuideLink }[];
   shows?: { where: string; rows: GuideRow[] };
   fields?: string[];
   optional?: boolean;
@@ -102,6 +102,7 @@ export function stepLines(step: GuideStep, at: number, of: number): string[] {
     '',
     ...step.do.flatMap((action, i) => [
       `  ${i + 1}. ${bold(action.text)}`,
+      ...(action.paste ? ['', action.paste, ''] : []),
       ...linkLine(action.link),
     ]),
     ...(step.shows ? ['', ...drawing(step.shows)] : []),

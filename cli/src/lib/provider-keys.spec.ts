@@ -1,8 +1,8 @@
+import { ApiError } from './api-client';
 import {
-  KEY_USES,
   ProviderKeys,
+  dnsKeyFields,
   dnsLines,
-  keyFields,
   storageLines,
 } from './provider-keys';
 
@@ -17,51 +17,48 @@ function api(reply: unknown = {}) {
 const values = { accessKey: 'SCW', secretKey: 's3cr3t' };
 
 describe('a key made for one use', () => {
-  it.each([
-    [
-      'scaleway',
-      'storage',
-      '/management/providers/scaleway/object-storage/connect',
-    ],
-    [
-      'hetzner',
-      'storage',
-      '/management/providers/hetzner/object-storage/connect',
-    ],
-    ['scaleway', 'dns', '/management/providers/scaleway/dns-key'],
-    ['hetzner', 'dns', '/management/providers/hetzner/dns-key'],
-  ] as const)(
-    'of %s for %s goes to its own route',
-    async (provider, use, path) => {
-      const client = api();
-      await new ProviderKeys(client as never).connect(provider, use, values);
-      expect(client.post).toHaveBeenCalledWith(path, values, expect.anything());
-    },
-  );
-
-  it('asks for the fields the provider uses for it', () => {
-    expect(keyFields('hetzner', 'dns').map((f) => f.key)).toEqual(['apiKey']);
-    expect(keyFields('hetzner', 'storage').map((f) => f.key)).toEqual([
-      'accessKey',
-      'secretKey',
-    ]);
-    expect(keyFields('scaleway', 'dns').map((f) => f.key)).toEqual([
-      'accessKey',
-      'secretKey',
+  it('goes to the route of its use', async () => {
+    const client = api();
+    const keys = new ProviderKeys(client as never);
+    const input = { ...values, region: 'east' };
+    await keys.connectStorage('acme', input);
+    await keys.connectDns('hetzner', { apiKey: 'token' });
+    expect(client.post.mock.calls.map(([path, body]) => [path, body])).toEqual([
+      ['/management/providers/acme/object-storage/connect', input],
+      ['/management/providers/hetzner/dns-key', { apiKey: 'token' }],
     ]);
   });
 
-  it('says which providers have one', () => {
-    for (const use of KEY_USES) {
-      expect(() => keyFields('contabo', use)).toThrow(/hetzner, scaleway/);
-    }
+  it('asks the installation what a storage key needs', async () => {
+    const client = api();
+    await new ProviderKeys(client as never).storageForm('acme');
+    expect(client.get).toHaveBeenCalledWith(
+      '/management/providers/acme/object-storage/form',
+    );
   });
 
-  it('never makes the access key id a secret, nor the secret key anything else', () => {
-    expect(keyFields('scaleway', 'storage').map((f) => f.secret)).toEqual([
-      false,
-      true,
+  it('asks an installation from before the forms for a plain pair', async () => {
+    const client = api();
+    const keys = new ProviderKeys(client as never);
+    client.get.mockRejectedValue(
+      new ApiError('Cannot GET /api/v1/management/…/form', 404),
+    );
+    const form = await keys.storageForm('hetzner');
+    expect(form.fields.map((f) => f.key)).toEqual(['accessKey', 'secretKey']);
+    expect(form.regions).toEqual([]);
+    await expect(keys.storageForm('acme')).rejects.toThrow('update Flui first');
+
+    client.get.mockRejectedValue(new ApiError('only for: hetzner', 404));
+    await expect(keys.storageForm('acme')).rejects.toThrow('only for: hetzner');
+  });
+
+  it('asks for the fields of a DNS key, where there is one', () => {
+    expect(dnsKeyFields('hetzner').map((f) => f.key)).toEqual(['apiKey']);
+    expect(dnsKeyFields('scaleway').map((f) => [f.key, f.secret])).toEqual([
+      ['accessKey', false],
+      ['secretKey', true],
     ]);
+    expect(() => dnsKeyFields('acme')).toThrow(/hetzner, scaleway/);
   });
 });
 
@@ -94,7 +91,8 @@ describe('what is shown of a key', () => {
   });
 
   it('gives numbers to somebody who is not shown the names', () => {
-    const text = storageLines(status).join('\n');
+    const text = storageLines({ ...status, region: 'east' }).join('\n');
+    expect(text).toContain('its own key (east)');
     expect(text).toContain('2 destination(s): storage key');
     expect(text).toContain('1 destination(s): account key');
     expect(text).toContain('1 database(s)');

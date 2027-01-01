@@ -5,6 +5,7 @@ import { ConfigStorage } from '../../lib/config-storage';
 import {
   ProviderKeys as Keys,
   dnsLines,
+  hasDnsKey,
   storageLines,
   updatedLines,
 } from '../../lib/provider-keys';
@@ -21,7 +22,8 @@ export default class ProviderKeys extends Command {
 
   static readonly args = {
     provider: Args.string({
-      description: 'hetzner or scaleway',
+      description:
+        'Provider whose keys to show, as `flui provider list` names it',
       required: true,
     }),
   };
@@ -67,11 +69,11 @@ export default class ProviderKeys extends Command {
       }
       const [storage, dns] = await Promise.all([
         keys.storage(provider),
-        keys.dns(provider),
+        hasDnsKey(provider) ? keys.dns(provider) : undefined,
       ]);
       this.show(flags.json, { storage, dns }, [
         ...storageLines(storage),
-        ...dnsLines(dns),
+        ...(dns ? dnsLines(dns) : []),
       ]);
     } catch (error) {
       this.error(error instanceof Error ? error.message : String(error));

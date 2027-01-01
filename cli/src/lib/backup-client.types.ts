@@ -20,12 +20,7 @@ export interface BackupDestination {
 
 export interface CreateBackupDestinationInput {
   name: string;
-  provider:
-    | 'hetzner_object_storage'
-    | 'scaleway_object_storage'
-    | 'ovh_object_storage'
-    | 'minio'
-    | 'generic_s3';
+  provider: string;
   endpoint: string;
   region: string;
   bucket: string;

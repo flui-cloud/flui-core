@@ -1,10 +1,12 @@
-import { ApiClient } from './api-client';
+import { ApiClient, ApiError } from './api-client';
 import { CredentialField, CredentialValues } from './installation-providers';
+import { StorageKeyForm, StorageKeyInput } from './storage-key-form';
 
 export const KEY_USES = ['storage', 'dns'] as const;
 export type KeyUse = (typeof KEY_USES)[number];
 
-const PROVIDERS = ['hetzner', 'scaleway'];
+/** They take a key for DNS, and took one for storage before there was a form. */
+const BUILT_IN = ['hetzner', 'scaleway'];
 /** The provider is tried out, and every cluster holding a copy is reached. */
 const TIMEOUT_MS = 5 * 60_000;
 
@@ -26,6 +28,7 @@ export interface DatabaseHoldingOldKey {
 export interface StorageKeyStatus {
   connected: boolean;
   source?: 'storage' | 'account' | null;
+  region?: string;
   warning?: string;
   counts?: Record<
     'storage' | 'account' | 'previous' | 'own' | 'databases',
@@ -60,56 +63,86 @@ export interface UpdatedDestinations {
   note: string;
 }
 
-function assertProvider(provider: string): void {
-  if (!PROVIDERS.includes(provider)) {
+export function hasDnsKey(provider: string): boolean {
+  return BUILT_IN.includes(provider);
+}
+
+function assertDns(provider: string): void {
+  if (!hasDnsKey(provider)) {
     throw new Error(
-      `Flui takes a separate key only for: ${PROVIDERS.join(', ')}.`,
+      `Flui takes a separate key for DNS only for: ${BUILT_IN.join(', ')}.`,
     );
   }
 }
 
-export function keyFields(provider: string, use: KeyUse): CredentialField[] {
-  assertProvider(provider);
-  return provider === 'hetzner' && use === 'dns' ? TOKEN : PAIR;
+export function dnsKeyFields(provider: string): CredentialField[] {
+  assertDns(provider);
+  return provider === 'hetzner' ? TOKEN : PAIR;
 }
+
+/** Nest's own words for a route that is not there, unlike a provider that is not. */
+const hasNoForms = (error: unknown) =>
+  error instanceof ApiError &&
+  error.statusCode === 404 &&
+  error.message.includes('Cannot GET');
+
+const storageOf = (provider: string) =>
+  `/management/providers/${encodeURIComponent(provider)}/object-storage`;
 
 export class ProviderKeys {
   constructor(private readonly api: ApiClient) {}
 
-  connect(
+  async storageForm(provider: string): Promise<StorageKeyForm> {
+    try {
+      return await this.api.get(`${storageOf(provider)}/form`);
+    } catch (error) {
+      if (!hasNoForms(error)) throw error;
+      if (BUILT_IN.includes(provider)) {
+        return { provider, name: provider, fields: PAIR, regions: [] };
+      }
+      throw new Error(
+        `This installation cannot keep backups at ${provider} yet: update Flui first.`,
+      );
+    }
+  }
+
+  connectStorage(
     provider: string,
-    use: KeyUse,
+    input: StorageKeyInput,
+  ): Promise<StorageKeyStatus> {
+    return this.api.post(`${storageOf(provider)}/connect`, input, {
+      timeoutMs: TIMEOUT_MS,
+    });
+  }
+
+  connectDns(
+    provider: string,
     values: CredentialValues,
-  ): Promise<StorageKeyStatus | DnsKeyStatus> {
-    const path = use === 'dns' ? 'dns-key' : 'object-storage/connect';
-    return this.api.post(`/management/providers/${provider}/${path}`, values, {
+  ): Promise<DnsKeyStatus> {
+    return this.api.post(`/management/providers/${provider}/dns-key`, values, {
       timeoutMs: TIMEOUT_MS,
     });
   }
 
   storage(provider: string): Promise<StorageKeyStatus> {
-    assertProvider(provider);
-    return this.api.get(
-      `/management/providers/${provider}/object-storage/status`,
-    );
+    return this.api.get(`${storageOf(provider)}/status`);
   }
 
   dns(provider: string): Promise<DnsKeyStatus> {
-    assertProvider(provider);
+    assertDns(provider);
     return this.api.get(`/management/providers/${provider}/dns-key`);
   }
 
   updateDestinations(provider: string): Promise<UpdatedDestinations> {
-    assertProvider(provider);
     return this.api.post(
-      `/management/providers/${provider}/object-storage/update-destinations`,
+      `${storageOf(provider)}/update-destinations`,
       {},
       { timeoutMs: TIMEOUT_MS },
     );
   }
 
   removeDns(provider: string): Promise<DnsKeyStatus> {
-    assertProvider(provider);
+    assertDns(provider);
     return this.api.delete(`/management/providers/${provider}/dns-key`, {
       timeout: TIMEOUT_MS,
     });
@@ -144,7 +177,7 @@ function countLines({ counts }: StorageKeyStatus): string[] {
 export function storageLines(status: StorageKeyStatus): string[] {
   const inUse = status.source === 'account' ? 'account key' : 'not connected';
   return [
-    `Storage   ${status.connected ? 'its own key' : inUse}`,
+    `Storage   ${status.connected ? 'its own key' : inUse}${status.region ? ` (${status.region})` : ''}`,
     ...[
       ...(status.destinations?.map(
         (d) => `${d.name} (${d.bucket}): ${HELD[d.key] ?? d.key}`,

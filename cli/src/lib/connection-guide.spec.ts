@@ -74,6 +74,14 @@ describe('the guide in a terminal', () => {
     expect(text).toContain('Object ID  not this one');
   });
 
+  it('prints a text to paste on a line of its own', () => {
+    const step = {
+      ...guide.steps[0],
+      do: [{ text: 'Put this there:', paste: '{"only":"backups"}' }],
+    };
+    expect(stepLines(step, 1, 1)).toContain('{"only":"backups"}');
+  });
+
   it('prints the command as it must be pasted', () => {
     expect(commandLines(guide.command!)).toContain('make it');
   });

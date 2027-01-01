@@ -10,23 +10,25 @@ import {
   savedCredentials,
 } from '../../lib/installation-providers';
 import {
-  DnsKeyStatus,
   KEY_USES,
   KeyUse,
   ProviderKeys,
-  StorageKeyStatus,
+  dnsKeyFields,
   dnsLines,
-  keyFields,
   storageLines,
 } from '../../lib/provider-keys';
 import {
-  fillMissing,
-  given,
-  pipedTogether,
-} from '../../lib/credential-answers';
-import { guidedAnswers } from '../../lib/guided-answers';
+  AnswerFlags,
+  canAsk,
+  collectAnswers,
+} from '../../lib/collected-answers';
+import { askStorageKey } from '../../lib/storage-key-form';
 import { confirmPrompt } from '../../lib/prompts';
-import { stdinRequested } from '../../lib/stdin-value';
+
+interface KeyToTry {
+  name: string;
+  connect: () => Promise<string[]>;
+}
 
 export default class ProviderConnect extends Command {
   static readonly description =
@@ -39,6 +41,7 @@ export default class ProviderConnect extends Command {
     'printf %s "$SCW_SECRET_KEY" | <%= config.bin %> <%= command.id %> scaleway --field accessKey=SCW... --stdin',
     '<%= config.bin %> <%= command.id %> hetzner --replace',
     '<%= config.bin %> <%= command.id %> scaleway --for storage',
+    '<%= config.bin %> <%= command.id %> aws --for storage --region eu-central-1',
     '<%= config.bin %> <%= command.id %> hetzner --for dns',
   ];
 
@@ -78,6 +81,11 @@ export default class ProviderConnect extends Command {
       description:
         'Connect a second key made for one use only, so the key of the whole account is not copied beside your databases (storage) or onto your clusters (dns). Replaces the one connected for that use, if any',
       exclusive: ['from-profile', 'regions', 'replace'],
+    }),
+    region: Flags.string({
+      description:
+        'With --for storage: where backups are kept (asked, with the prices, when left out)',
+      dependsOn: ['for'],
     }),
     replace: Flags.boolean({
       description: 'Replace the key of a provider that is already connected',
@@ -156,31 +164,23 @@ export default class ProviderConnect extends Command {
     provider: string,
     use: KeyUse,
     config: ConfigStorage,
-    flags: { field?: string[]; file?: string[]; stdin: boolean },
+    flags: AnswerFlags & { region?: string },
   ): Promise<void> {
-    const fields = keyFields(provider, use);
-    const values = await fillMissing(
-      fields,
-      given(flags, fields),
-      flags.stdin || stdinRequested(),
-    );
     const keys = new ProviderKeys(
       new ApiClient({
         baseUrl: config.getApiUrlOrThrow(),
         apiKey: config.getApiKeyOrThrow(),
       }),
     );
-    const spinner = ora(`Trying the key at ${provider}…`).start();
+    const say = (line: string) => this.log(line);
+    const { name, connect } =
+      use === 'dns'
+        ? await this.dnsKey(keys, provider, flags, say)
+        : await this.storageKey(keys, provider, flags, say);
+    const spinner = ora(`Trying the key at ${name}…`).start();
     try {
-      const status = await keys.connect(provider, use, values);
-      spinner.succeed(`${provider}: key for ${use} connected`);
-      const lines =
-        use === 'dns'
-          ? dnsLines(status as DnsKeyStatus)
-          : storageLines({
-              ...(status as StorageKeyStatus),
-              connected: true,
-            });
+      const lines = await connect();
+      spinner.succeed(`${name}: key for ${use} connected`);
       this.log(lines.map((l) => `  ${l}`).join('\n'));
       this.log('');
     } catch (error) {
@@ -189,15 +189,39 @@ export default class ProviderConnect extends Command {
     }
   }
 
+  private async storageKey(
+    keys: ProviderKeys,
+    provider: string,
+    flags: AnswerFlags & { region?: string },
+    say: (line: string) => void,
+  ): Promise<KeyToTry> {
+    const form = await keys.storageForm(provider);
+    const input = await askStorageKey(form, flags, say);
+    return {
+      name: form.name,
+      connect: async () =>
+        storageLines(await keys.connectStorage(provider, input)),
+    };
+  }
+
+  private async dnsKey(
+    keys: ProviderKeys,
+    provider: string,
+    flags: AnswerFlags,
+    say: (line: string) => void,
+  ): Promise<KeyToTry> {
+    const fields = dnsKeyFields(provider);
+    const values = await collectAnswers({ fields }, flags, say);
+    return {
+      name: provider,
+      connect: async () => dnsLines(await keys.connectDns(provider, values)),
+    };
+  }
+
   private async collect(
     definition: ProviderDefinition,
     config: ConfigStorage,
-    flags: {
-      'from-profile': boolean;
-      field?: string[];
-      file?: string[];
-      stdin: boolean;
-    },
+    flags: AnswerFlags & { 'from-profile': boolean },
   ): Promise<CredentialValues> {
     const fields = definition.credentialFields.fields;
     const saved = savedCredentials(
@@ -215,14 +239,11 @@ export default class ProviderConnect extends Command {
       return saved;
     }
 
-    const values = given(flags, fields);
-    const piped = flags.stdin || stdinRequested();
-
+    const nothingGiven = !flags.field?.length && !flags.file?.length;
     if (
       saved &&
-      !piped &&
-      Object.keys(values).length === 0 &&
-      process.stdin.isTTY &&
+      nothingGiven &&
+      canAsk(flags) &&
       (await confirmPrompt(
         `Use the ${definition.displayName} key saved in this profile?`,
         true,
@@ -231,30 +252,14 @@ export default class ProviderConnect extends Command {
       return saved;
     }
 
-    const secrets = fields.filter(
-      (f) => f.secret && values[f.key] === undefined,
-    );
-    if (piped && secrets.length > 1) {
-      return fillMissing(
+    return collectAnswers(
+      {
         fields,
-        { ...values, ...pipedTogether(fields) },
-        false,
-      );
-    }
-
-    const { guide } = definition.credentialFields;
-    if (guide && process.stdin.isTTY && !piped) {
-      return guidedAnswers(guide, fields, values, (line) => this.log(line));
-    }
-
-    if (definition.accessKeyDocumentationUrl && process.stdin.isTTY && !piped) {
-      this.log(
-        chalk.dim(
-          `\n  Where to create the key: ${definition.accessKeyDocumentationUrl}\n`,
-        ),
-      );
-    }
-
-    return fillMissing(fields, values, piped);
+        guide: definition.credentialFields.guide,
+        documentationUrl: definition.accessKeyDocumentationUrl,
+      },
+      flags,
+      (line) => this.log(line),
+    );
   }
 }
