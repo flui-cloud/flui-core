@@ -24,6 +24,7 @@ interface World {
   already?: object[];
   address?: string;
   auth?: object;
+  composed?: boolean;
   env?: object[];
   register?: () => Promise<object>;
 }
@@ -86,20 +87,39 @@ function world(w: World) {
     definitionRepo: {
       findById: async () => ({
         manifest: {
-          spec: {
-            type: CatalogAppType.STANDALONE,
-            image: { repository: 'x', tag: '1' },
-            env: [],
-            ports: [{ internal: 80, expose: true }],
-            dependencies: [{ ref: 'postgresql', as: 'db' }],
-            postInstall: w.steps,
-            auth: w.auth,
-          },
+          spec: w.composed
+            ? {
+                type: CatalogAppType.COMPOSED,
+                components: [
+                  {
+                    name: 'web',
+                    image: { repository: 'x', tag: '1' },
+                    env: [],
+                    ports: [{ internal: 80, expose: true }],
+                  },
+                ],
+                postInstall: w.steps,
+                auth: w.auth,
+              }
+            : {
+                type: CatalogAppType.STANDALONE,
+                image: { repository: 'x', tag: '1' },
+                env: [],
+                ports: [{ internal: 80, expose: true }],
+                dependencies: [{ ref: 'postgresql', as: 'db' }],
+                postInstall: w.steps,
+                auth: w.auth,
+              },
         },
       }),
     },
     dependencyResolver: { resolveAll },
     placementOf: async () => ({ namespace: 'p-web', project: { id: 'p1' } }),
+    clusterRepository: { findOne: async () => null },
+    isWithoutBackups: async () => false,
+    buildComponentCreateDto: () => ({}),
+    createComposedComponentEndpoint: async () => void happened.push('address'),
+    templateResolver: { resolve: (value: string) => value },
     allowMasterPlacementFor: async () => false,
     isTrialArea: async () => false,
     resolveEnv: () => [],
@@ -284,6 +304,39 @@ describe('the last steps of an install', () => {
         envMapping: { clientId: 'ID', clientSecret: 'SECRET' },
       },
     };
+
+    it.each([
+      ['one part', false],
+      ['several parts', true],
+    ])(
+      'is not finished for an app of %s, and still runs the steps that need none',
+      async (_, composed) => {
+        const w = world({
+          composed,
+          steps: [
+            step('tell', 'tell {{oidc.clientId}}', {
+              when: { authMode: 'oidc' },
+            }),
+            step('office', 'office', { when: { option: 'office' } }),
+          ],
+          auth,
+          install: {
+            resolvedFqdn: 'shop.example.com',
+            options: { office: true },
+          },
+          register: async () => {
+            throw new Error('No answer.');
+          },
+        });
+        await w.run();
+        expect(w.happened).toContain('office');
+        expect(w.happened.join()).not.toContain('tell');
+        expect(w.install).toMatchObject({
+          status: CatalogInstallStatus.FAILED,
+          resume: { step: 'Sign-in for each person', done: ['office'] },
+        });
+      },
+    );
 
     it('gives an app of one part its own sign-in', async () => {
       const w = world({ steps: [], auth });

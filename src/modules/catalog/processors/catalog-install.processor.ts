@@ -588,28 +588,20 @@ export class CatalogInstallProcessor {
         image: spec.image,
         appId: application.id,
       };
-      const oidc = (await this.keepsSignIn(
+      const signIn = await this.setUpSignIn(
         install,
         steps.after,
         spec.auth,
-        target.appId,
-      ))
-        ? null
-        : await this.wireSignIn(install, spec.auth, target).catch(
-            (err: unknown) => {
-              throw new LastStepFailedError(
-                'Sign-in for each person',
-                `${err instanceof Error ? err.message : String(err)} Until this works, the app uses its own password.`,
-              );
-            },
-          );
+        target,
+      );
       await this.assertStillWanted(install.id);
       await this.runLastSteps(
         install,
         withSteps(spec, steps.after),
         application.id,
-        oidc,
+        signIn.oidc,
       );
+      if (signIn.failure) throw signIn.failure;
 
       await this.updateOperation(
         operationId,
@@ -2021,40 +2013,27 @@ export class CatalogInstallProcessor {
       }
 
       const primaryAppId = appIdByComponent.get(primaryComponent.name)!;
-      // SSO wiring is best-effort (HTTP call to the OIDC provider): a slow or
-      // unreachable provider must not abort an otherwise-deployed install.
-      // Degrade SSO; reconcile re-runs it.
-      let oidc: OidcWireResult | null = null;
-      try {
-        const target = this.signInTarget(
+      const signIn = await this.setUpSignIn(
+        install,
+        steps.after,
+        spec.auth,
+        this.signInTarget(
           spec,
           primaryComponent,
           primaryAppId,
           appIdByComponent,
-        );
-        oidc = (await this.keepsSignIn(
-          install,
-          steps.after,
-          spec.auth,
-          target.appId,
-        ))
-          ? null
-          : await this.wireSignIn(install, spec.auth, target);
-      } catch (err) {
-        this.logger.warn(
-          `Install ${install.id}: SSO wiring failed (${err instanceof Error ? err.message : String(err)}) — continuing without SSO; retry/reconcile to enable it.`,
-        );
-        degradedComponents.push('sso');
-      }
+        ),
+      );
       await this.assertStillWanted(install.id);
       await this.runLastSteps(
         install,
         withSteps(spec, steps.after),
         primaryAppId,
-        oidc,
+        signIn.oidc,
         ctx.components,
         appIdByComponent,
       );
+      if (signIn.failure) throw signIn.failure;
     }
 
     await this.updateOperation(
@@ -2315,6 +2294,33 @@ export class CatalogInstallProcessor {
         }`,
       );
       return null;
+    }
+  }
+
+  /** A failure is handed back, not thrown: the steps that need no sign-in still run. */
+  private async setUpSignIn(
+    install: CatalogInstallEntity,
+    steps: CatalogPostInstallStep[],
+    auth: CatalogAuth | undefined,
+    target: { name: string; image: CatalogImageSource; appId: string },
+  ): Promise<{
+    oidc: OidcWireResult | null;
+    failure?: LastStepFailedError;
+  }> {
+    try {
+      const kept = await this.keepsSignIn(install, steps, auth, target.appId);
+      return {
+        oidc: kept ? null : await this.wireSignIn(install, auth, target),
+      };
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      return {
+        oidc: null,
+        failure: new LastStepFailedError(
+          'Sign-in for each person',
+          `${why} Until this works, the app uses its own password.`,
+        ),
+      };
     }
   }
 
