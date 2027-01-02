@@ -3,8 +3,8 @@ import type { BackupArtifactEntity } from '../entities/backup-artifact.entity';
 import type { BackupDestinationEntity } from '../entities/backup-destination.entity';
 import { counted } from '../../stacks/data/real/engines/engine-copy';
 
-/** One of the two that can bring back the database behind FerretDB. */
-export interface FerretDbSource {
+/** One of the two that can bring back a database: a backup of its own, or a copy of its volume. */
+export interface DatabaseSource {
   at: Date | string;
   /** Whether it is known to bring it back, not only that nothing says it does not. */
   isSure: boolean;
@@ -12,7 +12,7 @@ export interface FerretDbSource {
   label: string;
 }
 
-export interface FerretDbDump extends FerretDbSource {
+export interface FerretDbDump extends DatabaseSource {
   artifact: BackupArtifactEntity;
   destination: BackupDestinationEntity;
   /** Undefined when the backup does not say it, which is not zero. */
@@ -27,6 +27,12 @@ export interface UnreadDump {
   reason: string;
 }
 
+/** What a running database holds. */
+export interface Held {
+  tables: number;
+  bytes?: number;
+}
+
 /** What a rebuild took, on the application until the next one: whoever loads has to answer the same. */
 export interface FerretDbChoice {
   from: 'dump' | 'volume';
@@ -38,6 +44,10 @@ export interface FerretDbChoice {
   /** Those that turned out not to load. Tried again only when nothing better can be read. */
   unusable?: string[];
   note?: string;
+  /** What the database held once a load had failed, if it could be read. */
+  left?: Held;
+  /** It may be of a database without its data: what it kept of before stays, also once it is loaded. */
+  isDoubtful?: boolean;
   /** Once the data is there. The phase of a rebuild begins again with the next one, before that chooses. */
   loaded?: boolean;
 }
@@ -69,8 +79,8 @@ export const isAwaited = (metadata: Metadata, id: string): boolean => {
  * dump goes only into one without any.
  */
 export function newerOf(
-  dump?: FerretDbSource,
-  copy?: FerretDbSource,
+  dump?: DatabaseSource,
+  copy?: DatabaseSource,
 ): 'dump' | 'volume' | null {
   if (!copy) return dump ? 'dump' : null;
   if (!dump) return 'volume';
@@ -98,7 +108,7 @@ interface Readable {
   unusable?: string[];
   /** Those an earlier rebuild took, if nobody knows whether it ended: always named. */
   pending?: (string | undefined)[];
-  copy?: FerretDbSource;
+  copy?: DatabaseSource;
   /**
    * When an earlier rebuild chose, if nobody knows whether it ended. What was
    * taken after that may be of a database without its data, or of a healthy one.
@@ -253,16 +263,19 @@ export const wasAtRest = (
   (AT_REST.has(summary?.quiesce as string) ||
     (summary?.quiesce === 'none' && summary?.writersAtStart === 0));
 
-const DATA = '/var/lib/postgresql/data';
+const DATA = ['/var/lib/postgresql/data', '/var/lib/mysql'];
 
 /** The volume its data is on, among those the application has. */
 export function dataVolumeOf(
   app: Pick<ApplicationEntity, 'env' | 'volumes'>,
 ): NonNullable<ApplicationEntity['volumes']>[number] | undefined {
   const volumes = app.volumes ?? [];
-  const kept = app.env?.find((e) => e.name === 'PGDATA')?.value ?? DATA;
+  const named = app.env?.find((e) => e.name === 'PGDATA')?.value;
+  const kept = named ? [named] : DATA;
   const holding = volumes
-    .filter(({ mountPath }) => `${kept}/`.startsWith(`${mountPath}/`))
+    .filter(({ mountPath }) =>
+      kept.some((path) => `${path}/`.startsWith(`${mountPath}/`)),
+    )
     .sort((a, b) => b.mountPath.length - a.mountPath.length);
   return holding[0] ?? (volumes.length === 1 ? volumes[0] : undefined);
 }

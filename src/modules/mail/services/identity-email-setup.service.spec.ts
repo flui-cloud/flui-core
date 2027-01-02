@@ -140,6 +140,10 @@ describe('keeping the identity provider pointed at Flui for its mail', () => {
     process.env.OIDC_ISSUER = 'https://auth.example.com';
     process.env.KUBERNETES_SERVICE_HOST = '10.0.0.1';
     delete process.env.IDENTITY_EMAIL_ENDPOINT;
+    delete process.env.PUBLIC_API_URL;
+    delete process.env.FLUI_API_ENDPOINT;
+    delete process.env.API_BASE_URL;
+    delete process.env.WEBHOOK_BASE_URL;
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
   });
@@ -196,6 +200,17 @@ describe('keeping the identity provider pointed at Flui for its mail', () => {
       false,
     );
     expect(zitadel.providers).toHaveLength(1);
+  });
+
+  it('moves a provider that was given the in-cluster address, keeping its key', async () => {
+    const { service, zitadel } = build();
+    await service.sync();
+    process.env.API_BASE_URL = 'https://api.example.com';
+    const status = await service.sync();
+    expect(status.endpoint).toBe(
+      'https://api.example.com/api/v1/identity/email',
+    );
+    expect(zitadel.client.updateHttp).toHaveBeenCalledTimes(1);
   });
 
   it('finds its own provider again when the row is lost, and takes the key the identity provider reports', async () => {
@@ -293,7 +308,26 @@ describe('keeping the identity provider pointed at Flui for its mail', () => {
 });
 
 describe('where the identity provider posts its mail', () => {
-  it('uses the in-cluster address inside the cluster', () => {
+  it('uses the public address of the API, whichever variable carries it', () => {
+    for (const key of [
+      'PUBLIC_API_URL',
+      'FLUI_API_ENDPOINT',
+      'API_BASE_URL',
+      'WEBHOOK_BASE_URL',
+    ]) {
+      expect(
+        identityEmailEndpoint({
+          KUBERNETES_SERVICE_HOST: 'x',
+          [key]: 'https://api.example.com/',
+        }),
+      ).toBe('https://api.example.com/api/v1/identity/email');
+    }
+    expect(
+      identityEmailEndpoint({ PUBLIC_API_URL: 'https://api.example.com' }),
+    ).toBeNull();
+  });
+
+  it('uses the in-cluster address when the API has no public one', () => {
     expect(identityEmailEndpoint({ KUBERNETES_SERVICE_HOST: 'x' })).toBe(
       IN_CLUSTER,
     );

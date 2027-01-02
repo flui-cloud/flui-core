@@ -85,7 +85,7 @@ export function applySensitiveVars(
   existing: ApplicationEnvVar[],
   data: Record<string, string>,
   deleteKeys: string[] = [],
-  encrypt: (value: string) => string = (v) => v,
+  encrypt: (value: string, before?: ApplicationEnvVar) => string = (v) => v,
 ): VarWriteResult {
   const env = [...existing];
   const skipped: VarWriteResult['skipped'] = [];
@@ -106,7 +106,7 @@ export function applySensitiveVars(
 
     const next: ApplicationEnvVar = {
       name,
-      value: encrypt(value),
+      value: encrypt(value, prev),
       secret: true,
       source: 'user',
     };

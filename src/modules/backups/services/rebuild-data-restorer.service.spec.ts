@@ -15,6 +15,7 @@ import {
   UnusableBackupError,
 } from './continuous-backup-engine.interface';
 import { isAwaited } from '../utils/ferretdb-source.util';
+import { LoadNotSeenError } from './continuous-backup-engine.interface';
 import { RebuildDataRestorer } from './rebuild-data-restorer.service';
 
 /**
@@ -326,7 +327,11 @@ describe('RebuildDataRestorer', () => {
     it('leaves a database to its engine even when its copy was taken at rest', async () => {
       const service = make({
         dbPolicy: { id: 'pol-1', engine: 'postgres' },
-        dbArtifact: { id: 'art-db', engineRef: 'base-1', locations: [] },
+        dbArtifact: {
+          id: 'art-db',
+          engineRef: 'base-1',
+          locations: [{ role: 'primary', destinationId: 'dest-1' }],
+        },
         volumeArtifacts: {
           'linkding-7a6d82-h7ppt8-data': copy({
             manifestSummary: {
@@ -1233,6 +1238,841 @@ describe('RebuildDataRestorer', () => {
           engine: dumpEngine(),
         }).loadDump('app-1'),
       ).toBeNull();
+    });
+  });
+
+  describe('a database with a backup of its own and a copy of its volume', () => {
+    const EARLIER = '2026-12-01T03:00:00Z';
+    const LATER = '2026-12-02T03:00:00Z';
+    /** What Flui writes of a copy made with `--pause`, and of a stopped database. */
+    const PAUSED = { quiesce: 'writers-stopped', writersAtStart: 1 };
+    const STOPPED = { quiesce: 'none', writersAtStart: 0 };
+    const WRITING = { quiesce: 'none', writersAtStart: 1 };
+    const AT_REST: [string, object][] = [
+      ['paused', PAUSED],
+      ['stopped', STOPPED],
+    ];
+    const CLAIM = 'linkding-7a6d82-h7ppt8-data';
+    const load = jest.fn(async () => ({ tables: 2 }));
+    beforeEach(() => load.mockClear());
+
+    const ENGINES = {
+      PostgreSQL: {
+        dump: 'postgres-dump',
+        continuous: 'postgres',
+        prefix: 'FLUI_PG_',
+        row: {
+          imageRef: 'ghcr.io/flui-cloud/flui-postgres:17',
+          env: [{ name: 'PGDATA', value: '/var/lib/postgresql/data/pgdata' }],
+          volumes: [{ name: 'data', mountPath: '/var/lib/postgresql/data' }],
+        },
+      },
+      'PostgreSQL inside an application': {
+        dump: 'postgres-dump',
+        continuous: 'postgres',
+        prefix: 'FLUI_PG_',
+        row: {
+          imageRef: 'docker.io/library/postgres:16-alpine',
+          volumes: [
+            { name: 'files', mountPath: '/files' },
+            { name: 'data', mountPath: '/var/lib/postgresql/data' },
+          ],
+        },
+      },
+      MariaDB: {
+        dump: 'mariadb-dump',
+        continuous: 'mariadb',
+        prefix: 'FLUI_MARIADB_',
+        row: {
+          imageRef: 'docker.io/library/mariadb:12.3-noble',
+          volumes: [
+            { name: 'files', mountPath: '/files' },
+            { name: 'data', mountPath: '/var/lib/mysql' },
+          ],
+        },
+      },
+    };
+    type Row = {
+      env: { name: string }[];
+      companions: { initContainers?: { name: string }[] };
+      metadata?: Record<string, unknown>;
+    };
+    const copyOf = (at: string, facts: object, over = {}) => ({
+      ...copy({
+        manifestSummary: { sink: 's3-archive', ...facts },
+        ...over,
+      }),
+      createdAt: new Date(at),
+    });
+    const given = (
+      engine: keyof typeof ENGINES,
+      kind: 'dump' | 'continuous',
+      backup: string | object | null,
+      volume: unknown,
+      over: {
+        row?: object;
+        destination?: unknown;
+        others?: Record<string, unknown>;
+      } = {},
+    ) => {
+      const { prefix, row: shape, ...names } = ENGINES[engine];
+      const row = app({ ...shape, ...over.row }) as unknown as Row;
+      const artifact = backup && {
+        id: 'art-db',
+        engine: names[kind],
+        engineRef: 'backup-1',
+        manifestSummary: {},
+        locations: [{ role: 'primary', destinationId: 'dest-1' }],
+        ...(typeof backup === 'string'
+          ? { createdAt: new Date(backup) }
+          : backup),
+      };
+      const service = make({
+        dbPolicy: { id: 'pol-1', engine: names[kind] },
+        dbArtifact: artifact,
+        volumeArtifacts: { [CLAIM]: volume, ...over.others },
+        installed: row,
+        ...('destination' in over ? { destination: over.destination } : {}),
+        engine: {
+          engine: names[kind],
+          restoreEnvPrefix: prefix,
+          buildRestoreEnv: () => ({ [`${prefix}RESTORE`]: '1' }),
+          ...(kind === 'dump'
+            ? { pointInTime: false, loadIntoRestored: load }
+            : {}),
+        },
+      });
+      const repo = (service as unknown as { artifactRepo: object })
+        .artifactRepo;
+      Object.assign(repo, {
+        listDbArtifactsForApp: async () => (artifact ? [artifact] : []),
+      });
+      return { service, row, repo, prefix };
+    };
+    const filled = (row: Row) =>
+      (row.companions.initContainers ?? []).map(({ name }) => name);
+    const isRecovering = (row: Row, prefix: string) =>
+      row.env.some(({ name }) => name === `${prefix}RESTORE`);
+
+    describe.each(Object.keys(ENGINES) as (keyof typeof ENGINES)[])(
+      '%s',
+      (engine) => {
+        it.each(AT_REST)(
+          'takes the dump when it is the newer, and leaves the volume of a %s one alone',
+          async (_what, facts) => {
+            const { service, row } = given(
+              engine,
+              'dump',
+              LATER,
+              copyOf(EARLIER, facts),
+            );
+            const planned = await service.preview(row as never);
+            const done = await service.restoreInto(row as never, {} as never);
+            expect(done).toEqual(planned);
+            expect(done[0]).toMatchObject({ kind: 'database' });
+            expect(done.find(({ what }) => what === 'data')).toMatchObject({
+              kind: 'empty',
+              why: expect.stringContaining(
+                'the copy of its volume, taken 2026-12-01 03:00 UTC, is not used',
+              ),
+            });
+            expect(filled(row)).toEqual([]);
+            expect(await service.loadDump('app-1')).toMatch(/loaded the dump/);
+          },
+        );
+
+        it.each(AT_REST)(
+          'takes the copy of a %s one when it is the newer, and loads no dump over it',
+          async (_what, facts) => {
+            const { service, row } = given(
+              engine,
+              'dump',
+              EARLIER,
+              copyOf(LATER, facts),
+            );
+            const planned = await service.preview(row as never);
+            expect(row.metadata).toBeUndefined();
+            const done = await service.restoreInto(row as never, {} as never);
+            expect(done).toEqual(planned);
+            expect(done.some(({ kind }) => kind === 'database')).toBe(false);
+            expect(done.find(({ what }) => what === 'data')).toMatchObject({
+              kind: 'volume',
+              from: expect.stringContaining(
+                'the dump backup-1, taken 2026-12-01 03:00 UTC, is not used',
+              ),
+            });
+            expect(filled(row)).toEqual(['flui-restore-data']);
+            expect(await service.loadDump('app-1')).toMatch(
+              /came back from the copy of its volume, taken 2026-12-02 03:00 UTC.*backup-1.* is not used/,
+            );
+            expect(load).not.toHaveBeenCalled();
+          },
+        );
+
+        it.each(AT_REST)(
+          'takes the continuous backup, whatever the date of the copy of a %s one',
+          async (_what, facts) => {
+            const { service, row, prefix } = given(
+              engine,
+              'continuous',
+              EARLIER,
+              copyOf(LATER, facts),
+            );
+            const done = await service.restoreInto(row as never, {} as never);
+            expect(done[0]).toMatchObject({ kind: 'database' });
+            expect(done.find(({ what }) => what === 'data')).toMatchObject({
+              kind: 'empty',
+              why: expect.stringContaining('taken 2026-12-02 03:00 UTC'),
+            });
+            expect(filled(row)).toEqual([]);
+            expect(isRecovering(row, prefix)).toBe(true);
+            expect(await service.loadDump('app-1')).toBeNull();
+          },
+        );
+      },
+    );
+
+    it('takes the dump rather than a newer copy nobody knows to be whole', async () => {
+      const { service, row } = given(
+        'PostgreSQL',
+        'dump',
+        EARLIER,
+        copyOf(LATER, WRITING),
+      );
+      const done = await service.restoreInto(row as never, {} as never);
+      expect(done[0].kind).toBe('database');
+      expect(done[1]).toMatchObject({
+        kind: 'empty',
+        why: expect.stringContaining(
+          'does not know whether that copy holds the whole database',
+        ),
+      });
+      expect(filled(row)).toEqual([]);
+    });
+
+    it.each<[string, 'dump' | 'continuous', object | null, unknown, RegExp]>([
+      ['there is none yet', 'continuous', null, undefined, /no base backup/],
+      [
+        'it is no longer in its storage',
+        'continuous',
+        {
+          locations: [
+            { role: 'primary', destinationId: 'dest-1', state: 'missing' },
+          ],
+        },
+        undefined,
+        /no longer in the bucket/,
+      ],
+      [
+        'it does not say where it was written',
+        'dump',
+        { engineRef: null },
+        undefined,
+        /does not name the object/,
+      ],
+      [
+        'its storage cannot be opened',
+        'dump',
+        { locations: [] },
+        undefined,
+        /no destination Flui holds credentials/,
+      ],
+    ])(
+      'comes back from the copy, and says so, when its own backup is of no use: %s',
+      async (_what, kind, backup, _none, why) => {
+        const { service, row, prefix } = given(
+          'PostgreSQL',
+          kind,
+          backup,
+          copyOf(EARLIER, PAUSED),
+        );
+        const planned = await service.preview(row as never);
+        const done = await service.restoreInto(row as never, {} as never);
+        expect(done).toEqual(planned);
+        expect(done).toEqual([
+          {
+            kind: 'volume',
+            what: 'data',
+            from: expect.stringMatching(why),
+          },
+        ]);
+        expect(isRecovering(row, prefix)).toBe(false);
+        expect(await service.loadDump('app-1')).toMatch(why);
+        expect(load).not.toHaveBeenCalled();
+      },
+    );
+
+    it('fills the volume from a copy that says which database it holds, when nothing else can', async () => {
+      const { service, row } = given(
+        'PostgreSQL',
+        'continuous',
+        null,
+        copyOf(EARLIER, { ...PAUSED, dataDirectoryDetected: 'postgres' }),
+      );
+      const done = await service.restoreInto(row as never, {} as never);
+      expect(done).toMatchObject([{ kind: 'volume', what: 'data' }]);
+      expect(filled(row)).toEqual(['flui-restore-data']);
+    });
+
+    it('is still refused on a backup of another version, and the plan names the copy', async () => {
+      const { service, row } = given(
+        'PostgreSQL',
+        'continuous',
+        { engineVersion: '16.4', createdAt: new Date(EARLIER) },
+        copyOf(LATER, PAUSED),
+      );
+      const planned = await service.preview(row as never);
+      expect(planned).toMatchObject([
+        { kind: 'empty', what: 'database' },
+        {
+          kind: 'empty',
+          what: 'data',
+          why: expect.stringContaining('taken 2026-12-02 03:00 UTC'),
+        },
+      ]);
+      await expect(
+        service.restoreInto(row as never, {} as never),
+      ).rejects.toThrow(/version 16/);
+      expect(filled(row)).toEqual([]);
+    });
+
+    it('does not trust a copy of the volume a highly available one no longer writes to', async () => {
+      const { service, row } = given(
+        'PostgreSQL',
+        'dump',
+        EARLIER,
+        copyOf(LATER, STOPPED),
+        { row: { databaseHa: { state: 'active' } } },
+      );
+      const done = await service.restoreInto(row as never, {} as never);
+      expect(done[0].kind).toBe('database');
+      expect(filled(row)).toEqual([]);
+    });
+
+    it('brings back the other volumes of the application either way', async () => {
+      for (const [dump, volume] of [
+        [LATER, EARLIER],
+        [EARLIER, LATER],
+      ]) {
+        const { service, row } = given(
+          'MariaDB',
+          'dump',
+          dump,
+          copyOf(volume, PAUSED),
+          { others: { 'linkding-7a6d82-h7ppt8-files': copyOf(EARLIER, {}) } },
+        );
+        const done = await service.restoreInto(row as never, {} as never);
+        expect(done.find(({ what }) => what === 'files')?.kind).toBe('volume');
+      }
+    });
+
+    it('loads what was chosen, also when another backup was made since', async () => {
+      const { service, row, repo } = given('PostgreSQL', 'dump', LATER, null);
+      await service.restoreInto(row as never, {} as never);
+      const [chosen] = await (
+        repo as { listDbArtifactsForApp: () => Promise<object[]> }
+      ).listDbArtifactsForApp();
+      const since = { ...chosen, id: 'art-since', engineRef: 'backup-since' };
+      Object.assign(repo, {
+        findLatestDbArtifactForApp: async () => since,
+        listDbArtifactsForApp: async () => [since, chosen],
+      });
+      expect(await service.loadDump('app-1')).toMatch(/the dump backup-1/);
+    });
+
+    it('chooses again on another rebuild, and forgets the choice of the one before', async () => {
+      const first = given('PostgreSQL', 'dump', EARLIER, copyOf(LATER, PAUSED));
+      await first.service.restoreInto(first.row as never, {} as never);
+      await first.service.loadDump('app-1');
+
+      const second = given('PostgreSQL', 'continuous', LATER, null, {
+        row: { metadata: first.row.metadata },
+      });
+      await second.service.restoreInto(second.row as never, {} as never);
+      expect(second.row.metadata?.['flui.rebuild.data']).toBeUndefined();
+      expect(await second.service.loadDump('app-1')).toBeNull();
+    });
+
+    it('does not trust a copy taken after a rebuild that never said it ended', async () => {
+      const first = given('PostgreSQL', 'dump', EARLIER, null);
+      await first.service.restoreInto(first.row as never, {} as never);
+
+      const after = new Date(Date.now() + 60_000).toISOString();
+      const second = given(
+        'PostgreSQL',
+        'dump',
+        EARLIER,
+        copyOf(after, PAUSED),
+        {
+          row: { metadata: first.row.metadata },
+        },
+      );
+      const done = await second.service.restoreInto(
+        second.row as never,
+        {} as never,
+      );
+      expect(done[0].kind).toBe('database');
+      expect(filled(second.row)).toEqual([]);
+    });
+
+    describe('after a rebuild that did not end', () => {
+      const FIRST = '2026-12-01T03:00:00Z';
+      const BROKEN = '2026-12-02T03:00:00Z';
+      const AFTER = '2026-12-03T03:00:00Z';
+      const LAST = '2026-12-04T03:00:00Z';
+      const of = (tables: number, bytes?: number) => ({
+        contents: { database: 'app', tables, bytes },
+      });
+      const FULL = of(7, 40e6);
+      const NONE = of(0, 7.7e6);
+      const dump = (id: string, at: string, summary: object) => ({
+        id,
+        engine: 'postgres-dump',
+        engineRef: `backup-${id}`,
+        createdAt: new Date(at),
+        manifestSummary: summary,
+        locations: [{ role: 'primary', destinationId: 'dest-1' }],
+      });
+      const D1 = dump('d1', FIRST, FULL);
+      const rebuilt = (
+        dumps: ReturnType<typeof dump>[],
+        copies: ReturnType<typeof copyOf>[] = [],
+        choice: object = { from: 'dump', artifactId: 'd1' },
+      ) => {
+        const { service, row, repo } = given(
+          'PostgreSQL',
+          'dump',
+          dumps[0],
+          null,
+          {
+            row: {
+              metadata: { 'flui.rebuild.data': { at: BROKEN, ...choice } },
+            },
+          },
+        );
+        const asked: unknown[] = [];
+        Object.assign(repo, {
+          listDbArtifactsForApp: async () => dumps,
+          findLatestVolumeCopyForApp: async (
+            _app: string,
+            _claim: string,
+            among?: { before: Date; kept: string[] },
+          ) => {
+            if (among) asked.push(among.kept);
+            return (
+              copies.find((c) => !among || c.createdAt <= among.before) ?? null
+            );
+          },
+        });
+        return { service, row, asked };
+      };
+      const again = async (made: ReturnType<typeof rebuilt>) => {
+        const planned = await made.service.preview(made.row as never);
+        const done = await made.service.restoreInto(
+          made.row as never,
+          {} as never,
+        );
+        expect(done).toEqual(planned);
+        return {
+          told: JSON.stringify(done),
+          result: await made.service.loadDump('app-1'),
+          choice: made.row.metadata?.['flui.rebuild.data'] as Record<
+            string,
+            unknown
+          >,
+        };
+      };
+
+      it.each<[string, object, RegExp]>([
+        ['holds no tables', NONE, /it holds no tables/],
+        ['holds 9 MB of tables only', of(7, 9e6), /may hold tables without/],
+        ['is less than half of it', of(7, 23e6), /less than half the size/],
+        ['has no size', of(7), /its size was not recorded/],
+        ['does not say what it holds', {}, /does not say what it holds/],
+      ])(
+        'goes back to the dump from before when the later one %s, and names it',
+        async (_what, summary, why) => {
+          const made = rebuilt([dump('d2', AFTER, summary), D1]);
+          const { told, result, choice } = await again(made);
+          for (const text of [told, result]) {
+            expect(text).toMatch(/backup-d2, taken 2026-12-03 03:00 UTC/);
+            expect(text).toMatch(why);
+          }
+          expect(result).toMatch(/loaded the dump backup-d1/);
+          expect(choice).toMatchObject({ artifactId: 'd1', at: BROKEN });
+        },
+      );
+
+      it.each<[string, object, RegExp]>([
+        ['is small too', of(7, 9e6), /may hold tables without/],
+        ['is of any size', FULL, /from before is too small to compare/],
+      ])(
+        'goes back to a small dump from before when the later one %s',
+        async (_what, summary, why) => {
+          const made = rebuilt([
+            dump('d2', AFTER, summary),
+            dump('d1', FIRST, of(7, 9.2e6)),
+          ]);
+          const { result } = await again(made);
+          expect(result).toMatch(/loaded the dump backup-d1/);
+          expect(result).toMatch(why);
+        },
+      );
+
+      it('takes the later one when it is at least half the size, and names and keeps the one from before', async () => {
+        const made = rebuilt([dump('d2', AFTER, of(7, 25e6)), D1]);
+        const planned = await made.service.preview(made.row as never);
+        await made.service.restoreInto(made.row as never, {} as never);
+        expect(JSON.stringify(planned)).toMatch(
+          /backup-d1, taken 2026-12-01 03:00 UTC, is not used, because a newer one is at least half its size/,
+        );
+        expect(made.row.metadata?.['flui.rebuild.data']).toMatchObject({
+          artifactId: 'd2',
+          kept: 'd1',
+        });
+        const result = await made.service.loadDump('app-1');
+        expect(result).toMatch(/loaded the dump backup-d2/);
+        expect(result).toMatch(/backup-d1/);
+      });
+
+      it.each<[string, object]>([
+        ['holds nothing', NONE],
+        ['does not say it', {}],
+        ['may hold tables without their rows', of(7, 10.7e6)],
+      ])(
+        'goes back to a copy at rest from before when the later dump %s',
+        async (_what, summary) => {
+          const before = copyOf(FIRST, PAUSED, { id: 'v1' });
+          const made = rebuilt([dump('d2', AFTER, summary)], [before], {
+            from: 'volume',
+            artifactId: 'v1',
+          });
+          const { told, result } = await again(made);
+          expect(filled(made.row)).toEqual(['flui-restore-data']);
+          expect(told).toMatch(/backup-d2, taken 2026-12-03/);
+          expect(result).toMatch(/came back from the copy.*2026-12-01/);
+          expect(result).toMatch(/backup-d2, taken 2026-12-03/);
+          expect(load).not.toHaveBeenCalled();
+        },
+      );
+
+      it('gives up a copy at rest from before for a later dump with data, and keeps the copy', async () => {
+        const before = copyOf(FIRST, PAUSED, { id: 'v1' });
+        const made = rebuilt([dump('d2', AFTER, FULL)], [before], {
+          from: 'volume',
+          artifactId: 'v1',
+        });
+        const { told, result, choice } = await again(made);
+        expect(filled(made.row)).toEqual([]);
+        expect(result).toMatch(/loaded the dump backup-d2/);
+        expect(told).toMatch(/the copy of its volume, taken 2026-12-01/);
+        expect(choice).toMatchObject({ artifactId: 'd2', kept: 'v1' });
+      });
+
+      it('goes back to a copy taken while it wrote only when the later dump is known to be empty', async () => {
+        const before = copyOf(FIRST, WRITING, { id: 'v1' });
+        const empty = rebuilt([dump('d2', AFTER, NONE)], [before]);
+        expect((await again(empty)).result).toMatch(
+          /came back from the copy.*does not know whether that copy holds the whole/,
+        );
+        const unrecorded = rebuilt([dump('d2', AFTER, {})], [before]);
+        const { told, result } = await again(unrecorded);
+        expect(result).toMatch(/loaded the dump backup-d2/);
+        expect(result).toMatch(/does not say what it holds/);
+        expect(told).toMatch(/the copy of its volume, taken 2026-12-01/);
+      });
+
+      it('passes over a copy taken since, and finds the one from before beyond its date', async () => {
+        const made = rebuilt(
+          [dump('d2', AFTER, NONE)],
+          [
+            copyOf(AFTER, PAUSED, { id: 'v2' }),
+            copyOf(FIRST, PAUSED, { id: 'v1' }),
+          ],
+          { from: 'volume', artifactId: 'v1', kept: 'd0' },
+        );
+        const { result, choice } = await again(made);
+        expect(choice).toMatchObject({ from: 'volume', artifactId: 'v1' });
+        expect(result).toMatch(
+          /the copy of its volume, taken 2026-12-03 03:00 UTC, is not used/,
+        );
+        expect(made.asked[0]).toEqual(['v1', 'd0']);
+      });
+
+      it('uses the only dump there is, and says what is not known of it', async () => {
+        const { told, result } = await again(rebuilt([dump('d2', AFTER, {})]));
+        expect(told).toMatch(/after a rebuild that did not end/);
+        expect(result).toMatch(/loaded the dump backup-d2/);
+      });
+
+      it('keeps the dump from before when a doubtful one was loaded, also in later rebuilds', async () => {
+        const unreadable = {
+          ...D1,
+          locations: [
+            { role: 'primary', destinationId: 'dest-1', state: 'missing' },
+          ],
+        };
+        const made = rebuilt([dump('d2', AFTER, {}), unreadable]);
+        const { choice } = await again(made);
+        expect(choice).toMatchObject({ artifactId: 'd2', kept: 'd1' });
+        const next = rebuilt(
+          [dump('d3', LAST, {}), dump('d2', AFTER, {}), unreadable],
+          [],
+          made.row.metadata?.['flui.rebuild.data'] as object,
+        );
+        const { choice: last } = await again(next);
+        expect(last).toMatchObject({
+          artifactId: 'd3',
+          kept: 'd1',
+          at: BROKEN,
+        });
+        expect(last.loaded).toBeFalsy();
+      });
+
+      it('takes the newest again once the rebuild before ended', async () => {
+        const made = rebuilt([dump('d2', AFTER, NONE), D1], [], {
+          from: 'dump',
+          artifactId: 'd1',
+          loaded: true,
+        });
+        expect((await again(made)).result).toMatch(/dump backup-d2/);
+      });
+    });
+
+    describe('when its dump could not be loaded', () => {
+      type Holds = { tables: number; bytes?: number } | null;
+      const failing = async (
+        after: Holds,
+        engineName: 'PostgreSQL' | 'MariaDB' = 'PostgreSQL',
+        why = new Error('connection lost'),
+      ) => {
+        const made = given(
+          engineName,
+          'dump',
+          {
+            createdAt: new Date(EARLIER),
+            manifestSummary: {
+              contents: { database: 'app', tables: 40, bytes: 40e6 },
+            },
+          },
+          null,
+        );
+        const holds = jest.fn(async (): Promise<Holds> => after);
+        const engine = (
+          made.service as unknown as {
+            engines: { forEngine: () => Record<string, unknown> };
+          }
+        ).engines.forEngine();
+        engine.holds = holds;
+        await made.service.restoreInto(made.row as never, {} as never);
+        load.mockRejectedValueOnce(why);
+        await expect(made.service.loadDump('app-1')).rejects.toThrow(
+          why.message,
+        );
+        load.mockClear();
+        const choice = () =>
+          made.row.metadata?.['flui.rebuild.data'] as Record<string, unknown>;
+        return { ...made, holds, choice };
+      };
+
+      it('loads again a MariaDB left with 20 of 40 tables that nobody could count', async () => {
+        const { service, holds, choice } = await failing(null, 'MariaDB');
+        expect(choice().left).toBeUndefined();
+        holds.mockResolvedValue({ tables: 20, bytes: 20e6 });
+        expect(await service.loadDump('app-1')).toMatch(/loaded the dump/);
+        expect(load).toHaveBeenCalledTimes(1);
+      });
+
+      it.each<[string, Holds, Holds]>([
+        [
+          'is still empty',
+          { tables: 0, bytes: 7.7e6 },
+          { tables: 0, bytes: 7.7e6 },
+        ],
+        [
+          'has tables an application made for itself',
+          { tables: 0, bytes: 7.7e6 },
+          { tables: 12, bytes: 9e6 },
+        ],
+        [
+          'has what the failed load left',
+          { tables: 20, bytes: 30e6 },
+          { tables: 20, bytes: 30.4e6 },
+        ],
+        ['cannot be read any more', { tables: 0, bytes: 7.7e6 }, null],
+      ])('is loaded again when the database %s', async (_what, left, now) => {
+        const { service, holds, choice } = await failing(left);
+        holds.mockResolvedValue(now);
+        expect(await service.loadDump('app-1')).toMatch(/loaded the dump/);
+        expect(load).toHaveBeenCalledTimes(1);
+        expect(choice().loaded).toBe(true);
+      });
+
+      it.each<['PostgreSQL' | 'MariaDB', Holds, Holds]>([
+        [
+          'PostgreSQL',
+          { tables: 0, bytes: 7.7e6 },
+          { tables: 40, bytes: 39e6 },
+        ],
+        ['MariaDB', { tables: 20, bytes: 15e6 }, { tables: 40, bytes: 31e6 }],
+        ['MariaDB', { tables: 40, bytes: 15e6 }, { tables: 40, bytes: 31e6 }],
+      ])(
+        'is never loaded over what somebody restored by hand in %s, however often it is tried, until it is emptied',
+        async (engineName, left, restored) => {
+          const { service, holds, choice } = await failing(left, engineName);
+          holds.mockResolvedValue(restored);
+          for (let run = 0; run < 4; run++) {
+            await expect(service.loadDump('app-1')).rejects.toThrow(
+              /did not leave there \(40 table\(s\), \d+ MB\), so nothing was loaded.*empty the database.*leave it as it is.*flui app stop linkding-7a6d82-h7ppt8/,
+            );
+          }
+          expect(load).not.toHaveBeenCalled();
+          expect(choice()).toMatchObject({ artifactId: 'art-db' });
+          expect(choice().loaded).toBeFalsy();
+
+          holds.mockResolvedValue({ tables: 0, bytes: 0 });
+          expect(await service.loadDump('app-1')).toMatch(/loaded the dump/);
+          expect(choice().loaded).toBe(true);
+        },
+      );
+
+      it('counts nothing after a load nobody saw the end of', async () => {
+        const { holds, choice } = await failing(
+          { tables: 3, bytes: 9e6 },
+          'MariaDB',
+          new LoadNotSeenError('the cluster did not answer'),
+        );
+        expect(holds).not.toHaveBeenCalled();
+        expect(choice().left).toBeUndefined();
+      });
+
+      it('is not passed over in silence once it can no longer be read', async () => {
+        const { service, repo, choice } = await failing(null);
+        Object.assign(repo, {
+          listDbArtifactsForApp: async () => [],
+          findLatestDbArtifactForApp: async () => null,
+        });
+        await expect(service.loadDump('app-1')).rejects.toThrow(
+          /can no longer be read, so the database is running without it/,
+        );
+        expect(choice().loaded).toBeFalsy();
+      });
+    });
+
+    it('speaks of the copy, not of the continuous backup, when nobody knows whether the copy is whole', async () => {
+      const { service, row } = given(
+        'PostgreSQL',
+        'continuous',
+        EARLIER,
+        copyOf(LATER, WRITING),
+      );
+      const [database, data] = await service.restoreInto(
+        row as never,
+        {} as never,
+      );
+      expect(JSON.stringify(database)).not.toMatch(/whole database/);
+      expect(data).toMatchObject({
+        kind: 'empty',
+        why: expect.stringMatching(
+          /the copy of its volume, taken 2026-12-02 03:00 UTC, is not used, and Flui does not know whether that copy holds the whole database/,
+        ),
+      });
+      expect(await service.loadDump('app-1')).toBeNull();
+    });
+
+    describe('with its other volumes in another destination', () => {
+      const FILES = 'linkding-7a6d82-h7ppt8-files';
+      const elsewhere = (id: string) => ({
+        locations: [
+          {
+            role: 'primary',
+            destinationId: id,
+            objectKeyPrefix: `flui/cl-1/linkding/${id}`,
+          },
+        ],
+      });
+
+      it.each(['PostgreSQL inside an application', 'MariaDB'] as const)(
+        'loads the dump of %s rather than leave the other volume empty, and names the newer copy',
+        async (engine) => {
+          const { service, row } = given(
+            engine,
+            'dump',
+            EARLIER,
+            copyOf(LATER, PAUSED, elsewhere('dest-a')),
+            { others: { [FILES]: copyOf(EARLIER, {}, elsewhere('dest-b')) } },
+          );
+          const planned = await service.preview(row as never);
+          const done = await service.restoreInto(row as never, {} as never);
+          expect(done).toEqual(planned);
+          expect(done[0].kind).toBe('database');
+          expect(done.find(({ what }) => what === 'files')?.kind).toBe(
+            'volume',
+          );
+          expect(done.find(({ what }) => what === 'data')).toMatchObject({
+            kind: 'empty',
+            why: expect.stringMatching(
+              /taken 2026-12-02 03:00 UTC, is newer and is not used, because the copy of the volume files is in a different destination/,
+            ),
+          });
+          expect(filled(row)).toEqual(['flui-restore-files']);
+          expect(await service.loadDump('app-1')).toMatch(/loaded the dump/);
+        },
+      );
+    });
+
+    it('says that it cannot tell which volume holds the database, in the plan and in the result', async () => {
+      const { service, row } = given('PostgreSQL', 'dump', LATER, null, {
+        row: {
+          env: [],
+          volumes: [
+            { name: 'data', mountPath: '/bitnami/postgresql' },
+            { name: 'files', mountPath: '/files' },
+          ],
+        },
+        others: { [CLAIM]: copyOf(EARLIER, PAUSED) },
+      });
+      const planned = await service.preview(row as never);
+      const done = await service.restoreInto(row as never, {} as never);
+      expect(done).toEqual(planned);
+      const said =
+        /cannot tell which of its volumes holds the database.*the dump is loaded over them/;
+      expect(done[0]).toMatchObject({
+        kind: 'database',
+        from: expect.stringMatching(said),
+      });
+      expect(done[1].kind).toBe('volume');
+      expect(await service.loadDump('app-1')).toMatch(said);
+    });
+
+    it('is backed up again after its volume was used', async () => {
+      const { service, row } = given(
+        'PostgreSQL',
+        'dump',
+        EARLIER,
+        copyOf(LATER, PAUSED),
+      );
+      await service.restoreInto(row as never, {} as never);
+      await service.loadDump('app-1');
+      const engine = (
+        service as unknown as {
+          engines: { forEngine: () => Record<string, unknown> };
+        }
+      ).engines.forEngine();
+      engine.enable = jest.fn();
+      const { policyRepo } = service as unknown as {
+        policyRepo: { findDbPolicyForApp: () => Promise<object> };
+      };
+      policyRepo.findDbPolicyForApp = async () => ({
+        id: 'pol-1',
+        engine: 'postgres-dump',
+        destinations: [{ role: 'primary', destinationId: 'dest-1' }],
+      });
+      expect(await service.rearm('app-1')).toEqual({
+        policyId: 'pol-1',
+        continuous: false,
+      });
+      expect(engine.enable).toHaveBeenCalledTimes(1);
     });
   });
 

@@ -1,7 +1,12 @@
 import { cryptSetupScript } from '../utils/rclone-crypt.util';
 import { DEFINERS_OF_DATABASE, KEEP_RIGHTS } from './logical-dump-mariadb.util';
 import { FERRETDB_DUMP } from './logical-dump-ferretdb.util';
-import { POSTGRES_DUMP } from './logical-dump-postgres.util';
+import {
+  DATABASES,
+  POSTGRES_DUMP,
+  USER_TABLES,
+} from './logical-dump-postgres.util';
+import { ONLY_ITS_OWN, PSQL } from './logical-dump-description.util';
 import { DOCUMENTS, isBehindFerretDb } from '../utils/restore-entry.util';
 
 export interface DumpFamilySpec {
@@ -155,6 +160,44 @@ export const answersScript = (family: DumpFamilySpec): string =>
   family.name !== 'mariadb'
     ? `${POSTGRES_CREDENTIALS}\npsql -h 127.0.0.1 -p ${family.defaultPort} -U "$U" -d "$D" -tAc 'SELECT 1' && echo FLUI_ANSWERS`
     : `${MARIADB_CREDENTIALS}\n"$(command -v mariadb || command -v mysql)" -h 127.0.0.1 -P ${family.defaultPort} -u "$U" -e 'SELECT 1' && echo FLUI_ANSWERS`;
+
+const OF_SOMEBODY =
+  "table_type = 'BASE TABLE' AND table_schema NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys')";
+
+/** How many tables all its databases have, and the bytes of the largest. */
+export const holdsScript = (family: DumpFamilySpec): string =>
+  family.name === 'mariadb'
+    ? [
+        'set -e',
+        MARIADB_CREDENTIALS,
+        `ask() { "$(command -v mariadb || command -v mysql)" -h 127.0.0.1 -P ${family.defaultPort} -u "$U" -N -B -r; }`,
+        // Its sizes are of a while ago, and a load that just stopped is not in them.
+        "ask <<'SQL' | ask > /dev/null",
+        `SELECT CONCAT('ANALYZE LOCAL TABLE \`', REPLACE(table_schema, '\`', '\`\`'), '\`.\`', REPLACE(table_name, '\`', '\`\`'), '\`;') FROM information_schema.tables WHERE ${OF_SOMEBODY};`,
+        'SQL',
+        "ask <<'SQL'",
+        `SELECT COALESCE(SUM(n), 0), COALESCE(MAX(b), 0) FROM (SELECT COUNT(*) n, CAST(SUM(data_length + index_length) AS UNSIGNED) b FROM information_schema.tables WHERE ${OF_SOMEBODY} GROUP BY table_schema) d;`,
+        'SQL',
+      ].join('\n')
+    : [
+        'set -e',
+        `export FLUI_DB_HOST=127.0.0.1 FLUI_DB_PORT=${family.defaultPort} PGOPTIONS="${ONLY_ITS_OWN}"`,
+        POSTGRES_CREDENTIALS,
+        USER_TABLES,
+        DATABASES,
+        'NAMES=$(databases)',
+        'TABLES=0; BYTES=0',
+        'while IFS= read -r NAME; do',
+        '  [ -n "$NAME" ] || continue',
+        '  COUNT=$(user_tables "$NAME")',
+        '  [ "$COUNT" -gt 0 ] || continue',
+        `  SIZE=$(PGDATABASE="$NAME" ${PSQL} -tA -c "SELECT pg_database_size(current_database())")`,
+        '  TABLES=$((TABLES + COUNT)); [ "$SIZE" -le "$BYTES" ] || BYTES=$SIZE',
+        'done <<NAMES_END',
+        '$NAMES',
+        'NAMES_END',
+        'echo "$TABLES $BYTES"',
+      ].join('\n');
 
 export function dumpScript(family: DumpFamilySpec): string {
   if (family.name !== 'mariadb') {

@@ -81,6 +81,11 @@ import { CatalogUdpPortsPreviewDto } from '../../applications/dto/app-udp-ports.
 import { CatalogUdpPortsRequestDto } from '../dto/catalog-udp-ports-request.dto';
 import { udpPortsOfSpec } from '../utils/catalog-ports.util';
 import { CatalogTrialFitService } from '../services/catalog-trial-fit.service';
+import {
+  InstallResumeService,
+  unfinishedOf,
+} from '../services/install-resume.service';
+import { canResume } from '../utils/can-resume';
 import { ClusterCapacityError } from '../utils/cluster-capacity.error';
 import {
   SANDBOX_TRIAL_FULL_CODE,
@@ -101,6 +106,7 @@ export class CatalogController {
     private readonly identityPools?: IdentityPoolResolver,
     private readonly udpPorts?: AppUdpPortsService,
     @Optional() private readonly trialFit?: CatalogTrialFitService,
+    @Optional() private readonly installResume?: InstallResumeService,
   ) {}
 
   @Public()
@@ -545,6 +551,30 @@ export class CatalogController {
     return this.toResponse(install);
   }
 
+  @ApiBearerAuth()
+  @Post('installs/:id/resume')
+  @RequirePermission(IAM_PERMISSION.APP_WRITE)
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiOperation({
+    summary: 'Finish an install that stopped short',
+    description:
+      'For a FAILED install whose applications exist: an image that took too long to download, or a last step that failed. It goes on from there. Applications, databases, addresses and steps already done are kept, and nothing is created twice. Follow it through `operationId`. Answers 409 when there is nothing to finish, or nothing to go on from.',
+  })
+  @ApiParam({ name: 'id' })
+  @ApiResponse({ status: 202, type: CatalogInstallResponseDto })
+  async resume(
+    @Param('id') id: string,
+    @Req() req: Request,
+  ): Promise<CatalogInstallResponseDto> {
+    const user = req.user as AuthenticatedUser | undefined;
+    const install = await this.installRepo.findById(id);
+    if (!install || !(await this.mayReadInstall(user, install))) {
+      throw new NotFoundException(`Install ${id} not found`);
+    }
+    await this.assertMayWriteInstall(id, user);
+    return this.toResponse(await this.installResume.resume(id, user?.userId));
+  }
+
   /**
    * The install-id door onto the same act `DELETE /applications/:id/install`
    * performs, and until now the two were not guarded alike: that one sits under
@@ -682,6 +712,8 @@ export class CatalogController {
       connectedInstallId: target?.installId ?? null,
       connectedSlug: target?.slug ?? null,
       errorMessage: install.errorMessage,
+      canResume: canResume(install),
+      unfinished: unfinishedOf(install),
       createdAt: install.createdAt,
       updatedAt: install.updatedAt,
     };

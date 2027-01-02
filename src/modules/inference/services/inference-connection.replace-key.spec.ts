@@ -22,6 +22,7 @@ describe('a new key for the models a provider hosts', () => {
     create: jest.fn(async () => ({ id: 'new' })),
     replaceKey: jest.fn(async (one: object) => one),
     clearDefaultFor: jest.fn(),
+    prefixTaken: jest.fn(async () => false),
   };
   const service = new InferenceConnectionService(
     repository as never,

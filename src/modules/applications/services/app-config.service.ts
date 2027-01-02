@@ -200,7 +200,7 @@ export class AppConfigService {
       (app.env as ApplicationEnvVar[]) ?? [],
       data,
       deleteKeys,
-      (value) => this.encryptionService.encrypt(value),
+      (value, before) => this.encryptedOnce(value, before),
     );
     await this.applicationsRepository.update(app.id, { env });
     this.warnSkipped(appId, skipped);
@@ -235,6 +235,19 @@ export class AppConfigService {
       scope: 'app',
       keys: Object.keys(mergedData),
     };
+  }
+
+  /** Encrypted again, the same value looks like a new one, and the application asks for a restart. */
+  private encryptedOnce(value: string, before?: ApplicationEnvVar): string {
+    if (before?.secret && before.value) {
+      try {
+        const isSame = this.encryptionService.decrypt(before.value) === value;
+        if (isSame) return before.value;
+      } catch {
+        // It can no longer be read: this one takes its place.
+      }
+    }
+    return this.encryptionService.encrypt(value);
   }
 
   /**

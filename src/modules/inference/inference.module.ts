@@ -44,6 +44,7 @@ import { ObservabilityModule } from '../observability/observability.module';
     InferenceSpendAlertService,
   ],
   exports: [
+    InferenceConnectionRepository,
     InferenceResolverService,
     InferenceClientService,
     InferenceUsageService,

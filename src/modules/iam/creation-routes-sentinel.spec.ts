@@ -95,6 +95,8 @@ const ELSEWHERE: Record<string, string> = {
     'FullMigrationController.create',
   'platform-updates/services/manifest-refresh.service.ts':
     'whoever updates the platform, for the parts of Flui itself',
+  'model-access/model-gateway.service.ts':
+    'ModelAccessController.give, for a part of Flui in a project of its own',
   'repositories/services/repo-apply.service.ts':
     'RepositoriesController.applyRepositoryMap',
   'stacks/services/stack-catalog-source.service.ts':

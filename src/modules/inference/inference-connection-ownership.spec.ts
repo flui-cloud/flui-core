@@ -80,6 +80,7 @@ function fakeRepository(rows: InferenceConnectionEntity[]) {
               (b.owner_user_id === null ? 1 : 0),
           )[0] ?? null,
     ),
+    prefixTaken: jest.fn(async () => false),
     clearDefaultFor: jest.fn(async function (this: any, owner: string | null) {
       this.clearedFor.push(owner);
     }),

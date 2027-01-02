@@ -1794,23 +1794,32 @@ export class KubernetesService {
     namespace: string,
     name: string,
     annotations: Record<string, string> = {},
+    instead?: { containers: unknown[] | null; resourceVersion?: string },
   ): Promise<void> {
-    const patch = {
-      apiVersion: 'apps/v1',
-      kind,
-      metadata: { name, namespace },
-      spec: {
-        template: {
-          metadata: {
-            annotations: {
-              ...annotations,
-              'kubectl.kubernetes.io/restartedAt': new Date().toISOString(),
-            },
-          },
-        },
+    const metadata = {
+      annotations: {
+        ...annotations,
+        'kubectl.kubernetes.io/restartedAt': new Date().toISOString(),
       },
     };
-    await this.strategicPatchWorkload(kubeconfigContent, patch);
+    const target = { apiVersion: 'apps/v1', kind };
+    if (instead?.containers) {
+      // The client drops `$patch: delete`, so a strategic patch cannot take an
+      // entry out of a list: the list goes whole, tied to the version it was read at.
+      await this.mergePatchObject(kubeconfigContent, {
+        ...target,
+        metadata: { name, namespace, resourceVersion: instead.resourceVersion },
+        spec: {
+          template: { metadata, spec: { containers: instead.containers } },
+        },
+      });
+    } else {
+      await this.strategicPatchWorkload(kubeconfigContent, {
+        ...target,
+        metadata: { name, namespace },
+        spec: { template: { metadata } },
+      });
+    }
     this.logger.log(
       `${kind} ${name} restart triggered in namespace ${namespace}`,
     );

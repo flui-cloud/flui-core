@@ -6,7 +6,9 @@ import {
   IsOptional,
   IsArray,
   IsBoolean,
+  IsISO31661Alpha2,
 } from 'class-validator';
+import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
 export class CreateInferenceConnectionDto {
   @ApiProperty({ description: 'Display label, e.g. "OpenAI (prod)"' })
@@ -30,6 +32,15 @@ export class CreateInferenceConnectionDto {
   @IsArray()
   @IsString({ each: true })
   models?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Country the provider answers from, as two letters, e.g. FR. Flui shows what you declare and does not check it.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  @IsOptional()
+  @IsISO31661Alpha2()
+  country?: string;
 
   @ApiPropertyOptional({ description: 'Make this the default connection' })
   @IsOptional()

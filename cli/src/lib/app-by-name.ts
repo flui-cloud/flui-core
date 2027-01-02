@@ -5,10 +5,27 @@ interface Named {
   projectId?: string | null;
 }
 
+export interface InstalledPart {
+  id?: string;
+  name: string;
+  slug: string;
+  exposure?: string;
+}
+
 type Project = { id: string; slug: string };
 
 /** Not an absence: whoever looks on several clusters must stop here too. */
 export class SeveralAppsError extends Error {}
+
+/** An install the name fits, told only when no application has that very name. */
+export class SeveralPartsError extends Error {
+  constructor(
+    message: string,
+    readonly parts: InstalledPart[],
+  ) {
+    super(message);
+  }
+}
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 

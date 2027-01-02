@@ -17,6 +17,8 @@ export class InferenceConnectionRepository {
     models: string[];
     isDefault: boolean;
     ownerUserId: string | null;
+    prefix: string;
+    country: string | null;
   }): Promise<InferenceConnectionEntity> {
     const entity = this.repo.create({
       label: data.label,
@@ -25,6 +27,8 @@ export class InferenceConnectionRepository {
       models: data.models,
       is_default: data.isDefault,
       owner_user_id: data.ownerUserId,
+      prefix: data.prefix,
+      country: data.country,
     });
     return this.repo.save(entity);
   }
@@ -43,6 +47,30 @@ export class InferenceConnectionRepository {
       where: [{ owner_user_id: IsNull() }, { owner_user_id: userId }],
       order: { created_at: 'DESC' },
     });
+  }
+
+  /** The accounts that belong to everybody, which are the ones applications may use. */
+  async findOfInstallation(): Promise<InferenceConnectionEntity[]> {
+    return this.repo.find({
+      where: { owner_user_id: IsNull() },
+      order: { created_at: 'ASC' },
+    });
+  }
+
+  async prefixTaken(prefix: string): Promise<boolean> {
+    return this.repo.existsBy({ prefix });
+  }
+
+  async update(
+    id: string,
+    change: Partial<
+      Pick<
+        InferenceConnectionEntity,
+        'label' | 'country' | 'encrypted_api_key' | 'models'
+      >
+    >,
+  ): Promise<void> {
+    await this.repo.update({ id }, change);
   }
 
   async findById(id: string): Promise<InferenceConnectionEntity | null> {
@@ -82,7 +110,7 @@ export class InferenceConnectionRepository {
   }
 
   async updateModels(id: string, models: string[]): Promise<void> {
-    await this.repo.update({ id }, { models });
+    await this.update(id, { models });
   }
 
   async replaceKey(

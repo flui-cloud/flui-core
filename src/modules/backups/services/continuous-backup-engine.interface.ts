@@ -485,6 +485,9 @@ export interface ContinuousBackupEngine {
     engineRef: string,
   ): Promise<LoadedDump | null>;
 
+  /** What the running database holds now, or null when it cannot be read. */
+  holds?(appId: string): Promise<{ tables: number; bytes?: number } | null>;
+
   /** Once it is written down that it was loaded. */
   forgetLoad?(newAppId: string): Promise<void>;
 

@@ -322,7 +322,9 @@ const MARIADB_LOOK = [
   MARIADB_CREDENTIALS,
   'CLIENT=$(command -v mariadb || command -v mysql)',
   ASK_MARIADB,
-  'D="$DB"; DECLARED="$DB"; LEFT_OUT=""',
+  'D="$DB"; DECLARED="$DB"',
+  // Only told, so it neither waits for work in another database nor stops the copy.
+  `LEFT_OUT=$(ask "SET SESSION lock_wait_timeout = 2; SELECT COALESCE(GROUP_CONCAT(DISTINCT table_schema ORDER BY table_schema SEPARATOR ', '), '') FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND BINARY table_schema <> DATABASE() AND table_schema NOT IN ('information_schema', 'mysql', 'performance_schema', 'sys')") || LEFT_OUT=""`,
   `TABLES=$(ask "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'")`,
   'BYTES=$(ask "SELECT CAST(COALESCE(SUM(data_length + index_length), 0) AS UNSIGNED) FROM information_schema.tables WHERE table_schema = DATABASE()")',
   'MAJOR=$(ask "SELECT SUBSTRING_INDEX(VERSION(), \'.\', 1)")',

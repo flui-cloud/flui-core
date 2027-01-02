@@ -172,6 +172,8 @@ import { StorageKinds1790000000340 } from './1790000000340-StorageKinds';
 import { StorageKeySettings1790000000350 } from './1790000000350-StorageKeySettings';
 import { DnsProviders1790000000360 } from './1790000000360-DnsProviders';
 import { ProviderOperations1790000000200 } from './1790000000200-ProviderOperations';
+import { ModelAccess1790000000500 } from './1790000000500-ModelAccess';
+import { InstallResume1790000000501 } from './1790000000501-InstallResume';
 
 // Explicit array, not a dist glob: nest build webpack-bundles to one file,
 // so a `dist/migrations/*.js` glob resolves to nothing at runtime.
@@ -351,4 +353,6 @@ export const migrations = [
   StorageKinds1790000000340,
   StorageKeySettings1790000000350,
   DnsProviders1790000000360,
+  ModelAccess1790000000500,
+  InstallResume1790000000501,
 ];

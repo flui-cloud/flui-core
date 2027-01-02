@@ -89,6 +89,8 @@ import { BackupArtifactLocationEntity } from '../modules/backups/entities/backup
 import { BackupClusterProtectionEntity } from '../modules/backups/entities/backup-cluster-protection.entity';
 import { RestoreJobEntity } from '../modules/backups/entities/restore-job.entity';
 import { InferenceConnectionEntity } from '../modules/inference/entities/inference-connection.entity';
+import { ModelAccessEntity } from '../modules/model-access/model-access.entity';
+import { ModelGatewayEntity } from '../modules/model-access/model-gateway.entity';
 import { InferenceUsageEventEntity } from '../modules/inference/entities/inference-usage-event.entity';
 import { AssistantMessageLogEntity } from '../modules/assistant/entities/assistant-message-log.entity';
 import { McpToolCallLogEntity } from '../modules/mcp/entities/mcp-tool-call-log.entity';
@@ -204,6 +206,8 @@ export const entities = [
   BackupClusterProtectionEntity,
   RestoreJobEntity,
   InferenceConnectionEntity,
+  ModelAccessEntity,
+  ModelGatewayEntity,
   InferenceUsageEventEntity,
   AssistantMessageLogEntity,
   McpToolCallLogEntity,

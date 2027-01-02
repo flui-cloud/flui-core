@@ -281,7 +281,7 @@ spec:
         command:
           - node
           - -e
-          - "fetch('http://127.0.0.1/api/v1/authentication/sign-up',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:process.env.AP_ADMIN_EMAIL,password:process.env.AP_ADMIN_PASSWORD,firstName:'Admin',lastName:'Flui',trackEvents:false,newsLetter:false})}).then(r=>console.log('sign-up',r.status)).catch(e=>console.log('sign-up',e.message))"
+          - "fetch('http://127.0.0.1/api/v1/authentication/sign-up',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:process.env.AP_ADMIN_EMAIL,password:process.env.AP_ADMIN_PASSWORD,firstName:'Admin',lastName:'Flui',trackEvents:false,newsLetter:false})}).then(async r=>{if(!r.ok&&r.status!==403&&r.status!==409)throw new Error('sign-up answered '+r.status+': '+(await r.text()).slice(0,300));console.log('sign-up',r.status)}).catch(e=>{console.error(e.message);process.exit(1)})"
 
   smokeTest:
     type: http

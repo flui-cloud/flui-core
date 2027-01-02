@@ -79,6 +79,13 @@ export class ApplicationGroupDto {
 
   @ApiPropertyOptional({
     description:
+      'True when its install from the catalog stopped short: the applications may run, and a step of their setup is still missing. `POST /catalog/installs/:id/resume` finishes it.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  setupUnfinished?: boolean;
+
+  @ApiPropertyOptional({
+    description:
       'Set when the group is a saved stack, which is only shown with `stacks=true`. It then has no `catalogInstallId`: its applications can come from several places, and removing them is done one component at a time.',
   })
   @Sensitivity(Sensitivity.PUBLIC)

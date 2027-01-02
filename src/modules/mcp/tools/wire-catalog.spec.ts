@@ -23,6 +23,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   catalog_search: {},
   catalog_get_app: { slug: 'mariadb' },
   app_install: { slug: 'mariadb', displayName: 'MariaDB' },
+  app_install_finish: { id: 'a-catalog' },
   catalog_udp_ports: { slug: 'jitsi', clusterId: 'c1' },
   app_uninstall: { id: 'a1' },
   spec_validate: { yaml: 'kind: Application' },
@@ -45,6 +46,10 @@ const ARGS: Record<string, Record<string, unknown>> = {
   },
   access_request_decide: { requestId: 'r1', decision: 'approve' },
   cluster_list: {},
+  cluster_models_list: { clusterId: 'c1' },
+  app_models_get: { id: 'a1' },
+  app_models_set: { id: 'a1', models: ['my-provider/large'] },
+  app_models_remove: { id: 'a1' },
   topology_get: {},
   cluster_resources: {},
   network_speed: {},
@@ -589,6 +594,9 @@ function replyFor(path: string): unknown {
     return {
       suggestedAction: { payload: { limits: { memory: '512Mi' } } },
     };
+  }
+  if (path === '/applications/a-catalog') {
+    return { id: 'a-catalog', name: 'Wiki', catalogInstallId: 'i1' };
   }
   if (path === '/applications/a1') return { id: 'a1', slug: 'my-api' };
   if (path.endsWith('/install') && path.startsWith('/catalog/')) {

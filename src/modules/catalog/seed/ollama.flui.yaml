@@ -7,12 +7,14 @@ metadata:
   description: >
     Runs open language models on your own nodes and serves them over an
     OpenAI-compatible API, so applications built for hosted models can use
-    a private one instead. Without GPU nodes it runs on CPU, which suits
-    small models (around one to four billion parameters) for summaries,
-    classification and short answers. Reachable only from inside the
-    cluster: Ollama has no sign-in of its own, so it is never given a
-    public address. The models named at install are downloaded on first
-    start and kept on the volume.
+    a private one instead. It runs on CPU and answers one request at a
+    time: good for summaries, classification and short answers, not for a
+    chat used by a whole company. Ollama has no sign-in of its own, so it
+    never gets a public address, and any application of the same cluster
+    can call it without a key or a limit. Keys and limits apply to
+    applications that reach it through the model gateway. The models named
+    at install are downloaded on first start and kept on the volume; the
+    suggested one takes about 2 GB of disk and 3 GB of memory.
   appKind: APPLICATION
   category: ai
   tags:
@@ -24,7 +26,6 @@ metadata:
   license: MIT
   version: '0.40'
   maintainedAt: '2026-11-21'
-  draft: true
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/ollama.svg
   links:
     website: https://ollama.com
@@ -80,12 +81,12 @@ spec:
       valueFrom:
         userInput:
           label: Models to download
-          default: qwen3:0.6b
+          default: granite4:micro
           format: text
           minLength: 1
           maxLength: 256
           pattern: '^[a-z0-9._:/-]+( [a-z0-9._:/-]+)*$'
-          patternDescription: Model names from ollama.com/library separated by spaces, for example qwen3:0.6b gemma3:1b
+          patternDescription: Model names from ollama.com/library separated by spaces, for example granite4:micro gemma3:1b
       description: Downloaded on first start. More can be pulled later through the API.
     # One model loaded and one request at a time: on CPU a second one in
     # parallel halves the speed of both and doubles the memory.
@@ -99,7 +100,7 @@ spec:
   resources:
     requests:
       cpu: 500m
-      memory: 1Gi
+      memory: 3Gi
     limits:
       cpu: '4'
       memory: 6Gi
@@ -115,7 +116,7 @@ spec:
           min: 500m
           max: '8'
         memory:
-          min: 1Gi
+          min: 3Gi
           max: 16Gi
       updatePolicy:
         trigger:

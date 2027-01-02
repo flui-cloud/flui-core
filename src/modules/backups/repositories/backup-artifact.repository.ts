@@ -178,23 +178,28 @@ export class BackupArtifactRepository {
   findLatestVolumeCopyForApp(
     applicationId: string,
     volumeName: string,
+    /** Up to a moment, and those kept beyond their date too. */
+    among?: { before: Date; kept: string[] },
   ): Promise<BackupArtifactEntity | null> {
-    return this.artifactRepo
+    const query = this.artifactRepo
       .createQueryBuilder('a')
       .leftJoinAndSelect('a.locations', 'l')
       .where('a.engineClass = :engine', { engine: 'volume_copy' })
       .andWhere('a."applicationId" = :applicationId', { applicationId })
       .andWhere('a."volumeName" = :volumeName', { volumeName })
       .andWhere(`a."manifestSummary"->>'sink' IN ('s3-archive', 'kopia')`)
-      .andWhere('(a."expiresAt" IS NULL OR a."expiresAt" > now())')
       .andWhere(NOT_RETIRED)
       .andWhere(
         `EXISTS (SELECT 1 FROM backup_artifact_locations p WHERE p."artifactId" = a.id ` +
           `AND p.role = 'primary' AND p.state IN ('available', 'verified'))`,
-      )
-      .orderBy('a.createdAt', 'DESC')
-      .limit(1)
-      .getOne();
+      );
+    const inDate = '(a."expiresAt" IS NULL OR a."expiresAt" > now()';
+    if (among) {
+      query
+        .andWhere(`${inDate} OR a.id::text = ANY(:kept))`, { kept: among.kept })
+        .andWhere('a."createdAt" <= :before', { before: among.before });
+    } else query.andWhere(`${inDate})`);
+    return query.orderBy('a.createdAt', 'DESC').limit(1).getOne();
   }
 
   findLatestWithSizeForCluster(

@@ -30,6 +30,7 @@ const TITLES: Record<
   app_deploy: (app) => `Redeploy ${app}`,
   app_identity_connect: (app) => `Let people sign in to ${app}`,
   app_identity_disconnect: (app) => `Take the sign-in away from ${app}`,
+  app_install_finish: (app) => `Finish the setup of ${app}`,
   app_install: (_, a) => `Install ${said(a.displayName) || said(a.slug)}`,
   app_maintenance_set: (app) => `Change when ${app} may be updated`,
   app_messaging_connect: (app) => `Connect ${app} to messaging`,
@@ -38,6 +39,9 @@ const TITLES: Record<
     a.off
       ? `Stop scaling ${app} on its queue`
       : `Scale ${app} on how long its queue is`,
+  app_models_remove: (app) => `Take its AI models away from ${app}`,
+  app_models_set: (app, a) =>
+    `Let ${app} use ${Array.isArray(a.models) ? a.models.join(', ') : 'AI models'}`,
   app_queue_create: (app, a) => `Create the queue ${said(a.name)} for ${app}`,
   app_reconcile: (app) =>
     `Check ${app} against its settings and fix what it can`,

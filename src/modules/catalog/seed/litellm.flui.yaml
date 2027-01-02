@@ -177,6 +177,8 @@ spec:
           value: 'True'
         - name: LITELLM_MODE
           value: PRODUCTION
+        - name: LITELLM_TELEMETRY_DISABLED
+          value: 'true'
       resources:
         requests:
           cpu: 200m

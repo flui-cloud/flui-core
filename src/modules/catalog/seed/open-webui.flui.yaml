@@ -166,8 +166,9 @@ spec:
         - name: OPENAI_API_BASE_URL
           value: 'http://{{components.litellm.host}}:4000/v1'
         - name: OPENAI_API_KEY
-          value: '{{components.litellm.env.LITELLM_MASTER_KEY}}'
+          value: '{{components.litellm.env.CHAT_KEY}}'
           secret: true
+          description: Key of the chat. It can use the models of the gateway and nothing else.
       resources:
         requests:
           cpu: 250m
@@ -226,7 +227,17 @@ spec:
         - name: LITELLM_MASTER_KEY
           value: 'sk-{{self.env.LITELLM_MASTER_KEY_SEED}}'
           secret: true
-          description: Admin key of the gateway, also used by the chat. Give other applications virtual keys, never this one.
+          description: Admin key of the gateway. Give applications virtual keys, never this one.
+        - name: CHAT_KEY_SEED
+          valueFrom:
+            generate: secret
+            length: 48
+            format: hex
+          description: Random part of the key of the chat. Generated once at install.
+        - name: CHAT_KEY
+          value: 'sk-{{self.env.CHAT_KEY_SEED}}'
+          secret: true
+          description: What the chat uses the models with. It opens nothing of the administration.
         - name: LITELLM_SALT_KEY
           valueFrom:
             generate: secret
@@ -251,6 +262,8 @@ spec:
           value: 'True'
         - name: LITELLM_MODE
           value: PRODUCTION
+        - name: LITELLM_TELEMETRY_DISABLED
+          value: 'true'
       resources:
         requests:
           cpu: 200m
@@ -286,6 +299,30 @@ spec:
 
   auth:
     mode: native
+
+  postInstall:
+    - name: chat-key
+      description: Gives the chat a key that can use models and nothing else; a no-op when it already exists.
+      exec:
+        component: litellm
+        command:
+          - python
+          - -c
+          - |
+            import json, os, urllib.error, urllib.request
+            request = urllib.request.Request(
+                "http://127.0.0.1:4000/key/generate",
+                data=json.dumps({"key": os.environ["CHAT_KEY"], "key_alias": "chat", "key_type": "llm_api"}).encode(),
+                headers={"Authorization": "Bearer " + os.environ["LITELLM_MASTER_KEY"], "Content-Type": "application/json"},
+            )
+            try:
+                urllib.request.urlopen(request, timeout=30)
+                print("the chat has its key")
+            except urllib.error.HTTPError as error:
+                said = error.read().decode()
+                if "already exists" not in said:
+                    raise SystemExit(said)
+                print("the chat had its key already")
 
   smokeTest:
     type: http

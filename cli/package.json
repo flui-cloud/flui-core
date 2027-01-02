@@ -1,6 +1,6 @@
 {
   "name": "@flui-cloud/cli",
-  "version": "0.18.0-rc.4",
+  "version": "0.18.0-rc.5",
   "description": "Command-line interface for Flui — the open-source platform to deploy applications across cloud providers and your own servers.",
   "author": "Flui <hello@flui.cloud>",
   "license": "AGPL-3.0-or-later",
@@ -206,6 +206,9 @@
       },
       "dns": {
         "description": "DNS zones and dual-provider redundancy"
+      },
+      "inference": {
+        "description": "Models: what answers, which applications use it, and how much"
       },
       "identity": {
         "description": "The identity provider behind sign-in"

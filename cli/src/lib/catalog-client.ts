@@ -39,6 +39,7 @@ export interface CatalogInstall {
   requestedDomain?: string;
   resolvedFqdn?: string;
   errorMessage?: string;
+  canResume?: boolean;
   createdAt: string;
   updatedAt: string;
 }

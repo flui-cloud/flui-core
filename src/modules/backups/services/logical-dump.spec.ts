@@ -12,6 +12,7 @@ import {
   renderDumpJob,
 } from './logical-dump.util';
 import { loadScript } from './logical-load.util';
+import { PostgresDumpService } from './logical-dump.service';
 
 const engine = (name: string, tooling: () => Promise<void>) =>
   ({ engine: name, requireTooling: jest.fn(tooling) }) as any;
@@ -161,5 +162,34 @@ describe('logical dump layout and job', () => {
     expect(initContainers[0].command.at(-1)).toContain(
       `cp /etc/ssl/certs/ca-certificates.crt ${told.value}`,
     );
+  });
+});
+
+describe('what a running database holds', () => {
+  const holds = (exec: () => Promise<string>) => {
+    const service = Object.create(PostgresDumpService.prototype);
+    Object.assign(service, {
+      family: DumpFamily.POSTGRES,
+      resolveTarget: async () => ({}),
+      exec,
+    });
+    return service.holds('app-1');
+  };
+
+  it.each([
+    ['3 20297774\n', { tables: 3, bytes: 20297774 }],
+    ['0 0', { tables: 0, bytes: 0 }],
+    ['a warning first\n2\t5799936', { tables: 2, bytes: 5799936 }],
+    ['', null],
+    ['psql: error: connection refused', null],
+  ])('reads %j', async (said, held) => {
+    expect(await holds(async () => said)).toEqual(held);
+  });
+
+  it('does not take one that cannot be asked for an empty one', async () => {
+    const refused = async () => {
+      throw new Error('not running');
+    };
+    expect(await holds(refused)).toBeNull();
   });
 });

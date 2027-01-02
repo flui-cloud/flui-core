@@ -119,6 +119,8 @@ describe('MigrationMeasures1790000000029', () => {
       'StorageKinds1790000000340',
       'StorageKeySettings1790000000350',
       'DnsProviders1790000000360',
+      'ModelAccess1790000000500',
+      'InstallResume1790000000501',
     ]);
   });
 });

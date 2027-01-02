@@ -202,6 +202,24 @@ describe('BackupRetentionSweeper', () => {
     },
   );
 
+  it.each([
+    ['artifactId', undefined, []],
+    ['kept', undefined, []],
+    ['artifactId', true, ['a1']],
+  ])(
+    'keeps the copy of a volume an open choice names as %s (loaded: %s)',
+    async (as, loaded, deleted) => {
+      const { sweeper, deletedArtifacts } = make({
+        expired: [artifact()],
+        metadata: {
+          'flui.rebuild.data': { from: 'volume', [as]: 'a1', loaded },
+        },
+      });
+      await sweeper.sweep();
+      expect(deletedArtifacts).toEqual(deleted);
+    },
+  );
+
   it('deletes the objects before the row', async () => {
     const order: string[] = [];
     const deleteObjects = jest.fn(async () => {

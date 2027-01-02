@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Param,
   ParseEnumPipe,
+  Patch,
   Post,
   Query,
   Request,
@@ -25,8 +26,10 @@ import { InferenceProviderService } from '../services/inference-provider.service
 import { InferenceConnectionService } from '../services/inference-connection.service';
 import { InferenceUsageService } from '../services/inference-usage.service';
 import { CreateInferenceConnectionDto } from '../dto/create-inference-connection.dto';
+import { UpdateInferenceConnectionDto } from '../dto/update-inference-connection.dto';
 import { InferenceProviderInfoDto } from '../dto/inference-provider-info.dto';
 import { InferenceConnectionDto } from '../dto/inference-connection.dto';
+import { ActionCycle } from '../../action-cycle/action-cycle.decorator';
 import { RequirePermission } from '../../iam/decorators/require-permission.decorator';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
 import { AuthenticatedUser } from '../../auth/interfaces/authenticated-user.interface';
@@ -166,6 +169,29 @@ export class InferenceController {
     @Request() req: { user: AuthenticatedUser },
   ): Promise<ValidationResultDto> {
     return this.connections.validate(id, req.user);
+  }
+
+  @Patch('connections/:id')
+  @RequirePermission(IAM_PERMISSION.INTEGRATION_MANAGE)
+  @ActionCycle({
+    action: 'PATCH /inference/connections/:id',
+    bind: ['id'],
+    sentence: 'change the key, name or country of model connection {id}',
+    consequence:
+      'With another key, everything that uses this connection goes on with that one.',
+    outcome: 'returned',
+  })
+  @ApiOperation({
+    summary: "Change the key, name or country of the installation's connection",
+    description:
+      'Applications that use its models go on working: a new key takes the place of the old one within a minute.',
+  })
+  @ApiResponse({ status: 200, type: InferenceConnectionDto })
+  async changeConnection(
+    @Param('id') id: string,
+    @Body() dto: UpdateInferenceConnectionDto,
+  ): Promise<InferenceConnectionDto> {
+    return this.connections.change(id, dto);
   }
 
   // A connection is the *instance's* credential to a model provider: one row,

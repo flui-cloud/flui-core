@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   ForbiddenException,
   Inject,
@@ -10,6 +11,7 @@ import { ValidationResultDto } from '../../management/dto/validation-result.dto'
 import { InferenceConnectionRepository } from '../repositories/inference-connection.repository';
 import { InferenceClientService } from './inference-client.service';
 import { InferenceResolverService } from './inference-resolver.service';
+import { UpdateInferenceConnectionDto } from '../dto/update-inference-connection.dto';
 import { CreateInferenceConnectionDto } from '../dto/create-inference-connection.dto';
 import { InferenceConnectionDto } from '../dto/inference-connection.dto';
 import { InferenceConnectionEntity } from '../entities/inference-connection.entity';
@@ -20,6 +22,17 @@ import {
 } from '../../iam/interfaces/policy-engine.interface';
 import { principalFromUser } from '../../iam/interfaces/iam.types';
 import { IAM_PERMISSION } from '../../iam/constants/iam-permissions';
+
+/** As the migration named the connections that were there before. */
+export function prefixOf(label: string): string {
+  return (
+    label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .slice(0, 40)
+      .replace(/^-|-$/g, '') || 'models'
+  );
+}
 
 @Injectable()
 export class InferenceConnectionService {
@@ -52,6 +65,8 @@ export class InferenceConnectionService {
     const models =
       dto.models ?? (await this.discoverModels(dto.baseUrl, dto.apiKey));
     const entity = await this.repository.create({
+      prefix: await this.freePrefix(dto.label),
+      country: dto.country ?? null,
       label: dto.label,
       baseUrl: dto.baseUrl,
       encryptedApiKey: this.keyStorage.encryptKeyToString(dto.apiKey),
@@ -118,6 +133,27 @@ export class InferenceConnectionService {
       (await this.seesEveryone(user));
     if (!reachable) throw this.absent(id);
     await this.repository.delete(id);
+  }
+
+  /**
+   * Another key, name or country for a connection of the installation. What
+   * applications call its models stays as it was, so nothing breaks.
+   */
+  async change(
+    id: string,
+    dto: UpdateInferenceConnectionDto,
+  ): Promise<InferenceConnectionDto> {
+    this.assertWritable();
+    const connection = await this.mustFind(id);
+    if (connection.owner_user_id !== null) throw this.absent(id);
+    await this.repository.update(id, {
+      ...(dto.label !== undefined && { label: dto.label }),
+      ...(dto.country !== undefined && { country: dto.country }),
+      ...(dto.apiKey !== undefined && {
+        encrypted_api_key: this.keyStorage.encryptKeyToString(dto.apiKey),
+      }),
+    });
+    return InferenceConnectionDto.fromEntity(await this.mustFind(id));
   }
 
   /**
@@ -194,6 +230,13 @@ export class InferenceConnectionService {
     } catch {
       return [];
     }
+  }
+
+  private async freePrefix(label: string): Promise<string> {
+    const base = prefixOf(label);
+    return (await this.repository.prefixTaken(base))
+      ? `${base}-${randomBytes(4).toString('hex')}`
+      : base;
   }
 
   assertWritable(): void {
