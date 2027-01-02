@@ -25,7 +25,7 @@ metadata:
     - composed
   license: Apache-2.0
   version: '3.4'
-  maintainedAt: '2026-11-21'
+  maintainedAt: '2027-01-02'
   icon: https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/apache-airflow.svg
   links:
     website: https://airflow.apache.org
@@ -124,9 +124,9 @@ spec:
       dependsOn:
         - db
       image:
-        registry: docker.io
-        repository: apache/airflow
-        tag: '3.4.0@sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572'
+        registry: ghcr.io
+        repository: flui-cloud/airflow
+        tag: '3.4.1@sha256:e149b1b92bbafbdb85841f0490f2037fa0cfba0db8107b376aa8283cba8e2ec4'
       command:
         - bash
         - -c
@@ -263,9 +263,9 @@ spec:
       dependsOn:
         - api
       image:
-        registry: docker.io
-        repository: apache/airflow
-        tag: '3.4.0@sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572'
+        registry: ghcr.io
+        repository: flui-cloud/airflow
+        tag: '3.4.1@sha256:e149b1b92bbafbdb85841f0490f2037fa0cfba0db8107b376aa8283cba8e2ec4'
       command:
         - airflow
         - scheduler
@@ -341,9 +341,9 @@ spec:
       dependsOn:
         - api
       image:
-        registry: docker.io
-        repository: apache/airflow
-        tag: '3.4.0@sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572'
+        registry: ghcr.io
+        repository: flui-cloud/airflow
+        tag: '3.4.1@sha256:e149b1b92bbafbdb85841f0490f2037fa0cfba0db8107b376aa8283cba8e2ec4'
       command:
         - airflow
         - dag-processor
@@ -419,9 +419,9 @@ spec:
       dependsOn:
         - api
       image:
-        registry: docker.io
-        repository: apache/airflow
-        tag: '3.4.0@sha256:a8d9d19c563c768b2bc605ef26440f28a9164ea886064e99c599b057432ff572'
+        registry: ghcr.io
+        repository: flui-cloud/airflow
+        tag: '3.4.1@sha256:e149b1b92bbafbdb85841f0490f2037fa0cfba0db8107b376aa8283cba8e2ec4'
       command:
         - airflow
         - triggerer

@@ -23,8 +23,8 @@ metadata:
     - rag
     - composed
   license: Open WebUI License
-  version: '0.13'
-  maintainedAt: '2026-12-03'
+  version: '0.14'
+  maintainedAt: '2027-01-02'
   icon: https://cdn.jsdelivr.net/gh/selfhst/icons/svg/open-webui.svg
   links:
     website: https://openwebui.com
@@ -124,8 +124,8 @@ spec:
         - litellm
       image:
         registry: ghcr.io
-        repository: open-webui/open-webui
-        tag: 'v0.13.5@sha256:e0dc5a8bf5c71cadf339d1e7b9408b357da75fb2854f82cad57a1609fadf2a22'
+        repository: flui-cloud/open-webui
+        tag: '0.14.3@sha256:e76c09b4acaa2b544dec1b72c8fba93ef172ab4c89e2f3fa8c8584f0c6149bb5'
       ports:
         - name: http
           internal: 8080
