@@ -1,4 +1,4 @@
-ARG PROVIDER_MODULES=ghcr.io/flui-cloud/provider-modules:0.6.0@sha256:650ecd87dc20c652ed3bed9269fbdacd211eecdb243902baf3db885295b334a6
+ARG PROVIDER_MODULES=ghcr.io/flui-cloud/provider-modules:0.7.0@sha256:c905621be3dfc2778764c74c222abb14b52c0b526c8b733df8dcde834cadabc5
 
 FROM ghcr.io/flui-cloud/kopia:0.23.1@sha256:92505b03a2a85d2df9c4be42648d845568de6e7afc47e8535cf2e70385cd3738 AS kopia
 
