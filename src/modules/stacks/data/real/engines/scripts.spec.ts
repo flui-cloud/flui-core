@@ -256,7 +256,7 @@ describe('how FerretDB is read', () => {
   const cut = 'psql:<stdin>:9: ERROR:  syntax error at end of input';
 
   it('puts in the last documents too, and only when the reading was whole', () => {
-    const home = mkdtempSync(join(tmpdir(), 'flui-last-'));
+    const home = mkdtempSync(join(tmpdir(), 'last-'));
     const put = (how: string) => {
       writeFileSync(join(home, 'prepare'), '');
       writeFileSync(join(home, 'tell'), '');
