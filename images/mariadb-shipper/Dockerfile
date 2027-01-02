@@ -10,21 +10,37 @@
 # before turning continuous backup on, and falls back to scheduled dumps.
 ARG MARIADB_MAJOR=11
 ARG BASE_IMAGE=docker.io/library/mariadb:${MARIADB_MAJOR}-jammy
+
+# rclone's own release still links a golang.org/x/net with a published flaw, so
+# the same release is built here with it raised. Drop this once upstream does.
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS rclone
+ARG RCLONE_VERSION=1.76.1
+ARG RCLONE_COMMIT=90b51bb9bccc1df9ab0edb9524b30345315ab00b
+ARG TARGETOS
+ARG TARGETARCH
+ENV GOTOOLCHAIN=local CGO_ENABLED=0
+RUN apk add --no-cache git
+WORKDIR /src
+RUN git clone --depth 1 --branch "v${RCLONE_VERSION}" https://github.com/rclone/rclone.git . \
+ && test "$(git rev-parse HEAD)" = "${RCLONE_COMMIT}"
+RUN go get golang.org/x/net@v0.64.0 && go mod tidy
+RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -o /out/rclone \
+    -ldflags "-s -w -X github.com/rclone/rclone/fs.Version=v${RCLONE_VERSION}"
+
 FROM ${BASE_IMAGE}
 
-# Copied from the image already pinned for the copy pod rather than downloaded:
-# one rclone version across the whole product and a reproducible build. The
-# official MariaDB image ships no curl or wget to download it with anyway.
-COPY --from=docker.io/rclone/rclone:1.76@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466 /usr/local/bin/rclone /usr/local/bin/rclone
+COPY --from=rclone /out/rclone /usr/local/bin/rclone
 
-# `mariadb`, `mariadb-backup`, `mariadb-binlog` and `gosu` are already in the
+# `mariadb`, `mariadb-backup` and `mariadb-binlog` are already in the
 # base, and so is the CA bundle TLS to object storage needs, at
 # /etc/ssl/certs/ca-certificates.crt. `zstd` compresses base backups and closed
 # binary logs before they are uploaded, and decompresses them on restore.
 RUN set -eux; \
     apt-get update; \
+    apt-get upgrade -y --no-install-recommends; \
     apt-get install -y --no-install-recommends zstd; \
-    rm -rf /var/lib/apt/lists/*
+    rm -rf /var/lib/apt/lists/*; \
+    rm /usr/local/bin/gosu
 COPY ship.sh /usr/local/bin/ship.sh
 COPY server-tls.sh /usr/local/bin/flui-server-tls
 # The restore half: run as an init container before a fresh server starts, so

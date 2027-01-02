@@ -253,7 +253,10 @@ esac`,
   fake('df', 'echo "Free"; echo "disk 100 100 ${FREE:-9999} 1% /"');
   fake('sleep', '[ "$1" = 60 ] && echo "WAITED" || /bin/sleep "$1"');
   fake('id', 'echo 0');
-  fake('gosu', 'export RUN_AS="$1"; shift; exec "$@"');
+  fake(
+    'setpriv',
+    'export RUN_AS="${1#--reuid=}"; while [[ $1 == --* ]]; do shift; done; exec "$@"',
+  );
   fake(
     'mariadb-binlog',
     'for a in "$@"; do case "$a" in --*) ;; *) cat "$a" ;; esac; done',

@@ -95,8 +95,8 @@ importers:
         specifier: ^4.7.10
         version: 4.7.10
       js-yaml:
-        specifier: ^4.3.2
-        version: 4.3.2
+        specifier: ~4.3.3
+        version: 4.3.3
       module-alias:
         specifier: ^2.3.5
         version: 2.3.5
@@ -2800,10 +2800,10 @@ packages:
       }
     hasBin: true
 
-  js-yaml@4.3.2:
+  js-yaml@4.3.3:
     resolution:
       {
-        integrity: sha512-SFNOvSJ+Dgf/9An904Yx+CgSlIPCkIpao4qo51lpee25TIRejdH3rhR4EZMGoNx3/TP3O+wzWuiTFl4sqbltzA==,
+        integrity: sha512-Ba8qCsNXxvfnGJyExbqwstn5IFwq8XC2HkzWmJasttDy0B+wDPhZ6CfwcSpSUcgjChic8VBPQG0yumFhofT0rQ==,
       }
     hasBin: true
 
@@ -4847,7 +4847,7 @@ snapshots:
     dependencies:
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
 
   '@inquirer/ansi@1.0.2': {}
 
@@ -5054,7 +5054,7 @@ snapshots:
       form-data: 4.0.6
       hpagent: 1.2.0
       isomorphic-ws: 5.0.0(ws@8.23.1)
-      js-yaml: 4.3.2
+      js-yaml: 4.3.3
       jsonpath-plus: 10.4.0
       node-fetch: 2.7.0(encoding@0.1.13)
       openid-client: 6.9.1
@@ -6394,7 +6394,7 @@ snapshots:
       argparse: 1.0.10
       esprima: 4.0.1
 
-  js-yaml@4.3.2:
+  js-yaml@4.3.3:
     dependencies:
       argparse: 2.0.1
 

@@ -302,7 +302,7 @@ fi
 # What it cannot be told is to send no file: a log of statements holds the files
 # that were loaded.
 AS_SERVER=""
-[ "$(id -u)" = 0 ] && AS_SERVER="gosu mysql"
+[ "$(id -u)" = 0 ] && AS_SERVER="setpriv --reuid=mysql --regid=mysql --init-groups"
 #
 # With its permissions on: off, the server refuses every user, permission and
 # scheduled event that is replayed. Nobody here has a password of the source, so
