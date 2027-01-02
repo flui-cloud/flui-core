@@ -18,8 +18,8 @@ metadata:
     - observability
     - composed
   license: MIT
-  version: '1.0.0'
-  maintainedAt: '2026-12-13'
+  version: '1.0.1'
+  maintainedAt: '2026-12-31'
   links:
     source: https://github.com/flui-cloud/flui-lab
   ratings:
@@ -120,7 +120,7 @@ spec:
       image:
         registry: ghcr.io
         repository: flui-cloud/flui-lab
-        tag: '1.0.0@sha256:19d5c3cb9bb7904d7cff918888f4a149b1962419d57ab733f52871f0b7dccfd5'
+        tag: '1.0.1@sha256:f7c214b186c9e2746b81256da0b8f11ae2b13dd060034743529789bb895fd861'
       ports:
         - name: http
           internal: 8080
