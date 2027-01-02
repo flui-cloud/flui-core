@@ -23,7 +23,6 @@ metadata:
   license: Apache-2.0
   version: '0.1'
   maintainedAt: '2027-01-01'
-  draft: true
   ratings:
     wow: 4
     utility: 5
