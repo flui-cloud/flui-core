@@ -34,7 +34,7 @@ export interface ReleaseManifest {
 }
 
 export const RELEASE: ReleaseManifest = {
-  version: '0.18.0-rc.7',
+  version: '0.18.0-rc.8',
   // A commit ref, not a tag: the manifests pinned by digest, nodes kept patched
   // with pods off the metadata service, the updated platform components,
   // cert-manager with its DNS webhooks in a module the platform update runs on
@@ -51,13 +51,13 @@ export const RELEASE: ReleaseManifest = {
   // a container counted once when kube-state-metrics is replaced, the databases
   // of Flui on the disk of its server, K3s cleaning its memory more often on
   // small servers, and new servers that start with name servers they can change.
-  bootstrapRef: 'daab616',
+  bootstrapRef: 'a99f034',
   images: {
     // Release tags: the tag build is what makes an image exist under the
-    // release's own name. Both repositories are tagged `v0.18.0-rc.7`, so a
+    // release's own name. Both repositories are tagged `v0.18.0-rc.8`, so a
     // rollout never waits on a pull that cannot succeed.
-    fluiApi: '0.18.0-rc.7',
-    fluiWeb: '0.18.0-rc.7',
+    fluiApi: '0.18.0-rc.8',
+    fluiWeb: '0.18.0-rc.8',
     // Pinned by its own version, not the platform's: 0.8.x is the sign-in
     // relay that asks the API and serves the trial notice page, which this
     // API's gateway and sandbox installs expect.

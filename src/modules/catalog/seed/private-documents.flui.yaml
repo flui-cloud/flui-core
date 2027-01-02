@@ -22,7 +22,7 @@ metadata:
     - gdpr
   license: Apache-2.0
   version: '0.1'
-  maintainedAt: '2027-01-01'
+  maintainedAt: '2027-01-02'
   ratings:
     wow: 4
     utility: 5
@@ -35,7 +35,7 @@ spec:
   image:
     registry: ghcr.io
     repository: flui-cloud/private-documents
-    tag: '0.1.0'
+    tag: '0.1.1'
 
   # Runs as a user of its own (10001); the group lets it write on the volume.
   securityContext:
