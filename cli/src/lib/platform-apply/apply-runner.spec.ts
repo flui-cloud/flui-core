@@ -44,6 +44,7 @@ class FakeControlPlane implements ControlPlane {
   }
   registerFails = false;
   registered = '';
+  protectionStays = false;
   unsealed = '0';
   lostCaSql = '';
   async psql(database: string, sql: string) {
@@ -62,6 +63,11 @@ class FakeControlPlane implements ControlPlane {
       if (this.registerFails) throw new Error('invalid input value for enum');
       this.registered = sql;
       return 'op-1';
+    }
+    if (sql.includes('backup_cluster_protections')) {
+      this.calls.push('move-protection');
+      if (this.protectionStays) throw new Error('no such table');
+      return '';
     }
     if (sql.includes('pg_database')) return 'postgres\nfluicloud\nzitadel';
     if (sql.includes('pg_roles'))
@@ -193,6 +199,7 @@ describe('applyBackup', () => {
       'scale flui-api 1',
       'ready flui-api',
       'register-rebuild',
+      'move-protection',
       'restart flui-web',
     ]);
     expect(result.rebuildOperationId).toBe('op-1');
@@ -204,6 +211,19 @@ describe('applyBackup', () => {
     expect(cp.secrets['flui-secrets'].ZITADEL_SERVICE_ACCOUNT_PAT).toBe(
       'pat-of-the-previous-installation',
     );
+  });
+
+  it('goes on, and says so, when the protection cannot be carried over', async () => {
+    const cp = new FakeControlPlane();
+    cp.protectionStays = true;
+    const result = await applyBackup(
+      cp,
+      backup(),
+      { ownClusterId: OWN, rebuildId: 'rb-1', authMode: 'oidc' },
+      progress,
+    );
+    expect(result.signInRealigned).toBe(true);
+    expect(result.warnings.join()).toContain('turn them on again');
   });
 
   it('closes the job that produced the dump as completed, right after retiring the previous control cluster', async () => {

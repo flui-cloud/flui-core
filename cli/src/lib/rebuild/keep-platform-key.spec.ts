@@ -43,7 +43,9 @@ describe('keepPlatformKey', () => {
     const current = key();
     const older = key();
     await expect(
-      keepPlatformKey(vault, [current, older, ''], '/keys/recovery.age'),
+      keepPlatformKey(vault, [current, older, ''], {
+        path: '/keys/recovery.age',
+      }),
     ).resolves.toBe('kept');
     expect(vault.recipient()).toBe(recipientOf(current));
     expect(vault.identities()).toEqual([current, older]);
@@ -51,6 +53,21 @@ describe('keepPlatformKey', () => {
       path: '/keys/recovery.age',
       recipient: recipientOf(current),
     });
+  });
+
+  it('knows the copy the lost installation’s profile wrote, unless it holds another key', async () => {
+    const current = key();
+    const copy = {
+      path: '/keys/recovery.age',
+      writtenAt: '2027-01-01T22:00:00.000Z',
+      storage: 'of-the-storage',
+    };
+    await keepPlatformKey(vault, [current], { ...copy, recipient: 'age1old' });
+    expect(vault.recoveryCopy()).toBeNull();
+
+    const recipient = recipientOf(current);
+    await keepPlatformKey(vault, [current], { ...copy, recipient });
+    expect(vault.recoveryCopy()).toEqual({ ...copy, recipient });
   });
 
   it('leaves a vault that already holds the key as it is', async () => {

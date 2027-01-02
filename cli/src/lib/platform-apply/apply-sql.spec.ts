@@ -1,4 +1,5 @@
 import {
+  moveProtectionSql,
   registerRebuildSql,
   classifyLoadErrors,
   closeDumpJobSql,
@@ -77,6 +78,14 @@ describe('apply SQL', () => {
     expect(sql).toContain(`"engineClass" = 'platform'`);
     expect(closeDumpJobSql(undefined)).toBeNull();
     expect(closeDumpJobSql("2026'; DROP TABLE x; --")).toBeNull();
+  });
+
+  it('carries the protection over, unless the new cluster has its own', () => {
+    const sql = moveProtectionSql(OLD, OWN);
+    expect(sql).toContain(`SET "clusterId" = '${OWN}'`);
+    expect(sql).toContain(`WHERE "clusterId" = '${OLD}'`);
+    expect(sql).toContain('AND NOT EXISTS');
+    expect(() => moveProtectionSql("x'; --", OWN)).toThrow();
   });
 
   it('opens the rebuild on the new installation with apply done, once per lost cluster', () => {

@@ -81,9 +81,14 @@ export class SealedPlatformIdentity {
     }
   }
 
-  recordRecoveryCopy(path: string, recipient: string, storage?: string): void {
+  recordRecoveryCopy(
+    path: string,
+    recipient: string,
+    storage?: string,
+    writtenAt = new Date().toISOString(),
+  ): void {
     const record: RecoveryCopyRecord = {
-      writtenAt: new Date().toISOString(),
+      writtenAt,
       recipient,
       path,
       ...(storage ? { storage } : {}),

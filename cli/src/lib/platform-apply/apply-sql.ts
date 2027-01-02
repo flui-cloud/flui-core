@@ -228,6 +228,19 @@ export function registerRebuildSql(input: {
   ].join('\n');
 }
 
+/** "Protect this cluster" is a promise about what is installed later, so it outlives the cluster it was made on. */
+export function moveProtectionSql(
+  lostClusterId: string,
+  ownClusterId: string,
+): string {
+  const own = uuidLiteral(ownClusterId);
+  return [
+    `UPDATE backup_cluster_protections SET "clusterId" = ${own}, applications = '{}', "lastReconciledAt" = NULL`,
+    ` WHERE "clusterId" = ${uuidLiteral(lostClusterId)}`,
+    ` AND NOT EXISTS (SELECT 1 FROM backup_cluster_protections WHERE "clusterId" = ${own});`,
+  ].join('\n');
+}
+
 function validIso(value?: string): string | null {
   const at = value ? new Date(value) : null;
   return at && !Number.isNaN(at.getTime()) ? at.toISOString() : null;

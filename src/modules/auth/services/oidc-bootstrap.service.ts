@@ -298,6 +298,19 @@ export class OidcBootstrapService {
       this.logger.warn(`Branding application failed (non-fatal): ${message}`);
     }
 
+    // No restart: surface in-process so this pod serves them. A self-restart
+    // here used to wipe these and race the secret patch. They come before it:
+    // a rebuild signs in as soon as the secret holds the new audience.
+    process.env.OIDC_ISSUER = issuer;
+    process.env.OIDC_AUDIENCE = app.clientId;
+    process.env.OIDC_CLI_CLIENT_ID = cliApp.clientId;
+    if (mcpClientId) process.env.OIDC_MCP_CLIENT_ID = mcpClientId;
+    this.cachedPublicOidc = {
+      issuer,
+      clientId: app.clientId,
+      cliClientId: cliApp.clientId,
+    };
+
     const configMapsPatched = await this.patchClusterConfigs(
       kubeconfig,
       cluster.id,
@@ -309,18 +322,6 @@ export class OidcBootstrapService {
         pat,
       },
     );
-
-    // No restart: surface in-process so this pod serves them. A self-restart
-    // here used to wipe these and race the secret patch.
-    process.env.OIDC_ISSUER = issuer;
-    process.env.OIDC_AUDIENCE = app.clientId;
-    process.env.OIDC_CLI_CLIENT_ID = cliApp.clientId;
-    if (mcpClientId) process.env.OIDC_MCP_CLIENT_ID = mcpClientId;
-    this.cachedPublicOidc = {
-      issuer,
-      clientId: app.clientId,
-      cliClientId: cliApp.clientId,
-    };
 
     const result: OidcBootstrapResult = {
       projectId: project.id,

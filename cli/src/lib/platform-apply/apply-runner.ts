@@ -12,6 +12,7 @@ import {
   liveClusterSql,
   platformDestinationsSql,
   quiesceDatabasesSql,
+  moveProtectionSql,
   registerRebuildSql,
   sealKeyFilesSql,
   unsealedKeysSql,
@@ -117,6 +118,7 @@ export async function applyBackup(
   progress.done(starting);
 
   const rebuildOperationId = await registerRebuild(cp, backup, opts, warnings);
+  await moveProtection(cp, backup.masterEnvId, opts.ownClusterId, warnings);
 
   let signInRealigned: boolean | null = null;
   if (realignSignIn) {
@@ -172,6 +174,22 @@ async function registerRebuild(
       `The installation could not record the rebuild as an operation, so its console and other computers will not see the next steps: ${(error as Error).message}`,
     );
     return null;
+  }
+}
+
+/** After the API started, like the rebuild record: an older backup may not have the table yet. */
+async function moveProtection(
+  cp: ControlPlane,
+  lostClusterId: string,
+  ownClusterId: string,
+  warnings: string[],
+): Promise<void> {
+  try {
+    await cp.psql(PLATFORM_DB, moveProtectionSql(lostClusterId, ownClusterId));
+  } catch (error) {
+    warnings.push(
+      `If backups were on for every application of the lost control cluster, turn them on again for this one: the setting could not be carried over (${(error as Error).message}).`,
+    );
   }
 }
 

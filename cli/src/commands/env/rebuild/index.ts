@@ -352,7 +352,7 @@ export default class EnvRebuild extends Command {
         { exit: 1 },
       );
     }
-    const bundle = record.steps.open?.facts?.bundle;
+    const { bundle, keyProfile } = record.steps.open?.facts ?? {};
     if (!bundle) {
       this.error('The backup was not opened yet: run the open step first.', {
         exit: 1,
@@ -383,7 +383,12 @@ export default class EnvRebuild extends Command {
     const kept = await keepPlatformKey(
       new SealedPlatformIdentity(profile),
       (process.env[PLATFORM_IDENTITIES_VAR] ?? '').split('\n'),
-      identityFile ? path.resolve(identityFile) : undefined,
+      identityFile
+        ? {
+            path: path.resolve(identityFile),
+            storage: this.storage?.fingerprint,
+          }
+        : new SealedPlatformIdentity(keyProfile).recoveryCopy(),
     );
     if (this.storage) new KeptStorageAccess(profile).keep(this.storage);
     if (kept === 'kept') {
