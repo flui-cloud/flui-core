@@ -9,7 +9,8 @@ metadata:
     names, addresses, accounts and codes in them and covers them. A person
     checks each document before anything goes out. Ask a model about a document
     and it only receives the covered text; the details come back in the answer,
-    here. Runs without a graphics card. It can miss a detail, so it does not
+    here. Each person signs in and sees their own documents, and those shared
+    with them. Runs without a graphics card. It can miss a detail, so it does not
     make a document anonymous.
   appKind: APPLICATION
   category: ai
@@ -62,7 +63,7 @@ spec:
         generate: secret
         length: 24
         format: hex
-      description: Password to sign in. Generated once at install.
+      description: The one password of everybody, used when people do not sign in with their own account. Generated once at install.
     - name: DOCUMENTS_API_KEY
       valueFrom:
         generate: secret
@@ -75,6 +76,10 @@ spec:
         length: 64
         format: hex
       description: Encrypts the documents on the disk. Without it they cannot be read again, so it must never change.
+    - name: QUEUE_PEOPLE
+      value: ''
+      userEditable: true
+      description: Email addresses, separated by commas, of who checks the documents that workflows send. While it is empty those documents are refused. Not used with one password for everybody.
     - name: KEEP_DAYS
       value: '30'
       userEditable: true
@@ -125,7 +130,21 @@ spec:
     tls: true
 
   auth:
-    mode: native
+    default: oidc
+    modes:
+      - oidc
+      - native
+    oidc:
+      redirectPaths:
+        - /sign-in/back
+      scopes:
+        - openid
+        - email
+        - profile
+      envMapping:
+        issuerUrl: OIDC_ISSUER
+        clientId: OIDC_CLIENT_ID
+        clientSecret: OIDC_CLIENT_SECRET
 
   smokeTest:
     type: http
