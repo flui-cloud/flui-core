@@ -163,18 +163,22 @@ export class PlatformDatabasesService {
   }
 
   private async underWay(): Promise<number> {
+    // One that stopped reporting long ago is a record left open, not work.
+    const updatedAt = MoreThan(new Date(Date.now() - SILENT_AFTER_MS));
     const counts = await Promise.all([
       this.operations.count({
         where: {
           status: In([OperationStatus.PENDING, OperationStatus.IN_PROGRESS]),
-          // One that stopped reporting long ago is a record left open, not work.
-          updatedAt: MoreThan(new Date(Date.now() - SILENT_AFTER_MS)),
+          updatedAt,
         },
       }),
-      this.backups.count({ where: { status: BackupJobStatus.RUNNING } }),
+      this.backups.count({
+        where: { status: BackupJobStatus.RUNNING, updatedAt },
+      }),
       this.restores.count({
         where: {
           status: In([RestoreJobStatus.PENDING, RestoreJobStatus.RESTORING]),
+          updatedAt,
         },
       }),
     ]);

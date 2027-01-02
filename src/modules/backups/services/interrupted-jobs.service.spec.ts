@@ -18,6 +18,22 @@ describe('jobs left unfinished by a cluster no longer here', () => {
     ]);
   });
 
+  it('closes the operation of a job that had already finished', async () => {
+    const query = jest.fn(async () => [[], 0]);
+    await new InterruptedJobsService({
+      query,
+    } as any).closeOperationsOfFinishedJobs();
+    const closed = query.mock.calls.map(
+      (call) => (call as unknown as [string, unknown[]])[1],
+    );
+    const open = ['PENDING', 'IN_PROGRESS'];
+    expect(closed).toEqual([
+      ['COMPLETED', ['completed', 'partially_completed'], open],
+      ['FAILED', ['failed'], open],
+      ['CANCELLED', ['cancelled'], open],
+    ]);
+  });
+
   it('never stops the API from starting', async () => {
     const service = new InterruptedJobsService({
       query: async () => {

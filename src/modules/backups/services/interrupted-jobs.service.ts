@@ -2,6 +2,7 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { BackupJobStatus } from '../enums/backup-job.enum';
+import { OperationStatus } from '../../infrastructure/servers/entities/infrastructure-operations.entity';
 
 export const INTERRUPTED_MESSAGE =
   'Interrupted: the cluster it ran on is no longer part of this installation, so it can never finish';
@@ -11,6 +12,15 @@ const UNFINISHED = [
   BackupJobStatus.RUNNING,
   BackupJobStatus.UPLOADING,
   BackupJobStatus.REPLICATING,
+];
+
+const CLOSED_AS: [OperationStatus, BackupJobStatus[]][] = [
+  [
+    OperationStatus.COMPLETED,
+    [BackupJobStatus.COMPLETED, BackupJobStatus.PARTIALLY_COMPLETED],
+  ],
+  [OperationStatus.FAILED, [BackupJobStatus.FAILED]],
+  [OperationStatus.CANCELLED, [BackupJobStatus.CANCELLED]],
 ];
 
 /**
@@ -36,6 +46,28 @@ export class InterruptedJobsService implements OnApplicationBootstrap {
     } catch (error) {
       this.logger.warn(
         `[backup-jobs] unfinished jobs of gone clusters not checked: ${(error as Error).message}`,
+      );
+    }
+    try {
+      await this.closeOperationsOfFinishedJobs();
+    } catch (error) {
+      this.logger.warn(
+        `[backup-jobs] operations of finished jobs not closed: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /** Earlier releases left the operation of some finished jobs open. */
+  async closeOperationsOfFinishedJobs(): Promise<void> {
+    for (const [status, jobs] of CLOSED_AS) {
+      await this.dataSource.query(
+        `UPDATE infrastructure_operations o
+            SET status = $1, "completedAt" = j."finishedAt"
+           FROM backup_jobs j
+          WHERE j."infrastructureOperationId"::text = o.id::text
+            AND j.status::text = ANY($2)
+            AND o.status::text = ANY($3)`,
+        [status, jobs, [OperationStatus.PENDING, OperationStatus.IN_PROGRESS]],
       );
     }
   }
