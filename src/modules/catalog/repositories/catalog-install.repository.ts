@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository as TypeOrmRepository, In, IsNull, Not } from 'typeorm';
 import { CatalogInstallEntity } from '../entities/catalog-install.entity';
 import { CatalogInstallStatus } from '../enums/catalog-install-status.enum';
+import type { InstallResume } from '../utils/last-steps';
 import { InstancePlace } from '../../stacks/core/stack-instance-names.core';
 import { joinInstance } from '../../stacks/repositories/join-instance';
 
@@ -119,6 +120,53 @@ export class CatalogInstallRepository {
       { operationId, errorMessage: null },
     );
     return result?.affected !== 0;
+  }
+
+  /** Puts a failed install back to work. False when somebody else already did, or it is leaving. */
+  async reopenFailed(
+    id: string,
+    operationId: string,
+    resume: InstallResume | null,
+  ): Promise<boolean> {
+    const result = await this.repository.update(
+      { id, deletedAt: IsNull(), status: CatalogInstallStatus.FAILED },
+      {
+        status: CatalogInstallStatus.PENDING,
+        operationId,
+        errorMessage: null,
+        resume,
+      },
+    );
+    return result?.affected !== 0;
+  }
+
+  /** Undoes `reopenFailed` when nothing was queued after it. */
+  async closeAgain(
+    { id, operationId, errorMessage, resume }: CatalogInstallEntity,
+    reopenedWith: string,
+  ): Promise<void> {
+    await this.repository.update(
+      { id, operationId: reopenedWith, status: CatalogInstallStatus.PENDING },
+      {
+        status: CatalogInstallStatus.FAILED,
+        operationId,
+        errorMessage,
+        resume,
+      },
+    );
+  }
+
+  /** Failed installs Flui may finish by itself. */
+  async findStoppedShort(): Promise<CatalogInstallEntity[]> {
+    return this.repository.find({
+      where: {
+        status: CatalogInstallStatus.FAILED,
+        deletedAt: IsNull(),
+        resume: Not(IsNull()),
+      },
+      relations: ['definition'],
+      order: { updatedAt: 'ASC' },
+    });
   }
 
   async findUninstalling(): Promise<CatalogInstallEntity[]> {

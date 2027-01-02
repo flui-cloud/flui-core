@@ -122,6 +122,29 @@ describe('grouped listing carries the addresses', () => {
     expect(group.components[0].composedAppName).toBe('Immich');
   });
 
+  it('says when the setup of a composed install stopped short', async () => {
+    const at = new Date('2026-01-01');
+    const install = {
+      id: 'inst1',
+      clusterId: 'c1',
+      slug: 'immich',
+      displayName: 'Immich',
+      createdAt: at,
+      updatedAt: at,
+      applicationIds: ['a2'],
+    };
+    (component as Record<string, unknown>).metadata = {
+      catalogInstallId: 'inst1',
+    };
+    const listed = async (status: string) => {
+      const { service } = build([component], [], [{ ...install, status }]);
+      const [group] = await service.listGroupedByCluster('c1');
+      return group.setupUnfinished;
+    };
+    expect(await listed('FAILED')).toBe(true);
+    expect(await listed('RUNNING')).toBe(false);
+  });
+
   // The composed group's own link still follows the primary component's
   // endpoint rather than the stored hostname: `resolvedFqdn` is written when
   // the endpoint row is created, minutes before anything serves that name.

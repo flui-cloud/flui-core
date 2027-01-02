@@ -30,6 +30,7 @@ const TITLES: Record<
   app_deploy: (app) => `Redeploy ${app}`,
   app_identity_connect: (app) => `Let people sign in to ${app}`,
   app_identity_disconnect: (app) => `Take the sign-in away from ${app}`,
+  app_install_finish: (app) => `Finish the setup of ${app}`,
   app_install: (_, a) => `Install ${said(a.displayName) || said(a.slug)}`,
   app_maintenance_set: (app) => `Change when ${app} may be updated`,
   app_messaging_connect: (app) => `Connect ${app} to messaging`,

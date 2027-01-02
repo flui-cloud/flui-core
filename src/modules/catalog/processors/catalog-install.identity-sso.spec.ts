@@ -81,15 +81,12 @@ function build(identityInstallId: string | null) {
   const run = () =>
     (
       self as {
-        maybeWireComposedOidc(...args: unknown[]): Promise<unknown>;
+        wireSignIn(...args: unknown[]): Promise<unknown>;
       }
-    ).maybeWireComposedOidc(
-      install,
-      spec,
-      spec.components[0],
-      'app-1',
-      new Map([['web', 'app-1']]),
-    );
+    ).wireSignIn(install, spec.auth, {
+      ...spec.components[0],
+      appId: 'app-1',
+    });
   return { run, pool, self, updates };
 }
 

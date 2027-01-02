@@ -35,6 +35,9 @@ export default class CatalogStatus extends Command {
     if (install.errorMessage) {
       this.log(`   ${chalk.red('why')}      ${install.errorMessage}`);
     }
+    if (install.canResume) {
+      this.log(`   finish   flui app finish ${install.slug}`);
+    }
     this.log('');
   }
 }

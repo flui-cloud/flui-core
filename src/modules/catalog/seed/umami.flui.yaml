@@ -207,7 +207,8 @@ spec:
                 headers: json,
                 body: JSON.stringify({ username: 'admin', password: 'umami' }),
               });
-              if (!login.ok) return console.log('default password already gone');
+              if (login.status === 401) return console.log('default password already gone');
+              if (!login.ok) throw new Error('sign-in answered ' + login.status);
               const { token } = await login.json();
               const change = await fetch(api + '/me/password', {
                 method: 'POST',
@@ -217,8 +218,12 @@ spec:
                   newPassword: process.env.UMAMI_ADMIN_PASSWORD,
                 }),
               });
-              console.log('password changed', change.status);
-            })().catch((e) => console.log(e.message));
+              if (!change.ok) throw new Error('the password was not changed: ' + change.status);
+              console.log('password changed');
+            })().catch((e) => {
+              console.error(e.message);
+              process.exit(1);
+            });
 
   smokeTest:
     type: http

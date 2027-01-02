@@ -77,6 +77,7 @@ import {
   RestoredInstall,
   restoredManifest,
 } from '../utils/restored-manifest.util';
+import type { InstallResume } from '../utils/last-steps';
 import { ClusterCapacityError } from '../utils/cluster-capacity.error';
 
 export const CATALOG_INSTALL_QUEUE = 'catalog-install';
@@ -111,6 +112,12 @@ function isOpen(operation: InfrastructureOperationEntity): boolean {
     operation.status === OperationStatus.IN_PROGRESS
   );
 }
+
+/**
+ * Longer than the slowest install: one whose job ran out is not handed to
+ * another worker when this one dies, and stays INSTALLING for ever.
+ */
+const INSTALL_JOB_TIMEOUT_MS = 60 * 60 * 1000;
 
 @Injectable()
 export class CatalogInstallerService {
@@ -298,7 +305,7 @@ export class CatalogInstallerService {
     };
     await this.installQueue.add(CATALOG_INSTALL_JOB, jobData, {
       attempts: 1,
-      timeout: 15 * 60 * 1000,
+      timeout: INSTALL_JOB_TIMEOUT_MS,
     });
 
     this.logger.log(
@@ -306,6 +313,62 @@ export class CatalogInstallerService {
     );
 
     return { install, operation: savedOperation };
+  }
+
+  /** Puts a failed install back in the queue, to go on from where it stopped. False when somebody else already did. */
+  async queueAgain(
+    install: CatalogInstallEntity,
+    resume: InstallResume | null,
+    userId?: string,
+  ): Promise<boolean> {
+    const definition = await this.definitionRepo.findById(
+      install.catalogAppDefinitionId,
+    );
+    const operationSteps = this.getInstallOperationSteps();
+    const operation = await this.operationRepo.save(
+      this.operationRepo.create({
+        operationType: OperationType.INSTALL_CATALOG_APP,
+        status: OperationStatus.PENDING,
+        resourceType: 'catalog-install',
+        resourceName: install.displayName,
+        resourceId: install.id,
+        userId,
+        totalSteps: operationSteps.length,
+        currentStepIndex: 0,
+        currentStepProgress: 0,
+        metadata: {
+          installId: install.id,
+          installSlug: install.slug,
+          catalogAppSlug: definition?.slug,
+          catalogAppVersion: definition?.version,
+          clusterId: install.clusterId,
+          operationSteps,
+          resumed: true,
+        },
+      }),
+    );
+    if (
+      !(await this.installRepo.reopenFailed(install.id, operation.id, resume))
+    ) {
+      await this.operationRepo.delete(operation.id);
+      return false;
+    }
+    const jobData: CatalogInstallJobData = {
+      installId: install.id,
+      operationId: operation.id,
+    };
+    try {
+      await this.installQueue.add(CATALOG_INSTALL_JOB, jobData, {
+        attempts: 1,
+        timeout: INSTALL_JOB_TIMEOUT_MS,
+      });
+    } catch (error) {
+      await this.installRepo.closeAgain(install, operation.id);
+      await this.operationRepo.delete(operation.id);
+      throw error;
+    }
+    this.logger.log(`Install ${install.id} taken up again`);
+    return true;
   }
 
   private assertInstanceTakes(
@@ -454,7 +517,7 @@ export class CatalogInstallerService {
     };
     await this.installQueue.add(CATALOG_INSTALL_JOB, jobData, {
       attempts: 1,
-      timeout: 15 * 60 * 1000,
+      timeout: INSTALL_JOB_TIMEOUT_MS,
     });
 
     this.logger.log(

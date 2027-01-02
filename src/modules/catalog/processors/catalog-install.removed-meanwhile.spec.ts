@@ -105,7 +105,7 @@ function harness(removedAt: Moment, already: object[] = []) {
       return { ok: true };
     },
     maybeCreateEndpoint: jest.fn(),
-    maybeRunPostInstall: jest.fn(() => reaches('configuring')),
+    runLastSteps: jest.fn(() => reaches('configuring')),
     uninstalls,
     updateOperation: jest.fn(
       async (_id: string, status: string, _p, _s, error?: string) => {

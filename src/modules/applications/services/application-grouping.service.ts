@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository, IsNull } from 'typeorm';
 import { CatalogInstallEntity } from '../../catalog/entities/catalog-install.entity';
+import { canResume } from '../../catalog/utils/can-resume';
 import { StackEntity } from '../../stacks/entities/stack.entity';
 import { ApplicationEntity } from '../entities/application.entity';
 import { installIdOf, pickPrimaryComponent } from './application-grouping.core';
@@ -217,6 +218,7 @@ export class ApplicationGroupingService {
       internalUrl: primaryDto?.internalUrl,
       catalogSlug: install.definition?.slug,
       catalogInstallId: install.id,
+      setupUnfinished: canResume(install),
       primaryComponentId: primary?.id,
       componentCount: components.length,
       replicas: totalReplicas(dtos),

@@ -222,11 +222,17 @@ spec:
         command:
           - /bin/sh
           - -c
-          - >
-            T=$(curl -s http://localhost:3000/api/session/properties | sed -n
-            's/.*"setup-token":"\([^"]*\)".*/\1/p'); [ -z "$T" ] || curl -s -X
-            POST http://localhost:3000/api/setup -H 'Content-Type:
-            application/json' -d "{\"token\":\"$T\",\"user\":{\"email\":\"$MB_ADMIN_EMAIL\",\"password\":\"$MB_ADMIN_PASSWORD\",\"first_name\":\"Admin\"},\"prefs\":{\"site_name\":\"Metabase\",\"site_locale\":\"en\"}}"
+          - |
+            api=http://localhost:3000/api
+            seen=$(curl -sf "$api/session/properties") || { echo "Metabase does not answer yet" >&2; exit 1; }
+            case "$seen" in *'"has-user-setup":true'*) exit 0 ;; esac
+            token=$(echo "$seen" | sed -n 's/.*"setup-token":"\([^"]*\)".*/\1/p')
+            code=$(curl -s -o /tmp/setup-answer -w '%{http_code}' -X POST "$api/setup" -H 'Content-Type: application/json' \
+              -d "{\"token\":\"$token\",\"user\":{\"email\":\"$MB_ADMIN_EMAIL\",\"password\":\"$MB_ADMIN_PASSWORD\",\"first_name\":\"Admin\"},\"prefs\":{\"site_name\":\"Metabase\",\"site_locale\":\"en\"}}")
+            case "$code" in
+              2*) echo "administrator created" ;;
+              *) echo "Metabase refused the administrator ($code): $(head -c 300 /tmp/setup-answer)" >&2; exit 1 ;;
+            esac
 
   smokeTest:
     type: http

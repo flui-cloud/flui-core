@@ -218,6 +218,9 @@ export default class CatalogInstallCmd extends Command {
     if (install.errorMessage) {
       this.log(`   ${chalk.red('why')}      ${install.errorMessage}`);
     }
+    if (install.canResume) {
+      this.log(`   finish   flui app finish ${install.slug}`);
+    }
     this.printUdpPorts(udpPorts);
     this.log(
       flags.wait

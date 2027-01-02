@@ -24,6 +24,7 @@ import { CatalogTrialFitService } from './services/catalog-trial-fit.service';
 import { CatalogLinkingService } from './services/catalog-linking.service';
 import { BlockConnectionUrlService } from './services/block-connection-url.service';
 import { BlockUsageService } from './services/block-usage.service';
+import { InstallResumeService } from './services/install-resume.service';
 import { CatalogUninstallService } from './services/catalog-uninstall.service';
 import { RemovalPreviewService } from './services/removal-preview.service';
 import { CatalogInstallProcessor } from './processors/catalog-install.processor';
@@ -85,6 +86,7 @@ import { BackupArtifactEntity } from '../backups/entities/backup-artifact.entity
     DbPoolerService,
     BlockUsageService,
     CatalogUninstallService,
+    InstallResumeService,
     RemovalPreviewService,
     CatalogInstallProcessor,
     // Instantiated in this module's injector because AppRemovalController mounts

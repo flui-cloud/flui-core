@@ -111,6 +111,7 @@ describe('MigrationMeasures1790000000029', () => {
       'NotificationTopics1790000000190',
       'PreviewFilesLeaving1790000000191',
       'ModelAccess1790000000500',
+      'InstallResume1790000000501',
     ]);
   });
 });

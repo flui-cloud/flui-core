@@ -140,6 +140,7 @@ describe('permission groups — the taxonomy', () => {
         'app_identity_disconnect',
         'app_identity_get',
         'app_install',
+        'app_install_finish',
         'app_manifest_validate',
         'app_messaging_connect',
         'app_messaging_disconnect',

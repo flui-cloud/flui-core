@@ -983,6 +983,13 @@ export class CliAppService {
     );
   }
 
+  async resumeInstall(catalogInstallId: string): Promise<void> {
+    await this.apiClient.post(
+      `/catalog/installs/${catalogInstallId}/resume`,
+      {},
+    );
+  }
+
   async getInstallStatus(
     catalogInstallId: string,
   ): Promise<{ id: string; status: string; errorMessage?: string }> {

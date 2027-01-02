@@ -23,6 +23,7 @@ const ARGS: Record<string, Record<string, unknown>> = {
   catalog_search: {},
   catalog_get_app: { slug: 'mariadb' },
   app_install: { slug: 'mariadb', displayName: 'MariaDB' },
+  app_install_finish: { id: 'a-catalog' },
   catalog_udp_ports: { slug: 'jitsi', clusterId: 'c1' },
   app_uninstall: { id: 'a1' },
   spec_validate: { yaml: 'kind: Application' },
@@ -587,6 +588,9 @@ function replyFor(path: string): unknown {
     return {
       suggestedAction: { payload: { limits: { memory: '512Mi' } } },
     };
+  }
+  if (path === '/applications/a-catalog') {
+    return { id: 'a-catalog', name: 'Wiki', catalogInstallId: 'i1' };
   }
   if (path === '/applications/a1') return { id: 'a1', slug: 'my-api' };
   if (path.endsWith('/install') && path.startsWith('/catalog/')) {

@@ -16,6 +16,7 @@ import { CatalogAppDefinitionEntity } from './catalog-app-definition.entity';
 import { StackEntity } from '../../stacks/entities/stack.entity';
 import { StackInstanceEntity } from '../../stacks/entities/stack-instance.entity';
 import type { RestoredInstall } from '../utils/restored-manifest.util';
+import type { InstallResume } from '../utils/last-steps';
 import { DependencyChoice } from '../interfaces/resolved-dependency.interface';
 
 export interface ResourceOverrides {
@@ -145,6 +146,10 @@ export class CatalogInstallEntity {
   /** Only on an install made to receive a backup. */
   @Column({ type: 'jsonb', nullable: true })
   restored?: RestoredInstall | null;
+
+  /** Where an install that stopped short goes on from. Null on a finished one. */
+  @Column({ type: 'jsonb', nullable: true })
+  resume?: InstallResume | null;
 
   @Column({ length: 255 })
   displayName: string;

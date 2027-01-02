@@ -60,6 +60,7 @@ interface InstallResponse {
   requestedDomain?: string;
   resolvedFqdn?: string;
   errorMessage?: string;
+  canResume?: boolean;
 }
 
 // ── Source deploy types ────────────────────────────────────────────────────
@@ -863,6 +864,11 @@ export default class Deploy extends Command {
           waitSpinner.fail('Install failed');
           const msg = current.errorMessage ?? 'Unknown error';
           console.log(chalk.red(`\n  Error: ${msg}\n`));
+          if (current.canResume) {
+            console.log(
+              chalk.dim(`  Finish it with: flui app finish ${install.slug}\n`),
+            );
+          }
           this.exit(1);
         }
 

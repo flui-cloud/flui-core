@@ -670,8 +670,10 @@ describe('a route that writes', () => {
     // already open, bound to the credential it is asked with.
     // The installation's own keys: `installation:keys` on top of the permission,
     // and no agent tool calls them.
+    // Finishing an install makes nothing the install itself did not ask for.
     withoutAsking: [
       ...personal,
+      'POST /catalog/installs/:id/resume',
       'POST /agent/proposals/:id/check',
       'POST /management/providers/hetzner/object-storage/update-destinations',
       'POST /management/providers/scaleway/object-storage/connect',

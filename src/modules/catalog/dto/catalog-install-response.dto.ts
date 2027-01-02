@@ -7,6 +7,31 @@ import {
 } from '../../applications/dto/application-response.dto';
 import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
 
+export class UnfinishedInstallDto {
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    enum: ['start', 'step'],
+    description:
+      '`start`: the app took too long to start. `step`: it runs, and one of the last steps of its setup failed.',
+  })
+  stoppedAt: 'start' | 'step';
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiPropertyOptional({ description: 'Name of the step that failed.' })
+  step?: string;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiPropertyOptional({ description: 'Why that step failed.' })
+  reason?: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    description:
+      'Flui will try again by itself once its applications run. False after three tries, and for a building block.',
+  })
+  finishesAlone: boolean;
+}
+
 export class CatalogInstallResponseDto {
   @ApiProperty() id: string;
   @ApiProperty() slug: string;
@@ -56,6 +81,23 @@ export class CatalogInstallResponseDto {
   connectedSlug?: string | null;
 
   @ApiPropertyOptional() errorMessage?: string;
+
+  @Sensitivity(Sensitivity.PUBLIC)
+  @ApiProperty({
+    description:
+      'True for a FAILED install that can go on from where it stopped: its applications are there, and `POST /catalog/installs/:id/resume` finishes what is missing. Flui does it by itself once they are all running, three times at most.',
+  })
+  canResume: boolean;
+
+  @Sensitivity(Sensitivity.ARBITRARY_TEXT)
+  @ApiPropertyOptional({
+    type: () => UnfinishedInstallDto,
+    nullable: true,
+    description:
+      'What an install that stopped short was doing. Null when it broke off for another reason, told by `errorMessage`.',
+  })
+  unfinished?: UnfinishedInstallDto | null;
+
   @ApiProperty() createdAt: Date;
   @ApiProperty() updatedAt: Date;
 }

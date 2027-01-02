@@ -1,5 +1,14 @@
 import { restoredManifest } from '../utils/restored-manifest.util';
 import { stepApplies, stepNeeds } from '../utils/post-install-steps';
+import {
+  DidNotStartError,
+  LastStepFailedError,
+  mayBeMissing,
+  splitAtAddress,
+  stoppedBy,
+  whyStepFailed,
+  withSteps,
+} from '../utils/last-steps';
 import { overrideKubeconfigServer } from '../../../common/k8s/kubeconfig-server-override';
 import { Processor, Process } from '@nestjs/bull';
 import { Logger } from '@nestjs/common';
@@ -38,6 +47,7 @@ import { CertificateProvider } from '../../providers/enums/certificate-provider.
 import {
   CatalogCompanion,
   CatalogCompanions,
+  CatalogAuth,
   CatalogDomainSpec,
   CatalogSpec,
   CatalogSpecStandalone,
@@ -188,6 +198,12 @@ const LOST_DATABASE =
 /** Ten minutes in all. */
 const WRITE_TRIES = 120;
 const WRITE_AGAIN_MS = 5_000;
+
+const NO_SIGN_IN_SERVICE =
+  'This Flui has no sign-in service that answers. Without one, install the app again with its own password.';
+
+/** About a minute and a half in all: an app that just started may not take commands yet. */
+const STEP_PAUSES_MS = [5_000, 10_000, 15_000, 30_000, 30_000];
 
 const REMOVED_MEANWHILE =
   'This app was removed before its install finished. What was already set up is being removed too.';
@@ -350,26 +366,31 @@ export class CatalogInstallProcessor {
         `[deps-debug] install=${install.id} type=${spec.type} deps=${JSON.stringify(deps)} choices=${JSON.stringify(install.dependencyChoices)}`,
       );
       const placement = await this.placementOf(install);
-      const depResolution = deps.length
-        ? await this.dependencyResolver.resolveAll(
-            deps,
-            install.dependencyChoices ?? [],
-            install.clusterId,
-            install.userId,
-            install.userEmail,
-            {
-              projectId: placement.project.id,
-              allowMasterPlacement: await this.allowMasterPlacementFor(install),
-              onInstalled: (id) => this.recordDependency(install, id),
-              place: placeOf(install),
-            },
-          )
-        : {
-            resolved: [],
-            dedicatedInstallIds: [],
-            secretKeysByAlias: {},
-            secretNameByAlias: {},
-          };
+      const alreadyCreated = await this.applicationRepo.findByCatalogInstall(
+        install.id,
+      );
+      const depResolution =
+        deps.length && !alreadyCreated[0]
+          ? await this.dependencyResolver.resolveAll(
+              deps,
+              install.dependencyChoices ?? [],
+              install.clusterId,
+              install.userId,
+              install.userEmail,
+              {
+                projectId: placement.project.id,
+                allowMasterPlacement:
+                  await this.allowMasterPlacementFor(install),
+                onInstalled: (id) => this.recordDependency(install, id),
+                place: placeOf(install),
+              },
+            )
+          : {
+              resolved: [],
+              dedicatedInstallIds: [],
+              secretKeysByAlias: {},
+              secretNameByAlias: {},
+            };
       this.logger.log(
         `[deps-debug] install=${install.id} resolved=${JSON.stringify(depResolution.resolved.map((r) => ({ alias: r.alias, host: r.host, port: r.port, envKeys: Object.keys(r.env) })))}`,
       );
@@ -393,9 +414,6 @@ export class CatalogInstallProcessor {
       // The application's slug is the one its objects are named after, and a
       // template saying `{{app.slug}}` means them; chosen here, before the
       // templates resolve, so the two agree.
-      const alreadyCreated = await this.applicationRepo.findByCatalogInstall(
-        install.id,
-      );
       const applicationSlug =
         alreadyCreated[0]?.slug ??
         (placement.instance
@@ -413,13 +431,16 @@ export class CatalogInstallProcessor {
           { host: d.host, port: d.port, env: d.env },
         ]),
       );
-      const finalEnv = this.substituteEnvValuesWithDeps(
-        spec.env,
-        resolvedEnv,
-        ctx,
-        depResolution.secretKeysByAlias,
-        depResolution.secretNameByAlias,
-      );
+      const finalEnv =
+        deps.length && alreadyCreated[0]
+          ? []
+          : this.substituteEnvValuesWithDeps(
+              spec.env,
+              resolvedEnv,
+              ctx,
+              depResolution.secretKeysByAlias,
+              depResolution.secretNameByAlias,
+            );
 
       // NB: linking for clients (manifest with spec.linkedBuildingBlocks) is
       // never resolved at install-time anymore. Clients start parked
@@ -531,11 +552,18 @@ export class CatalogInstallProcessor {
         !!install.restored?.job,
       );
       if (!deployResult.ok) {
-        throw new Error(
+        throw new DidNotStartError(
           `${application.name} did not start: ${deployResult.error ?? 'unknown'}`,
         );
       }
       await this.assertStillWanted(install.id);
+      const steps = splitAtAddress(spec.postInstall ?? []);
+      await this.runLastSteps(
+        install,
+        withSteps(spec, steps.before),
+        application.id,
+        null,
+      );
 
       await this.updateOperation(
         operationId,
@@ -555,7 +583,33 @@ export class CatalogInstallProcessor {
       }
 
       await this.assertStillWanted(install.id);
-      await this.maybeRunPostInstall(install, spec, application.id, null);
+      const target = {
+        name: application.name,
+        image: spec.image,
+        appId: application.id,
+      };
+      const oidc = (await this.keepsSignIn(
+        install,
+        steps.after,
+        spec.auth,
+        target.appId,
+      ))
+        ? null
+        : await this.wireSignIn(install, spec.auth, target).catch(
+            (err: unknown) => {
+              throw new LastStepFailedError(
+                'Sign-in for each person',
+                `${err instanceof Error ? err.message : String(err)} Until this works, the app uses its own password.`,
+              );
+            },
+          );
+      await this.assertStillWanted(install.id);
+      await this.runLastSteps(
+        install,
+        withSteps(spec, steps.after),
+        application.id,
+        oidc,
+      );
 
       await this.updateOperation(
         operationId,
@@ -581,6 +635,13 @@ export class CatalogInstallProcessor {
       const cause = err instanceof Error ? err.message : String(err);
       const message = removed ? REMOVED_MEANWHILE : cause;
       this.logger.error(`Catalog install ${installId} failed: ${cause}`);
+      const at = removed ? null : stoppedBy(err);
+      const kept =
+        !at ||
+        (await this.keepPlace(installId, at).then(
+          () => true,
+          () => false,
+        ));
       await this.writeDownFailure(async (lost) => {
         const said = lost ? LOST_DATABASE : message;
         await this.installRepo.updateStatus(
@@ -596,6 +657,7 @@ export class CatalogInstallProcessor {
           said,
         );
       });
+      if (!kept) await this.keepPlace(installId, at);
       throw err;
     }
   }
@@ -643,6 +705,22 @@ export class CatalogInstallProcessor {
       CatalogInstallStatus.RUNNING,
     );
     if (!written) throw new Error(REMOVED_MEANWHILE);
+    await this.keepPlace(installId, null);
+  }
+
+  private async keepPlace(
+    installId: string,
+    stopped: ReturnType<typeof stoppedBy>,
+  ): Promise<void> {
+    const resume = (await this.installRepo.findById(installId))?.resume;
+    if (!stopped && !resume) return;
+    await this.installRepo.update(installId, {
+      resume: stopped && {
+        done: resume?.done ?? [],
+        tries: resume?.tries ?? 0,
+        ...stopped,
+      },
+    });
   }
 
   @Process(EARLIER_UNINSTALL_JOB)
@@ -663,7 +741,7 @@ export class CatalogInstallProcessor {
   /**
    * The client the app signs its users in with: on the customer identity
    * install the person chose, or on Flui's own identity provider for Flui
-   * sign-in. Null when the chosen one cannot be reached, so SSO is skipped.
+   * sign-in.
    */
   private async registerOidcClient(
     install: CatalogInstallEntity,
@@ -673,9 +751,9 @@ export class CatalogInstallProcessor {
     issuer: string;
     projectId: string;
     app: { appId: string; clientId: string; clientSecret?: string };
-  } | null> {
+  }> {
     if (install.identityInstallId) {
-      if (!this.identityPools) return null;
+      if (!this.identityPools) throw new Error(NO_SIGN_IN_SERVICE);
       const { pool, issuer } = await this.identityPools.resolve(
         install.identityInstallId,
       );
@@ -689,19 +767,13 @@ export class CatalogInstallProcessor {
     }
     const pat = process.env.ZITADEL_SERVICE_ACCOUNT_PAT;
     if (!pat) {
-      this.logger.warn(
-        `Install ${install.id}: ZITADEL_SERVICE_ACCOUNT_PAT not set — skipping SSO wiring`,
-      );
-      return null;
+      throw new Error(NO_SIGN_IN_SERVICE);
     }
     const cluster = await this.clusterRepository.findOne({
       where: { id: install.clusterId },
     });
     if (!cluster?.masterIpAddress) {
-      this.logger.warn(
-        `Install ${install.id}: cluster master IP missing — skipping SSO wiring`,
-      );
-      return null;
+      throw new Error(NO_SIGN_IN_SERVICE);
     }
     const providerDomain = resolveProviderHost(cluster);
     const project = await this.oidcProvider.findProjectByName(
@@ -710,10 +782,7 @@ export class CatalogInstallProcessor {
       'Flui',
     );
     if (!project) {
-      this.logger.warn(
-        `Install ${install.id}: Flui OIDC project not found — skipping SSO wiring`,
-      );
-      return null;
+      throw new Error(NO_SIGN_IN_SERVICE);
     }
     const app = await this.oidcProvider.createWebOidcApp(
       pat,
@@ -1081,6 +1150,8 @@ export class CatalogInstallProcessor {
       );
       return;
     }
+
+    if (await this.addressOf(applicationId)) return;
 
     const assignment = install.requestedDomain
       ? await this.clusterDnsZoneService.getZoneForFqdn(
@@ -1849,8 +1920,12 @@ export class CatalogInstallProcessor {
       }
       applicationIds.push(application.id);
       appIdByComponent.set(component.name, application.id);
-      install.applicationIds = [...applicationIds];
-      await this.installRepo.update(install.id, { applicationIds });
+      install.applicationIds = [
+        ...new Set([...applicationIds, ...existingApps.map((app) => app.id)]),
+      ];
+      await this.installRepo.update(install.id, {
+        applicationIds: install.applicationIds,
+      });
       await this.joinStackOf(install);
       await this.assertStillWanted(install.id);
 
@@ -1896,7 +1971,7 @@ export class CatalogInstallProcessor {
           );
           degradedComponents.push(component.name);
         } else {
-          throw new Error(
+          throw new DidNotStartError(
             `${install.displayName} (${component.name}) did not start: ${deployResult.error ?? 'unknown'}`,
           );
         }
@@ -1912,6 +1987,17 @@ export class CatalogInstallProcessor {
     }
 
     await this.assertStillWanted(install.id);
+    const steps = splitAtAddress(spec.postInstall ?? []);
+    if (primaryComponent && applicationIds.length) {
+      await this.runLastSteps(
+        install,
+        withSteps(spec, steps.before),
+        appIdByComponent.get(primaryComponent.name)!,
+        null,
+        ctx.components,
+        appIdByComponent,
+      );
+    }
     await this.updateOperation(
       operationId,
       OperationStatus.IN_PROGRESS,
@@ -1940,13 +2026,20 @@ export class CatalogInstallProcessor {
       // Degrade SSO; reconcile re-runs it.
       let oidc: OidcWireResult | null = null;
       try {
-        oidc = await this.maybeWireComposedOidc(
-          install,
+        const target = this.signInTarget(
           spec,
           primaryComponent,
           primaryAppId,
           appIdByComponent,
         );
+        oidc = (await this.keepsSignIn(
+          install,
+          steps.after,
+          spec.auth,
+          target.appId,
+        ))
+          ? null
+          : await this.wireSignIn(install, spec.auth, target);
       } catch (err) {
         this.logger.warn(
           `Install ${install.id}: SSO wiring failed (${err instanceof Error ? err.message : String(err)}) — continuing without SSO; retry/reconcile to enable it.`,
@@ -1954,9 +2047,9 @@ export class CatalogInstallProcessor {
         degradedComponents.push('sso');
       }
       await this.assertStillWanted(install.id);
-      await this.maybeRunPostInstall(
+      await this.runLastSteps(
         install,
-        spec,
+        withSteps(spec, steps.after),
         primaryAppId,
         oidc,
         ctx.components,
@@ -2118,6 +2211,13 @@ export class CatalogInstallProcessor {
     };
   }
 
+  /** The address an earlier run of the same install gave it. */
+  private async addressOf(applicationId: string): Promise<string | undefined> {
+    const [endpoint] =
+      await this.appEndpointService.listByApplicationId(applicationId);
+    return endpoint?.fqdn;
+  }
+
   private async createComposedComponentEndpoint(
     install: CatalogInstallEntity,
     applicationId: string,
@@ -2140,6 +2240,8 @@ export class CatalogInstallProcessor {
     }
     const hasExposedPort = (component.ports ?? []).some((p) => p.expose);
     if (!hasExposedPort) return null;
+    const already = await this.addressOf(applicationId);
+    if (already) return already;
 
     const requestedDomain = isPrimary ? install.requestedDomain : undefined;
     const assignment = requestedDomain
@@ -2216,14 +2318,27 @@ export class CatalogInstallProcessor {
     }
   }
 
-  private async maybeWireComposedOidc(
-    install: CatalogInstallEntity,
+  private signInTarget(
     spec: CatalogSpecComposed,
     primaryComponent: CatalogComponent,
     primaryAppId: string,
     appIdByComponent: Map<string, string>,
+  ): { name: string; image: CatalogImageSource; appId: string } {
+    // OIDC env/config targets the component that speaks OIDC (may differ from the exposed one), else the primary.
+    const name = spec.auth?.oidc?.targetComponent;
+    const appId = name && appIdByComponent.get(name);
+    return {
+      ...((name && spec.components.find((c) => c.name === name)) ||
+        primaryComponent),
+      appId: appId || primaryAppId,
+    };
+  }
+
+  private async wireSignIn(
+    install: CatalogInstallEntity,
+    auth: CatalogAuth | undefined,
+    target: { name: string; image: CatalogImageSource; appId: string },
   ): Promise<OidcWireResult | null> {
-    const auth = spec.auth;
     const mode = install.authMode ?? auth?.default ?? auth?.mode ?? 'native';
     if (mode !== 'oidc') return null;
     if (!auth?.oidc) {
@@ -2234,11 +2349,10 @@ export class CatalogInstallProcessor {
     }
     const fresh = await this.installRepo.findById(install.id);
     const fqdn = fresh?.resolvedFqdn;
-    if (!fqdn) {
-      this.logger.warn(
-        `Install ${install.id}: no resolved FQDN — skipping SSO wiring`,
+    if (!fqdn || install.requestedTls === false) {
+      throw new Error(
+        'It needs a public address with https. Without one, install the app again with its own password.',
       );
-      return null;
     }
     const paths = auth.oidc.redirectPaths ?? ['/auth/login'];
     const registered = await this.registerOidcClient(
@@ -2246,7 +2360,6 @@ export class CatalogInstallProcessor {
       fqdn,
       paths.map((p) => `https://${fqdn}${p}`),
     );
-    if (!registered) return null;
     const { issuer, app } = registered;
     this.logger.log(
       `Install ${install.id}: registered OIDC client ${app.clientId} for ${fqdn}`,
@@ -2262,17 +2375,15 @@ export class CatalogInstallProcessor {
       clientSecret: app.clientSecret ?? '',
     };
 
-    // OIDC env/config targets the component that speaks OIDC (may differ from the exposed one), else the primary.
-    const targetName = auth.oidc.targetComponent;
-    const targetAppId =
-      (targetName && appIdByComponent.get(targetName)) || primaryAppId;
-    const targetComponent =
-      (targetName && spec.components.find((c) => c.name === targetName)) ||
-      primaryComponent;
-
-    const entity = await this.applicationRepo.findById(targetAppId);
+    const entity = await this.applicationRepo.findById(target.appId);
     if (!entity) return result;
     const env = [...(entity.env ?? [])];
+    // One that was wired before keeps one of each.
+    const put = (variable: (typeof env)[number]) => {
+      const i = env.findIndex((e) => e.name === variable.name);
+      if (i >= 0) env[i] = variable;
+      else env.push(variable);
+    };
     let configFiles: Array<{ path: string; content: string }> | undefined;
 
     if (auth.oidc.configFile) {
@@ -2282,18 +2393,18 @@ export class CatalogInstallProcessor {
         .replaceAll('{{oidc.clientId}}', app.clientId)
         .replaceAll('{{oidc.clientSecret}}', app.clientSecret ?? '');
       configFiles = [{ path: cf.path, content }];
-      env.push({ name: cf.env, value: cf.path });
+      put({ name: cf.env, value: cf.path });
     } else if (auth.oidc.envMapping) {
       const m = auth.oidc.envMapping;
-      if (m.issuerUrl) env.push({ name: m.issuerUrl, value: issuer });
-      if (m.clientId) env.push({ name: m.clientId, value: app.clientId });
+      if (m.issuerUrl) put({ name: m.issuerUrl, value: issuer });
+      if (m.clientId) put({ name: m.clientId, value: app.clientId });
       if (m.clientSecret)
-        env.push({
+        put({
           name: m.clientSecret,
           value: this.encryptionService.encrypt(app.clientSecret ?? ''),
           secret: true,
         });
-      if (m.enabledFlag) env.push({ name: m.enabledFlag, value: 'true' });
+      if (m.enabledFlag) put({ name: m.enabledFlag, value: 'true' });
     }
 
     // OIDC-only extra env; replaces any same-named entry already present.
@@ -2307,31 +2418,36 @@ export class CatalogInstallProcessor {
 
     if (!configFiles && !auth.oidc.envMapping && !auth.oidc.extraEnv) {
       this.logger.log(
-        `Install ${install.id}: OIDC client registered; ${primaryComponent.name} configured via postInstall — no redeploy`,
+        `Install ${install.id}: OIDC client registered; ${target.name} configured via postInstall — no redeploy`,
       );
       return result;
     }
 
-    await this.applicationRepo.update(targetAppId, {
+    await this.applicationRepo.update(target.appId, {
       env,
       ...(configFiles ? { configFiles } : {}),
     });
 
     const imageRef =
-      imageAlreadyChosen(entity) ?? this.buildImageRef(targetComponent.image);
+      imageAlreadyChosen(entity) ?? this.buildImageRef(target.image);
     const op = await this.deployService.triggerDeployWithImage(
-      targetAppId,
+      target.appId,
       imageRef,
       install.userId,
     );
-    await this.waitForDeployOperation(
+    const deployed = await this.waitForDeployOperation(
       op.id,
-      targetAppId,
+      target.appId,
       this.deployConfig.getCatalogInstallWaitTimeoutMs(),
       this.deployConfig.getCatalogInstallPollIntervalMs(),
     );
+    if (!deployed.ok) {
+      throw new Error(
+        `${target.name} did not start again with it: ${deployed.error ?? 'unknown'}.`,
+      );
+    }
     this.logger.log(
-      `Install ${install.id}: SSO wired + ${targetComponent.name} redeployed`,
+      `Install ${install.id}: SSO wired + ${target.name} redeployed`,
     );
     return result;
   }
@@ -2388,6 +2504,87 @@ export class CatalogInstallProcessor {
     );
   }
 
+  /** The last steps of an install: each is tried again for a while, and one that never succeeds stops it. */
+  private async runLastSteps(
+    install: CatalogInstallEntity,
+    spec: CatalogSpec,
+    primaryAppId: string,
+    oidc: OidcWireResult | null,
+    components: Record<string, TemplateComponentContext> = {},
+    appIdByComponent: Map<string, string> = new Map(),
+  ): Promise<void> {
+    const kept = (await this.installRepo.findById(install.id))?.resume;
+    const done = new Set(kept?.done);
+    for (const step of spec.postInstall ?? []) {
+      if (done.has(step.name) || !stepApplies(step, spec, install)) continue;
+      const optional = mayBeMissing(step);
+      if (stepNeeds(step).signIn && !oidc) {
+        this.logger.warn(
+          `Install ${install.id}: postInstall "${step.name}" needs a sign-in that was not set up — skipping`,
+        );
+        continue;
+      }
+      const reason = await this.runUntilDone(install.id, () =>
+        this.runStep(
+          install,
+          step,
+          primaryAppId,
+          oidc,
+          components,
+          appIdByComponent,
+        ),
+      );
+      await this.assertStillWanted(install.id);
+      if (reason && !optional) throw new LastStepFailedError(step.name, reason);
+      if (reason) continue;
+      done.add(step.name);
+      await this.installRepo.update(install.id, {
+        resume: {
+          stoppedAt: 'step',
+          tries: kept?.tries ?? 0,
+          done: [...done],
+        },
+      });
+    }
+  }
+
+  /** Null once it went through, otherwise why the last try did not. */
+  private async runUntilDone(
+    installId: string,
+    run: () => Promise<string | null>,
+  ): Promise<string | null> {
+    for (const pause of STEP_PAUSES_MS) {
+      if (!(await run())) return null;
+      await this.sleep(pause);
+      await this.assertStillWanted(installId);
+    }
+    return run();
+  }
+
+  /** A sign-in made by an earlier run stays, unless a step still needs its secret, which only a new one gives. */
+  private async keepsSignIn(
+    install: CatalogInstallEntity,
+    steps: CatalogPostInstallStep[],
+    auth: CatalogAuth | undefined,
+    appId: string,
+  ): Promise<boolean> {
+    if (!install.oidcAppId) return false;
+    const done = (await this.installRepo.findById(install.id))?.resume?.done;
+    const wanted = steps.some(
+      (step) => stepNeeds(step).signIn && !done?.includes(step.name),
+    );
+    // The client is written down before the application is told of it.
+    const told =
+      auth?.oidc?.configFile?.env ?? auth?.oidc?.envMapping?.clientId;
+    const untold =
+      !!told &&
+      !(await this.applicationRepo.findById(appId))?.env?.some(
+        ({ name }) => name === told,
+      );
+    if (wanted || untold) await this.cleanupOidcClient(install);
+    return !wanted && !untold;
+  }
+
   private async maybeRunPostInstall(
     install: CatalogInstallEntity,
     spec: CatalogSpec,
@@ -2397,29 +2594,59 @@ export class CatalogInstallProcessor {
     appIdByComponent: Map<string, string> = new Map(),
     host?: string,
   ): Promise<void> {
-    const steps = spec.postInstall ?? [];
-    if (!steps.length) return;
-    const fresh = await this.installRepo.findById(install.id);
-    const fqdn = host ?? fresh?.resolvedFqdn ?? '';
+    for (const step of spec.postInstall ?? []) {
+      if (!stepApplies(step, spec, install)) continue;
+      await this.runStep(
+        install,
+        step,
+        primaryAppId,
+        oidc,
+        components,
+        appIdByComponent,
+        host,
+      );
+    }
+  }
 
+  /** Null when it went through, otherwise why it did not. */
+  private async runStep(
+    install: CatalogInstallEntity,
+    step: CatalogPostInstallStep,
+    primaryAppId: string,
+    oidc: OidcWireResult | null,
+    components: Record<string, TemplateComponentContext>,
+    appIdByComponent: Map<string, string>,
+    host?: string,
+  ): Promise<string | null> {
+    const fqdn =
+      host ?? (await this.installRepo.findById(install.id))?.resolvedFqdn ?? '';
     const ctx = this.postInstallContext(install, fqdn, oidc, components);
     const render = (s: string): string =>
       renderPlaceholders(s, (k) => ctx[k.trim()] ?? '');
-
-    for (const step of steps) {
-      if (!stepApplies(step, spec, install)) continue;
+    try {
       if (step.exec) {
-        const target = this.postInstallTarget(
-          install,
-          step,
-          primaryAppId,
-          appIdByComponent,
-        );
-        if (target)
-          await this.runPostInstallExec(install, target, step, render);
+        const component = step.exec.component;
+        const target = component
+          ? appIdByComponent.get(component)
+          : primaryAppId;
+        // The component is an option of the app that was not chosen.
+        if (!target) {
+          this.logger.warn(
+            `Install ${install.id}: postInstall "${step.name}" names component "${component}", which this install does not have — skipping`,
+          );
+          return null;
+        }
+        await this.runPostInstallExec(install, target, step, render);
       } else if (step.http) {
         await this.runPostInstallHttp(install, fqdn, step, render);
       }
+      return null;
+    } catch (err) {
+      const reason = whyStepFailed(err);
+      this.logger.warn(
+        `Install ${install.id}: postInstall "${step.name}" failed: ${reason}`,
+      );
+      return reason;
     }
   }
 
@@ -2467,99 +2694,51 @@ export class CatalogInstallProcessor {
     return ctx;
   }
 
-  private postInstallTarget(
-    install: CatalogInstallEntity,
-    step: CatalogPostInstallStep,
-    primaryAppId: string,
-    appIdByComponent: Map<string, string>,
-  ): string | undefined {
-    const component = step.exec?.component;
-    if (!component) return primaryAppId;
-    const target = appIdByComponent.get(component);
-    if (!target) {
-      this.logger.warn(
-        `Install ${install.id}: postInstall "${step.name}" names component "${component}", which this install does not have — skipping`,
-      );
-    }
-    return target;
-  }
-
   private async runPostInstallHttp(
     install: CatalogInstallEntity,
     fqdn: string,
     step: CatalogPostInstallStep,
     render: (s: string) => string,
   ): Promise<void> {
-    if (!step.http) return;
-    if (!fqdn) {
-      this.logger.warn(
-        `Install ${install.id}: postInstall "${step.name}" needs an endpoint but none resolved — skipping`,
-      );
-      return;
-    }
+    if (!fqdn)
+      throw new Error('It needs the address of the app, and there is none.');
     const expect = step.http.expectStatus ?? [200, 201];
-    try {
-      const resp = await fetch(`http://${fqdn}${step.http.path}`, {
-        method: step.http.method,
-        headers: {
-          'Content-Type': 'application/json',
-          ...step.http.headers,
-        },
-        body: step.http.body ? render(step.http.body) : undefined,
-      });
-      this.logger.log(
-        `Install ${install.id}: postInstall "${step.name}" → ${resp.status} (${
-          expect.includes(resp.status) ? 'ok' : 'unexpected'
-        })`,
-      );
-    } catch (err) {
-      this.logger.warn(
-        `Install ${install.id}: postInstall "${step.name}" failed: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
+    const resp = await fetch(`http://${fqdn}${step.http.path}`, {
+      method: step.http.method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...step.http.headers,
+      },
+      body: step.http.body ? render(step.http.body) : undefined,
+    });
+    if (!expect.includes(resp.status)) {
+      throw new Error(`The app answered ${resp.status}.`);
     }
+    this.logger.log(
+      `Install ${install.id}: postInstall "${step.name}" → ${resp.status}`,
+    );
   }
 
   private async runPostInstallExec(
     install: CatalogInstallEntity,
-    primaryAppId: string,
+    applicationId: string,
     step: CatalogPostInstallStep,
     render: (s: string) => string,
   ): Promise<void> {
-    if (!step.exec) return;
-    const app = await this.applicationRepo.findById(primaryAppId);
-    if (!app) {
-      this.logger.warn(
-        `Install ${install.id}: postInstall "${step.name}" — primary app not found, skipping`,
-      );
-      return;
-    }
-    const command = step.exec.command.map(render);
-    const container = step.exec.container ?? app.slug;
-    try {
-      const kubeconfig = await this.getClusterKubeconfigContent(
-        install.clusterId,
-      );
-      const out = await this.kubernetesService.execInPod(
-        kubeconfig,
-        app.k8sNamespace,
-        `flui-app-id=${primaryAppId}`,
-        container,
-        command,
-      );
-      this.logger.log(
-        `Install ${install.id}: postInstall "${step.name}" exec ok${
-          out?.trim() ? ` — ${out.trim().slice(0, 200)}` : ''
-        }`,
-      );
-    } catch (err) {
-      this.logger.warn(
-        `Install ${install.id}: postInstall "${step.name}" exec failed: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      );
-    }
+    const app = await this.applicationRepo.findById(applicationId);
+    if (!app) throw new Error('The application it runs in is gone.');
+    const out = await this.kubernetesService.execInPod(
+      await this.getClusterKubeconfigContent(install.clusterId),
+      app.k8sNamespace,
+      `flui-app-id=${applicationId}`,
+      step.exec.container ?? app.slug,
+      step.exec.command.map(render),
+    );
+    this.logger.log(
+      `Install ${install.id}: postInstall "${step.name}" exec ok${
+        out?.trim() ? ` — ${out.trim().slice(0, 200)}` : ''
+      }`,
+    );
   }
 
   private async getClusterKubeconfigContent(

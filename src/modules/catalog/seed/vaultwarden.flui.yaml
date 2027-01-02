@@ -115,4 +115,4 @@ spec:
           - /bin/sh
           - -c
           - >-
-            j=$(mktemp); curl -sf -c "$j" -o /dev/null -X POST http://127.0.0.1:80/admin --data-urlencode "token=$ADMIN_TOKEN" && curl -sf -b "$j" -o /dev/null -X POST http://127.0.0.1:80/admin/invite -H "Content-Type: application/json" -d "{\"email\":\"$OWNER_EMAIL\"}" && echo invited; rm -f "$j"; true
+            j=$(mktemp); curl -sSf -c "$j" -o /dev/null -X POST http://127.0.0.1:80/admin --data-urlencode "token=$ADMIN_TOKEN" && code=$(curl -sS -b "$j" -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:80/admin/invite -H "Content-Type: application/json" -d "{\"email\":\"$OWNER_EMAIL\"}"); rm -f "$j"; case "$code" in 200) echo invited;; 409) echo "invited already";; *) echo "the invitation was refused (${code:-no access})" >&2; exit 1;; esac

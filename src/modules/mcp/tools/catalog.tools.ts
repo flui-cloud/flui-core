@@ -306,6 +306,35 @@ export const CATALOG_TOOLS: ToolDef[] = [
     },
   }),
   defineTool({
+    name: 'app_install_finish',
+    routes: ['GET /applications/:id', 'POST /catalog/installs/:id/resume'],
+    description:
+      'Finish the setup of a catalog app whose install FAILED after its applications were made: it took too long to start, or one of the last steps (creating the administrator, for example) failed. Takes the id of any of its applications, from app_list. It goes on from where it stopped: applications, databases and addresses are kept and nothing is created twice. Flui also does this by itself, three times at most, once the app runs. Refused when there is nothing to finish. Returns immediately with an operationId.',
+    scope: MCP_SCOPE.APP_WRITE,
+    inputSchema: { id: z.string() },
+    run: async (args, ctx) => {
+      const app = await ctx.api.get<{
+        name: string;
+        catalogInstallId?: string;
+      }>(`/applications/${enc(args.id)}`);
+      if (!app.catalogInstallId) {
+        throw new NotFoundException(
+          `"${app.name}" was not installed from the catalog, so it has no setup to finish.`,
+        );
+      }
+      const install = await ctx.api.post<{
+        status: string;
+        operationId?: string;
+      }>(`/catalog/installs/${enc(app.catalogInstallId)}/resume`, {});
+      return startedOutcome(
+        ctx,
+        install.operationId ?? '',
+        install.status,
+        `Finish the setup of ${app.name}`,
+      );
+    },
+  }),
+  defineTool({
     name: 'app_uninstall',
     routes: ['DELETE /applications/:id/install'],
     description:

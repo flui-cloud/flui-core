@@ -1314,8 +1314,8 @@ entries:
         'Install an app (opens Deploy)',
         "Open an app's detail page",
       ]
-    cli: ['flui catalog list', 'flui catalog install']
-    mcp: ['catalog_search', 'catalog_get_app', 'app_install']
+    cli: ['flui catalog list', 'flui catalog install', 'flui app finish']
+    mcp: ['catalog_search', 'catalog_get_app', 'app_install', 'app_install_finish']
     sources:
       [
         'flui-dashboard/src/app/apps.routes.ts:244',

@@ -310,6 +310,7 @@ describe('the tools whose request the chat can show', () => {
     'app_identity_connect',
     'app_identity_disconnect',
     'app_install',
+    'app_install_finish',
     'app_maintenance_set',
     'app_messaging_connect',
     'app_messaging_disconnect',
