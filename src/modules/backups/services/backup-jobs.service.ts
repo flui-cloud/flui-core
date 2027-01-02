@@ -8,7 +8,7 @@ import {
 import { InjectQueue } from '@nestjs/bull';
 import { Queue } from 'bull';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { BackupJobRepository } from '../repositories/backup-job.repository';
 import { BackupArtifactRepository } from '../repositories/backup-artifact.repository';
 import { BackupPoliciesService } from './backup-policies.service';
@@ -32,6 +32,13 @@ export interface RunBackupJobData {
   backupJobId: string;
   operationId: string;
 }
+
+const ENDS: Partial<Record<BackupJobStatus, OperationStatus>> = {
+  [BackupJobStatus.COMPLETED]: OperationStatus.COMPLETED,
+  [BackupJobStatus.PARTIALLY_COMPLETED]: OperationStatus.COMPLETED,
+  [BackupJobStatus.FAILED]: OperationStatus.FAILED,
+  [BackupJobStatus.CANCELLED]: OperationStatus.CANCELLED,
+};
 
 @Injectable()
 export class BackupJobsService {
@@ -131,11 +138,36 @@ export class BackupJobsService {
   async update(id: string, patch: Partial<BackupJobEntity>): Promise<void> {
     await this.jobRepo.update(id, patch);
     if (patch.status) void this.alerts?.settled(id, patch.status);
+    if (patch.status && ENDS[patch.status]) {
+      await this.closeOperation(id, ENDS[patch.status]);
+    }
     if (
       patch.status === BackupJobStatus.COMPLETED ||
       patch.status === BackupJobStatus.PARTIALLY_COMPLETED
     ) {
       await this.refreshDestinationAfter(id);
+    }
+  }
+
+  /** Not every processor closes the operation of its job, and an open one reads as work under way. */
+  private async closeOperation(
+    jobId: string,
+    status: OperationStatus,
+  ): Promise<void> {
+    try {
+      const job = await this.jobRepo.findById(jobId);
+      if (!job?.infrastructureOperationId) return;
+      await this.opRepo.update(
+        {
+          id: job.infrastructureOperationId,
+          status: In([OperationStatus.PENDING, OperationStatus.IN_PROGRESS]),
+        },
+        { status, completedAt: new Date() },
+      );
+    } catch (error) {
+      this.logger.warn(
+        `The operation of backup job ${jobId} was not closed: ${(error as Error).message}`,
+      );
     }
   }
 

@@ -27,6 +27,7 @@ function service(with_: {
 }) {
   const run = jest.fn().mockResolvedValue(with_.said ?? 'STARTED');
   const count = (n: number) => ({ count: jest.fn().mockResolvedValue(n) });
+  const operations = count(with_.operations ?? 0);
   const made = new PlatformDatabasesService(
     {
       findOne: jest.fn().mockResolvedValue({
@@ -37,7 +38,7 @@ function service(with_: {
         ],
       }),
     } as never,
-    count(with_.operations ?? 0) as never,
+    operations as never,
     { find: jest.fn().mockResolvedValue([]) } as never,
     count(0) as never,
     count(0) as never,
@@ -52,7 +53,7 @@ function service(with_: {
     { decrypt: () => 'kubeconfig' } as never,
     { run } as never,
   );
-  return { made, run };
+  return { made, run, operations };
 }
 
 describe('moving the databases of Flui', () => {
@@ -74,6 +75,13 @@ describe('moving the databases of Flui', () => {
     const { made, run } = service({ volumes: on('storage'), operations: 2 });
     await expect(made.move('ada')).rejects.toThrow(ConflictException);
     expect(run).not.toHaveBeenCalled();
+  });
+
+  it('does not wait for a record nothing has touched for hours', async () => {
+    const { made, operations } = service({ volumes: on('storage') });
+    await made.view();
+    const since = operations.count.mock.calls[0][0].where.updatedAt.value;
+    expect(Date.now() - since.getTime()).toBeGreaterThanOrEqual(6 * 3_600_000);
   });
 
   it('says when one is under way on the server, or when none started', async () => {

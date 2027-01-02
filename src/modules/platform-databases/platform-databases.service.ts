@@ -5,7 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Repository, MoreThan } from 'typeorm';
 import { BackupJobEntity } from '../backups/entities/backup-job.entity';
 import { BackupPolicyEntity } from '../backups/entities/backup-policy.entity';
 import { BackupJobStatus } from '../backups/enums/backup-job.enum';
@@ -49,6 +49,8 @@ interface Home {
  * disk of the server. The move itself is a service of that server: this one is
  * off while it runs, and reads afterwards what it left written.
  */
+const SILENT_AFTER_MS = 6 * 60 * 60 * 1000;
+
 @Injectable()
 export class PlatformDatabasesService {
   private readonly logger = new Logger(PlatformDatabasesService.name);
@@ -165,6 +167,8 @@ export class PlatformDatabasesService {
       this.operations.count({
         where: {
           status: In([OperationStatus.PENDING, OperationStatus.IN_PROGRESS]),
+          // One that stopped reporting long ago is a record left open, not work.
+          updatedAt: MoreThan(new Date(Date.now() - SILENT_AFTER_MS)),
         },
       }),
       this.backups.count({ where: { status: BackupJobStatus.RUNNING } }),
