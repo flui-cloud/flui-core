@@ -115,6 +115,7 @@ export function narrowCandidates(input: {
 /**
  * Image tags always come from what runs: the image phase moves the tag, and a
  * refresh must not move it back. A tag that could not be read is unproven.
+ * Anything else read from what runs wins over the record the same way.
  */
 export function pinRunningTags(
   proof: Pick<ProofResult, 'values' | 'unproven'>,
@@ -123,7 +124,10 @@ export function pinRunningTags(
 ): { values: Record<string, string>; unproven: Record<string, string> } {
   const values = { ...proof.values };
   const unproven = { ...proof.unproven };
-  for (const variable of new Set(slots.map((s) => s.variable))) {
+  for (const variable of new Set([
+    ...slots.map((s) => s.variable),
+    ...Object.keys(running),
+  ])) {
     if (running[variable] !== undefined) {
       values[variable] = running[variable];
       delete unproven[variable];

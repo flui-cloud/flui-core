@@ -32,5 +32,6 @@ import { TriedNamesService } from './tried-names.service';
     TriedNamesService,
     PrometheusQueryService,
   ],
+  exports: [HostScriptService],
 })
 export class NameServersModule {}

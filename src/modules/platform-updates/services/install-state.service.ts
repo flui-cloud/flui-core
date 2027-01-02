@@ -128,11 +128,39 @@ export class InstallStateService {
     return remoteWriteOf(live);
   }
 
+  /**
+   * Where Flui's own databases keep their data. A claim cannot change its
+   * storage class, so the file must always name the one it was made with:
+   * nothing when the two databases differ, and both files stay as they are.
+   */
+  private async databaseStorage(
+    kubeconfig: string,
+  ): Promise<Record<string, string>> {
+    const classes = new Set<string | undefined>();
+    for (const claim of ['postgres-data', 'redis-data']) {
+      const live = await this.kubernetesService
+        .readObject(
+          kubeconfig,
+          'v1',
+          'PersistentVolumeClaim',
+          claim,
+          'flui-system',
+        )
+        .catch(() => null);
+      classes.add(live?.spec?.storageClassName);
+    }
+    const [only] = classes;
+    return only && classes.size === 1
+      ? { FLUI_DATABASE_STORAGE_CLASS: only }
+      : {};
+  }
+
+  /** The image tags that run, and the disk the databases are on. */
   async runningTags(
     kubeconfig: string,
     slots: ImageTagSlot[],
   ): Promise<Record<string, string>> {
-    const out: Record<string, string> = {};
+    const out = await this.databaseStorage(kubeconfig);
     const seen = new Map<string, unknown>();
     for (const slot of slots) {
       if (out[slot.variable] !== undefined) continue;

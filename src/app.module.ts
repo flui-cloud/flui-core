@@ -85,6 +85,7 @@ import { DemoModule } from './modules/demo/demo.module';
 import { MaskModule } from './modules/mask/mask.module';
 import { PlatformUpdatesModule } from './modules/platform-updates/platform-updates.module';
 import { NameServersModule } from './modules/name-servers/name-servers.module';
+import { PlatformDatabasesModule } from './modules/platform-databases/platform-databases.module';
 import { NodeMaintenanceModule } from './modules/node-maintenance/node-maintenance.module';
 import { SshAccessModule } from './modules/ssh-access/ssh-access.module';
 import { CaRotationModule } from './modules/access/ca-rotation/ca-rotation.module';
@@ -226,6 +227,7 @@ import { QueueIntakeModule } from './common/queues/queue-intake.module';
     MaskModule,
     PlatformUpdatesModule,
     NameServersModule,
+    PlatformDatabasesModule,
     NodeMaintenanceModule,
     SshAccessModule,
     CaRotationModule,

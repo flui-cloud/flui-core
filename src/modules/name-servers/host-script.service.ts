@@ -23,9 +23,10 @@ export class HostScriptService {
     kubeconfig: string,
     server: string,
     script: string,
+    purpose = 'name-servers',
   ): Promise<string> {
     const { coreApi } = this.kube.getKubeClient(kubeconfig);
-    const name = `flui-name-servers-${randomBytes(4).toString('hex')}`;
+    const name = `flui-${purpose}-${randomBytes(4).toString('hex')}`;
     await coreApi.createNamespacedPod({
       namespace: HOST_POD_NAMESPACE,
       body: hostPod(name, server, script),

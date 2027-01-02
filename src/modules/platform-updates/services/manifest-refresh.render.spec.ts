@@ -141,6 +141,8 @@ function setup(options: {
   secretData?: Record<string, string>;
   recordValues?: Record<string, string>;
   recordTransforms?: Record<string, unknown>;
+  /** The storage class of each claim of Flui's own databases. */
+  claims?: Record<string, string>;
 }) {
   const onDisk = masterFiles();
   for (const [name, content] of Object.entries(options.onDisk ?? {})) {
@@ -225,6 +227,11 @@ function setup(options: {
       },
     },
   };
+  for (const [claim, storageClassName] of Object.entries(
+    options.claims ?? {},
+  )) {
+    live[`v1/PersistentVolumeClaim/${claim}`] = { spec: { storageClassName } };
+  }
   if (options.record) {
     live['v1/ConfigMap/flui-install-values'] = {
       data: {
@@ -279,6 +286,60 @@ function setup(options: {
   );
   return { service, master, kube, created, withheldAsked, installValues };
 }
+
+ifTemplates("the files of Flui's own databases", () => {
+  const verdicts = async (
+    disk: string,
+    claims: Record<string, string>,
+    recorded: Record<string, string> = {},
+  ) => {
+    const onDisk = Object.fromEntries(
+      ['02-postgres.yaml', '03-redis.yaml'].map((name) => [
+        name,
+        (read(`control/${name}`) as string).replace(
+          '${FLUI_DATABASE_STORAGE_CLASS}',
+          disk,
+        ),
+      ]),
+    );
+    const { service } = setup({
+      record: true,
+      onDisk,
+      claims,
+      recordValues: { ...TRUTH, ...recorded },
+    });
+    const plan = await service.plan({});
+    return plan.entries
+      .filter((e) => e.name in onDisk)
+      .map((e) => `${e.action}${e.modified ? ' modified' : ''}`);
+  };
+  const both = (one: string) => ({ 'postgres-data': one, 'redis-data': one });
+
+  it('leaves an installation made before the choice exactly as it is', async () => {
+    expect(await verdicts('local-path', both('local-path'))).toEqual([
+      'unchanged',
+      'unchanged',
+    ]);
+  });
+
+  it('believes the claims over the record, which a move leaves behind', async () => {
+    expect(
+      await verdicts('flui-local', both('flui-local'), {
+        FLUI_DATABASE_STORAGE_CLASS: 'local-path',
+      }),
+    ).toEqual(['unchanged', 'unchanged']);
+  });
+
+  it('touches neither when the claims cannot be read or do not agree', async () => {
+    expect(await verdicts('local-path', {})).toEqual(['skip', 'skip']);
+    expect(
+      await verdicts('local-path', {
+        'postgres-data': 'flui-local',
+        'redis-data': 'local-path',
+      }),
+    ).toEqual(['skip', 'skip']);
+  });
+});
 
 ifTemplates('a refresh that renders templated files', () => {
   it('renders with the proven record and the running tag, and never reads a secret-bearing body', async () => {
