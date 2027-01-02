@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { DNS_PROVIDER_WORDS } from '../../providers/core/known-dns-providers';
 import { DnsProvider } from '../../providers/enums/dns-provider.enum';
 import { DnsZoneReplicaResponseDto } from './dns-zone-replica-response.dto';
 import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
@@ -14,8 +15,15 @@ export class DnsZoneResponseDto {
   @ApiProperty()
   zoneName: string;
 
-  @ApiProperty({ enum: DnsProvider })
+  @ApiProperty({ type: String, description: DNS_PROVIDER_WORDS })
   dnsProvider: DnsProvider;
+
+  @ApiProperty({
+    description:
+      'Whether one certificate can cover every name under this domain. When it cannot, each application gets its own.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  wildcardCertificates: boolean;
 
   @ApiPropertyOptional()
   description: string;

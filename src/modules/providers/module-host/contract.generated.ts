@@ -195,8 +195,12 @@ export interface DNSRecordsResult {
 }
 
 export interface DNSRules {
+  name?: string;
   labels: boolean;
   challenge?: DNSChallenge;
+  connection?: ConnectionForm;
+  keyRequired?: boolean;
+  settlesIn?: number;
 }
 
 export interface DNSZone extends Ref {

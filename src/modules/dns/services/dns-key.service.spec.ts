@@ -8,6 +8,7 @@ import { DnsProvider } from '../../providers/enums/dns-provider.enum';
 import { ScalewayDnsService } from '../../providers/implementations/scaleway/scaleway-dns.service';
 import { HetznerDnsService } from '../../providers/services/hetzner-dns.service';
 import { NoSavedKeyException } from '../../providers/utils/no-saved-key.exception';
+import { DnsKeyProfiles } from './dns-key-profiles';
 import { DnsKeyService } from './dns-key.service';
 
 const HETZNER = DnsProvider.HETZNER;
@@ -208,7 +209,9 @@ function make(
         })),
       ),
     } as never,
-    { get: jest.fn((_k: string, d: unknown) => d) } as never,
+    new DnsKeyProfiles({
+      get: jest.fn((_k: string, d: unknown) => d),
+    } as never),
     { createQueryBuilder: merge } as never,
   );
   Object.assign(service, { retryDeleteAfterMs: 0 });
@@ -308,7 +311,7 @@ describe('connecting a key made for DNS', () => {
   it('asks for the fields the provider uses', async () => {
     await expect(
       make().service.connect(DnsProvider.SCALEWAY, { apiKey: 'x' }),
-    ).rejects.toThrow(/secret key/);
+    ).rejects.toThrow(/Secret key/);
     await expect(
       make().service.connect(DnsProvider.NONE, { apiKey: 'x' }),
     ).rejects.toThrow(/DNS/);

@@ -154,7 +154,7 @@ export class DnsZoneController {
     description:
       'Query the provider account to discover zones available for registration.',
   })
-  @ApiParam({ name: 'provider', enum: DnsProvider })
+  @ApiParam({ name: 'provider', type: String })
   @ApiResponse({ status: 200, description: 'Zones from provider' })
   async listProviderZones(
     @Param('provider') provider: DnsProvider,

@@ -15,8 +15,10 @@ import { CreateDnsZoneDto } from '../dto/create-dns-zone.dto';
 import { DnsZoneResponseDto } from '../dto/dns-zone-response.dto';
 import { DnsLookupResponseDto } from '../dto/dns-lookup-response.dto';
 import { DnsProviderFactory } from '../../providers/services/dns-provider.factory';
+import { makesWildcards } from '../../providers/services/acme-certificate.service';
 import { DnsZoneInfo } from '../../providers/interfaces/dns-provider.interface';
 import { DnsProvider } from '../../providers/enums/dns-provider.enum';
+import { answerOfProvider } from '../utils/dns-provider-answer.util';
 import { ClusterStatus } from '../../infrastructure/clusters/entities/cluster.entity';
 
 @Injectable()
@@ -42,7 +44,9 @@ export class DnsZoneService {
     let providerZoneName: string | null = null;
 
     if (!providerZoneId) {
-      const found = await this.findProviderZone(dnsProvider, dto.zoneName);
+      const found = await answerOfProvider(
+        this.findProviderZone(dnsProvider, dto.zoneName),
+      );
       if (!found) {
         throw new BadRequestException(
           `Zone ${dto.zoneName} not found in provider ${dto.dnsProvider}. ` +
@@ -51,6 +55,14 @@ export class DnsZoneService {
       }
       providerZoneId = found.zoneId;
       if (found.zoneName !== dto.zoneName) providerZoneName = found.zoneName;
+    } else {
+      const found = await answerOfProvider(dnsProvider.getZone(providerZoneId));
+      if (!found) {
+        throw new BadRequestException(
+          `Zone ${providerZoneId} not found in provider ${dto.dnsProvider}.`,
+        );
+      }
+      providerZoneId = found.zoneId;
     }
 
     const existing = await this.dnsZoneRepository.findOne({
@@ -147,8 +159,13 @@ export class DnsZoneService {
   }
 
   async listProviderZones(provider: DnsProvider): Promise<DnsZoneInfo[]> {
-    const dnsProvider = this.dnsProviderFactory.getDnsProviderOrFail(provider);
-    return await dnsProvider.listZones();
+    const dnsProvider = this.dnsProviderFactory.getDnsProvider(provider);
+    if (!dnsProvider) {
+      throw new BadRequestException(
+        `Flui cannot use domains kept at ${provider}. It can at: ${this.getSupportedDnsProviders().join(', ')}.`,
+      );
+    }
+    return await answerOfProvider(dnsProvider.listZones());
   }
 
   async verifyDnsResolution(
@@ -177,6 +194,7 @@ export class DnsZoneService {
       providerZoneId: zone.providerZoneId,
       zoneName: zone.zoneName,
       dnsProvider: zone.dnsProvider,
+      wildcardCertificates: makesWildcards(zone.dnsProvider),
       description: zone.description,
       recordTtlSeconds: zone.recordTtlSeconds,
       replicas: (zone.replicas ?? []).map((r) => ({

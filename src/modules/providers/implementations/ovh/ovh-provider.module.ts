@@ -25,8 +25,8 @@ import {
  * @flui-cloud/infra. No firewall/DNS registration here: OVH's firewall
  * capability resolves to 'host-nftables' (see OvhCapabilitiesService), which
  * ProvidersModule already routes through the shared NftablesFirewallBackend
- * for any provider declaring that backend; OVH does not support Flui-managed
- * DNS zones.
+ * for any provider declaring that backend; its domains come from the module,
+ * through AddedProviders.
  */
 @Module({
   providers: [

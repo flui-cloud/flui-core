@@ -62,10 +62,11 @@ export class CredentialProviderService implements ICredentialProvider {
 
   async getActiveFields(
     provider: CloudProvider,
+    purpose: CredentialPurpose = CredentialPurpose.COMPUTE,
   ): Promise<Record<string, string>> {
     const tokens = await this.apiTokenRepository.findByProviderAndPurpose(
       provider,
-      CredentialPurpose.COMPUTE,
+      purpose,
     );
     const token = tokens?.find(
       (t) => t.credential_type === CredentialType.FIELDS,

@@ -13,6 +13,7 @@ import { DnsZoneEntity } from '../entities/dns-zone.entity';
 import { DnsZoneReplicaEntity } from '../entities/dns-zone-replica.entity';
 import { DnsReplicaStatus } from '../enums/dns-replica-status.enum';
 import { DnsZoneReplicaResponseDto } from '../dto/dns-zone-replica-response.dto';
+import { answerOfProvider } from '../utils/dns-provider-answer.util';
 import { RegisterDnsReplicaDto } from '../dto/register-dns-replica.dto';
 import {
   DnsZoneReconciliationService,
@@ -124,7 +125,9 @@ export class DnsZoneReplicaService {
     );
 
     if (!dto.providerZoneId) {
-      const found = await provider.getZoneByName(zone.zoneName);
+      const found = await answerOfProvider(
+        provider.getZoneByName(zone.zoneName),
+      );
       if (!found) {
         throw new BadRequestException(
           `Zone ${zone.zoneName} not found in provider ${dto.dnsProvider}. ` +
@@ -134,7 +137,7 @@ export class DnsZoneReplicaService {
       return found.zoneId;
     }
 
-    const found = await provider.getZone(dto.providerZoneId);
+    const found = await answerOfProvider(provider.getZone(dto.providerZoneId));
     if (!found) {
       throw new BadRequestException(
         `Zone ${dto.providerZoneId} not found in provider ${dto.dnsProvider}.`,
@@ -148,7 +151,7 @@ export class DnsZoneReplicaService {
           `A replica must publish the same domain as the primary zone.`,
       );
     }
-    return dto.providerZoneId;
+    return found.zoneId;
   }
 
   /** Fan every current record into the replica; ACTIVE on success, PENDING on failure. */

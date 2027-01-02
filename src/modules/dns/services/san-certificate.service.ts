@@ -23,6 +23,7 @@ import { CertificateProvider } from '../../providers/enums/certificate-provider.
 import { ReconciliationStatus } from '../../infrastructure/shared/enums/reconciliation-status.enum';
 import { CertChallenge } from '../enums/cert-challenge.enum';
 import { ReflectorInstallerService } from './reflector-installer.service';
+import { assertDnsChallengePossible } from '../utils/wildcard-possible.util';
 import { CreateSanCertificateDto } from '../dto/create-san-certificate.dto';
 
 export const SAN_CERTIFICATE_QUEUE = 'san-certificate';
@@ -102,6 +103,7 @@ export class SanCertificateService {
           `Cluster ${clusterId} DNS zone has no zoneName`,
         );
       }
+      assertDnsChallengePossible(assignment.dnsZone);
       const outside = uniqueFqdns.filter(
         (f) => f !== zoneName && !f.endsWith(`.${zoneName}`),
       );

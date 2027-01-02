@@ -27,7 +27,7 @@ export class DnsZoneEntity {
   @Column({ type: 'varchar', nullable: true })
   providerZoneName?: string | null;
 
-  @Column({ type: 'enum', enum: DnsProvider })
+  @Column({ type: 'varchar', length: 64 })
   dnsProvider: DnsProvider;
 
   @Column({ type: 'varchar', nullable: true })

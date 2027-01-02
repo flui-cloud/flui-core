@@ -1,4 +1,5 @@
 import { ApiClient, ApiError } from './api-client';
+import { ConnectionGuide } from './connection-guide';
 import { CredentialField, CredentialValues } from './installation-providers';
 import { StorageKeyForm, StorageKeyInput } from './storage-key-form';
 
@@ -63,21 +64,25 @@ export interface UpdatedDestinations {
   note: string;
 }
 
-export function hasDnsKey(provider: string): boolean {
-  return BUILT_IN.includes(provider);
+/** What the installation asks for to connect a key for DNS. */
+export interface DnsKeyForm {
+  provider: string;
+  name: string;
+  fields: CredentialField[];
+  guide?: ConnectionGuide;
 }
 
-function assertDns(provider: string): void {
-  if (!hasDnsKey(provider)) {
-    throw new Error(
-      `Flui takes a separate key for DNS only for: ${BUILT_IN.join(', ')}.`,
-    );
-  }
-}
+const NAMED_FIELDS = ['apiKey', 'accessKey', 'secretKey'];
 
-export function dnsKeyFields(provider: string): CredentialField[] {
-  assertDns(provider);
-  return provider === 'hetzner' ? TOKEN : PAIR;
+/** The values every installation knows by name, then the ones only newer ones take. */
+function dnsInput(values: CredentialValues): object {
+  const named = ([key]: [string, unknown]) => NAMED_FIELDS.includes(key);
+  const entries = Object.entries(values);
+  const others = entries.filter((entry) => !named(entry));
+  return {
+    ...Object.fromEntries(entries.filter(named)),
+    ...(others.length > 0 ? { fields: Object.fromEntries(others) } : {}),
+  };
 }
 
 const NOT_ACCEPTED_YET = 'STORAGE_KEY_NOT_ACCEPTED_YET';
@@ -91,6 +96,14 @@ const hasNoForms = (error: unknown) =>
   error instanceof ApiError &&
   error.statusCode === 404 &&
   error.message.includes('Cannot GET');
+
+/** Newer installations answer 404, the ones from before the forms 400. */
+const hasNoDns = (error: unknown) =>
+  error instanceof ApiError &&
+  (error.statusCode === 404 || error.statusCode === 400);
+
+const dnsOf = (provider: string) =>
+  `/management/providers/${encodeURIComponent(provider)}/dns-key`;
 
 const storageOf = (provider: string) =>
   `/management/providers/${encodeURIComponent(provider)}/object-storage`;
@@ -139,11 +152,26 @@ export class ProviderKeys {
     }
   }
 
+  async dnsForm(provider: string): Promise<DnsKeyForm> {
+    try {
+      return await this.api.get(`${dnsOf(provider)}/form`);
+    } catch (error) {
+      if (!hasNoForms(error)) throw error;
+      if (BUILT_IN.includes(provider)) {
+        const fields = provider === 'hetzner' ? TOKEN : PAIR;
+        return { provider, name: provider, fields };
+      }
+      throw new Error(
+        `This installation cannot write the domains at ${provider} yet: update Flui first.`,
+      );
+    }
+  }
+
   connectDns(
     provider: string,
     values: CredentialValues,
   ): Promise<DnsKeyStatus> {
-    return this.api.post(`/management/providers/${provider}/dns-key`, values, {
+    return this.api.post(dnsOf(provider), dnsInput(values), {
       timeoutMs: TIMEOUT_MS,
     });
   }
@@ -152,9 +180,14 @@ export class ProviderKeys {
     return this.api.get(`${storageOf(provider)}/status`);
   }
 
-  dns(provider: string): Promise<DnsKeyStatus> {
-    assertDns(provider);
-    return this.api.get(`/management/providers/${provider}/dns-key`);
+  /** Undefined where the provider keeps no domains for Flui. */
+  async dns(provider: string): Promise<DnsKeyStatus | undefined> {
+    try {
+      return await this.api.get(dnsOf(provider));
+    } catch (error) {
+      if (hasNoDns(error)) return undefined;
+      throw error;
+    }
   }
 
   updateDestinations(provider: string): Promise<UpdatedDestinations> {
@@ -166,8 +199,7 @@ export class ProviderKeys {
   }
 
   removeDns(provider: string): Promise<DnsKeyStatus> {
-    assertDns(provider);
-    return this.api.delete(`/management/providers/${provider}/dns-key`, {
+    return this.api.delete(dnsOf(provider), {
       timeout: TIMEOUT_MS,
     });
   }

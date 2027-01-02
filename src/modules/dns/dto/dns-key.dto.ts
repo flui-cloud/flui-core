@@ -1,7 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsNotEmpty, IsOptional, IsString } from 'class-validator';
 import { Sensitivity } from '../../mask/decorators/sensitivity.decorator';
+import { IsCredentialFields } from '../../management/dto/credential-fields.validator';
 import { DnsProvider } from '../../providers/enums/dns-provider.enum';
+import type {
+  ConnectionGuide,
+  FieldFormat,
+} from '../../providers/module-host/contract.generated';
+import { ObjectStorageKeyFieldDto } from '../../providers/object-storage-keys/object-storage-key.dto';
 
 export class ConnectDnsKeyDto {
   @ApiPropertyOptional({
@@ -26,6 +32,15 @@ export class ConnectDnsKeyDto {
   @IsString()
   @IsNotEmpty()
   secretKey?: string;
+
+  @ApiPropertyOptional({
+    type: Object,
+    description: 'The values of the form of any other provider, by key',
+  })
+  @Sensitivity(Sensitivity.CREDENTIAL)
+  @IsOptional()
+  @IsCredentialFields()
+  fields?: Record<string, string>;
 }
 
 export class DnsKeyClusterDto {
@@ -50,8 +65,17 @@ export class DnsKeyClusterDto {
   error?: string;
 }
 
+export class DnsKeyFieldDto extends ObjectStorageKeyFieldDto {
+  @ApiPropertyOptional({
+    enum: ['text', 'url', 'multiline', 'json', 'pem'],
+    description: 'What the value looks like; only text and url fit on one line',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  format?: FieldFormat;
+}
+
 export class DnsKeyStatusDto {
-  @ApiProperty({ enum: DnsProvider })
+  @ApiProperty({ type: String })
   @Sensitivity(Sensitivity.PUBLIC)
   provider: DnsProvider;
 
@@ -66,6 +90,13 @@ export class DnsKeyStatusDto {
   })
   @Sensitivity(Sensitivity.PUBLIC)
   source: 'dns' | 'account' | null;
+
+  @ApiPropertyOptional({
+    description:
+      'The key of the account does not open the domains here: nothing works without one made for DNS',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  required?: boolean;
 
   @ApiPropertyOptional()
   @Sensitivity(Sensitivity.PUBLIC)
@@ -91,4 +122,32 @@ export class DnsKeyChangeDto extends DnsKeyStatusDto {
   @ApiPropertyOptional()
   @Sensitivity(Sensitivity.PUBLIC)
   note?: string;
+}
+
+export class DnsKeyFormDto {
+  @ApiProperty({ type: String })
+  @Sensitivity(Sensitivity.PUBLIC)
+  provider: DnsProvider;
+
+  @ApiProperty({ example: 'Route 53' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  name: string;
+
+  @ApiProperty({ type: [DnsKeyFieldDto] })
+  @Sensitivity(Sensitivity.PUBLIC)
+  fields: DnsKeyFieldDto[];
+
+  @ApiPropertyOptional({
+    description:
+      'Seconds the provider can take to accept a key just made: connecting waits up to that long.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  settlesInSeconds?: number;
+
+  @ApiPropertyOptional({
+    type: Object,
+    description: 'The steps to make the key at the provider',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  guide?: ConnectionGuide;
 }

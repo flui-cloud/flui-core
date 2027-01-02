@@ -56,6 +56,21 @@ describe('the providers that come with a module', () => {
     expect(isKnownProvider('east')).toBe(true);
   });
 
+  it('takes the domains of a provider Flui has code for, and nothing else', async () => {
+    const descriptor = described('ovh', {
+      methods: ['servers.create', 'dns.set'],
+      dns: { keyRequired: true, connection: { fields: [] } },
+    } as never);
+    const ovh = { descriptor, has: () => true } as never;
+    const found = await AddedProviders.find(undefined, { credentials }, [
+      ovh,
+      null,
+    ]);
+    expect(found.dns.map(({ provider }) => provider)).toEqual(['ovh']);
+    expect(found.providers).toEqual([]);
+    expect(found.cloud).toEqual([]);
+  });
+
   it('starts without them when they cannot be read', async () => {
     const found = await AddedProviders.find(
       modulesOf(async () => {

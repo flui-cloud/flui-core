@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { DNS_PROVIDER_WORDS } from '../../providers/core/known-dns-providers';
 import { DnsProvider } from '../../providers/enums/dns-provider.enum';
 import { DnsReplicaStatus } from '../enums/dns-replica-status.enum';
 
@@ -9,7 +10,7 @@ export class DnsZoneReplicaResponseDto {
   @ApiProperty()
   dnsZoneId: string;
 
-  @ApiProperty({ enum: DnsProvider })
+  @ApiProperty({ type: String, description: DNS_PROVIDER_WORDS })
   dnsProvider: DnsProvider;
 
   @ApiProperty()

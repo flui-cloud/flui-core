@@ -27,7 +27,7 @@ export class DnsZoneReplicaEntity {
   @JoinColumn({ name: 'dnsZoneId' })
   dnsZone: DnsZoneEntity;
 
-  @Column({ type: 'enum', enum: DnsProvider })
+  @Column({ type: 'varchar', length: 64 })
   dnsProvider: DnsProvider;
 
   // Hetzner: numeric zone id; Scaleway: the zone name.

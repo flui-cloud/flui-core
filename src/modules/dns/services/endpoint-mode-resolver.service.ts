@@ -3,6 +3,7 @@ import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.en
 import { ClusterDnsZoneEntity } from '../entities/cluster-dns-zone.entity';
 import { CertChallenge } from '../enums/cert-challenge.enum';
 import { HostnameMode } from '../enums/hostname-mode.enum';
+import { assertDnsChallengePossible } from '../utils/wildcard-possible.util';
 import { buildAppNipHostname } from '../utils/nip-hostname.util';
 import { buildTenancyFqdn } from '../utils/tenancy-subdomain.util';
 
@@ -69,6 +70,9 @@ export class EndpointModeResolverService {
         throw new BadRequestException(
           'DNS-01 challenge requires a cluster DNS zone',
         );
+      }
+      if (certChallenge === CertChallenge.DNS_01) {
+        assertDnsChallengePossible(clusterDnsZone?.dnsZone);
       }
     }
 

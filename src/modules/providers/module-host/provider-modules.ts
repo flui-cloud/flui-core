@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { CredentialPurpose } from '../../access/enums/credential-purpose.enum';
 import { ICredentialProvider } from '../interfaces/credential-provider.interface';
 import {
   Connection,
@@ -23,10 +24,12 @@ import {
   RunOptions,
 } from './operation-runner';
 import {
-  SavedCredentials,
   connectionFrom,
+  SavedCredentials,
+  savedName,
   savedTogether,
 } from './module-connection';
+import { dnsKeyOrAccount, noDnsKey } from '../utils/dns-key.util';
 import { NoSavedKeyException } from '../utils/no-saved-key.exception';
 
 /** Which providers run from a module, separated by commas. */
@@ -184,6 +187,42 @@ export class ModuleGateway {
     return this.process.call(method, await this.connection(), params);
   }
 
+  /**
+   * With the key connected for DNS, or the account's when there is none; with
+   * the one given when it is not saved yet.
+   */
+  async callForDns<M extends ImmediateMethod>(
+    method: M,
+    params: ModuleMethods[M]['params'],
+    key?: SavedCredentials,
+  ): Promise<ModuleMethods[M]['result']> {
+    const connection = key
+      ? connectionFrom(this.dnsForm, key, this.access.settings)
+      : (
+          await dnsKeyOrAccount(
+            this.descriptor.id,
+            (purpose) => this.connection(purpose),
+            this.descriptor.dns?.keyRequired
+              ? noDnsKey(this.descriptor)
+              : undefined,
+          )
+        ).key;
+    return this.process.call(method, connection, params);
+  }
+
+  /** A key as this installation keeps it, under the names it is saved by. */
+  async savedKey(purpose: CredentialPurpose): Promise<SavedCredentials> {
+    const form = this.formOf(purpose);
+    const { secrets, settings } = await this.connection(purpose);
+    const values = { ...settings, ...secrets };
+    return Object.fromEntries(
+      form.connection.fields.map((field) => [
+        savedName(form, field),
+        values[field.key],
+      ]),
+    );
+  }
+
   /** The same, also before an account is connected or when it is refused. */
   async callOpen<M extends ImmediateMethod>(
     method: M,
@@ -291,27 +330,38 @@ export class ModuleGateway {
     return labelSafe(this.descriptor.id, key);
   }
 
-  private async connection(): Promise<Connection> {
+  /** A key for DNS is asked for with a form of its own. */
+  private get dnsForm(): Pick<Descriptor, 'id' | 'connection'> {
+    const { id, connection, dns } = this.descriptor;
+    return { id, connection: dns?.connection ?? connection };
+  }
+
+  private formOf(purpose?: CredentialPurpose) {
+    return purpose === CredentialPurpose.DNS ? this.dnsForm : this.descriptor;
+  }
+
+  private async connection(purpose?: CredentialPurpose): Promise<Connection> {
     const { credentials, settings } = this.access;
-    const provider = this.descriptor.id as Parameters<
+    const form = this.formOf(purpose);
+    const provider = form.id as Parameters<
       ICredentialProvider['getActiveApiToken']
     >[0];
     const saved = new Set(
-      this.descriptor.connection.fields.flatMap(({ savedAs }) => savedAs ?? []),
+      form.connection.fields.flatMap(({ savedAs }) => savedAs ?? []),
     );
-    if (savedTogether(this.descriptor)) {
+    if (savedTogether(form)) {
       try {
-        const fields = await credentials.getActiveFields(provider);
-        return connectionFrom(this.descriptor, fields, settings);
+        const fields = await credentials.getActiveFields(provider, purpose);
+        return connectionFrom(form, fields, settings);
       } catch (error) {
         // Saved before a newer module asked for one field more.
         if (!(error instanceof NoSavedKeyException) || !saved.size) throw error;
       }
     }
     const values: SavedCredentials = saved.has('apiKey')
-      ? { apiKey: await credentials.getActiveApiToken(provider) }
-      : { ...(await credentials.getActiveAccessKeyPair(provider)) };
-    return connectionFrom(this.descriptor, values, settings);
+      ? { apiKey: await credentials.getActiveApiToken(provider, purpose) }
+      : { ...(await credentials.getActiveAccessKeyPair(provider, purpose)) };
+    return connectionFrom(form, values, settings);
   }
 
   private async isHere(key: string, made: Resource[]): Promise<boolean> {

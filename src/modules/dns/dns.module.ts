@@ -57,7 +57,9 @@ import { ClusterIngressScheduler } from './schedulers/cluster-ingress.scheduler'
 import { SignInRuleScheduler } from './schedulers/sign-in-rule.scheduler';
 import { ClusterIngressReconciler } from './services/cluster-ingress.reconciler';
 import { CertificateStatusRefreshService } from './services/certificate-status-refresh.service';
+import { DnsKeyProfiles } from './services/dns-key-profiles';
 import { DnsKeyService } from './services/dns-key.service';
+import { OwnAddressService } from '../management/services/own-address.service';
 import { DnsKeyController } from './controllers/dns-key.controller';
 import { AccessModule } from '../access/access.module';
 import { AcmeResolversService } from './services/acme-resolvers.service';
@@ -134,7 +136,9 @@ import { DashboardConfigModule } from '../platform-updates/web-config/dashboard-
     SignInRuleScheduler,
     CertificateStatusRefreshService,
     AcmeResolversService,
+    DnsKeyProfiles,
     DnsKeyService,
+    OwnAddressService,
     CertificateStatusScheduler,
     EndpointBridgeService,
     IssuerReadyProbe,

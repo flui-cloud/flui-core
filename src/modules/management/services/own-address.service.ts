@@ -38,13 +38,20 @@ export class OwnAddressService {
 
   /** The provider with the address written where its guide asks to type it. */
   async writtenIn(provider: ProviderDefinition): Promise<ProviderDefinition> {
-    const text = JSON.stringify(provider.credentialFields?.guide ?? null);
-    if (!text.includes(ADDRESS)) return provider;
-    const address = (await this.read()).join(' and ') || UNKNOWN;
-    const guide = JSON.parse(text.replaceAll(ADDRESS, () => address));
+    const asked = provider.credentialFields?.guide;
+    if (!asked) return provider;
+    const guide = await this.inGuide(asked);
+    if (guide === asked) return provider;
     return {
       ...provider,
       credentialFields: { ...provider.credentialFields, guide },
     };
+  }
+
+  async inGuide<Guide extends object>(guide: Guide): Promise<Guide> {
+    const text = JSON.stringify(guide);
+    if (!text.includes(ADDRESS)) return guide;
+    const address = (await this.read()).join(' and ') || UNKNOWN;
+    return JSON.parse(text.replaceAll(ADDRESS, () => address)) as Guide;
   }
 }

@@ -22,6 +22,7 @@ import { ScalewayProviderModule } from './implementations/scaleway/scaleway-prov
 import { ScalewayObjectStorageModule } from './implementations/scaleway/object-storage/scaleway-object-storage.module';
 import { OvhObjectStorageModule } from './implementations/ovh/object-storage/ovh-object-storage.module';
 import { StorageModule } from '../storage/storage.module';
+import { OVH_GATEWAY } from './implementations/ovh/ovh-gateway';
 import { OvhProviderModule } from './implementations/ovh/ovh-provider.module';
 import { ProviderFactory } from './core/factories/provider.factory';
 import { FirewallProviderFactory } from './core/factories/firewall-provider.factory';
@@ -61,6 +62,7 @@ import { CloudProvider } from './enums/cloud-provider.enum';
 import { ICredentialProvider } from './interfaces/credential-provider.interface';
 import { ADDED_PROVIDERS, AddedProviders } from './module-host/added-providers';
 import {
+  ModuleGateway,
   PROVIDER_MODULES,
   ProviderModules,
 } from './module-host/provider-modules';
@@ -118,10 +120,12 @@ import {
       provide: ADDED_PROVIDERS,
       useFactory: (
         credentials: ICredentialProvider,
+        ovh: ModuleGateway | null,
         modules?: ProviderModules,
-      ) => AddedProviders.find(modules, { credentials }),
+      ) => AddedProviders.find(modules, { credentials }, [ovh]),
       inject: [
         'ICredentialProvider',
+        OVH_GATEWAY,
         { token: PROVIDER_MODULES, optional: true },
       ],
     },
@@ -196,12 +200,20 @@ import {
     },
     {
       provide: DnsProviderFactory,
-      useFactory: (hetzner: HetznerDnsService, scaleway: ScalewayDnsService) =>
+      useFactory: (
+        hetzner: HetznerDnsService,
+        scaleway: ScalewayDnsService,
+        added: AddedProviders,
+      ) =>
         new DnsProviderFactory([
           { provider: DnsProvider.HETZNER, service: hetzner },
           { provider: DnsProvider.SCALEWAY, service: scaleway },
+          ...added.dns.map(({ provider, open }) => ({
+            provider,
+            service: open(),
+          })),
         ]),
-      inject: [HetznerDnsService, ScalewayDnsService],
+      inject: [HetznerDnsService, ScalewayDnsService, ADDED_PROVIDERS],
     },
     {
       provide: CapabilitiesProviderFactory,
@@ -285,6 +297,7 @@ import {
     ObjectStorageProvisionerFactory,
     ObjectStoragePresetsService,
     PROVIDER_BOOTSTRAP_SEEDER_REGISTRY,
+    ADDED_PROVIDERS,
     HostCommandService,
     NftablesFirewallBackend,
   ],

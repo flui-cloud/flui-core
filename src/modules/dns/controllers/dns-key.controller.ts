@@ -27,26 +27,26 @@ import {
   PolicyEngine,
 } from '../../iam/interfaces/policy-engine.interface';
 import { maySeeEverything } from '../../iam/utils/may-see-everything';
+import { OwnAddressService } from '../../management/services/own-address.service';
 import { DnsProvider } from '../../providers/enums/dns-provider.enum';
 import {
   ConnectDnsKeyDto,
   DnsKeyChangeDto,
+  DnsKeyFormDto,
   DnsKeyStatusDto,
 } from '../dto/dns-key.dto';
 import { DnsKeyService } from '../services/dns-key.service';
 
 @ApiTags('Provider Connections')
 @ApiBearerAuth()
-@ApiParam({
-  name: 'provider',
-  enum: [DnsProvider.HETZNER, DnsProvider.SCALEWAY],
-})
+@ApiParam({ name: 'provider', type: String, example: DnsProvider.HETZNER })
 @Controller('management/providers/:provider/dns-key')
 @RequireSection(SECTION.PROVIDERS)
 export class DnsKeyController {
   constructor(
     private readonly service: DnsKeyService,
     @Inject(POLICY_ENGINE) private readonly policy: PolicyEngine,
+    private readonly ownAddress: OwnAddressService,
   ) {}
 
   @Get()
@@ -65,6 +65,17 @@ export class DnsKeyController {
         IAM_PERMISSION.CLUSTER_READ,
       ),
     );
+  }
+
+  @Get('form')
+  @RequirePermission(IAM_PERMISSION.CLUSTER_MANAGE)
+  @ApiOperation({ summary: 'What to fill in to connect a key made for DNS' })
+  @ApiOkResponse({ type: DnsKeyFormDto })
+  async form(@Param('provider') provider: DnsProvider): Promise<DnsKeyFormDto> {
+    const form = this.service.form(provider);
+    return form.guide
+      ? { ...form, guide: await this.ownAddress.inGuide(form.guide) }
+      : form;
   }
 
   @Post()

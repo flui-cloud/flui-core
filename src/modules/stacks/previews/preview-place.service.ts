@@ -7,6 +7,7 @@ import {
   isControlClusterType,
 } from '../../infrastructure/clusters/entities/cluster.entity';
 import { KubernetesService } from '../../infrastructure/shared/services/kubernetes.service';
+import { knownDnsProviders } from '../../providers/core/known-dns-providers';
 import { DnsProvider } from '../../providers/enums/dns-provider.enum';
 import { AcmeCertificateService } from '../../providers/services/acme-certificate.service';
 import { EncryptionService } from '../../shared/encryption/services/encryption.service';
@@ -80,7 +81,7 @@ export class PreviewPlaceService {
   async keysOn({ kubeconfigEncrypted }: ClusterEntity): Promise<DnsProvider[]> {
     const kubeconfig = this.encryption.decrypt(kubeconfigEncrypted);
     const held: DnsProvider[] = [];
-    for (const provider of Object.values(DnsProvider)) {
+    for (const provider of knownDnsProviders()) {
       for (const { secretName } of this.acme.dns01WebhookConfigs(provider)) {
         if (
           await this.k8s.secretExists(kubeconfig, secretName, 'cert-manager')

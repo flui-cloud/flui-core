@@ -2,6 +2,7 @@ import { ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CloudProvider } from '../../enums/cloud-provider.enum';
 import { AddedProviders } from '../added-providers';
 import { Descriptor } from '../contract.generated';
 import { FileOperationStore } from '../file-operation-store';
@@ -40,19 +41,29 @@ export class ModuleOnSimulator {
     ) as Descriptor;
     const folder = await mkdtemp(join(tmpdir(), 'flui-module-'));
     const fields = await (await fetch(`${address}/_fields`)).json();
+    const installed = { descriptor, path: binary };
     const modules = new ProviderModules({
-      enabled: [],
-      library: { list: async () => [{ descriptor, path: binary }] } as never,
+      enabled: [id],
+      library: {
+        list: async () => [installed],
+        find: async () => installed,
+      } as never,
       installation: async () => 'installation-a',
       journal: new FileOperationStore(join(folder, 'operations'), {
         seal: (text) => text,
         open: (text) => text,
       }),
     });
-    const found = await AddedProviders.find(modules, {
+    const access = {
       credentials: saved(descriptor, fields),
       settings: { address },
-    });
+    };
+    const known = Object.values(CloudProvider).includes(id as CloudProvider);
+    const found = await AddedProviders.find(
+      modules,
+      access,
+      known ? [await modules.open(id, access)] : [],
+    );
     return new ModuleOnSimulator(found, address, modules, cloud, folder);
   }
 

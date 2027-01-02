@@ -10,6 +10,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, LessThan, Not, Repository } from 'typeorm';
 import { ClusterDnsZoneEntity } from '../entities/cluster-dns-zone.entity';
+import { assertWildcardPossible } from '../utils/wildcard-possible.util';
 import { DnsZoneEntity } from '../entities/dns-zone.entity';
 import { AppEndpointEntity } from '../entities/app-endpoint.entity';
 import {
@@ -34,6 +35,7 @@ import { EncryptionService } from '../../shared/encryption/services/encryption.s
 import {
   AcmeCertificateService,
   Dns01WebhookConfig,
+  makesWildcards,
 } from '../../providers/services/acme-certificate.service';
 import {
   FluiDnsWebhookState,
@@ -230,7 +232,9 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
       );
     }
 
-    const wildcardCertificate = dto.wildcardCertificate ?? true;
+    assertWildcardPossible(dto.wildcardCertificate, dnsZone);
+    const wildcardCertificate =
+      dto.wildcardCertificate ?? makesWildcards(dnsZone.dnsProvider);
     // The wizard assigns the zone about 150ms after queueing the creation, and
     // the cluster is ready two and a half minutes later. Reconciling now only
     // reaches a cluster with no kubeconfig, and shows a failure the operator
@@ -668,6 +672,7 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
       assignment.acmeEmail = dto.acmeEmail;
     }
     if (dto.wildcardCertificate !== undefined) {
+      assertWildcardPossible(dto.wildcardCertificate, assignment.dnsZone);
       assignment.wildcardCertificate = dto.wildcardCertificate;
     }
 
@@ -2195,6 +2200,9 @@ export class ClusterDnsZoneService implements OnApplicationBootstrap {
             providerZoneId: assignment.dnsZone.providerZoneId,
             zoneName: assignment.dnsZone.zoneName,
             dnsProvider: assignment.dnsZone.dnsProvider,
+            wildcardCertificates: makesWildcards(
+              assignment.dnsZone.dnsProvider,
+            ),
             description: assignment.dnsZone.description,
             recordTtlSeconds: assignment.dnsZone.recordTtlSeconds,
             replicas: (assignment.dnsZone.replicas ?? []).map((r) => ({

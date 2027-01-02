@@ -24,15 +24,27 @@ export function unreadableDnsKey(provider: string): string {
   );
 }
 
+/** Where the key of the account does not open the domains. */
+export function noDnsKey({ id, name }: { id: string; name: string }): string {
+  return (
+    `${name} asks for a key of its own for domains, and none is connected. ` +
+    `Connect one with \`flui provider connect ${id} --for dns\`.`
+  );
+}
+
 export interface DnsKey<T> {
   key: T;
   source: 'dns' | 'account';
 }
 
-/** The key connected for DNS when there is one, the account key otherwise. */
-async function dnsKeyOrAccount<T>(
-  provider: CloudProvider,
+/**
+ * The key connected for DNS when there is one, the account key otherwise.
+ * `withoutAccount` is what to say where the account key cannot stand in.
+ */
+export async function dnsKeyOrAccount<T>(
+  provider: string,
   read: (purpose: CredentialPurpose) => Promise<T>,
+  withoutAccount?: string,
 ): Promise<DnsKey<T>> {
   try {
     return { key: await read(CredentialPurpose.DNS), source: 'dns' };
@@ -41,6 +53,7 @@ async function dnsKeyOrAccount<T>(
       const why = err instanceof Error ? err.message : String(err);
       throw new ConflictException(`${unreadableDnsKey(provider)} (${why})`);
     }
+    if (withoutAccount) throw new NoSavedKeyException(withoutAccount);
     return { key: await read(CredentialPurpose.COMPUTE), source: 'account' };
   }
 }

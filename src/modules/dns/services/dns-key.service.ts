@@ -7,7 +7,6 @@ import {
   OnModuleDestroy,
   OnModuleInit,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { AccessService } from '../../access/services/access.service';
@@ -15,14 +14,9 @@ import { CredentialPurpose } from '../../access/enums/credential-purpose.enum';
 import { onProviderKeyChanged } from '../../credentials/credentials-version';
 import { CloudProvider } from '../../providers/enums/cloud-provider.enum';
 import { DnsProvider } from '../../providers/enums/dns-provider.enum';
-import { ScalewayDnsService } from '../../providers/implementations/scaleway/scaleway-dns.service';
 import { ICredentialProvider } from '../../providers/interfaces/credential-provider.interface';
-import { IDnsProvider } from '../../providers/interfaces/dns-provider.interface';
-import { HetznerDnsService } from '../../providers/services/hetzner-dns.service';
-import {
-  dnsAccountKeyWarning,
-  unreadableDnsKey,
-} from '../../providers/utils/dns-key.util';
+import { SavedCredentials } from '../../providers/module-host/module-connection';
+import { unreadableDnsKey } from '../../providers/utils/dns-key.util';
 import { NoSavedKeyException } from '../../providers/utils/no-saved-key.exception';
 import { ClusterEntity } from '../../infrastructure/clusters/entities/cluster.entity';
 import { mergeClusterMetadata } from '../../infrastructure/clusters/utils/cluster-metadata-merge.util';
@@ -30,42 +24,36 @@ import {
   ConnectDnsKeyDto,
   DnsKeyChangeDto,
   DnsKeyClusterDto,
+  DnsKeyFormDto,
   DnsKeyStatusDto,
 } from '../dto/dns-key.dto';
 import { ClusterDnsZoneEntity } from '../entities/cluster-dns-zone.entity';
 import { DnsZoneEntity } from '../entities/dns-zone.entity';
-import { dnsWriteProblem } from '../utils/dns-write-check.util';
+import {
+  dnsWriteProblem,
+  isDenied,
+  onceAccepted,
+} from '../utils/dns-write-check.util';
 import { ClusterDnsZoneService } from './cluster-dns-zone.service';
+import {
+  DnsKeyProfile,
+  DnsKeyProfiles,
+  keyGiven,
+  sameKey,
+} from './dns-key-profiles';
 import { errorText } from '../../shared/utils/error.util';
 
-type DnsKeyProvider = DnsProvider.HETZNER | DnsProvider.SCALEWAY;
-
-const CLOUD: Record<DnsKeyProvider, CloudProvider> = {
-  [DnsProvider.HETZNER]: CloudProvider.HETZNER,
-  [DnsProvider.SCALEWAY]: CloudProvider.SCALEWAY,
-};
-
-const HOW_TO: Record<DnsKeyProvider, string> = {
-  [DnsProvider.HETZNER]:
-    'A Hetzner token reaches one project: move the zones to a project of their own, then create the token there with read and write access.',
-  [DnsProvider.SCALEWAY]:
-    'Give the key the DomainsDNSFullAccess permission on the project that holds the zones. Scaleway can take about five minutes to apply a new permission.',
-};
-
 /** Kept on a cluster while its copy of the key is older than the one in use. */
-const pendingKey = (provider: DnsKeyProvider) => `dnsKeyPending_${provider}`;
+const pendingKey = ({ provider }: DnsKeyProfile) => `dnsKeyPending_${provider}`;
 
 const UNREADABLE = Symbol('unreadable');
-
-function isDenied(err: unknown): boolean {
-  const status = (err as { response?: { status?: number } })?.response?.status;
-  return status === 401 || status === 403;
-}
+type SavedKey = SavedCredentials | typeof UNREADABLE;
 
 @Injectable()
 export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(DnsKeyService.name);
   private readonly retryDeleteAfterMs = 1000;
+  private readonly askAgainAfterMs = 2000;
   private stopListening?: () => void;
 
   constructor(
@@ -77,7 +65,7 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
     private readonly zones: Repository<DnsZoneEntity>,
     @InjectRepository(ClusterDnsZoneEntity)
     private readonly assignments: Repository<ClusterDnsZoneEntity>,
-    private readonly config: ConfigService,
+    private readonly profiles: DnsKeyProfiles,
     @InjectRepository(ClusterEntity)
     private readonly clusters: Repository<ClusterEntity>,
   ) {}
@@ -101,18 +89,18 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
     dnsProvider: DnsProvider,
     seesNames: boolean,
   ): Promise<DnsKeyStatusDto> {
-    const provider = this.supported(dnsProvider);
-    const stale = await this.staleCopies(provider);
-    const dns = await this.savedKey(provider, CredentialPurpose.DNS);
+    const profile = this.profiles.of(dnsProvider);
+    const stale = await this.staleCopies(profile);
+    const dns = await this.savedKey(profile, CredentialPurpose.DNS);
     const account = dns
       ? null
-      : await this.savedKey(provider, CredentialPurpose.COMPUTE);
+      : await this.savedKey(profile, CredentialPurpose.COMPUTE);
     const warnings: string[] = [];
-    if (dns === UNREADABLE) warnings.push(unreadableDnsKey(provider));
-    if (account) warnings.push(dnsAccountKeyWarning(provider));
+    if (dns === UNREADABLE) warnings.push(unreadableDnsKey(profile.provider));
+    if (account) warnings.push(profile.accountKeyWarning);
     if (stale.length > 0) {
       warnings.push(
-        `${stale.length} cluster(s) still hold an older ${provider} key for their certificates. ` +
+        `${stale.length} cluster(s) still hold an older ${profile.name} key for their certificates. ` +
           'Flui tries to renew it every few minutes. Do not revoke the old key before then.',
       );
     }
@@ -120,12 +108,26 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
     if (dns) source = 'dns';
     else if (account) source = 'account';
     return {
-      provider,
+      provider: profile.provider,
       connected: !!dns,
       source,
+      ...(profile.keyRequired ? { required: true } : {}),
       ...(warnings.length > 0 ? { warning: warnings.join(' ') } : {}),
       staleClusters: stale.length,
       ...(seesNames ? { clusters: stale } : {}),
+    };
+  }
+
+  /** What a person is asked for, and how to make it at the provider. */
+  form(dnsProvider: DnsProvider): DnsKeyFormDto {
+    const { provider, name, fields, guide, settlesInMs } =
+      this.profiles.of(dnsProvider);
+    return {
+      provider,
+      name,
+      fields,
+      ...(settlesInMs ? { settlesInSeconds: settlesInMs / 1000 } : {}),
+      ...(guide ? { guide } : {}),
     };
   }
 
@@ -133,93 +135,93 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
     dnsProvider: DnsProvider,
     dto: ConnectDnsKeyDto,
   ): Promise<DnsKeyChangeDto> {
-    const provider = this.supported(dnsProvider);
-    const key = this.secretOf(provider, dto);
-    if (key === (await this.savedKey(provider, CredentialPurpose.COMPUTE))) {
+    const profile = this.profiles.of(dnsProvider);
+    const { fields, ...named } = dto;
+    const key = keyGiven(profile, { ...named, ...fields });
+    const account = await this.savedKey(profile, CredentialPurpose.COMPUTE);
+    if (account && account !== UNREADABLE && sameKey(profile, key, account)) {
       throw new BadRequestException(
-        `This is the key Flui already uses for the whole ${provider} account. ${HOW_TO[provider]}`,
+        `This is the key Flui already uses for the whole ${profile.name} account. ${profile.howTo}`,
       );
     }
-    const zones = await this.zonesInUse(provider);
-    await this.tryOut(provider, key, zones);
+    const zones = await this.zonesInUse(profile);
+    await this.tryOut(profile, key, zones);
 
-    const { id } = await this.save(provider, dto, key);
+    const { id } = await profile.save(this.access, key);
     await this.access.deleteActiveProviderCredentials(
-      CLOUD[provider],
+      profile.cloud,
       CredentialPurpose.DNS,
       id,
     );
     return {
-      ...(await this.applied(provider)),
+      ...(await this.applied(profile)),
       ...(zones.length === 0
         ? {
-            note: `Flui uses no zones at ${provider} yet, so it could only check that the key reads them, not that it writes to them.`,
+            note: `Flui uses no zones at ${profile.name} yet, so it could only check that the key reads them, not that it writes to them.`,
           }
         : {}),
     };
   }
 
   async remove(dnsProvider: DnsProvider): Promise<DnsKeyChangeDto> {
-    const provider = this.supported(dnsProvider);
-    const dns = await this.savedKey(provider, CredentialPurpose.DNS);
+    const profile = this.profiles.of(dnsProvider);
+    const dns = await this.savedKey(profile, CredentialPurpose.DNS);
     if (!dns) {
       throw new NotFoundException(
-        `No key made for DNS is connected for ${provider}`,
+        `No key made for DNS is connected for ${profile.name}`,
       );
     }
-    await this.assertNotNeeded(provider, dns);
+    await this.assertNotNeeded(profile, dns);
     await this.access.deleteActiveProviderCredentials(
-      CLOUD[provider],
+      profile.cloud,
       CredentialPurpose.DNS,
     );
-    return this.applied(provider);
+    return this.applied(profile);
   }
 
   /** Tries again the clusters an earlier change of key did not reach. */
   async retryStaleCopies(): Promise<void> {
-    for (const provider of Object.keys(CLOUD) as DnsKeyProvider[]) {
-      const stale = await this.staleCopies(provider);
+    for (const profile of this.profiles.all()) {
+      const stale = await this.staleCopies(profile);
       if (stale.length === 0) continue;
       const renewed = await this.renewCopies(
-        provider,
+        profile,
         stale.map((c) => c.id),
       );
       const reached = renewed.filter((c) => c.state !== 'failed');
       if (reached.length > 0) {
         this.logger.log(
-          `Renewed the ${provider} DNS key on ${reached.map((c) => c.name).join(', ')}`,
+          `Renewed the ${profile.name} DNS key on ${reached.map((c) => c.name).join(', ')}`,
         );
       }
     }
   }
 
   /** Renews the copies, and says how that went on each cluster. */
-  private async applied(provider: DnsKeyProvider): Promise<DnsKeyChangeDto> {
-    const clusters = await this.renewCopies(provider);
-    return { ...(await this.status(provider, true)), clusters };
+  private async applied(profile: DnsKeyProfile): Promise<DnsKeyChangeDto> {
+    const clusters = await this.renewCopies(profile);
+    return { ...(await this.status(profile.provider, true)), clusters };
   }
 
   /** Clusters hold a copy of the account key where DNS has none of its own. */
   private async followAccountKey(cloud: CloudProvider): Promise<void> {
-    const provider = (Object.keys(CLOUD) as DnsKeyProvider[]).find(
-      (p) => CLOUD[p] === cloud,
-    );
-    if (!provider) return;
-    if (await this.savedKey(provider, CredentialPurpose.DNS)) return;
-    for (const cluster of await this.renewCopies(provider)) {
+    const profile = this.profiles.ofCloud(cloud);
+    if (!profile) return;
+    if (await this.savedKey(profile, CredentialPurpose.DNS)) return;
+    for (const cluster of await this.renewCopies(profile)) {
       if (cluster.state === 'failed') {
         this.logger.warn(
-          `Cluster ${cluster.name} still holds the previous ${provider} key for its certificates: ${cluster.error}`,
+          `Cluster ${cluster.name} still holds the previous ${profile.name} key for its certificates: ${cluster.error}`,
         );
       }
     }
   }
 
   private async clustersServing(
-    provider: DnsKeyProvider,
+    profile: DnsKeyProfile,
   ): Promise<ClusterEntity[]> {
     const rows = await this.assignments.find({
-      where: { dnsZone: { dnsProvider: provider } },
+      where: { dnsZone: { dnsProvider: profile.provider } },
       relations: ['cluster', 'dnsZone'],
     });
     const clusters = rows.flatMap((r) => (r.cluster ? [r.cluster] : []));
@@ -227,10 +229,10 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async staleCopies(
-    provider: DnsKeyProvider,
+    profile: DnsKeyProfile,
   ): Promise<DnsKeyClusterDto[]> {
-    return (await this.clustersServing(provider)).flatMap((cluster) => {
-      const pending = cluster.metadata?.[pendingKey(provider)];
+    return (await this.clustersServing(profile)).flatMap((cluster) => {
+      const pending = cluster.metadata?.[pendingKey(profile)];
       if (!pending) return [];
       const { id, name } = cluster;
       return [{ id, name, state: 'failed' as const, error: pending.error }];
@@ -238,21 +240,24 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async renewCopies(
-    provider: DnsKeyProvider,
+    profile: DnsKeyProfile,
     only?: string[],
   ): Promise<DnsKeyClusterDto[]> {
-    const clusters = (await this.clustersServing(provider)).filter(
+    const clusters = (await this.clustersServing(profile)).filter(
       (c) => !only || only.includes(c.id),
     );
     const remember = (id: string, error: string | null) =>
       mergeClusterMetadata(this.clusters, id, {
-        [pendingKey(provider)]: error === null ? null : { error },
+        [pendingKey(profile)]: error === null ? null : { error },
       });
     return Promise.all(
       clusters.map(async ({ id, name }): Promise<DnsKeyClusterDto> => {
         try {
           if (!only) await remember(id, 'Interrupted before it was renewed');
-          const held = await this.clusterZones.refreshDnsKey(id, provider);
+          const held = await this.clusterZones.refreshDnsKey(
+            id,
+            profile.provider,
+          );
           await remember(id, null);
           return { id, name, state: held ? 'updated' : 'not_used' };
         } catch (err) {
@@ -266,32 +271,40 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
 
   /** Sees the zones in use, and writes to them, before it replaces anything. */
   private async tryOut(
-    provider: DnsKeyProvider,
-    key: string,
+    profile: DnsKeyProfile,
+    key: SavedCredentials,
     zones: Array<{ id: string; name: string }>,
   ): Promise<void> {
+    const until = Date.now() + profile.settlesInMs;
     let missing: string[];
     try {
-      missing = await this.zonesMissingFor(provider, key);
+      missing = await onceAccepted(until, this.askAgainAfterMs, () =>
+        this.zonesMissingFor(profile, key),
+      );
     } catch (err) {
       throw new BadRequestException(
-        `${provider} did not accept this key: ${errorText(err)}`,
+        `${profile.name} did not accept this key: ${errorText(err)}`,
       );
     }
     if (missing.length > 0) {
       throw new BadRequestException(
-        `This key does not see zones Flui uses at ${provider}: ${missing.join(', ')}. ${HOW_TO[provider]}`,
+        `This key does not see zones Flui uses at ${profile.name}: ${missing.join(', ')}. ${profile.howTo}`,
       );
     }
-    const dns = this.dnsWith(provider, key);
+    const dns = profile.dnsWith(key);
     const problems: string[] = [];
     for (const zone of zones) {
-      const problem = await dnsWriteProblem(dns, zone, this.retryDeleteAfterMs);
+      const problem = await dnsWriteProblem(
+        dns,
+        zone,
+        this.retryDeleteAfterMs,
+        until,
+      );
       if (problem) problems.push(problem);
     }
     if (problems.length > 0) {
       throw new BadRequestException(
-        `This key was tried on the zones Flui uses at ${provider}: ${problems.join('; ')}. ${HOW_TO[provider]}`,
+        `This key was tried on the zones Flui uses at ${profile.name}: ${problems.join('; ')}. ${profile.howTo}`,
       );
     }
   }
@@ -301,17 +314,17 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
    * the provider says the DNS key itself is no longer valid.
    */
   private async assertNotNeeded(
-    provider: DnsKeyProvider,
-    dns: string | typeof UNREADABLE,
+    profile: DnsKeyProfile,
+    dns: SavedKey,
   ): Promise<void> {
-    const inUse = await this.zonesInUse(provider);
+    const inUse = await this.zonesInUse(profile);
     if (inUse.length === 0) return;
-    const account = await this.savedKey(provider, CredentialPurpose.COMPUTE);
+    const account = await this.savedKey(profile, CredentialPurpose.COMPUTE);
     let lost = [...new Set(inUse.map((zone) => zone.name))];
     let unanswered: unknown = null;
     if (account && account !== UNREADABLE) {
       try {
-        lost = await this.zonesMissingFor(provider, account);
+        lost = await this.zonesMissingFor(profile, account);
       } catch (err) {
         if (!isDenied(err)) unanswered = err;
       }
@@ -319,7 +332,7 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
     if (lost.length === 0) return;
     if (dns !== UNREADABLE) {
       try {
-        await this.dnsWith(provider, dns).listZones();
+        await profile.dnsWith(dns).listZones();
       } catch (err) {
         if (isDenied(err)) return;
         unanswered = err;
@@ -327,102 +340,52 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
     }
     if (unanswered) {
       throw new BadRequestException(
-        `Could not check at ${provider} whether the DNS key is still needed for ${lost.join(', ')}: ${errorText(unanswered)}. Nothing was removed. Try again later.`,
+        `Could not check at ${profile.name} whether the DNS key is still needed for ${lost.join(', ')}: ${errorText(unanswered)}. Nothing was removed. Try again later.`,
       );
     }
     throw new BadRequestException(
-      `The account key does not see ${lost.join(', ')}: without the DNS key Flui could no longer write their records or renew their certificates. Replace it instead, or move the zones back to the project of the account key.`,
+      profile.keyRequired
+        ? `Flui needs this key for ${lost.join(', ')}: without it nothing could write their records or renew their certificates. Replace it instead.`
+        : `The account key does not see ${lost.join(', ')}: without the DNS key Flui could no longer write their records or renew their certificates. Replace it instead, or move the zones back to the project of the account key.`,
     );
   }
 
   private async zonesInUse(
-    provider: DnsKeyProvider,
+    profile: DnsKeyProfile,
   ): Promise<Array<{ id: string; name: string }>> {
     const zones = (await this.zones.find()).flatMap((zone) => {
       const name = zone.providerZoneName ?? zone.zoneName;
       return [zone, ...(zone.replicas ?? [])]
-        .filter((held) => held.dnsProvider === provider)
+        .filter((held) => held.dnsProvider === profile.provider)
         .map((held) => ({ id: String(held.providerZoneId), name }));
     });
     return [...new Map(zones.map((zone) => [zone.id, zone])).values()];
   }
 
   private async zonesMissingFor(
-    provider: DnsKeyProvider,
-    key: string,
+    profile: DnsKeyProfile,
+    key: SavedCredentials,
   ): Promise<string[]> {
-    const zones = await this.dnsWith(provider, key).listZones();
+    const zones = await profile.dnsWith(key).listZones();
     const seen = new Set(zones.map((z) => String(z.zoneId)));
-    const missing = (await this.zonesInUse(provider))
+    const missing = (await this.zonesInUse(profile))
       .filter((zone) => !seen.has(zone.id))
       .map((zone) => zone.name);
     return [...new Set(missing)];
   }
 
-  private dnsWith(provider: DnsKeyProvider, key: string): IDnsProvider {
-    const given = {
-      getActiveApiToken: () => Promise.resolve(key),
-    } as unknown as ICredentialProvider;
-    return provider === DnsProvider.HETZNER
-      ? new HetznerDnsService(this.config, given)
-      : new ScalewayDnsService(given);
-  }
-
   private async savedKey(
-    provider: DnsKeyProvider,
+    profile: DnsKeyProfile,
     purpose: CredentialPurpose,
-  ): Promise<string | typeof UNREADABLE | null> {
+  ): Promise<SavedKey | null> {
     try {
-      return await this.credentials.getActiveApiToken(CLOUD[provider], purpose);
+      return await profile.saved(this.credentials, purpose);
     } catch (err) {
       if (err instanceof NoSavedKeyException) return null;
       this.logger.warn(
-        `The ${purpose} key saved for ${provider} cannot be read: ${errorText(err)}`,
+        `The ${purpose} key saved for ${profile.provider} cannot be read: ${errorText(err)}`,
       );
       return UNREADABLE;
     }
-  }
-
-  private secretOf(provider: DnsKeyProvider, dto: ConnectDnsKeyDto): string {
-    if (provider === DnsProvider.HETZNER) {
-      if (!dto.apiKey) {
-        throw new BadRequestException('Hetzner needs an API token');
-      }
-      return dto.apiKey.trim();
-    }
-    if (!dto.accessKey || !dto.secretKey) {
-      throw new BadRequestException(
-        'Scaleway needs an access key ID and a secret key',
-      );
-    }
-    return dto.secretKey.trim();
-  }
-
-  private async save(
-    provider: DnsKeyProvider,
-    dto: ConnectDnsKeyDto,
-    key: string,
-  ): Promise<{ id: string }> {
-    const common = {
-      provider: CLOUD[provider],
-      label: `${provider} DNS`,
-      notes: 'Used for DNS records and certificates only',
-      purpose: CredentialPurpose.DNS,
-    };
-    if (provider === DnsProvider.HETZNER) {
-      return this.access.createApiToken({ ...common, token: key });
-    }
-    return this.access.createAccessKeyPair({
-      ...common,
-      accessKey: dto.accessKey!.trim(),
-      secretKey: key,
-    });
-  }
-
-  private supported(provider: DnsProvider): DnsKeyProvider {
-    if (provider in CLOUD) return provider as DnsKeyProvider;
-    throw new BadRequestException(
-      `Flui has no DNS at "${provider}". DNS keys are for: ${Object.keys(CLOUD).join(', ')}.`,
-    );
   }
 }

@@ -1,10 +1,5 @@
 import { ApiError } from './api-client';
-import {
-  ProviderKeys,
-  dnsKeyFields,
-  dnsLines,
-  storageLines,
-} from './provider-keys';
+import { ProviderKeys, dnsLines, storageLines } from './provider-keys';
 
 function api(reply: unknown = {}) {
   return {
@@ -52,13 +47,41 @@ describe('a key made for one use', () => {
     await expect(keys.storageForm('acme')).rejects.toThrow('only for: hetzner');
   });
 
-  it('asks for the fields of a DNS key, where there is one', () => {
-    expect(dnsKeyFields('hetzner').map((f) => f.key)).toEqual(['apiKey']);
-    expect(dnsKeyFields('scaleway').map((f) => [f.key, f.secret])).toEqual([
-      ['accessKey', false],
-      ['secretKey', true],
-    ]);
-    expect(() => dnsKeyFields('acme')).toThrow(/hetzner, scaleway/);
+  it('asks the installation what a DNS key needs, and an older one for what it knows', async () => {
+    const client = api({ fields: [] });
+    const keys = new ProviderKeys(client as never);
+    await keys.dnsForm('acme');
+    expect(client.get).toHaveBeenCalledWith(
+      '/management/providers/acme/dns-key/form',
+    );
+
+    client.get.mockRejectedValue(new ApiError('Cannot GET /api/v1/…', 404));
+    const keysOf = async (provider: string) =>
+      (await keys.dnsForm(provider)).fields.map(({ key }) => key);
+    expect(await keysOf('hetzner')).toEqual(['apiKey']);
+    expect(await keysOf('scaleway')).toEqual(['accessKey', 'secretKey']);
+    await expect(keys.dnsForm('acme')).rejects.toThrow('update Flui first');
+  });
+
+  it('sends apart the fields only one provider has', async () => {
+    const client = api();
+    await new ProviderKeys(client as never).connectDns('acme', {
+      secretKey: 's',
+      project: 'shop',
+    });
+    expect(client.post.mock.calls[0][1]).toEqual({
+      secretKey: 's',
+      fields: { project: 'shop' },
+    });
+  });
+
+  it('shows nothing of DNS where the provider keeps no domains', async () => {
+    const client = api();
+    const keys = new ProviderKeys(client as never);
+    client.get.mockRejectedValue(new ApiError('Flui has no DNS there', 404));
+    expect(await keys.dns('acme')).toBeUndefined();
+    client.get.mockRejectedValue(new ApiError('not allowed', 403));
+    await expect(keys.dns('acme')).rejects.toThrow('not allowed');
   });
 });
 

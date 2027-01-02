@@ -5,7 +5,6 @@ import { ConfigStorage } from '../../lib/config-storage';
 import {
   ProviderKeys as Keys,
   dnsLines,
-  hasDnsKey,
   storageLines,
   updatedLines,
 } from '../../lib/provider-keys';
@@ -69,7 +68,7 @@ export default class ProviderKeys extends Command {
       }
       const [storage, dns] = await Promise.all([
         keys.storage(provider),
-        hasDnsKey(provider) ? keys.dns(provider) : undefined,
+        keys.dns(provider),
       ]);
       this.show(flags.json, { storage, dns }, [
         ...storageLines(storage),

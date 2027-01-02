@@ -160,7 +160,7 @@ describe('ClusterDnsZoneService, an assignment whose cluster cannot be read', ()
 });
 
 describe('ClusterDnsZoneService, assigning a zone before the cluster exists', () => {
-  function make(status: string) {
+  function make(status: string, dnsProvider = 'hetzner') {
     const service = Object.create(
       ClusterDnsZoneService.prototype,
     ) as ClusterDnsZoneService;
@@ -171,7 +171,9 @@ describe('ClusterDnsZoneService, assigning a zone before the cluster exists', ()
     r.clusterRepository = {
       findOne: jest.fn(async () => ({ id: 'c-1', status })),
     };
-    r.dnsZoneRepository = { findOne: jest.fn(async () => ({ id: 'z-1' })) };
+    r.dnsZoneRepository = {
+      findOne: async () => ({ id: 'z-1', zoneName: 'shop.test', dnsProvider }),
+    };
     r.clusterDnsZoneRepository = {
       findOne: jest.fn(async () => null),
       create: jest.fn((v: Record<string, unknown>) => v),
@@ -206,6 +208,21 @@ describe('ClusterDnsZoneService, assigning a zone before the cluster exists', ()
       ReconciliationStatus.RECONCILING,
     );
     expect(h.r.reconcileAssignment).toHaveBeenCalledWith('a-1');
+  });
+
+  it('gives each application its own certificate where one for all cannot be made', async () => {
+    const h = make('ready', 'acme');
+    const assign = (wildcardCertificate?: boolean) =>
+      h.service.assignZoneToCluster('c-1', {
+        dnsZoneId: 'z-1',
+        wildcardCertificate,
+      } as never);
+
+    await expect(assign(true)).rejects.toThrow(/shop\.test/);
+    expect(h.saved).toEqual([]);
+
+    await assign();
+    expect(h.saved[0].wildcardCertificate).toBe(false);
   });
 });
 

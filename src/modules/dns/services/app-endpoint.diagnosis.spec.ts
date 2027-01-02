@@ -26,7 +26,7 @@ const ASSIGNMENT = {
   id: 'assignment-1',
   clusterId: 'c-1',
   wildcardCertificate: true,
-  dnsZone: { zoneName: 'example.dev' },
+  dnsZone: { zoneName: 'example.dev', dnsProvider: 'hetzner' },
 };
 
 const dto = {

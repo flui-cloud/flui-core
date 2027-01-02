@@ -237,20 +237,21 @@ export class AccessService {
     dto: CreateBearerTokenDto,
   ): Promise<BearerTokenDto> {
     const token = await this.bearerTokenService.generateToken(provider, dto);
-    if (dto.save_credentials === false) return token;
-    const decodedRefresh = this.jwtService.decode(token.refresh_token);
+    if (dto.save_credentials !== false) {
+      const decodedRefresh = this.jwtService.decode(token.refresh_token);
 
-    await this.providerCredentialsRepository.saveCredentials({
-      provider,
-      username: dto.username,
-      password: dto.password,
-      client_id: dto.client_id,
-      client_secret: dto.client_secret,
-      accessToken: token.access_token,
-      refreshToken: token.refresh_token,
-      expiresIn: token.expires_in,
-      refreshTokenExp: decodedRefresh?.exp,
-    });
+      await this.providerCredentialsRepository.saveCredentials({
+        provider,
+        username: dto.username,
+        password: dto.password,
+        client_id: dto.client_id,
+        client_secret: dto.client_secret,
+        accessToken: token.access_token,
+        refreshToken: token.refresh_token,
+        expiresIn: token.expires_in,
+        refreshTokenExp: decodedRefresh?.exp,
+      });
+    }
     return token;
   }
 
@@ -423,13 +424,18 @@ export class AccessService {
     label: string;
     notes?: string;
     expiresAt?: Date;
+    purpose?: CredentialPurpose;
   }): Promise<ApiTokenDto> {
     const saved = await this.apiTokenRepository.createToken(
       dto.provider,
       dto.label,
       dto.notes ?? null,
       this.keyStorage.encryptKeyToString(JSON.stringify(dto.fields)),
-      { credentialType: CredentialType.FIELDS, expiresAt: dto.expiresAt },
+      {
+        credentialType: CredentialType.FIELDS,
+        expiresAt: dto.expiresAt,
+        purpose: dto.purpose,
+      },
     );
     return ApiTokenMapper.toDto(saved);
   }

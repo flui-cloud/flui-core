@@ -15,8 +15,8 @@ export default class DnsReplicaAdd extends Command {
     zone: Flags.string({ required: true, description: 'DNS zone id' }),
     provider: Flags.string({
       required: true,
-      options: ['hetzner', 'scaleway'],
-      description: 'Secondary DNS provider to replicate onto',
+      description:
+        'Secondary DNS provider to replicate onto, as `flui provider list` names it',
     }),
     'provider-zone-id': Flags.string({
       description:

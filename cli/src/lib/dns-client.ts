@@ -1,7 +1,8 @@
 import { ApiClient } from './api-client';
 import { ConfigStorage } from './config-storage';
 
-export type DnsProviderName = 'hetzner' | 'scaleway' | 'none';
+/** As `flui provider list` names it, or `none`. */
+export type DnsProviderName = string;
 export type DnsReplicaStatus =
   | 'pending'
   | 'populating'

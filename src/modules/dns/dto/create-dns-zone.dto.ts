@@ -1,5 +1,9 @@
-import { IsEnum, IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  DNS_PROVIDER_WORDS,
+  IsDnsProvider,
+} from '../../providers/core/known-dns-providers';
 import { DnsProvider } from '../../providers/enums/dns-provider.enum';
 
 export class CreateDnsZoneDto {
@@ -17,8 +21,8 @@ export class CreateDnsZoneDto {
   @IsString()
   zoneName: string;
 
-  @ApiProperty({ enum: DnsProvider, description: 'DNS provider for this zone' })
-  @IsEnum(DnsProvider)
+  @ApiProperty({ type: String, description: DNS_PROVIDER_WORDS })
+  @IsDnsProvider()
   dnsProvider: DnsProvider;
 
   @ApiPropertyOptional({ description: 'Optional human-readable description' })

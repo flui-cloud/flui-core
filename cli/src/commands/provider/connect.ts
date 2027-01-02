@@ -13,7 +13,6 @@ import {
   KEY_USES,
   KeyUse,
   ProviderKeys,
-  dnsKeyFields,
   dnsLines,
   storageLines,
 } from '../../lib/provider-keys';
@@ -49,6 +48,7 @@ export default class ProviderConnect extends Command {
     '<%= config.bin %> <%= command.id %> scaleway --for storage',
     '<%= config.bin %> <%= command.id %> aws --for storage --region eu-central-1',
     '<%= config.bin %> <%= command.id %> hetzner --for dns',
+    '<%= config.bin %> <%= command.id %> aws --for dns',
     '<%= config.bin %> <%= command.id %> hetzner --for models',
   ];
 
@@ -243,10 +243,10 @@ export default class ProviderConnect extends Command {
     flags: AnswerFlags,
     say: (line: string) => void,
   ): Promise<KeyToTry> {
-    const fields = dnsKeyFields(provider);
-    const values = await collectAnswers({ fields }, flags, say);
+    const form = await keys.dnsForm(provider);
+    const values = await collectAnswers(form, flags, say);
     return {
-      name: provider,
+      name: form.name,
       connect: async () => dnsLines(await keys.connectDns(provider, values)),
     };
   }

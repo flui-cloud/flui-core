@@ -68,6 +68,11 @@ const FLUI_DNS01_WEBHOOK_CONFIGS: Partial<
   },
 };
 
+/** Whether one certificate can cover every name under a domain kept there. */
+export function makesWildcards(dnsProvider: DnsProvider): boolean {
+  return DNS01_WEBHOOK_CONFIGS[dnsProvider] !== undefined;
+}
+
 @Injectable()
 export class AcmeCertificateService implements ICertificateProvider {
   generateClusterIssuerManifest(config: CertificateIssuerConfig): string {
@@ -296,7 +301,7 @@ export class AcmeCertificateService implements ICertificateProvider {
   }
 
   supportsDns01(dnsProvider: DnsProvider): boolean {
-    return DNS01_WEBHOOK_CONFIGS[dnsProvider] !== undefined;
+    return makesWildcards(dnsProvider);
   }
 
   getFluiDns01WebhookConfig(

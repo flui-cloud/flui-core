@@ -3,6 +3,7 @@ import {
   DnsRecordType,
   IDnsProvider,
 } from '../../providers/interfaces/dns-provider.interface';
+import { ModuleCallError } from '../../providers/module-host/module-error';
 import { errorText } from '../../shared/utils/error.util';
 
 const DELETE_ATTEMPTS = 3;
@@ -10,10 +11,52 @@ const DELETE_ATTEMPTS = 3;
 // record again under the exact value they stored.
 const VALUE = '"flui-check"';
 
+const DENIED = new Set<string>([
+  'invalid_credentials',
+  'permission_denied',
+  'access_blocked',
+]);
+const REFUSED = new Set<string>([
+  ...DENIED,
+  'quota',
+  'not_found',
+  'conflict',
+  'rate_limited',
+  'invalid_request',
+  'not_supported',
+]);
+
+const statusOf = (err: unknown) =>
+  (err as { response?: { status?: number } })?.response?.status;
+
 /** The provider answered, and said no: nothing was changed. */
 function isRefusal(err: unknown): boolean {
-  const status = (err as { response?: { status?: number } })?.response?.status;
+  if (err instanceof ModuleCallError) return REFUSED.has(err.code);
+  const status = statusOf(err);
   return status !== undefined && status >= 400 && status < 500;
+}
+
+/** The key itself is not accepted, or may not do this. */
+export function isDenied(err: unknown): boolean {
+  if (err instanceof ModuleCallError) return DENIED.has(err.code);
+  const status = statusOf(err);
+  return status === 401 || status === 403;
+}
+
+/** A key just made can be turned down for a while: asks again until then. */
+export async function onceAccepted<T>(
+  until: number,
+  everyMs: number,
+  work: () => Promise<T>,
+): Promise<T> {
+  for (;;) {
+    try {
+      return await work();
+    } catch (err) {
+      if (!isDenied(err) || Date.now() >= until) throw err;
+      await new Promise((resolve) => setTimeout(resolve, everyMs));
+    }
+  }
 }
 
 /**
@@ -24,6 +67,7 @@ export async function dnsWriteProblem(
   dns: IDnsProvider,
   zone: { id: string; name: string },
   retryAfterMs: number,
+  acceptedBy = 0,
 ): Promise<string | null> {
   const name = `_flui-check-${randomBytes(8).toString('hex')}`;
   const ours = async () =>
@@ -35,18 +79,20 @@ export async function dnsWriteProblem(
       )
       .map((r) => r.recordId);
   const cannotWrite = (err: unknown) =>
-    `it cannot write to ${zone.name} (${errorText(err)})`;
+    `it cannot write to ${zone.name} (${errorText(err).replace(/\.$/, '')})`;
 
   let refused: unknown = null;
   let toDelete: string[] | null = null;
   try {
-    const { recordId } = await dns.createRecord({
-      zoneId: zone.id,
-      type: DnsRecordType.TXT,
-      name,
-      value: VALUE,
-      ttl: 300,
-    });
+    const { recordId } = await onceAccepted(acceptedBy, retryAfterMs, () =>
+      dns.createRecord({
+        zoneId: zone.id,
+        type: DnsRecordType.TXT,
+        name,
+        value: VALUE,
+        ttl: 300,
+      }),
+    );
     toDelete = [recordId];
   } catch (err) {
     refused = err;

@@ -33,5 +33,8 @@ export interface ICredentialProvider {
   getActiveBearerToken(provider: CloudProvider): Promise<BearerTokenDto>;
 
   /** The fields a provider module asked for (type: fields). */
-  getActiveFields(provider: CloudProvider): Promise<Record<string, string>>;
+  getActiveFields(
+    provider: CloudProvider,
+    purpose?: CredentialPurpose,
+  ): Promise<Record<string, string>>;
 }

@@ -23,7 +23,7 @@ function askedFor(controller: string, over: 'installation' | 'project') {
     seesNames: () => status.mock.calls[0].at(-1),
     ask: (req: ReturnType<typeof user>): Promise<unknown> => {
       if (controller === 'dns') {
-        return new DnsKeyController(service, engine).status(
+        return new DnsKeyController(service, engine, {} as never).status(
           'hetzner' as never,
           req,
         );

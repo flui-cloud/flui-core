@@ -37,7 +37,7 @@ const ASSIGNMENT = {
   id: 'assignment-1',
   clusterId: 'c-sandbox',
   wildcardCertificate: true,
-  dnsZone: { zoneName: 'dawit.blog' },
+  dnsZone: { zoneName: 'dawit.blog', dnsProvider: 'hetzner' },
 };
 
 function build(
