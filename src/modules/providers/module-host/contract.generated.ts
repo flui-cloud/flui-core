@@ -553,6 +553,7 @@ export interface ObjectStorageRule {
   locations?: StorageLocation[];
   defaultLocation?: string;
   price?: StoragePrice;
+  settlesIn?: number;
 }
 
 export interface Offer {

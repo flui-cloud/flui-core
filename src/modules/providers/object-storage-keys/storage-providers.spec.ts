@@ -74,6 +74,8 @@ interface Setup {
   /** How many times the key cannot write, then cannot delete, before it can. */
   unwritable?: number;
   undeletable?: number;
+  /** Already in the test bucket. */
+  files?: string[];
 }
 
 async function wired(setup: Setup = {}) {
@@ -81,6 +83,7 @@ async function wired(setup: Setup = {}) {
   addStorageKind('acme', factsOf(storage));
   const refusals = [...(setup.refusals ?? [])];
   let { unwritable = 0, undeletable = 0 } = setup;
+  let files = setup.files ?? [];
   const made: Record<string, unknown>[] = [];
   const s3 = {
     ensureBucket: async (creds: Record<string, unknown>) => {
@@ -95,7 +98,13 @@ async function wired(setup: Setup = {}) {
         : { healthy: true },
     deleteBucketIfEmpty: async () => {
       if (undeletable-- > 0) throw new Error('not yet');
-      return true;
+      return files.length === 0;
+    },
+    listObjects: async (_creds: unknown, prefix: string) => ({
+      keys: files.filter((file) => file.startsWith(prefix)),
+    }),
+    deleteObjects: async (_creds: unknown, keys: string[]) => {
+      files = files.filter((file) => !keys.includes(file));
     },
   };
   let saved: Record<string, unknown>[] = [];
@@ -319,6 +328,82 @@ describe('the storage a module brings', () => {
         'BucketAlreadyExists',
       );
     });
+  });
+
+  it('answers that a key is not accepted yet, where that takes minutes', async () => {
+    jest.useFakeTimers();
+    const h = await wired({
+      refusals: Array.from({ length: 50 }, () => 'SignatureDoesNotMatch'),
+    });
+    await expect(h.keys.connect(CONNECT)).rejects.toThrow(
+      'SignatureDoesNotMatch',
+    );
+    h.keys.about.settlesInMs = 300_000;
+    expect(h.keys.form().settlesInSeconds).toBe(300);
+    const failed = expect(h.keys.connect(CONNECT)).rejects.toMatchObject({
+      response: { code: 'STORAGE_KEY_NOT_ACCEPTED_YET' },
+    });
+    await jest.advanceTimersByTimeAsync(25_000);
+    await failed;
+
+    const now = await wired({ unwritable: 15 });
+    now.keys.about.settlesInMs = 300_000;
+    const halfway = expect(now.keys.connect(CONNECT)).rejects.toMatchObject({
+      response: { code: 'STORAGE_KEY_NOT_ACCEPTED_YET' },
+    });
+    await jest.advanceTimersByTimeAsync(25_000);
+    await halfway;
+    const again = now.keys.connect(CONNECT);
+    await jest.advanceTimersByTimeAsync(25_000);
+    expect(await again).toMatchObject({ connected: true });
+    const [first, second] = now.made.map(({ bucket }) => bucket);
+    expect(second).toBe(first);
+    jest.useRealTimers();
+  });
+
+  it('clears what an earlier try left, and nothing else', async () => {
+    const left = await wired({
+      files: ['.flui-key-check-1'],
+      refusals: ['BucketAlreadyExists'],
+    });
+    left.keys.about.settlesInMs = 300_000;
+    expect(await left.keys.connect(CONNECT)).toMatchObject({ connected: true });
+
+    jest.useFakeTimers();
+    const others = await wired({ files: ['.flui-key-check-1', 'photo.jpg'] });
+    const kept = expect(others.keys.connect(CONNECT)).rejects.toThrow(
+      'could not be deleted (it is not empty)',
+    );
+    await jest.advanceTimersByTimeAsync(25_000);
+    await kept;
+    jest.useRealTimers();
+  });
+
+  it('says how long a new key can take, and to check one that is not new', async () => {
+    jest.useFakeTimers();
+    const h = await wired({ refusals: new Array(50).fill('AccessDenied') });
+    h.keys.about.settlesInMs = 480_000;
+    const failed = expect(h.keys.connect(CONNECT)).rejects.toThrow(
+      /up to 8 minutes to work at Acme Boxes: .* If it is not new, check/,
+    );
+    await jest.advanceTimersByTimeAsync(25_000);
+    await failed;
+    jest.useRealTimers();
+  });
+
+  it('keeps only the key sent last', async () => {
+    jest.useFakeTimers();
+    const h = await wired({ refusals: ['AccessDenied'] });
+    h.keys.about.settlesInMs = 300_000;
+    const older = expect(h.keys.connect(CONNECT)).rejects.toThrow(
+      'Another Acme Boxes key was sent after this one',
+    );
+    const newer = h.keys.connect({ ...CONNECT, accessKey: 'NEWER' });
+    await jest.advanceTimersByTimeAsync(5_000);
+    await older;
+    expect(await newer).toMatchObject({ connected: true });
+    expect(await h.keys.connected()).toMatchObject({ accessKey: 'NEWER' });
+    jest.useRealTimers();
   });
 
   it('costs what its price list says, in its own currency', async () => {

@@ -27,7 +27,7 @@ import { confirmPrompt } from '../../lib/prompts';
 
 interface KeyToTry {
   name: string;
-  connect: () => Promise<string[]>;
+  connect: (say: (text: string) => void) => Promise<string[]>;
 }
 
 export default class ProviderConnect extends Command {
@@ -179,7 +179,9 @@ export default class ProviderConnect extends Command {
         : await this.storageKey(keys, provider, flags, say);
     const spinner = ora(`Trying the key at ${name}…`).start();
     try {
-      const lines = await connect();
+      const lines = await connect((text) => {
+        spinner.text = text;
+      });
       spinner.succeed(`${name}: key for ${use} connected`);
       this.log(lines.map((l) => `  ${l}`).join('\n'));
       this.log('');
@@ -199,8 +201,14 @@ export default class ProviderConnect extends Command {
     const input = await askStorageKey(form, flags, say);
     return {
       name: form.name,
-      connect: async () =>
-        storageLines(await keys.connectStorage(provider, input)),
+      connect: async (say) =>
+        storageLines(
+          await keys.connectNewStorageKey({ ...form, provider }, input, () =>
+            say(
+              `${form.name} has not accepted the key yet. A new key can take up to ${Math.ceil((form.settlesInSeconds ?? 0) / 60)} minutes there; if it is not new, stop and check it…`,
+            ),
+          ),
+        ),
     };
   }
 

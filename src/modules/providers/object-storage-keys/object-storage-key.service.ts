@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, MoreThan, Repository } from 'typeorm';
 import { ApiTokenEntity } from '../../access/entities/api-token.entity';
@@ -84,6 +89,8 @@ const STILL_IN_USE_NOTE =
 export abstract class ObjectStorageKeyService {
   protected abstract readonly profile: ObjectStorageKeyProfile;
   private readonly logger = new Logger(this.constructor.name);
+  /** Trying a key takes a while: only the one sent last is kept. */
+  private lastSent = 0;
 
   get about(): ObjectStorageKeyProfile {
     return this.profile;
@@ -111,13 +118,15 @@ export abstract class ObjectStorageKeyService {
 
   /** What a person is asked for, and where the storage can be. */
   form(): ObjectStorageKeyFormDto {
-    const { cloud, name, regions, defaultRegion, guide } = this.profile;
+    const { cloud, name, regions, defaultRegion, guide, settlesInMs } =
+      this.profile;
     return {
       provider: cloud,
       name,
       fields: keyFields(this.profile.fields),
       regions,
       defaultRegion,
+      ...(settlesInMs ? { settlesInSeconds: settlesInMs / 1000 } : {}),
       ...(guide ? { guide } : {}),
     };
   }
@@ -148,6 +157,7 @@ export abstract class ObjectStorageKeyService {
     input: ConnectObjectStorageKeyDto,
   ): Promise<ApiTokenEntity> {
     const { cloud, name, permissionHint, defaultRegion } = this.profile;
+    const sent = ++this.lastSent;
     const key: KeyPair = {
       accessKey: input.accessKey.trim(),
       secretKey: input.secretKey.trim(),
@@ -171,6 +181,11 @@ export abstract class ObjectStorageKeyService {
       endpoint,
     });
     await this.assertUsesBucketsInUse(key, inUse);
+    if (sent !== this.lastSent) {
+      throw new ConflictException(
+        `Another ${name} key was sent after this one, so this one was not kept.`,
+      );
+    }
 
     const previous = await this.tokens.findByProviderAndPurpose(
       cloud,

@@ -251,6 +251,13 @@ export class ObjectStorageKeyFormDto {
   defaultRegion: string;
 
   @ApiPropertyOptional({
+    description:
+      'Seconds the provider can take to accept a key just made. Until then connecting answers with the code STORAGE_KEY_NOT_ACCEPTED_YET: send the same key again.',
+  })
+  @Sensitivity(Sensitivity.PUBLIC)
+  settlesInSeconds?: number;
+
+  @ApiPropertyOptional({
     type: Object,
     description: 'The steps to make the key at the provider',
   })

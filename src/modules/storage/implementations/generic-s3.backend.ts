@@ -33,6 +33,9 @@ import {
   s3ClientOptions,
 } from '../utils/s3-dialect';
 
+/** What the files written to try a key are called. */
+export const PROBE_FILE = '.flui-key-check-';
+
 @Injectable()
 export class GenericS3Backend implements IBackupStorageBackend {
   protected readonly logger = new Logger(this.constructor.name);
@@ -82,7 +85,7 @@ export class GenericS3Backend implements IBackupStorageBackend {
     const client = this.buildClient(creds);
     const object = {
       Bucket: creds.bucket,
-      Key: this.joinPrefix(creds.pathPrefix, `.flui-key-check-${randomUUID()}`),
+      Key: this.joinPrefix(creds.pathPrefix, `${PROBE_FILE}${randomUUID()}`),
     };
     const content = randomUUID();
     try {

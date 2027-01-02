@@ -21,8 +21,9 @@ import {
 } from './contract.generated';
 import { soundGuide } from './sound-guide';
 
-/** Where a provider's own rules take a while to reach every server of it. */
-const SETTLES_IN_MS = 20_000;
+/** For a module that does not say how long a new key can be refused for. */
+const SETTLES_IN_S = 20;
+const LONGEST_SETTLE_S = 600;
 
 /** A storage whose key a person connects, as its module describes it. */
 export interface ModuleStorage {
@@ -33,6 +34,7 @@ export interface ModuleStorage {
   locations: StorageLocation[];
   defaultLocation: string;
   price?: ObjectStorageRule['price'];
+  settlesIn?: number;
 }
 
 /** Null when the module has none, or does not say enough to offer it. */
@@ -52,6 +54,7 @@ export function moduleStorageOf(descriptor: Descriptor): ModuleStorage | null {
     locations,
     defaultLocation,
     price: rule.price,
+    settlesIn: rule.settlesIn,
   };
 }
 
@@ -91,7 +94,8 @@ function profileOf(storage: ModuleStorage): ObjectStorageKeyProfile {
     labelFor: () => name,
     fields,
     guide: guide && soundGuide(guide) ? guide : undefined,
-    settlesInMs: SETTLES_IN_MS,
+    settlesInMs:
+      Math.min(storage.settlesIn ?? SETTLES_IN_S, LONGEST_SETTLE_S) * 1000,
     bucketPerRegion: true,
   };
 }
@@ -142,14 +146,14 @@ export class ModuleStoragePreset implements IObjectStoragePresetSource {
         ...(price ? [`From its price list: ${price}, before tax.`] : []),
       ].join(' '),
       defaultRegion: defaultLocation,
-      defaultEndpoint: this.endpointFor(defaultLocation),
+      defaultEndpoint: writtenOut(this.endpointFor(defaultLocation)),
       forcePathStyle,
       usableForEtcdL1: false,
       provisioning: ProvisionerCapability.SEMI_AUTO,
       regions: locations.map(({ id, name: place, endpoint }) => ({
         value: id,
         label: `${place} (${id})`,
-        endpoint,
+        endpoint: writtenOut(endpoint) ?? '',
       })),
     };
   }
@@ -159,6 +163,11 @@ function locationOf(storage: ModuleStorage, region: string): StorageLocation {
   const found = storage.locations.find(({ id }) => id === region);
   if (!found) throw new Error(`${storage.name} has no storage in ${region}`);
   return found;
+}
+
+/** An address still waiting for a setting is left to the person to write. */
+function writtenOut(endpoint: string): string | undefined {
+  return !endpoint.includes('{') ? endpoint : undefined;
 }
 
 function priceOf(

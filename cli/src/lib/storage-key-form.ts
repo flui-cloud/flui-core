@@ -18,6 +18,8 @@ export interface StorageKeyForm {
   regions: StorageKeyRegion[];
   /** Absent where the installation does not say where the storage can be. */
   defaultRegion?: string;
+  /** How long the provider can take to accept a key just made. */
+  settlesInSeconds?: number;
   guide?: ConnectionGuide;
 }
 

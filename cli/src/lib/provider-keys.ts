@@ -80,6 +80,12 @@ export function dnsKeyFields(provider: string): CredentialField[] {
   return provider === 'hetzner' ? TOKEN : PAIR;
 }
 
+const NOT_ACCEPTED_YET = 'STORAGE_KEY_NOT_ACCEPTED_YET';
+const ASK_AGAIN_MS = 10_000;
+
+const notAcceptedYet = (error: unknown) =>
+  error instanceof ApiError && error.details?.code === NOT_ACCEPTED_YET;
+
 /** Nest's own words for a route that is not there, unlike a provider that is not. */
 const hasNoForms = (error: unknown) =>
   error instanceof ApiError &&
@@ -113,6 +119,24 @@ export class ProviderKeys {
     return this.api.post(`${storageOf(provider)}/connect`, input, {
       timeoutMs: TIMEOUT_MS,
     });
+  }
+
+  /** Sends the key again while the provider does not know it yet. */
+  async connectNewStorageKey(
+    { provider, settlesInSeconds = 0 }: StorageKeyForm,
+    input: StorageKeyInput,
+    waiting: () => void,
+  ): Promise<StorageKeyStatus> {
+    const until = Date.now() + settlesInSeconds * 1000;
+    for (;;) {
+      try {
+        return await this.connectStorage(provider, input);
+      } catch (error) {
+        if (!notAcceptedYet(error) || Date.now() >= until) throw error;
+      }
+      waiting();
+      await new Promise((resolve) => setTimeout(resolve, ASK_AGAIN_MS));
+    }
   }
 
   connectDns(
