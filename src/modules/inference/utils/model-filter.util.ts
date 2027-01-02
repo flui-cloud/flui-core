@@ -26,6 +26,8 @@ export function isAssistantModel(modelId: string): boolean {
   return (
     !AUDIO_MODEL.test(modelId) &&
     !NON_TEXT_MODEL.test(modelId) &&
+    !modelId.startsWith('stable-diffusion') &&
+    !modelId.toLowerCase().includes('guard-') &&
     !NON_CHAT_OPENAI.test(modelId)
   );
 }

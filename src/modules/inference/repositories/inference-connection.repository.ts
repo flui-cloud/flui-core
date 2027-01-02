@@ -85,6 +85,18 @@ export class InferenceConnectionRepository {
     await this.repo.update({ id }, { models });
   }
 
+  async replaceKey(
+    connection: InferenceConnectionEntity,
+    data: { encryptedApiKey: string; models: string[]; isDefault: boolean },
+  ): Promise<InferenceConnectionEntity> {
+    return this.repo.save({
+      ...connection,
+      encrypted_api_key: data.encryptedApiKey,
+      models: data.models,
+      is_default: data.isDefault,
+    });
+  }
+
   async delete(id: string): Promise<boolean> {
     const result = await this.repo.delete({ id });
     return result.affected > 0;

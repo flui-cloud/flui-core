@@ -241,6 +241,7 @@ export interface Descriptor {
   highAvailability?: HALayout[];
   dns?: DNSRules;
   objectStorage?: ObjectStorageRule;
+  models?: ModelsRule;
 }
 
 export interface Disk {
@@ -473,6 +474,14 @@ export interface MachinesResult {
 export interface MissingMethod {
   method: string;
   reason: string;
+}
+
+export interface ModelsRule {
+  name: string;
+  endpoint: string;
+  answersFrom: string;
+  pricing: string;
+  connection: ConnectionForm;
 }
 
 export interface ModuleError {

@@ -670,6 +670,8 @@ describe('a route that writes', () => {
     // and no agent tool calls them.
     // Measuring opens a few connections and ends by itself within ten minutes;
     // no agent tool starts it, nor the speed test, which has its own limits.
+    // A provider's models are connected with a key a person holds: as for any
+    // other model, an agent asks for it through `inference_connection_request`.
     withoutAsking: [
       ...personal,
       'POST /agent/proposals/:id/check',
@@ -678,6 +680,7 @@ describe('a route that writes', () => {
       'POST /management/providers/:provider/dns-key',
       'DELETE /management/providers/:provider/dns-key',
       'POST /projects/:projectId/stack-instances/:instanceId/address-keys',
+      'POST /inference/offers/:provider/connect',
       'POST /infrastructure/network-speed/live',
       'POST /infrastructure/network-speed/live/renew',
       'POST /infrastructure/network-speed/tests',

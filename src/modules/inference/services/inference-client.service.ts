@@ -3,7 +3,8 @@ import { guardedRequest } from '../../../common/net/egress-guard';
 import { filterAssistantModels } from '../utils/model-filter.util';
 
 interface OpenAiModelsResponse {
-  data?: Array<{ id: string }>;
+  /** Some providers say how much a model reads: one that reads nothing makes sound or images. */
+  data?: Array<{ id: string; context_length?: number }>;
 }
 
 @Injectable()
@@ -18,7 +19,9 @@ export class InferenceClientService {
       headers: { Authorization: `Bearer ${apiKey}` },
       timeout: 10000,
     });
-    const ids = (response.data?.data ?? []).map((m) => m.id);
+    const ids = (response.data?.data ?? [])
+      .filter(({ context_length }) => context_length !== 0)
+      .map((m) => m.id);
     return filterAssistantModels(ids);
   }
 }

@@ -13,6 +13,8 @@ import { InferenceProviderService } from './services/inference-provider.service'
 import { InferenceConnectionService } from './services/inference-connection.service';
 import { InferenceUsageService } from './services/inference-usage.service';
 import { InferenceController } from './controllers/inference.controller';
+import { ModelOffersController } from './controllers/model-offers.controller';
+import { ModelOffersService } from './services/model-offers.service';
 import { InferenceSpendAlertService } from './services/inference-spend-alert.service';
 import { ObservabilityModule } from '../observability/observability.module';
 
@@ -30,13 +32,14 @@ import { ObservabilityModule } from '../observability/observability.module';
     IamModule,
     ObservabilityModule,
   ],
-  controllers: [InferenceController],
+  controllers: [ModelOffersController, InferenceController],
   providers: [
     InferenceConnectionRepository,
     InferenceClientService,
     InferenceResolverService,
     InferenceProviderService,
     InferenceConnectionService,
+    ModelOffersService,
     InferenceUsageService,
     InferenceSpendAlertService,
   ],

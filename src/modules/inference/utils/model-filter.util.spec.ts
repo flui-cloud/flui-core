@@ -38,6 +38,8 @@ describe('model-filter.util', () => {
     'qwen3-embedding-8b',
     'mistral-embed-2312',
     'mistral-embed',
+    'Qwen3Guard-Gen-8B',
+    'stable-diffusion-xl-base-v10',
     'codestral-embed-2505',
     'mistral-ocr-2512',
     'mistral-moderation-2603',

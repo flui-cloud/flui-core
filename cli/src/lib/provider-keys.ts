@@ -2,7 +2,7 @@ import { ApiClient, ApiError } from './api-client';
 import { CredentialField, CredentialValues } from './installation-providers';
 import { StorageKeyForm, StorageKeyInput } from './storage-key-form';
 
-export const KEY_USES = ['storage', 'dns'] as const;
+export const KEY_USES = ['storage', 'dns', 'models'] as const;
 export type KeyUse = (typeof KEY_USES)[number];
 
 /** They take a key for DNS, and took one for storage before there was a form. */

@@ -62,6 +62,27 @@ export class InferenceConnectionService {
     return InferenceConnectionDto.fromEntity(entity);
   }
 
+  /** One connection of the installation for each name and address: a new key takes the place of the old one. */
+  async createOrReplaceKey(
+    dto: CreateInferenceConnectionDto & { models: string[] },
+  ): Promise<InferenceConnectionDto> {
+    this.assertWritable();
+    const existing = (await this.repository.findAll()).find(
+      (one) =>
+        one.owner_user_id === null &&
+        one.label === dto.label &&
+        one.base_url === dto.baseUrl,
+    );
+    if (!existing) return this.create(dto, null);
+    if (dto.isDefault) await this.repository.clearDefaultFor(null);
+    const replaced = await this.repository.replaceKey(existing, {
+      encryptedApiKey: this.keyStorage.encryptKeyToString(dto.apiKey),
+      models: dto.models,
+      isDefault: dto.isDefault ?? existing.is_default,
+    });
+    return InferenceConnectionDto.fromEntity(replaced);
+  }
+
   /**
    * The installation's rows plus the caller's own — and everything, for a
    * principal holding `iam:manage-users`.
@@ -175,7 +196,7 @@ export class InferenceConnectionService {
     }
   }
 
-  private assertWritable(): void {
+  assertWritable(): void {
     if (this.configurationMode.isHostedMode()) {
       throw new ForbiddenException(
         'Inference connections are managed by Flui in hosted mode',

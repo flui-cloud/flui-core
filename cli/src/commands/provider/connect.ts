@@ -18,6 +18,12 @@ import {
   storageLines,
 } from '../../lib/provider-keys';
 import {
+  ProviderModels,
+  aboutModels,
+  modelsKeyField,
+  modelsLines,
+} from '../../lib/provider-models';
+import {
   AnswerFlags,
   canAsk,
   collectAnswers,
@@ -43,6 +49,7 @@ export default class ProviderConnect extends Command {
     '<%= config.bin %> <%= command.id %> scaleway --for storage',
     '<%= config.bin %> <%= command.id %> aws --for storage --region eu-central-1',
     '<%= config.bin %> <%= command.id %> hetzner --for dns',
+    '<%= config.bin %> <%= command.id %> hetzner --for models',
   ];
 
   static readonly args = {
@@ -79,7 +86,7 @@ export default class ProviderConnect extends Command {
     for: Flags.string({
       options: [...KEY_USES],
       description:
-        'Connect a second key made for one use only, so the key of the whole account is not copied beside your databases (storage) or onto your clusters (dns). Replaces the one connected for that use, if any',
+        'Connect a second key made for one use only, so the key of the whole account is not copied beside your databases (storage) or onto your clusters (dns). Replaces the one connected for that use, if any. With models, connects the AI models the provider hosts, paid by use',
       exclusive: ['from-profile', 'regions', 'replace'],
     }),
     region: Flags.string({
@@ -166,17 +173,17 @@ export default class ProviderConnect extends Command {
     config: ConfigStorage,
     flags: AnswerFlags & { region?: string },
   ): Promise<void> {
-    const keys = new ProviderKeys(
-      new ApiClient({
-        baseUrl: config.getApiUrlOrThrow(),
-        apiKey: config.getApiKeyOrThrow(),
-      }),
-    );
+    const api = new ApiClient({
+      baseUrl: config.getApiUrlOrThrow(),
+      apiKey: config.getApiKeyOrThrow(),
+    });
+    const keys = new ProviderKeys(api);
     const say = (line: string) => this.log(line);
-    const { name, connect } =
-      use === 'dns'
-        ? await this.dnsKey(keys, provider, flags, say)
-        : await this.storageKey(keys, provider, flags, say);
+    const { name, connect } = await {
+      dns: () => this.dnsKey(keys, provider, flags, say),
+      storage: () => this.storageKey(keys, provider, flags, say),
+      models: () => this.modelsKey(new ProviderModels(api), provider, flags),
+    }[use]();
     const spinner = ora(`Trying the key at ${name}…`).start();
     try {
       const lines = await connect((text) => {
@@ -209,6 +216,24 @@ export default class ProviderConnect extends Command {
             ),
           ),
         ),
+    };
+  }
+
+  private async modelsKey(
+    models: ProviderModels,
+    provider: string,
+    flags: AnswerFlags,
+  ): Promise<KeyToTry> {
+    const offer = await models.offer(provider);
+    this.log(`\n  ${aboutModels(offer)}`);
+    const { apiKey } = await collectAnswers(
+      { fields: [modelsKeyField(offer)], guide: offer.guide },
+      flags,
+      (line) => this.log(line),
+    );
+    return {
+      name: offer.name,
+      connect: async () => modelsLines(await models.connect(provider, apiKey)),
     };
   }
 

@@ -117,6 +117,15 @@ export class ProviderModules {
     return [...added.values()].map((module) => this.start(module, access));
   }
 
+  /** What every module here says about its provider, without starting any. */
+  async described(): Promise<Descriptor[]> {
+    const newest = new Map<string, Descriptor>();
+    for (const { descriptor } of await this.options.library.list()) {
+      if (!newest.has(descriptor.id)) newest.set(descriptor.id, descriptor);
+    }
+    return [...newest.values()];
+  }
+
   private start(module: InstalledModule, access: GatewayAccess): ModuleGateway {
     const provider = module.descriptor.id;
     const process = new ModuleProcess({
