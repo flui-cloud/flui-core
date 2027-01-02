@@ -225,7 +225,7 @@ export default class ProviderConnect extends Command {
     flags: AnswerFlags,
   ): Promise<KeyToTry> {
     const offer = await models.offer(provider);
-    this.log(`\n  ${aboutModels(offer)}`);
+    this.log(`\n  ${aboutModels(offer)}${offer.beta ? ' (beta)' : ''}`);
     const { apiKey } = await collectAnswers(
       { fields: [modelsKeyField(offer)], guide: offer.guide },
       flags,
@@ -246,7 +246,7 @@ export default class ProviderConnect extends Command {
     const form = await keys.dnsForm(provider);
     const values = await collectAnswers(form, flags, say);
     return {
-      name: form.name,
+      name: form.beta ? `${form.name} (beta)` : form.name,
       connect: async () => dnsLines(await keys.connectDns(provider, values)),
     };
   }

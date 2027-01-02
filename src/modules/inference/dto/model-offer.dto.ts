@@ -11,6 +11,10 @@ export class ModelOfferDto {
   @Sensitivity(Sensitivity.PUBLIC)
   name: string;
 
+  @ApiPropertyOptional({ description: 'These models are offered as beta' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  beta?: boolean;
+
   @ApiProperty({ description: 'OpenAI-compatible base URL' })
   @Sensitivity(Sensitivity.PUBLIC)
   baseUrl: string;

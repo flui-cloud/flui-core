@@ -27,6 +27,7 @@ export interface DnsZone {
   providerZoneId: string;
   zoneName: string;
   dnsProvider: DnsProviderName;
+  dnsBeta?: boolean;
   description?: string;
   recordTtlSeconds: number;
   replicas: DnsReplica[];

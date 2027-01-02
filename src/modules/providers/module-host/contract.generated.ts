@@ -246,6 +246,7 @@ export interface Descriptor {
   dns?: DNSRules;
   objectStorage?: ObjectStorageRule;
   models?: ModelsRule;
+  beta?: string[];
 }
 
 export interface Disk {

@@ -43,7 +43,7 @@ export default class DnsZoneList extends Command {
     this.log('');
     for (const z of zones) {
       this.log(
-        `   ${z.zoneName}  ${chalk.cyan(z.id)}  ${z.dnsProvider}  ${chalk.dim(`TTL ${z.recordTtlSeconds}s`)}`,
+        `   ${z.zoneName}  ${chalk.cyan(z.id)}  ${z.dnsProvider}${z.dnsBeta ? ' (beta)' : ''}  ${chalk.dim(`TTL ${z.recordTtlSeconds}s`)}`,
       );
       for (const r of z.replicas) {
         this.log(

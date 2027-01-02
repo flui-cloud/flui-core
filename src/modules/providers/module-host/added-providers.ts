@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { addStorageKind } from '../../storage/utils/storage-kinds';
-import { addDnsProvider } from '../core/known-dns-providers';
+import { addDnsProvider, markBetaDns } from '../core/known-dns-providers';
 import { addModuleProvider } from '../core/known-providers';
 import {
   CapabilitiesProviderRegistration,
@@ -91,6 +91,7 @@ export class AddedProviders {
     if (!dns) return;
     this.dns.push(dns);
     addDnsProvider(dns.provider);
+    if (gateway.descriptor.beta?.includes('dns')) markBetaDns(dns.provider);
   }
 
   firewallOf(provider: CloudProvider): IFirewallProvider | undefined {

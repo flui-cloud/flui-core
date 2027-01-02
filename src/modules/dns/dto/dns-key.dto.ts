@@ -79,6 +79,10 @@ export class DnsKeyStatusDto {
   @Sensitivity(Sensitivity.PUBLIC)
   provider: DnsProvider;
 
+  @ApiPropertyOptional({ description: 'The DNS of this provider is beta' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  beta?: boolean;
+
   @ApiProperty({ description: 'Whether a key made for DNS is connected' })
   @Sensitivity(Sensitivity.PUBLIC)
   connected: boolean;
@@ -128,6 +132,10 @@ export class DnsKeyFormDto {
   @ApiProperty({ type: String })
   @Sensitivity(Sensitivity.PUBLIC)
   provider: DnsProvider;
+
+  @ApiPropertyOptional({ description: 'The DNS of this provider is beta' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  beta?: boolean;
 
   @ApiProperty({ example: 'Route 53' })
   @Sensitivity(Sensitivity.PUBLIC)

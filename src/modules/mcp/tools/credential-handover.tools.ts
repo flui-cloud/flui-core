@@ -176,6 +176,7 @@ export const CREDENTIAL_HANDOVER_TOOLS: ToolDef[] = [
     routes: ['GET /mail/connections'],
     description:
       'Ask a PERSON to connect a mail provider (Scaleway TEM, Brevo, ZeptoMail or an SMTP relay) so this instance can send mail. ' +
+      'ZeptoMail and SMTP are in beta: tell the person, and suggest a test message before anything depends on them. ' +
       'The provider credential is an API key or a relay password: you must never hold or relay it, and there is no argument for it here. ' +
       'Returns which providers are already connected and, for the one asked about, the command the person runs — it prompts for the credential and never takes it on the command line. ' +
       'Naming a provider is optional; without one this only reports what is connected.',

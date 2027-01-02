@@ -12,7 +12,7 @@ const enc = encodeURIComponent;
 
 interface ZoneAssignment {
   id: string;
-  dnsZone?: { zoneName?: string } | null;
+  dnsZone?: { zoneName?: string; dnsBeta?: boolean } | null;
   wildcardCertificate?: boolean;
 }
 
@@ -107,7 +107,7 @@ export const DNS_TOOLS: ToolDef[] = [
     name: 'dns_wildcard_status',
     routes: ['GET /clusters/:clusterId/dns-zone/:assignmentId/wildcard'],
     description:
-      'Check whether one DNS record covers every application on a cluster. Applications are published at <slug>.<cluster>.<zone>; with the wildcard in place a newly deployed application resolves immediately, without it each new name takes about a minute to propagate. Call this when a freshly deployed application\'s URL does not resolve yet — it distinguishes "the name is new" from "something is broken". Returns one entry per DNS zone assigned to the cluster.',
+      'Check whether one DNS record covers every application on a cluster. Applications are published at <slug>.<cluster>.<zone>; with the wildcard in place a newly deployed application resolves immediately, without it each new name takes about a minute to propagate. Call this when a freshly deployed application\'s URL does not resolve yet — it distinguishes "the name is new" from "something is broken". Returns one entry per DNS zone assigned to the cluster. `dnsBeta` marks a zone where the DNS of its provider is in beta: tell the person.',
     scope: MCP_SCOPE.APP_READ,
     inputSchema: { clusterId: z.string().optional() },
     // One read per assigned zone, after one read of the assignments. They are
@@ -122,6 +122,7 @@ export const DNS_TOOLS: ToolDef[] = [
         assignments.map(async (a) => ({
           zone: a.dnsZone?.zoneName ?? null,
           assignmentId: a.id,
+          dnsBeta: a.dnsZone?.dnsBeta,
           wildcardCertificate: a.wildcardCertificate,
           wildcard: await ctx.api.get(
             `/clusters/${enc(clusterId)}/dns-zone/${enc(a.id)}/wildcard`,
@@ -140,6 +141,7 @@ export const DNS_TOOLS: ToolDef[] = [
       }
       const zones = rows.map((r) => ({
         zone: r.zone,
+        ...(r.dnsBeta ? { dnsBeta: true } : {}),
         applications: r.wildcard?.hostnamePattern,
         wildcardRecord: r.wildcard?.status,
         wildcardCertificate: r.wildcardCertificate,

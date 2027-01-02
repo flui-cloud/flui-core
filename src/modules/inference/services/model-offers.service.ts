@@ -63,13 +63,14 @@ export class ModelOffersService {
   }
 }
 
-function offerOf({ id, models }: Descriptor): ModelOfferDto | null {
+function offerOf({ id, models, beta }: Descriptor): ModelOfferDto | null {
   const field = models?.connection.fields.find(({ key }) => key === 'apiKey');
   if (!models || !field || !reachable(models)) return null;
   const { guide } = models.connection;
   return {
     provider: id,
     name: models.name,
+    ...(beta?.includes('models') ? { beta: true } : {}),
     baseUrl: models.endpoint,
     answersFrom: models.answersFrom,
     pricingUrl: models.pricing,

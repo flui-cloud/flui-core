@@ -18,6 +18,10 @@ export class DnsZoneResponseDto {
   @ApiProperty({ type: String, description: DNS_PROVIDER_WORDS })
   dnsProvider: DnsProvider;
 
+  @ApiPropertyOptional({ description: 'The DNS of its provider is beta' })
+  @Sensitivity(Sensitivity.PUBLIC)
+  dnsBeta?: boolean;
+
   @ApiProperty({
     description:
       'Whether one certificate can cover every name under this domain. When it cannot, each application gets its own.',

@@ -6,6 +6,7 @@ import { CredentialField } from './installation-providers';
 export interface ModelOffer {
   provider: string;
   name: string;
+  beta?: boolean;
   answersFrom: string;
   pricingUrl: string;
   keyLabel: string;

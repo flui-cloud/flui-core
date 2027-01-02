@@ -36,7 +36,7 @@ export const MODEL_ACCESS_TOOLS: ToolDef[] = [
   defineTool({
     name: 'cluster_models_list',
     routes: ['GET /model-access/clusters/:clusterId'],
-    description: `The AI models the applications of a cluster can use, and which applications use some. Each source is a provider connected for the whole installation (what is asked leaves the cluster) or a model server running on the cluster (it does not). \`withheld\` names providers whose models are not offered because their key can also create and delete servers. Name a model exactly as it is written here. ${NO_AGENT_KEY} \`flui inference models\`.`,
+    description: `The AI models the applications of a cluster can use, and which applications use some. Each source is a provider connected for the whole installation (what is asked leaves the cluster) or a model server running on the cluster (it does not). \`withheld\` names providers whose models are not offered because their key can also create and delete servers. The models a provider hosts itself (Hetzner Inference, OVHcloud AI Endpoints) are in beta: say so when the person picks one. Name a model exactly as it is written here. ${NO_AGENT_KEY} \`flui inference models\`.`,
     summary:
       'The AI models the applications of a cluster can use, where each one answers from, and which applications use some.',
     scope: MCP_SCOPE.APP_READ,

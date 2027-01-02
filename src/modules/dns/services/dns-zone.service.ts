@@ -1,3 +1,4 @@
+import { isBetaDns } from '../../providers/core/known-dns-providers';
 import {
   Injectable,
   NotFoundException,
@@ -194,6 +195,7 @@ export class DnsZoneService {
       providerZoneId: zone.providerZoneId,
       zoneName: zone.zoneName,
       dnsProvider: zone.dnsProvider,
+      ...(isBetaDns(zone.dnsProvider) ? { dnsBeta: true } : {}),
       wildcardCertificates: makesWildcards(zone.dnsProvider),
       description: zone.description,
       recordTtlSeconds: zone.recordTtlSeconds,

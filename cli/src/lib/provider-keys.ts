@@ -45,6 +45,7 @@ export interface StorageKeyStatus {
 }
 
 export interface DnsKeyStatus {
+  beta?: boolean;
   connected: boolean;
   source: 'dns' | 'account' | null;
   warning?: string;
@@ -66,6 +67,7 @@ export interface UpdatedDestinations {
 
 /** What the installation asks for to connect a key for DNS. */
 export interface DnsKeyForm {
+  beta?: boolean;
   provider: string;
   name: string;
   fields: CredentialField[];
@@ -253,7 +255,7 @@ export function dnsLines(status: DnsKeyStatus): string[] {
       `not updated (${error ?? 'unknown error'}): Flui tries again every few minutes`,
   };
   return [
-    `DNS       ${status.connected ? 'its own key' : inUse}`,
+    `DNS       ${status.connected ? 'its own key' : inUse}${status.beta ? ' (beta)' : ''}`,
     ...(status.clusters ?? []).map(
       (c) => `          cluster ${c.name}: ${outcome[c.state](c.error)}`,
     ),

@@ -42,6 +42,7 @@ import {
   sameKey,
 } from './dns-key-profiles';
 import { errorText } from '../../shared/utils/error.util';
+import { isBetaDns } from '../../providers/core/known-dns-providers';
 
 /** Kept on a cluster while its copy of the key is older than the one in use. */
 const pendingKey = ({ provider }: DnsKeyProfile) => `dnsKeyPending_${provider}`;
@@ -109,6 +110,7 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
     else if (account) source = 'account';
     return {
       provider: profile.provider,
+      ...(isBetaDns(profile.provider) ? { beta: true } : {}),
       connected: !!dns,
       source,
       ...(profile.keyRequired ? { required: true } : {}),
@@ -124,6 +126,7 @@ export class DnsKeyService implements OnModuleInit, OnModuleDestroy {
       this.profiles.of(dnsProvider);
     return {
       provider,
+      ...(isBetaDns(provider) ? { beta: true } : {}),
       name,
       fields,
       ...(settlesInMs ? { settlesInSeconds: settlesInMs / 1000 } : {}),

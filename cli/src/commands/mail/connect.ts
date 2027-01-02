@@ -38,14 +38,7 @@ interface ConnectResult {
 
 const PROVIDERS = ['scaleway-tem', 'brevo', 'zeptomail', 'smtp'];
 
-/**
- * Written, tested, and never yet watched carrying a real message to a real
- * inbox. The dashboard withholds these; the CLI still connects them, because
- * this is the tool someone reaches for *to* prove one — refusing here would
- * leave no way to move a provider off this list. It says so once, out loud,
- * rather than presenting them as equal to the two that have been exercised.
- */
-const UNPROVEN = new Set(['zeptomail', 'smtp']);
+const BETA = new Set(['zeptomail', 'smtp']);
 
 /**
  * Where each credential comes from.
@@ -160,7 +153,7 @@ export default class MailConnect extends Command {
     const apiKey = configStorage.getApiKey();
     if (!apiKey) this.error('Not authenticated. Run `flui auth login` first.');
 
-    for (const line of unprovenWarning(args.provider)) this.log(line);
+    for (const line of betaWarning(args.provider)) this.log(line);
 
     // A provider that needs a credential used to print where to find one and
     // then stop, telling the person to "re-run with --secret <value>" — the CLI
@@ -241,17 +234,11 @@ function pruned(source: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** Said before the attempt, not after: afterwards it reads as an excuse. */
-function unprovenWarning(provider: string): string[] {
-  if (!UNPROVEN.has(provider)) return [];
+function betaWarning(provider: string): string[] {
+  if (!BETA.has(provider)) return [];
   return [
     '',
-    chalk.yellow(`  ${provider} is implemented but unproven.`),
-    chalk.yellow(
-      '  No message has been sent through it end to end yet, which is why the',
-    ),
-    chalk.yellow(
-      '  dashboard withholds it and this does not — proving one starts here.',
-    ),
+    chalk.yellow(`  ${provider} is in beta.`),
     chalk.dim(
       '  Send a test before anything depends on it: flui mail test --connection <id>',
     ),
