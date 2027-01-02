@@ -23,6 +23,15 @@ export const POD_MAX_PIDS = 4096;
  */
 export const SYSTEM_RESERVED_PIDS = 2048;
 export const KUBE_RESERVED_PIDS = 4096;
+/** Below this, memory is what a node runs out of first. */
+export const SMALL_NODE_MI = 8192;
+/**
+ * How much K3s lets its memory grow before cleaning it, in percent, on a small
+ * node. Go's own 100 costs 90 MiB more on 4 GiB for the same processor time; a
+ * fixed ceiling saves as much only where it is low enough to keep K3s busy
+ * cleaning when it grows.
+ */
+export const K3S_GOGC = 50;
 export const EVICTION_HARD_MI = 200;
 export const EVICTION_SOFT_MI = 300;
 
@@ -37,9 +46,11 @@ const clamp = (value: number, low: number, high: number) =>
  * out the same way. A 12 GiB node with 110 pods needs 768Mi for the system,
  * 2Gi for K3s; with less, K3s exits when the pods use their limits. Smaller
  * nodes scale down from there, and an agent runs without the API server and
- * etcd. Pods are evicted at the same free memory on every node: in proportion
- * it would be 640Mi on 4 GiB, which the platform alone leaves free with little
- * to spare.
+ * etcd. What is kept is more than they use, and has to be: on 4 GiB, with
+ * 1152Mi kept instead of 1536Mi and every application growing at once, 22 MiB
+ * were left free and the API server was silent for a minute. Pods are evicted
+ * at the same free memory on every node: in proportion it would be 640Mi on
+ * 4 GiB, which the platform alone leaves free with little to spare.
  */
 export function memoryRecipe(role: K3sRole, totalMi: number): MemoryRecipe {
   const server = clamp(
@@ -48,7 +59,7 @@ export function memoryRecipe(role: K3sRole, totalMi: number): MemoryRecipe {
     2048,
   );
   return {
-    systemReservedMi: totalMi < 8192 ? 512 : 768,
+    systemReservedMi: totalMi < SMALL_NODE_MI ? 512 : 768,
     kubeReservedMi:
       role === 'server'
         ? server
@@ -149,7 +160,7 @@ flui_memory_recipe() {
   hard=${EVICTION_HARD_MI}
   soft=${EVICTION_SOFT_MI}
   system=768
-  [ "$total" -lt 8192 ] && system=512
+  [ "$total" -lt ${SMALL_NODE_MI} ] && system=512
   return 0
 }
 flui_memory_config() {
@@ -163,6 +174,19 @@ flui_memory_config() {
   echo '  - "eviction-soft-grace-period=memory.available=10s"'
   echo '  - "eviction-max-pod-grace-period=30"'
   echo '  - "pod-max-pids=${POD_MAX_PIDS}"'
+}
+# How often K3s cleans its memory. Read by K3s when it next starts.
+flui_k3s_cleaning() {
+  flui_memory_recipe server "$2"
+  units=/etc/systemd/system
+  [ -n "$3" ] && units=$3
+  cleaning=$units/$1.service.d/30-flui-memory.conf
+  if [ "$total" -lt ${SMALL_NODE_MI} ]; then
+    mkdir -p "$units/$1.service.d"
+    printf '[Service]\nEnvironment=GOGC=${K3S_GOGC}\n' > "$cleaning"
+  else
+    rm -f "$cleaning"
+  fi
 }
 `;
 
@@ -192,6 +216,7 @@ else
   mv "$conf.flui" "$conf"
   log "memory protection written; K3s applies it when it next starts, in the maintenance window"
 fi
+flui_k3s_cleaning "$unit" "" && systemctl daemon-reload >/dev/null 2>&1
 flui_memory_recipe "$role" ""
 systemctl set-property "$unit.service" MemoryLow="$kube"M >/dev/null 2>&1 || log "could not protect the memory of $unit"
 systemctl set-property system.slice MemoryLow=$((kube + 512))M >/dev/null 2>&1 || log "could not protect the memory of the system services"

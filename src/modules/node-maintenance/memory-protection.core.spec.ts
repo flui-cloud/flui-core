@@ -1,4 +1,7 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type * as k8s from '@kubernetes/client-node';
 import {
   K3sRole,
@@ -90,6 +93,18 @@ describe('memory protection recipe', () => {
         '',
       ].join('\n'),
     );
+  });
+});
+
+describe('how often K3s cleans its memory', () => {
+  const units = mkdtempSync(join(tmpdir(), 'flui-units-'));
+  const file = join(units, 'k3s.service.d/30-flui-memory.conf');
+
+  it('is more often on a small node, and as Go does on a larger one', () => {
+    runShell(`flui_k3s_cleaning k3s 3819 ${units}`);
+    expect(readFileSync(file, 'utf8')).toBe('[Service]\nEnvironment=GOGC=50\n');
+    runShell(`flui_k3s_cleaning k3s 11960 ${units}`);
+    expect(existsSync(file)).toBe(false);
   });
 });
 
