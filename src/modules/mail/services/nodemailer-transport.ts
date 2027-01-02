@@ -1,9 +1,11 @@
+import { isIPv4 } from 'node:net';
 import { createTransport, type Transporter } from 'nodemailer';
 import type {
   SmtpDelivery,
   SmtpMessage,
   SmtpTransport,
 } from '@flui-cloud/mail';
+import { isPublicIpv4 } from '../../dns/utils/ingress-addresses.core';
 
 export interface SmtpRelaySettings {
   host: string;
@@ -12,6 +14,15 @@ export interface SmtpRelaySettings {
   password?: string;
   /** Implicit TLS. True for 465, STARTTLS on 587 — which nodemailer upgrades to itself. */
   secure?: boolean;
+  /** Refuses to go on in clear. Left out, only a relay on a private address may. */
+  encrypted?: boolean;
+}
+
+/** A relay that is not reached over the internet, such as one in the cluster. */
+export function staysInside(host: string): boolean {
+  const name = host.toLowerCase().replace(/\.$/, '');
+  if (isIPv4(name)) return !isPublicIpv4(name);
+  return !/[.:]/.test(name) || /\.(svc|local|internal)$/.test(name);
 }
 
 /**
@@ -38,6 +49,9 @@ export class NodemailerTransport implements SmtpTransport {
       host: settings.host,
       port: settings.port,
       secure: settings.secure ?? settings.port === 465,
+      requireTLS:
+        settings.encrypted ??
+        (!!settings.username && !staysInside(settings.host)),
       ...(settings.username
         ? { auth: { user: settings.username, pass: settings.password ?? '' } }
         : {}),

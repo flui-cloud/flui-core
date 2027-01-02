@@ -11,6 +11,7 @@ import {
   type CreateMailConnection,
 } from './mail-connection.service';
 import { MailProviderResolver } from './mail-provider.resolver';
+import { assertRelayWorks, relayOf } from './smtp-relay';
 import { MailSendService } from './mail-send.service';
 import { MailSetupService } from './mail-setup.service';
 import {
@@ -90,6 +91,7 @@ export class MailOnboardingService {
 
   async connect(input: CreateMailConnection): Promise<ConnectResult> {
     await this.assertDomainNotAlreadySending(input);
+    await this.assertRelayAnswers(input);
     const connection = await this.connections.upsert(input);
     // Built from the row rather than from the scope: a connection stored
     // without taking the slot must still have its domain registered and its
@@ -127,6 +129,20 @@ export class MailOnboardingService {
         pushes: driver.observability.channel === 'webhook',
       }),
     };
+  }
+
+  /** A relay has no API to ask, so signing in is the only proof of its settings. */
+  private async assertRelayAnswers(input: CreateMailConnection): Promise<void> {
+    const password = input.secret?.trim();
+    if (input.provider !== 'smtp' || !password) return;
+    const stored = (await this.connections.inScope(input.scope)).find(
+      ({ provider }) => provider === 'smtp',
+    );
+    const config = { ...stored?.config, ...input.config };
+    if (!config.host) {
+      throw new BadRequestException('Name the mail server to send through.');
+    }
+    await assertRelayWorks(relayOf(config, password));
   }
 
   /**

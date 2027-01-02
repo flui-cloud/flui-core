@@ -14,6 +14,7 @@ import {
 import { MailConnectionEntity } from '../entities/mail-connection.entity';
 import { MailConnectionService } from './mail-connection.service';
 import { MailCredentialsService } from './mail-credentials.service';
+import { relayOf } from './smtp-relay';
 import { NodemailerTransport } from './nodemailer-transport';
 import { MailNotConfiguredError } from '../utils/mail-error.util';
 
@@ -131,29 +132,15 @@ export class MailProviderResolver {
         );
 
       case 'smtp': {
-        const {
-          host,
-          port,
-          username,
-          secure,
-          allowsBulk,
-          spfInclude,
-          dkimSelector,
-          dkimValue,
-        } = connection.config;
-        if (!host) {
-          throw new MailNotConfiguredError(
-            'The SMTP connection has no relay host.',
-          );
-        }
+        const { allowsBulk, spfInclude, dkimSelector, dkimValue } =
+          connection.config;
         return new SmtpDriver(
-          new NodemailerTransport({
-            host,
-            port: port ?? 587,
-            ...(username ? { username } : {}),
-            password: this.connections.secretOf(connection) ?? '',
-            ...(secure === undefined ? {} : { secure }),
-          }),
+          new NodemailerTransport(
+            relayOf(
+              connection.config,
+              this.connections.secretOf(connection) ?? '',
+            ),
+          ),
           {
             ...(spfInclude ? { spfInclude } : {}),
             ...(dkimSelector && dkimValue
