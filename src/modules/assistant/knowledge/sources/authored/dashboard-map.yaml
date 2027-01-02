@@ -1535,6 +1535,27 @@ entries:
         'flui-dashboard/src/app/features/components/costs/costs-provider-panel.ts:29',
       ]
 
+  - id: infra-network-speed
+    kind: page
+    menu: ['Infrastructure', 'Network speed']
+    route: /infrastructure/network-speed
+    title: 'Network speed'
+    shows: 'How quickly clusters reach each other, or the servers of one cluster, on a map measured live, with the past measurements of the link picked. Live measuring pauses by itself to save traffic.'
+    actions:
+      [
+        'Switch between Clusters and Servers',
+        'Pick a link to see its measurements',
+        'Resume live measuring',
+        'Run a speed test on a link',
+      ]
+    cli: ['flui network speed']
+    mcp: ['network_speed']
+    sources:
+      [
+        'flui-dashboard/src/app/infrastructure.routes.ts:136',
+        'flui-dashboard/src/app/features/components/network-speed/network-speed-page.component.ts:41',
+      ]
+
   - id: infra-vnet
     kind: page
     menu: ['Infrastructure', 'Networks']

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "release": "0.18.0-rc.5",
+  "release": "0.18.0-rc.6",
   "server": {
     "name": "flui",
     "version": "1.0.0",
