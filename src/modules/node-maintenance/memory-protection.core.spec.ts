@@ -100,6 +100,13 @@ describe('how often K3s cleans its memory', () => {
   const units = mkdtempSync(join(tmpdir(), 'flui-units-'));
   const file = join(units, 'k3s.service.d/30-flui-memory.conf');
 
+  // The node runs it under `set -u`, and with no folder given.
+  it('runs with the two arguments the node gives it', () => {
+    expect(() =>
+      runShell('set -u\nflui_k3s_cleaning k3s-flui-absent 11960'),
+    ).not.toThrow();
+  });
+
   it('is more often on a small node, and as Go does on a larger one', () => {
     runShell(`flui_k3s_cleaning k3s 3819 ${units}`);
     expect(readFileSync(file, 'utf8')).toBe('[Service]\nEnvironment=GOGC=50\n');
